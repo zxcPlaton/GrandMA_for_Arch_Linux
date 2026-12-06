@@ -18,11 +18,25 @@ const supported = new Map(Object.entries({
   _aligned_malloc:'probe_aligned_malloc', _aligned_free:'probe_aligned_free', _aligned_realloc:'probe_aligned_realloc',
   __stdio_common_vsprintf:'probe_stdio_vsprintf', 'ordinal:11':'probe_ipv4_addr',
   sin:'probe_sin', cos:'probe_cos', sinf:'probe_sinf', cosf:'probe_cosf',
+  tan:'probe_tan', tanf:'probe_tanf', asin:'probe_asin', asinf:'probe_asinf', acos:'probe_acos',
+  acosf:'probe_acosf', atan:'probe_atan', atanf:'probe_atanf', atan2:'probe_atan2', atan2f:'probe_atan2f',
+  sinh:'probe_sinh', cosh:'probe_cosh', tanh:'probe_tanh', exp:'probe_exp', log:'probe_log',
+  log10:'probe_log10', logf:'probe_logf', pow:'probe_pow', powf:'probe_powf', sqrt:'probe_sqrt',
+  sqrtf:'probe_sqrtf', fmod:'probe_fmod', fmodf:'probe_fmodf', floor:'probe_floor', floorf:'probe_floorf',
+  ceil:'probe_ceil', ceilf:'probe_ceilf', ldexp:'probe_ldexp', frexp:'probe_frexp', modf:'probe_modf',
+  __setusermatherr:'probe_setusermatherr',
+  rand:'probe_rand', srand:'probe_srand', labs:'probe_labs', ldiv:'probe_ldiv', div:'probe_div', qsort:'probe_qsort',
   InitializeCriticalSection:'probe_initialize_critical', EnterCriticalSection:'probe_enter_critical',
   LeaveCriticalSection:'probe_leave_critical', DeleteCriticalSection:'probe_delete_critical',
   TryEnterCriticalSection:'probe_try_critical',
+  TlsAlloc:'probe_tls_alloc', TlsGetValue:'probe_tls_get', TlsSetValue:'probe_tls_set', TlsFree:'probe_tls_free',
+  timeGetDevCaps:'probe_time_get_dev_caps', timeBeginPeriod:'probe_time_begin_period',
+  timeEndPeriod:'probe_time_end_period', timeGetTime:'probe_time_get_time',
+  GetTickCount:'probe_get_tick_count', GetTickCount64:'probe_get_tick_count64',
 }));
-const kernelBindings=new Set(['InitializeCriticalSection','EnterCriticalSection','LeaveCriticalSection','DeleteCriticalSection','TryEnterCriticalSection']);
+const kernelBindings=new Set(['InitializeCriticalSection','EnterCriticalSection','LeaveCriticalSection','DeleteCriticalSection','TryEnterCriticalSection',
+  'TlsAlloc','TlsGetValue','TlsSetValue','TlsFree','GetTickCount','GetTickCount64']);
+const winmmBindings=new Set(['timeGetDevCaps','timeBeginPeriod','timeEndPeriod','timeGetTime']);
 const wslPath = p => {
   const full = path.resolve(p).replace(/\\/g, '/');
   const m = /^([A-Za-z]):\/(.*)$/.exec(full);
@@ -49,9 +63,10 @@ function generate(file, outputDir, compilerTls=false) {
       const symbol=v>>63n?'ordinal:'+(v&65535n):ascii(Number(v)+2);
       const crt = /^(?:VCRUNTIME140|api-ms-win-crt-.*)\.dll$/i.test(dll);
       const kernel=/^KERNEL32\.dll$/i.test(dll)&&kernelBindings.has(symbol);
+      const winmm=/^WINMM\.dll$/i.test(dll)&&winmmBindings.has(symbol);
       const ipv4Value=/^WS2_32\.dll$/i.test(dll)&&symbol==='ordinal:11';
       imports.push({id:imports.length,dll,symbol,rva:first+i*8,
-        binding:(crt||kernel||ipv4Value)&&supported.has(symbol)?supported.get(symbol):null});
+        binding:(crt||kernel||winmm||ipv4Value)&&supported.has(symbol)?supported.get(symbol):null});
       if (i===65535) throw new Error('Unterminated imports');
     }
   }

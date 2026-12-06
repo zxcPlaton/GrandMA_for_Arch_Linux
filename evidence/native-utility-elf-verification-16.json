@@ -1,0 +1,11 @@
+{
+  "verified": true,
+  "elfSHA256": "fd3c6c928c1df492ac1fccadc09e6f10076e9885c863c679857eab2170d87fea",
+  "vendorSections": 11,
+  "imports": 626,
+  "compilerPatches": 207,
+  "realElfTLS": true,
+  "unchangedOutsideDeclaredPatches": true,
+  "noRWX": true,
+  "scope": "Linked bytes and ELF structure; not full C++ unwind or app compatibility."
+}

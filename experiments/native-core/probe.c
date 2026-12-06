@@ -217,11 +217,13 @@ static void check_guard(const char *name){
   raw_string("GUARD TEST FAILED: forbidden syscall returned\n");_Exit(82);
 }
 int probe_mutex_selftest(void);
+int probe_timing_selftest(void);
+int probe_utility_selftest(void);
 #if PROBE_COMPILER_TLS_GATE
 int probe_language_selftest(void);
 #endif
 int main(int argc,char **argv){
-  if(argc!=2||(strcmp(argv[1],"--root")&&strcmp(argv[1],"--abi-selftest")&&strcmp(argv[1],"--mutex-selftest")&&strcmp(argv[1],"--language-selftest")&&strncmp(argv[1],"--guard-",8))){
+  if(argc!=2||(strcmp(argv[1],"--root")&&strcmp(argv[1],"--abi-selftest")&&strcmp(argv[1],"--mutex-selftest")&&strcmp(argv[1],"--language-selftest")&&strcmp(argv[1],"--timing-selftest")&&strcmp(argv[1],"--utility-selftest")&&strncmp(argv[1],"--guard-",8))){
     fputs("Private native-core probe; usage: native-core-probe --root or --guard-<test>\n",stderr);return 64;
   }
   // No vendor execution before strict syscall confinement is installed.
@@ -229,6 +231,8 @@ int main(int argc,char **argv){
   // Native-only helper: joins its own test thread before returning; never runs
   // original initializers. Vendor execution is confined and single-threaded.
   if(!strcmp(argv[1],"--mutex-selftest"))return probe_mutex_selftest();
+  if(!strcmp(argv[1],"--timing-selftest"))return probe_timing_selftest();
+  if(!strcmp(argv[1],"--utility-selftest"))return probe_utility_selftest();
   if(!strcmp(argv[1],"--language-selftest")){
 #if PROBE_COMPILER_TLS_GATE
     return probe_language_selftest();

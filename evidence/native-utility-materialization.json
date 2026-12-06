@@ -1,0 +1,1562 @@
+{
+  "outputDirectory": "C:\\Users\\mman9\\AppData\\Local\\GrandMA2Reference\\native-core\\generated-15-utility",
+  "sourceSHA256": "06cd8332f58494bde0e56e2b097993a4ca3cdf02edc0e7acb9607d5cce648924",
+  "preparedSHA256": "d8ba0d10fff171f540d53aa9d7ba904f84cbf781991623814bb2bb3a6a18f751",
+  "originalEntryNotUsed": true,
+  "peHeadersNotMaterialized": true,
+  "windowsDLLsNotMaterialized": true,
+  "runtimePELoader": false,
+  "tebEmulation": false,
+  "sectionCount": 11,
+  "importedNames": 626,
+  "nativeBindings": [
+    {
+      "id": 46,
+      "dll": "KERNEL32.dll",
+      "symbol": "TlsAlloc",
+      "rva": 12665584,
+      "binding": "probe_tls_alloc"
+    },
+    {
+      "id": 48,
+      "dll": "KERNEL32.dll",
+      "symbol": "TlsGetValue",
+      "rva": 12665600,
+      "binding": "probe_tls_get"
+    },
+    {
+      "id": 68,
+      "dll": "KERNEL32.dll",
+      "symbol": "TryEnterCriticalSection",
+      "rva": 12665760,
+      "binding": "probe_try_critical"
+    },
+    {
+      "id": 70,
+      "dll": "KERNEL32.dll",
+      "symbol": "DeleteCriticalSection",
+      "rva": 12665776,
+      "binding": "probe_delete_critical"
+    },
+    {
+      "id": 72,
+      "dll": "KERNEL32.dll",
+      "symbol": "InitializeCriticalSection",
+      "rva": 12665792,
+      "binding": "probe_initialize_critical"
+    },
+    {
+      "id": 73,
+      "dll": "KERNEL32.dll",
+      "symbol": "LeaveCriticalSection",
+      "rva": 12665800,
+      "binding": "probe_leave_critical"
+    },
+    {
+      "id": 74,
+      "dll": "KERNEL32.dll",
+      "symbol": "EnterCriticalSection",
+      "rva": 12665808,
+      "binding": "probe_enter_critical"
+    },
+    {
+      "id": 101,
+      "dll": "KERNEL32.dll",
+      "symbol": "GetTickCount",
+      "rva": 12666024,
+      "binding": "probe_get_tick_count"
+    },
+    {
+      "id": 131,
+      "dll": "KERNEL32.dll",
+      "symbol": "GetTickCount64",
+      "rva": 12666264,
+      "binding": "probe_get_tick_count64"
+    },
+    {
+      "id": 136,
+      "dll": "KERNEL32.dll",
+      "symbol": "TlsSetValue",
+      "rva": 12666304,
+      "binding": "probe_tls_set"
+    },
+    {
+      "id": 141,
+      "dll": "KERNEL32.dll",
+      "symbol": "TlsFree",
+      "rva": 12666344,
+      "binding": "probe_tls_free"
+    },
+    {
+      "id": 288,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "memcmp",
+      "rva": 12667600,
+      "binding": "probe_memcmp"
+    },
+    {
+      "id": 291,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "memcpy",
+      "rva": 12667624,
+      "binding": "probe_memcpy"
+    },
+    {
+      "id": 292,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "memset",
+      "rva": 12667632,
+      "binding": "probe_memset"
+    },
+    {
+      "id": 301,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "memmove",
+      "rva": 12667704,
+      "binding": "probe_memmove"
+    },
+    {
+      "id": 302,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "strchr",
+      "rva": 12667712,
+      "binding": "probe_strchr"
+    },
+    {
+      "id": 306,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "_aligned_free",
+      "rva": 12668680,
+      "binding": "probe_aligned_free"
+    },
+    {
+      "id": 307,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "_aligned_malloc",
+      "rva": 12668688,
+      "binding": "probe_aligned_malloc"
+    },
+    {
+      "id": 308,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "free",
+      "rva": 12668696,
+      "binding": "probe_free"
+    },
+    {
+      "id": 309,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "_aligned_realloc",
+      "rva": 12668704,
+      "binding": "probe_aligned_realloc"
+    },
+    {
+      "id": 312,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "realloc",
+      "rva": 12668728,
+      "binding": "probe_realloc"
+    },
+    {
+      "id": 313,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "malloc",
+      "rva": 12668736,
+      "binding": "probe_malloc"
+    },
+    {
+      "id": 314,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "calloc",
+      "rva": 12668744,
+      "binding": "probe_calloc"
+    },
+    {
+      "id": 330,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "strcmp",
+      "rva": 12669768,
+      "binding": "probe_strcmp"
+    },
+    {
+      "id": 331,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "strncmp",
+      "rva": 12669776,
+      "binding": "probe_strncmp"
+    },
+    {
+      "id": 339,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "strncpy",
+      "rva": 12669840,
+      "binding": "probe_strncpy"
+    },
+    {
+      "id": 341,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "_strdup",
+      "rva": 12669856,
+      "binding": "probe_strdup"
+    },
+    {
+      "id": 342,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "strlen",
+      "rva": 12669864,
+      "binding": "probe_strlen"
+    },
+    {
+      "id": 368,
+      "dll": "api-ms-win-crt-stdio-l1-1-0.dll",
+      "symbol": "__stdio_common_vsprintf",
+      "rva": 12669512,
+      "binding": "probe_stdio_vsprintf"
+    },
+    {
+      "id": 433,
+      "dll": "api-ms-win-crt-runtime-l1-1-0.dll",
+      "symbol": "_register_onexit_function",
+      "rva": 12669280,
+      "binding": "probe_register_onexit"
+    },
+    {
+      "id": 434,
+      "dll": "api-ms-win-crt-runtime-l1-1-0.dll",
+      "symbol": "_crt_atexit",
+      "rva": 12669288,
+      "binding": "probe_crt_atexit"
+    },
+    {
+      "id": 452,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "asin",
+      "rva": 12668792,
+      "binding": "probe_asin"
+    },
+    {
+      "id": 453,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "atanf",
+      "rva": 12668800,
+      "binding": "probe_atanf"
+    },
+    {
+      "id": 454,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "acos",
+      "rva": 12668808,
+      "binding": "probe_acos"
+    },
+    {
+      "id": 455,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "ceil",
+      "rva": 12668816,
+      "binding": "probe_ceil"
+    },
+    {
+      "id": 456,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "ceilf",
+      "rva": 12668824,
+      "binding": "probe_ceilf"
+    },
+    {
+      "id": 457,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "asinf",
+      "rva": 12668832,
+      "binding": "probe_asinf"
+    },
+    {
+      "id": 458,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "modf",
+      "rva": 12668840,
+      "binding": "probe_modf"
+    },
+    {
+      "id": 459,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "atan",
+      "rva": 12668848,
+      "binding": "probe_atan"
+    },
+    {
+      "id": 460,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "ldexp",
+      "rva": 12668856,
+      "binding": "probe_ldexp"
+    },
+    {
+      "id": 461,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "cos",
+      "rva": 12668864,
+      "binding": "probe_cos"
+    },
+    {
+      "id": 462,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "frexp",
+      "rva": 12668872,
+      "binding": "probe_frexp"
+    },
+    {
+      "id": 463,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "atan2",
+      "rva": 12668880,
+      "binding": "probe_atan2"
+    },
+    {
+      "id": 464,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "cosh",
+      "rva": 12668888,
+      "binding": "probe_cosh"
+    },
+    {
+      "id": 465,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "exp",
+      "rva": 12668896,
+      "binding": "probe_exp"
+    },
+    {
+      "id": 466,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "floor",
+      "rva": 12668904,
+      "binding": "probe_floor"
+    },
+    {
+      "id": 467,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "floorf",
+      "rva": 12668912,
+      "binding": "probe_floorf"
+    },
+    {
+      "id": 468,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "fmod",
+      "rva": 12668920,
+      "binding": "probe_fmod"
+    },
+    {
+      "id": 469,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "tan",
+      "rva": 12668928,
+      "binding": "probe_tan"
+    },
+    {
+      "id": 470,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "tanf",
+      "rva": 12668936,
+      "binding": "probe_tanf"
+    },
+    {
+      "id": 471,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "fmodf",
+      "rva": 12668944,
+      "binding": "probe_fmodf"
+    },
+    {
+      "id": 472,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "log",
+      "rva": 12668952,
+      "binding": "probe_log"
+    },
+    {
+      "id": 473,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "log10",
+      "rva": 12668960,
+      "binding": "probe_log10"
+    },
+    {
+      "id": 474,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "logf",
+      "rva": 12668968,
+      "binding": "probe_logf"
+    },
+    {
+      "id": 475,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "pow",
+      "rva": 12668976,
+      "binding": "probe_pow"
+    },
+    {
+      "id": 476,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "__setusermatherr",
+      "rva": 12668984,
+      "binding": "probe_setusermatherr"
+    },
+    {
+      "id": 477,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "cosf",
+      "rva": 12668992,
+      "binding": "probe_cosf"
+    },
+    {
+      "id": 478,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "sin",
+      "rva": 12669000,
+      "binding": "probe_sin"
+    },
+    {
+      "id": 479,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "sinf",
+      "rva": 12669008,
+      "binding": "probe_sinf"
+    },
+    {
+      "id": 480,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "sinh",
+      "rva": 12669016,
+      "binding": "probe_sinh"
+    },
+    {
+      "id": 481,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "tanh",
+      "rva": 12669024,
+      "binding": "probe_tanh"
+    },
+    {
+      "id": 482,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "sqrt",
+      "rva": 12669032,
+      "binding": "probe_sqrt"
+    },
+    {
+      "id": 483,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "sqrtf",
+      "rva": 12669040,
+      "binding": "probe_sqrtf"
+    },
+    {
+      "id": 484,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "atan2f",
+      "rva": 12669048,
+      "binding": "probe_atan2f"
+    },
+    {
+      "id": 485,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "acosf",
+      "rva": 12669056,
+      "binding": "probe_acosf"
+    },
+    {
+      "id": 486,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "powf",
+      "rva": 12669064,
+      "binding": "probe_powf"
+    },
+    {
+      "id": 507,
+      "dll": "WS2_32.dll",
+      "symbol": "ordinal:11",
+      "rva": 12668200,
+      "binding": "probe_ipv4_addr"
+    },
+    {
+      "id": 534,
+      "dll": "WINMM.dll",
+      "symbol": "timeBeginPeriod",
+      "rva": 12667768,
+      "binding": "probe_time_begin_period"
+    },
+    {
+      "id": 535,
+      "dll": "WINMM.dll",
+      "symbol": "timeEndPeriod",
+      "rva": 12667776,
+      "binding": "probe_time_end_period"
+    },
+    {
+      "id": 537,
+      "dll": "WINMM.dll",
+      "symbol": "timeGetDevCaps",
+      "rva": 12667792,
+      "binding": "probe_time_get_dev_caps"
+    },
+    {
+      "id": 557,
+      "dll": "WINMM.dll",
+      "symbol": "timeGetTime",
+      "rva": 12667952,
+      "binding": "probe_time_get_time"
+    }
+  ],
+  "initializers": 2893,
+  "rootConstructor": "0x140129450",
+  "compilerTls": {
+    "mode": "one-site ELF TLS gate",
+    "callPatches": 206,
+    "epochBlocks": 1,
+    "unpatchedGS": "Other cached GS instructions remain untouched and must fail if reached.",
+    "exceptionUnwind": "Original Windows C++ exception/unwind delivery remains unsupported; no equivalence claim.",
+    "patches": [
+      {
+        "rva": 3158992,
+        "length": 5,
+        "expected": "e8175b8500"
+      },
+      {
+        "rva": 3148738,
+        "length": 5,
+        "expected": "e825838500"
+      },
+      {
+        "rva": 3162736,
+        "length": 5,
+        "expected": "e8774c8500"
+      },
+      {
+        "rva": 3213228,
+        "length": 5,
+        "expected": "e83b878400"
+      },
+      {
+        "rva": 3227302,
+        "length": 5,
+        "expected": "e841508400"
+      },
+      {
+        "rva": 3306829,
+        "length": 5,
+        "expected": "e89a198300"
+      },
+      {
+        "rva": 1887375,
+        "length": 5,
+        "expected": "e858c29800"
+      },
+      {
+        "rva": 1887440,
+        "length": 5,
+        "expected": "e817c29800"
+      },
+      {
+        "rva": 1887766,
+        "length": 5,
+        "expected": "e8d1c09800"
+      },
+      {
+        "rva": 1887831,
+        "length": 5,
+        "expected": "e890c09800"
+      },
+      {
+        "rva": 1888442,
+        "length": 5,
+        "expected": "e82dbe9800"
+      },
+      {
+        "rva": 1888507,
+        "length": 5,
+        "expected": "e8ecbd9800"
+      },
+      {
+        "rva": 1888826,
+        "length": 5,
+        "expected": "e8adbc9800"
+      },
+      {
+        "rva": 1888891,
+        "length": 5,
+        "expected": "e86cbc9800"
+      },
+      {
+        "rva": 1710068,
+        "length": 5,
+        "expected": "e8f3769b00"
+      },
+      {
+        "rva": 1568529,
+        "length": 5,
+        "expected": "e8d69f9d00"
+      },
+      {
+        "rva": 1584954,
+        "length": 5,
+        "expected": "e8ad5f9d00"
+      },
+      {
+        "rva": 1585422,
+        "length": 5,
+        "expected": "e8d95d9d00"
+      },
+      {
+        "rva": 1585114,
+        "length": 5,
+        "expected": "e80d5f9d00"
+      },
+      {
+        "rva": 1585274,
+        "length": 5,
+        "expected": "e86d5e9d00"
+      },
+      {
+        "rva": 1906014,
+        "length": 5,
+        "expected": "e889799800"
+      },
+      {
+        "rva": 1906092,
+        "length": 5,
+        "expected": "e83b799800"
+      },
+      {
+        "rva": 1906170,
+        "length": 5,
+        "expected": "e8ed789800"
+      },
+      {
+        "rva": 1906248,
+        "length": 5,
+        "expected": "e89f789800"
+      },
+      {
+        "rva": 1906326,
+        "length": 5,
+        "expected": "e851789800"
+      },
+      {
+        "rva": 2773229,
+        "length": 5,
+        "expected": "e8fa3d8b00"
+      },
+      {
+        "rva": 2793360,
+        "length": 5,
+        "expected": "e857ef8a00"
+      },
+      {
+        "rva": 2793554,
+        "length": 5,
+        "expected": "e895ee8a00"
+      },
+      {
+        "rva": 2793746,
+        "length": 5,
+        "expected": "e8d5ed8a00"
+      },
+      {
+        "rva": 2793961,
+        "length": 5,
+        "expected": "e8feec8a00"
+      },
+      {
+        "rva": 2946250,
+        "length": 5,
+        "expected": "e81d9a8800"
+      },
+      {
+        "rva": 3062253,
+        "length": 5,
+        "expected": "e8fad48600"
+      },
+      {
+        "rva": 3227562,
+        "length": 5,
+        "expected": "e83d4f8400"
+      },
+      {
+        "rva": 3791078,
+        "length": 5,
+        "expected": "e801b67b00"
+      },
+      {
+        "rva": 10329005,
+        "length": 5,
+        "expected": "e83af31700"
+      },
+      {
+        "rva": 10330000,
+        "length": 5,
+        "expected": "e857ef1700"
+      },
+      {
+        "rva": 10331198,
+        "length": 5,
+        "expected": "e8a9ea1700"
+      },
+      {
+        "rva": 9979795,
+        "length": 5,
+        "expected": "e854471d00"
+      },
+      {
+        "rva": 10841320,
+        "length": 5,
+        "expected": "e8ff211000"
+      },
+      {
+        "rva": 11365334,
+        "length": 5,
+        "expected": "e811230800"
+      },
+      {
+        "rva": 4253076,
+        "length": 5,
+        "expected": "e853a97400"
+      },
+      {
+        "rva": 4253285,
+        "length": 5,
+        "expected": "e882a87400"
+      },
+      {
+        "rva": 4253488,
+        "length": 5,
+        "expected": "e8b7a77400"
+      },
+      {
+        "rva": 4253695,
+        "length": 5,
+        "expected": "e8e8a67400"
+      },
+      {
+        "rva": 4253898,
+        "length": 5,
+        "expected": "e81da67400"
+      },
+      {
+        "rva": 4254104,
+        "length": 5,
+        "expected": "e84fa57400"
+      },
+      {
+        "rva": 4254290,
+        "length": 5,
+        "expected": "e895a47400"
+      },
+      {
+        "rva": 4254367,
+        "length": 5,
+        "expected": "e848a47400"
+      },
+      {
+        "rva": 4301441,
+        "length": 5,
+        "expected": "e866ec7300"
+      },
+      {
+        "rva": 4301643,
+        "length": 5,
+        "expected": "e89ceb7300"
+      },
+      {
+        "rva": 4301850,
+        "length": 5,
+        "expected": "e8cdea7300"
+      },
+      {
+        "rva": 4302053,
+        "length": 5,
+        "expected": "e802ea7300"
+      },
+      {
+        "rva": 4302263,
+        "length": 5,
+        "expected": "e830e97300"
+      },
+      {
+        "rva": 4302457,
+        "length": 5,
+        "expected": "e86ee87300"
+      },
+      {
+        "rva": 4302651,
+        "length": 5,
+        "expected": "e8ace77300"
+      },
+      {
+        "rva": 4353702,
+        "length": 5,
+        "expected": "e841207300"
+      },
+      {
+        "rva": 4354057,
+        "length": 5,
+        "expected": "e8de1e7300"
+      },
+      {
+        "rva": 4375657,
+        "length": 5,
+        "expected": "e87eca7200"
+      },
+      {
+        "rva": 4360054,
+        "length": 5,
+        "expected": "e871077300"
+      },
+      {
+        "rva": 4360329,
+        "length": 5,
+        "expected": "e85e067300"
+      },
+      {
+        "rva": 4749153,
+        "length": 5,
+        "expected": "e886176d00"
+      },
+      {
+        "rva": 4924761,
+        "length": 5,
+        "expected": "e88e696a00"
+      },
+      {
+        "rva": 8067212,
+        "length": 5,
+        "expected": "e85b763a00"
+      },
+      {
+        "rva": 11002243,
+        "length": 5,
+        "expected": "e864ad0d00"
+      },
+      {
+        "rva": 5274100,
+        "length": 5,
+        "expected": "e8f3146500"
+      },
+      {
+        "rva": 8516243,
+        "length": 5,
+        "expected": "e8549c3300"
+      },
+      {
+        "rva": 5610920,
+        "length": 5,
+        "expected": "e83ff15f00"
+      },
+      {
+        "rva": 5856838,
+        "length": 5,
+        "expected": "e8a1305c00"
+      },
+      {
+        "rva": 6176040,
+        "length": 5,
+        "expected": "e8bf515700"
+      },
+      {
+        "rva": 6433802,
+        "length": 5,
+        "expected": "e8dd625300"
+      },
+      {
+        "rva": 7053141,
+        "length": 5,
+        "expected": "e892ef4900"
+      },
+      {
+        "rva": 7484616,
+        "length": 5,
+        "expected": "e81f5a4300"
+      },
+      {
+        "rva": 7870514,
+        "length": 5,
+        "expected": "e8b5763d00"
+      },
+      {
+        "rva": 8523242,
+        "length": 5,
+        "expected": "e8fd803300"
+      },
+      {
+        "rva": 8677473,
+        "length": 5,
+        "expected": "e886263100"
+      },
+      {
+        "rva": 9738177,
+        "length": 5,
+        "expected": "e826f72000"
+      },
+      {
+        "rva": 9799545,
+        "length": 5,
+        "expected": "e86e072000"
+      },
+      {
+        "rva": 9799738,
+        "length": 5,
+        "expected": "e8ad062000"
+      },
+      {
+        "rva": 9799929,
+        "length": 5,
+        "expected": "e8ee052000"
+      },
+      {
+        "rva": 10097165,
+        "length": 5,
+        "expected": "e8da7c1b00"
+      },
+      {
+        "rva": 10296716,
+        "length": 5,
+        "expected": "e85b711800"
+      },
+      {
+        "rva": 10624619,
+        "length": 5,
+        "expected": "e87c701300"
+      },
+      {
+        "rva": 10655908,
+        "length": 5,
+        "expected": "e843f61200"
+      },
+      {
+        "rva": 10893375,
+        "length": 5,
+        "expected": "e8a8560f00"
+      },
+      {
+        "rva": 11193678,
+        "length": 5,
+        "expected": "e899c10a00"
+      },
+      {
+        "rva": 11339811,
+        "length": 5,
+        "expected": "e8c4860800"
+      },
+      {
+        "rva": 10560823,
+        "length": 5,
+        "expected": "e8b0691400"
+      },
+      {
+        "rva": 3159026,
+        "length": 5,
+        "expected": "e8955a8500"
+      },
+      {
+        "rva": 3148782,
+        "length": 5,
+        "expected": "e899828500"
+      },
+      {
+        "rva": 3162770,
+        "length": 5,
+        "expected": "e8f54b8500"
+      },
+      {
+        "rva": 3213276,
+        "length": 5,
+        "expected": "e8ab868400"
+      },
+      {
+        "rva": 3227346,
+        "length": 5,
+        "expected": "e8b54f8400"
+      },
+      {
+        "rva": 3306890,
+        "length": 5,
+        "expected": "e8fd188300"
+      },
+      {
+        "rva": 1887416,
+        "length": 5,
+        "expected": "e8cfc19800"
+      },
+      {
+        "rva": 1887481,
+        "length": 5,
+        "expected": "e88ec19800"
+      },
+      {
+        "rva": 1887807,
+        "length": 5,
+        "expected": "e848c09800"
+      },
+      {
+        "rva": 1887872,
+        "length": 5,
+        "expected": "e807c09800"
+      },
+      {
+        "rva": 1888483,
+        "length": 5,
+        "expected": "e8a4bd9800"
+      },
+      {
+        "rva": 1888548,
+        "length": 5,
+        "expected": "e863bd9800"
+      },
+      {
+        "rva": 1888867,
+        "length": 5,
+        "expected": "e824bc9800"
+      },
+      {
+        "rva": 1888932,
+        "length": 5,
+        "expected": "e8e3bb9800"
+      },
+      {
+        "rva": 1710119,
+        "length": 5,
+        "expected": "e860769b00"
+      },
+      {
+        "rva": 1568579,
+        "length": 5,
+        "expected": "e8449f9d00"
+      },
+      {
+        "rva": 1585004,
+        "length": 5,
+        "expected": "e81b5f9d00"
+      },
+      {
+        "rva": 1585472,
+        "length": 5,
+        "expected": "e8475d9d00"
+      },
+      {
+        "rva": 1585164,
+        "length": 5,
+        "expected": "e87b5e9d00"
+      },
+      {
+        "rva": 1585324,
+        "length": 5,
+        "expected": "e8db5d9d00"
+      },
+      {
+        "rva": 1906075,
+        "length": 5,
+        "expected": "e8ec789800"
+      },
+      {
+        "rva": 1906153,
+        "length": 5,
+        "expected": "e89e789800"
+      },
+      {
+        "rva": 1906231,
+        "length": 5,
+        "expected": "e850789800"
+      },
+      {
+        "rva": 1906309,
+        "length": 5,
+        "expected": "e802789800"
+      },
+      {
+        "rva": 1906387,
+        "length": 5,
+        "expected": "e8b4779800"
+      },
+      {
+        "rva": 2773266,
+        "length": 5,
+        "expected": "e8753d8b00"
+      },
+      {
+        "rva": 2793527,
+        "length": 5,
+        "expected": "e850ee8a00"
+      },
+      {
+        "rva": 2793719,
+        "length": 5,
+        "expected": "e890ed8a00"
+      },
+      {
+        "rva": 2793934,
+        "length": 5,
+        "expected": "e8b9ec8a00"
+      },
+      {
+        "rva": 2794155,
+        "length": 5,
+        "expected": "e8dceb8a00"
+      },
+      {
+        "rva": 2946287,
+        "length": 5,
+        "expected": "e898998800"
+      },
+      {
+        "rva": 3062290,
+        "length": 5,
+        "expected": "e875d48600"
+      },
+      {
+        "rva": 3227606,
+        "length": 5,
+        "expected": "e8b14e8400"
+      },
+      {
+        "rva": 3791179,
+        "length": 5,
+        "expected": "e83cb57b00"
+      },
+      {
+        "rva": 10329095,
+        "length": 5,
+        "expected": "e880f21700"
+      },
+      {
+        "rva": 10330090,
+        "length": 5,
+        "expected": "e89dee1700"
+      },
+      {
+        "rva": 10331290,
+        "length": 5,
+        "expected": "e8ede91700"
+      },
+      {
+        "rva": 9979887,
+        "length": 5,
+        "expected": "e898461d00"
+      },
+      {
+        "rva": 10841579,
+        "length": 5,
+        "expected": "e89c201000"
+      },
+      {
+        "rva": 11365402,
+        "length": 5,
+        "expected": "e86d220800"
+      },
+      {
+        "rva": 4253259,
+        "length": 5,
+        "expected": "e83ca87400"
+      },
+      {
+        "rva": 4253456,
+        "length": 5,
+        "expected": "e877a77400"
+      },
+      {
+        "rva": 4253664,
+        "length": 5,
+        "expected": "e8a7a67400"
+      },
+      {
+        "rva": 4253872,
+        "length": 5,
+        "expected": "e8d7a57400"
+      },
+      {
+        "rva": 4254078,
+        "length": 5,
+        "expected": "e809a57400"
+      },
+      {
+        "rva": 4254268,
+        "length": 5,
+        "expected": "e84ba47400"
+      },
+      {
+        "rva": 4254345,
+        "length": 5,
+        "expected": "e8fea37400"
+      },
+      {
+        "rva": 4254422,
+        "length": 5,
+        "expected": "e8b1a37400"
+      },
+      {
+        "rva": 4301612,
+        "length": 5,
+        "expected": "e85beb7300"
+      },
+      {
+        "rva": 4301818,
+        "length": 5,
+        "expected": "e88dea7300"
+      },
+      {
+        "rva": 4302027,
+        "length": 5,
+        "expected": "e8bce97300"
+      },
+      {
+        "rva": 4302237,
+        "length": 5,
+        "expected": "e8eae87300"
+      },
+      {
+        "rva": 4302431,
+        "length": 5,
+        "expected": "e828e87300"
+      },
+      {
+        "rva": 4302629,
+        "length": 5,
+        "expected": "e862e77300"
+      },
+      {
+        "rva": 4302706,
+        "length": 5,
+        "expected": "e815e77300"
+      },
+      {
+        "rva": 4353857,
+        "length": 5,
+        "expected": "e8461f7300"
+      },
+      {
+        "rva": 4354235,
+        "length": 5,
+        "expected": "e8cc1d7300"
+      },
+      {
+        "rva": 4375746,
+        "length": 5,
+        "expected": "e8c5c97200"
+      },
+      {
+        "rva": 4360209,
+        "length": 5,
+        "expected": "e876067300"
+      },
+      {
+        "rva": 4360507,
+        "length": 5,
+        "expected": "e84c057300"
+      },
+      {
+        "rva": 4749312,
+        "length": 5,
+        "expected": "e887166d00"
+      },
+      {
+        "rva": 4924939,
+        "length": 5,
+        "expected": "e87c686a00"
+      },
+      {
+        "rva": 8067276,
+        "length": 5,
+        "expected": "e8bb753a00"
+      },
+      {
+        "rva": 11002278,
+        "length": 5,
+        "expected": "e8e1ac0d00"
+      },
+      {
+        "rva": 5274189,
+        "length": 5,
+        "expected": "e83a146500"
+      },
+      {
+        "rva": 8516276,
+        "length": 5,
+        "expected": "e8d39b3300"
+      },
+      {
+        "rva": 5611261,
+        "length": 5,
+        "expected": "e88aef5f00"
+      },
+      {
+        "rva": 5856912,
+        "length": 5,
+        "expected": "e8f72f5c00"
+      },
+      {
+        "rva": 6176542,
+        "length": 5,
+        "expected": "e8694f5700"
+      },
+      {
+        "rva": 6433892,
+        "length": 5,
+        "expected": "e823625300"
+      },
+      {
+        "rva": 7053231,
+        "length": 5,
+        "expected": "e8d8ee4900"
+      },
+      {
+        "rva": 7484957,
+        "length": 5,
+        "expected": "e86a584300"
+      },
+      {
+        "rva": 7870604,
+        "length": 5,
+        "expected": "e8fb753d00"
+      },
+      {
+        "rva": 8523756,
+        "length": 5,
+        "expected": "e89b7e3300"
+      },
+      {
+        "rva": 8677520,
+        "length": 5,
+        "expected": "e8f7253100"
+      },
+      {
+        "rva": 9738213,
+        "length": 5,
+        "expected": "e8a2f62000"
+      },
+      {
+        "rva": 9799712,
+        "length": 5,
+        "expected": "e867062000"
+      },
+      {
+        "rva": 9799903,
+        "length": 5,
+        "expected": "e8a8052000"
+      },
+      {
+        "rva": 9800098,
+        "length": 5,
+        "expected": "e8e5042000"
+      },
+      {
+        "rva": 10097198,
+        "length": 5,
+        "expected": "e8597c1b00"
+      },
+      {
+        "rva": 10296749,
+        "length": 5,
+        "expected": "e8da701800"
+      },
+      {
+        "rva": 10624656,
+        "length": 5,
+        "expected": "e8f76f1300"
+      },
+      {
+        "rva": 10656037,
+        "length": 5,
+        "expected": "e862f51200"
+      },
+      {
+        "rva": 10893462,
+        "length": 5,
+        "expected": "e8f1550f00"
+      },
+      {
+        "rva": 11193871,
+        "length": 5,
+        "expected": "e878c00a00"
+      },
+      {
+        "rva": 11339862,
+        "length": 5,
+        "expected": "e831860800"
+      },
+      {
+        "rva": 10560908,
+        "length": 5,
+        "expected": "e8fb681400"
+      },
+      {
+        "rva": 12114615,
+        "length": 5,
+        "expected": "e9a0b3fcff"
+      },
+      {
+        "rva": 12114627,
+        "length": 5,
+        "expected": "e994b3fcff"
+      },
+      {
+        "rva": 12114639,
+        "length": 5,
+        "expected": "e988b3fcff"
+      },
+      {
+        "rva": 12114651,
+        "length": 5,
+        "expected": "e97cb3fcff"
+      },
+      {
+        "rva": 12129623,
+        "length": 5,
+        "expected": "e90079fcff"
+      },
+      {
+        "rva": 12129335,
+        "length": 5,
+        "expected": "e9207afcff"
+      },
+      {
+        "rva": 12176871,
+        "length": 5,
+        "expected": "e970c0fbff"
+      },
+      {
+        "rva": 12176855,
+        "length": 5,
+        "expected": "e980c0fbff"
+      },
+      {
+        "rva": 12176759,
+        "length": 5,
+        "expected": "e9e0c0fbff"
+      },
+      {
+        "rva": 12176743,
+        "length": 5,
+        "expected": "e9f0c0fbff"
+      },
+      {
+        "rva": 12176135,
+        "length": 5,
+        "expected": "e950c3fbff"
+      },
+      {
+        "rva": 12176147,
+        "length": 5,
+        "expected": "e944c3fbff"
+      },
+      {
+        "rva": 12176159,
+        "length": 5,
+        "expected": "e938c3fbff"
+      },
+      {
+        "rva": 12176171,
+        "length": 5,
+        "expected": "e92cc3fbff"
+      },
+      {
+        "rva": 12176183,
+        "length": 5,
+        "expected": "e920c3fbff"
+      },
+      {
+        "rva": 12176195,
+        "length": 5,
+        "expected": "e914c3fbff"
+      },
+      {
+        "rva": 12176207,
+        "length": 5,
+        "expected": "e908c3fbff"
+      },
+      {
+        "rva": 12174263,
+        "length": 5,
+        "expected": "e9a0cafbff"
+      },
+      {
+        "rva": 12174275,
+        "length": 5,
+        "expected": "e994cafbff"
+      },
+      {
+        "rva": 12174287,
+        "length": 5,
+        "expected": "e988cafbff"
+      },
+      {
+        "rva": 12174299,
+        "length": 5,
+        "expected": "e97ccafbff"
+      },
+      {
+        "rva": 12174311,
+        "length": 5,
+        "expected": "e970cafbff"
+      },
+      {
+        "rva": 12174323,
+        "length": 5,
+        "expected": "e964cafbff"
+      },
+      {
+        "rva": 12174335,
+        "length": 5,
+        "expected": "e958cafbff"
+      },
+      {
+        "rva": 12174347,
+        "length": 5,
+        "expected": "e94ccafbff"
+      },
+      {
+        "rva": 12202231,
+        "length": 5,
+        "expected": "e9605dfbff"
+      },
+      {
+        "rva": 12192247,
+        "length": 5,
+        "expected": "e96084fbff"
+      },
+      {
+        "rva": 12244983,
+        "length": 5,
+        "expected": "e960b6faff"
+      },
+      {
+        "rva": 12340567,
+        "length": 5,
+        "expected": "e90041f9ff"
+      },
+      {
+        "rva": 12424071,
+        "length": 5,
+        "expected": "e9d0faf7ff"
+      },
+      {
+        "rva": 12424083,
+        "length": 5,
+        "expected": "e9c4faf7ff"
+      },
+      {
+        "rva": 12424095,
+        "length": 5,
+        "expected": "e9b8faf7ff"
+      },
+      {
+        "rva": 2946106,
+        "length": 20,
+        "expected": "65488b042558000000ba04000000488b088b040a"
+      }
+    ]
+  },
+  "limitations": [
+    "Private fail-fast experiment, not a complete application or proven engine API.",
+    "Original C++ initializers and ROOT may require unsupported runtime contracts; errors must stop the probe.",
+    "No device/network/file-output bindings; external effects additionally require Linux syscall confinement."
+  ]
+}

@@ -10,7 +10,7 @@ exec > "$log" 2>&1
 s=$(cd -- "$(dirname -- "$0")" && pwd)
 b=/root/grandma2-native-core-probe
 mkdir -p "$b"
-sources=("$s/probe.c" "$s/sync.c" "$s/format.c" "$s/values.c" "$s/math.c" "$s/heap.c")
+sources=("$s/probe.c" "$s/sync.c" "$s/format.c" "$s/values.c" "$s/math.c" "$s/heap.c" "$s/threadlocal.c" "$s/utility.c")
 tls=0
 if grep -q "^#define PROBE_COMPILER_TLS_GATE 1" "$p/metadata.h"; then sources+=("$s/language.c"); tls=1; fi
 sha256sum "$p/original-bytes.bin" "$p/prepared-ctext.bin" "${sources[@]}" "$0"
@@ -21,6 +21,8 @@ gcc -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Werror -pthread \
   "${sources[@]}" "$p/image.S" -Wl,-T,"$p/image.ld" -o "$b/native-core-probe" -lm
 sha256sum "$b/native-core-probe"
 "$b/native-core-probe" --mutex-selftest
+"$b/native-core-probe" --timing-selftest
+"$b/native-core-probe" --utility-selftest
 if [[ $tls == 1 ]]; then "$b/native-core-probe" --language-selftest; fi
 "$b/native-core-probe" --abi-selftest
 for g in socket file device exec thread read other-fd exec-memory exec-protect; do
