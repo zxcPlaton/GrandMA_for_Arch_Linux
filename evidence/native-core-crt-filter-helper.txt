@@ -1,0 +1,15 @@
+Program: gma2onpc.exe
+FUNCTION 140b59750
+Incoming reference: 140b58724
+Total incoming references: 1
+
+void FUN_140b59750(void)
+
+{
+                    /* WARNING: Could not recover jumptable at 0x000140b59757. Too many branches */
+                    /* WARNING: Treating indirect jump as call */
+  SetUnhandledExceptionFilter(FUN_140b59760);
+  return;
+}
+
+

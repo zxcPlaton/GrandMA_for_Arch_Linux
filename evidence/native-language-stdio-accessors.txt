@@ -1,0 +1,40 @@
+Program: gma2onpc.exe
+FUNCTION 140114e50
+Incoming reference: 140114e80
+Incoming reference: 140114da1
+Incoming reference: 1403608fd
+Incoming reference: 14019ff91
+Incoming reference: 1401a5461
+Incoming reference: 140339156
+Incoming reference: 140114ef0
+Incoming reference: 140364ebe
+Incoming reference: 14033e420
+Incoming reference: 140367d85
+Incoming reference: 1403794d8
+Incoming reference: 140ac6735
+Incoming reference: 140b793e5
+Incoming reference: 14073cfab
+Incoming reference: 140a53295
+Incoming reference: 140b59544
+Total incoming references: 16
+
+undefined * FUN_140114e50(void)
+
+{
+  return &DAT_141ad9360;
+}
+
+
+FUNCTION 14019a910
+Incoming reference: 14019a941
+Incoming reference: 14033e581
+Incoming reference: 140b5954d
+Total incoming references: 3
+
+undefined * FUN_14019a910(void)
+
+{
+  return &DAT_141ad9388;
+}
+
+

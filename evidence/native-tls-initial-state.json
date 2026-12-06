@@ -1,0 +1,10 @@
+{
+  "sourceSHA256": "06cd8332f58494bde0e56e2b097993a4ca3cdf02edc0e7acb9607d5cce648924",
+  "tlsInitialHex": "0000000000000080",
+  "threadEpochAtOffset4": -2147483648,
+  "globalEpochAddress": "0x14138a044",
+  "globalEpoch": -2147483648,
+  "guardAddress": "0x141ae6db0",
+  "guard": 0,
+  "tlsIndex": 0
+}

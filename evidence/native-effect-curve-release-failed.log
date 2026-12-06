@@ -1,0 +1,105 @@
+2026-12-05T14:55:35Z
+e9fcfa916df6252df554eedbf6c5e1fdeb7d1e399f00328a5da9d0846af2ff1e  include/gma2/effect_curve.hpp
+ec6c1ea6e877f417be797d7a389ab2801d1273f05f61e48407a753043e821181  src/effect_curve.cpp
+61a65382bd5d01e3e028dcfde805cd9db585de0aff0bef5208252a832748b07d  tests/effect_curve_tests.cpp
+326beedd0e2dcf8c8510aea396afeb8623d285fbdf8c67117868b8f83c844d3e  CMakeLists.txt
+-- The CXX compiler identification is GNU 16.2.1
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/sbin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found ZLIB: /usr/lib/libz.so (found version "1.4")
+-- Configuring done (13.7s)
+-- Generating done (0.1s)
+-- Build files have been written to: /root/grandma2-release
+[1/19] Building CXX object CMakeFiles/gma2_container.dir/src/binary_reader.cpp.o
+[2/19] Building CXX object CMakeFiles/gma2_effects.dir/src/effect_curve.cpp.o
+[3/19] Linking CXX static library libgma2_effects.a
+[4/19] Building CXX object CMakeFiles/gma2-container-inspect.dir/src/container_inspect.cpp.o
+[5/19] Building CXX object CMakeFiles/binary-reader-tests.dir/tests/binary_reader_tests.cpp.o
+[6/19] Building CXX object CMakeFiles/effect-curve-tests.dir/tests/effect_curve_tests.cpp.o
+[7/19] Building CXX object CMakeFiles/gma2_container.dir/src/record.cpp.o
+[8/19] Building CXX object CMakeFiles/record-tests.dir/tests/record_tests.cpp.o
+[9/19] Linking CXX executable effect-curve-tests
+[10/19] Building CXX object CMakeFiles/gma2_container.dir/src/container.cpp.o
+[11/19] Building CXX object CMakeFiles/gma2_container.dir/src/root_start.cpp.o
+[12/19] Linking CXX static library libgma2_container.a
+[13/19] Linking CXX executable binary-reader-tests
+[14/19] Linking CXX executable record-tests
+[15/19] Linking CXX executable gma2-container-inspect
+[16/19] Building CXX object CMakeFiles/container-tests.dir/tests/container_tests.cpp.o
+[17/19] Linking CXX executable container-tests
+[18/19] Building CXX object CMakeFiles/root-start-tests.dir/tests/root_start_tests.cpp.o
+FAILED: [code=1] CMakeFiles/root-start-tests.dir/tests/root_start_tests.cpp.o 
+/usr/sbin/c++  -I/mnt/c/Users/mman9/grandma2-linux-research/include -Wall -Wextra -Wpedantic -Wconversion -Werror -O3 -DNDEBUG -std=c++20 -MD -MT CMakeFiles/root-start-tests.dir/tests/root_start_tests.cpp.o -MF CMakeFiles/root-start-tests.dir/tests/root_start_tests.cpp.o.d -o CMakeFiles/root-start-tests.dir/tests/root_start_tests.cpp.o -c /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp
+In file included from /usr/include/c++/16/string:55,
+                 from /usr/include/c++/16/stdexcept:41,
+                 from /usr/include/c++/16/system_error:45,
+                 from /usr/include/c++/16/bits/fs_fwd.h:35,
+                 from /usr/include/c++/16/filesystem:54,
+                 from /mnt/c/Users/mman9/grandma2-linux-research/include/gma2/container.hpp:4,
+                 from /mnt/c/Users/mman9/grandma2-linux-research/include/gma2/record.hpp:2,
+                 from /mnt/c/Users/mman9/grandma2-linux-research/include/gma2/root_start.hpp:2,
+                 from /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:1:
+In function 'constexpr typename __gnu_cxx::__enable_if<(std::__is_byte<_Tp>::__value && (std::__are_same< <template-parameter-1-1>, <template-parameter-1-2> >::__value || std::__memcpyable_integer<_Up>::__width)), void>::__type std::__fill_a1(_Up*, _Up*, const _Tp&) [with _Up = byte; _Tp = byte]',
+    inlined from 'constexpr void std::__fill_a(_FIte, _FIte, const _Tp&) [with _FIte = byte*; _Tp = byte]' at /usr/include/c++/16/bits/stl_algobase.h:977:21,
+    inlined from 'constexpr _OutputIterator std::__fill_n_a(_OutputIterator, _Size, const _Tp&, random_access_iterator_tag) [with _OutputIterator = byte*; _Size = long unsigned int; _Tp = byte]' at /usr/include/c++/16/bits/stl_algobase.h:1154:20,
+    inlined from 'constexpr _OI std::fill_n(_OI, _Size, const _Tp&) [with _OI = byte*; _Size = long unsigned int; _Tp = byte]' at /usr/include/c++/16/bits/stl_algobase.h:1184:29,
+    inlined from 'static constexpr _ForwardIterator std::__uninitialized_default_n_1<true>::__uninit_default_n(_ForwardIterator, _Size) [with _ForwardIterator = std::byte*; _Size = long unsigned int]' at /usr/include/c++/16/bits/stl_uninitialized.h:947:29,
+    inlined from 'static constexpr _ForwardIterator std::__uninitialized_default_n_1<true>::__uninit_default_n(_ForwardIterator, _Size) [with _ForwardIterator = std::byte*; _Size = long unsigned int]' at /usr/include/c++/16/bits/stl_uninitialized.h:939:9,
+    inlined from 'constexpr _ForwardIterator std::__uninitialized_default_n(_ForwardIterator, _Size) [with _ForwardIterator = byte*; _Size = long unsigned int]' at /usr/include/c++/16/bits/stl_uninitialized.h:998:20,
+    inlined from 'constexpr _ForwardIterator std::__uninitialized_default_n_a(_ForwardIterator, _Size, allocator<_Tp>&) [with _ForwardIterator = byte*; _Size = long unsigned int; _Tp = byte]' at /usr/include/c++/16/bits/stl_uninitialized.h:1053:44,
+    inlined from 'constexpr void std::vector<_Tp, _Alloc>::_M_default_append(size_type) [with _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/vector.tcc:844:35,
+    inlined from 'constexpr void std::vector<_Tp, _Alloc>::resize(size_type) [with _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/stl_vector.h:1136:21,
+    inlined from 'gma2::Container {anonymous}::fixture(bool, bool, uint32_t)' at /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:13:35:
+/usr/include/c++/16/bits/stl_algobase.h:949:25: error: 'void* __builtin_memset(void*, int, long unsigned int)' writing between 15 and 23 bytes into a region of size 11 overflows the destination [-Werror=stringop-overflow=]
+  949 |         __builtin_memset(__first, static_cast<unsigned char>(__val), __len);
+      |         ~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /usr/include/c++/16/x86_64-pc-linux-gnu/bits/c++allocator.h:33,
+                 from /usr/include/c++/16/bits/allocator.h:46,
+                 from /usr/include/c++/16/string:46:
+In member function 'constexpr _Tp* std::__new_allocator<_Tp>::allocate(size_type, const void*) [with _Tp = std::byte]',
+    inlined from 'constexpr _Tp* std::allocator< <template-parameter-1-1> >::allocate(std::size_t) [with _Tp = std::byte]' at /usr/include/c++/16/bits/allocator.h:206:40,
+    inlined from 'static constexpr _Tp* std::allocator_traits<std::allocator<_CharT> >::allocate(allocator_type&, size_type) [with _Tp = std::byte]' at /usr/include/c++/16/bits/alloc_traits.h:638:28,
+    inlined from 'constexpr std::_Vector_base<_Tp, _Alloc>::pointer std::_Vector_base<_Tp, _Alloc>::_M_allocate(std::size_t) [with _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/stl_vector.h:389:33,
+    inlined from 'constexpr void std::vector<_Tp, _Alloc>::_M_realloc_append(_Args&& ...) [with _Args = {std::byte}; _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/vector.tcc:580:44,
+    inlined from 'constexpr std::vector<_Tp, _Alloc>::reference std::vector<_Tp, _Alloc>::emplace_back(_Args&& ...) [with _Args = {std::byte}; _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/vector.tcc:127:21,
+    inlined from 'constexpr void std::vector<_Tp, _Alloc>::push_back(value_type&&) [with _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/stl_vector.h:1424:21,
+    inlined from 'void {anonymous}::append(std::vector<std::byte>&, uint64_t, unsigned int)' at /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:8:123,
+    inlined from 'gma2::Container {anonymous}::fixture(bool, bool, uint32_t)' at /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:12:97:
+/usr/include/c++/16/bits/new_allocator.h:162:75: note: at offset [21, 32] into destination object of size 32 allocated by 'operator new'
+  162 |           return static_cast<_Tp*>(_GLIBCXX_OPERATOR_NEW(__n * sizeof(_Tp)));
+      |                                                                           ^
+/usr/include/c++/16/bits/new_allocator.h:162:75: note: at offset [25, 32] into destination object of size 32 allocated by 'operator new'
+In function 'constexpr typename __gnu_cxx::__enable_if<(std::__is_byte<_Tp>::__value && (std::__are_same< <template-parameter-1-1>, <template-parameter-1-2> >::__value || std::__memcpyable_integer<_Up>::__width)), void>::__type std::__fill_a1(_Up*, _Up*, const _Tp&) [with _Up = byte; _Tp = byte]',
+    inlined from 'constexpr void std::__fill_a(_FIte, _FIte, const _Tp&) [with _FIte = byte*; _Tp = byte]' at /usr/include/c++/16/bits/stl_algobase.h:977:21,
+    inlined from 'constexpr _OutputIterator std::__fill_n_a(_OutputIterator, _Size, const _Tp&, random_access_iterator_tag) [with _OutputIterator = byte*; _Size = long unsigned int; _Tp = byte]' at /usr/include/c++/16/bits/stl_algobase.h:1154:20,
+    inlined from 'constexpr _OI std::fill_n(_OI, _Size, const _Tp&) [with _OI = byte*; _Size = long unsigned int; _Tp = byte]' at /usr/include/c++/16/bits/stl_algobase.h:1184:29,
+    inlined from 'static constexpr _ForwardIterator std::__uninitialized_default_n_1<true>::__uninit_default_n(_ForwardIterator, _Size) [with _ForwardIterator = std::byte*; _Size = long unsigned int]' at /usr/include/c++/16/bits/stl_uninitialized.h:947:29,
+    inlined from 'static constexpr _ForwardIterator std::__uninitialized_default_n_1<true>::__uninit_default_n(_ForwardIterator, _Size) [with _ForwardIterator = std::byte*; _Size = long unsigned int]' at /usr/include/c++/16/bits/stl_uninitialized.h:939:9,
+    inlined from 'constexpr _ForwardIterator std::__uninitialized_default_n(_ForwardIterator, _Size) [with _ForwardIterator = byte*; _Size = long unsigned int]' at /usr/include/c++/16/bits/stl_uninitialized.h:998:20,
+    inlined from 'constexpr _ForwardIterator std::__uninitialized_default_n_a(_ForwardIterator, _Size, allocator<_Tp>&) [with _ForwardIterator = byte*; _Size = long unsigned int; _Tp = byte]' at /usr/include/c++/16/bits/stl_uninitialized.h:1053:44,
+    inlined from 'constexpr void std::vector<_Tp, _Alloc>::_M_default_append(size_type) [with _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/vector.tcc:844:35,
+    inlined from 'constexpr void std::vector<_Tp, _Alloc>::resize(size_type) [with _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/stl_vector.h:1136:21,
+    inlined from 'gma2::Container {anonymous}::fixture(bool, bool, uint32_t)' at /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:13:35,
+    inlined from 'int main(int, char**)' at /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:33:45:
+/usr/include/c++/16/bits/stl_algobase.h:949:25: error: 'void* __builtin_memset(void*, int, long unsigned int)' writing between 15 and 23 bytes into a region of size 11 overflows the destination [-Werror=stringop-overflow=]
+  949 |         __builtin_memset(__first, static_cast<unsigned char>(__val), __len);
+      |         ~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+In member function 'constexpr _Tp* std::__new_allocator<_Tp>::allocate(size_type, const void*) [with _Tp = std::byte]',
+    inlined from 'constexpr _Tp* std::allocator< <template-parameter-1-1> >::allocate(std::size_t) [with _Tp = std::byte]' at /usr/include/c++/16/bits/allocator.h:206:40,
+    inlined from 'static constexpr _Tp* std::allocator_traits<std::allocator<_CharT> >::allocate(allocator_type&, size_type) [with _Tp = std::byte]' at /usr/include/c++/16/bits/alloc_traits.h:638:28,
+    inlined from 'constexpr std::_Vector_base<_Tp, _Alloc>::pointer std::_Vector_base<_Tp, _Alloc>::_M_allocate(std::size_t) [with _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/stl_vector.h:389:33,
+    inlined from 'constexpr void std::vector<_Tp, _Alloc>::_M_realloc_append(_Args&& ...) [with _Args = {std::byte}; _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/vector.tcc:580:44,
+    inlined from 'constexpr std::vector<_Tp, _Alloc>::reference std::vector<_Tp, _Alloc>::emplace_back(_Args&& ...) [with _Args = {std::byte}; _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/vector.tcc:127:21,
+    inlined from 'constexpr void std::vector<_Tp, _Alloc>::push_back(value_type&&) [with _Tp = std::byte; _Alloc = std::allocator<std::byte>]' at /usr/include/c++/16/bits/stl_vector.h:1424:21,
+    inlined from 'void {anonymous}::append(std::vector<std::byte>&, uint64_t, unsigned int)' at /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:8:123,
+    inlined from 'gma2::Container {anonymous}::fixture(bool, bool, uint32_t)' at /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:12:97,
+    inlined from 'int main(int, char**)' at /mnt/c/Users/mman9/grandma2-linux-research/tests/root_start_tests.cpp:33:45:
+/usr/include/c++/16/bits/new_allocator.h:162:75: note: at offset [25, 32] into destination object of size 32 allocated by 'operator new'
+  162 |           return static_cast<_Tp*>(_GLIBCXX_OPERATOR_NEW(__n * sizeof(_Tp)));
+      |                                                                           ^
+/usr/include/c++/16/bits/new_allocator.h:162:75: note: at offset [21, 32] into destination object of size 32 allocated by 'operator new'
+cc1plus: all warnings being treated as errors
+ninja: build stopped: subcommand failed.

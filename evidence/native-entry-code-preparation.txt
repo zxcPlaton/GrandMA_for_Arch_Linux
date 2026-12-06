@@ -1,0 +1,134 @@
+Program: gma2onpc.exe
+FUNCTION 14034f310
+Incoming reference: 141b13330
+Incoming reference: 14125405c
+Incoming reference: 14125406c
+Incoming reference: 14011496b
+Total incoming references: 4
+
+undefined8 * FUN_14034f310(undefined8 *param_1,ulonglong param_2)
+
+{
+  longlong lVar1;
+  longlong lVar2;
+  int iVar3;
+  undefined8 *puStackX_8;
+  ulonglong uStackX_10;
+  
+  puStackX_8 = param_1;
+  uStackX_10 = param_2;
+  FUN_140329b40();
+  iVar3 = 0;
+  *param_1 = &DAT_140e38bf0;
+  puStackX_8 = (undefined8 *)0x0;
+  GetModuleHandleExW(6,FUN_14034f2e0,&puStackX_8);
+  param_1[0x37] = puStackX_8;
+  lVar1 = ImageNtHeader();
+  param_1[0x38] = lVar1;
+  uStackX_10 = uStackX_10 & 0xffffffff00000000;
+  param_1[0x39] = lVar1 + 0x108;
+  VirtualProtect(param_1[0x37],0x1000,4,&uStackX_10);
+  if (*(short *)(param_1[0x38] + 6) != 0) {
+    lVar1 = 0;
+    do {
+      lVar2 = param_1[0x39] + lVar1;
+      FUN_140329c70(param_1,lVar2,(ulonglong)*(uint *)(lVar2 + 0xc) + param_1[0x37],
+                    *(undefined4 *)(lVar2 + 0x10));
+      iVar3 = iVar3 + 1;
+      lVar1 = lVar1 + 0x28;
+    } while (iVar3 < (int)(uint)*(ushort *)(param_1[0x38] + 6));
+  }
+  return param_1;
+}
+
+
+FUNCTION 14034f496
+Incoming reference: 141b13360
+Total incoming references: 1
+
+bool FUN_14034f480(undefined8 param_1,longlong param_2)
+
+{
+  int iVar1;
+  
+  iVar1 = VirtualProtect(*(undefined8 *)(param_2 + 8),*(undefined8 *)(param_2 + 0x10),0x40,
+                         param_2 + 0x20);
+  return iVar1 != 0;
+}
+
+
+FUNCTION 140329d00
+Incoming reference: 141b11050
+Incoming reference: 140114974
+Total incoming references: 2
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_140329d00(longlong param_1)
+
+{
+  ulonglong uVar1;
+  ulonglong uVar2;
+  ulonglong uVar3;
+  ulonglong uVar4;
+  int iVar5;
+  undefined1 auStack_128 [32];
+  ulonglong uStack_108;
+  ulonglong uStack_100;
+  ulonglong uStack_f8;
+  ulonglong uStack_f0;
+  undefined8 auStack_e8 [17];
+  undefined4 uStack_60;
+  undefined4 uStack_5c;
+  undefined4 uStack_58;
+  undefined4 uStack_54;
+  undefined4 uStack_50;
+  undefined4 uStack_4c;
+  undefined4 uStack_48;
+  undefined4 uStack_44;
+  ulonglong uStack_38;
+  
+  uStack_38 = DAT_14138a048 ^ (ulonglong)auStack_128;
+  uStack_108 = _DAT_141ad0228;
+  uStack_100 = _DAT_141ad0230;
+  uStack_f8 = _DAT_141ad0238;
+  uStack_f0 = _DAT_141ad0240;
+  if (*(longlong *)(param_1 + 0xe8) != 0) {
+    uStack_60 = 0x6a09e667;
+    uStack_5c = 0xbb67ae85;
+    uStack_58 = 0x3c6ef372;
+    uStack_54 = 0xa54ff53a;
+    uStack_50 = 0x510e527f;
+    uStack_4c = 0x9b05688c;
+    uStack_48 = 0x1f83d9ab;
+    uStack_44 = 0x5be0cd19;
+    auStack_e8[0] = 0;
+    FUN_140af8d10(auStack_e8,*(longlong *)(param_1 + 0xe8),*(undefined4 *)(param_1 + 0xf0));
+    FUN_140af8dd0(auStack_e8,&uStack_108);
+  }
+  uVar4 = uStack_f0;
+  uVar3 = uStack_f8;
+  uVar2 = uStack_100;
+  uVar1 = uStack_108;
+  iVar5 = memcmp(&uStack_108,&DAT_1413a9030,0x20);
+  if (iVar5 != 0) {
+                    /* WARNING: Subroutine does not return */
+    exit(0xffffffff);
+  }
+  uStack_108 = uVar1 ^ uVar3;
+  uStack_100 = uVar2 ^ uVar4;
+  if (*(longlong *)(param_1 + 0x138) != 0) {
+    FUN_140329e90(param_1,2,&uStack_108);
+  }
+  if (*(longlong *)(param_1 + 0x110) != 0) {
+    FUN_140329e90(param_1,1,&uStack_108);
+  }
+  if (*(longlong *)(param_1 + 0x160) != 0) {
+    FUN_140329e90(param_1,3,&uStack_108);
+  }
+  FUN_14034f580(param_1,0,0xffffffff,0x400000);
+  FUN_140b58630(uStack_38 ^ (ulonglong)auStack_128);
+  return;
+}
+
+

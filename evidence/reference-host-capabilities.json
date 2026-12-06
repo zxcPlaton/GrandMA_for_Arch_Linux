@@ -1,0 +1,35 @@
+{
+  "purpose": "Check for an existing isolated Windows environment before running original onPC",
+  "authorization": "User approved isolated Windows reference testing on copied test data with no network or equipment and no changes to original installation or user shows. If no suitable environment is present, do not launch original on host.",
+  "observed": {
+    "windowsVersion": "10.0.26200",
+    "editionID": "CoreSingleLanguage",
+    "architecture": "AMD64",
+    "administrator": false,
+    "windowsSandboxOnPath": false,
+    "windowsSandboxSystem32": false,
+    "windowsSandboxClientSystem32": false,
+    "windowsSandboxSysnative": false,
+    "hyperVPowerShellModule": false,
+    "vmconnectOnPath": false,
+    "virtualBoxManageOnPath": false,
+    "virtualBoxManageStandardInstallPath": false,
+    "vmwareVmrunOnPath": false,
+    "vmwareVmrunStandardInstallPath": false,
+    "qemuSystemX86_64OnPath": false,
+    "matchingRegisteredVmSoftware": [],
+    "hvhostAndVmcomputeServices": "Running; these services alone do not establish an available isolated Windows guest"
+  },
+  "coverage": "Read-only OS/CIM, service, command availability, selected standard executable locations, Hyper-V module inventory and HKLM/HKCU uninstall registration queries. No full filesystem scan; portable or externally hosted VM availability is unknown.",
+  "result": "No ready isolated Windows environment identified in checked locations. Original onPC has NOT been executed. No behavioral reference captured.",
+  "changesNotMade": [
+    "No optional Windows features enabled",
+    "No privilege elevation",
+    "No hypervisor or operating system installation",
+    "No image download",
+    "No vendor program, licence daemon or startup script execution",
+    "No network or equipment output from vendor software",
+    "No modifications to original installation or user shows"
+  ],
+  "nextDependency": "User provides an existing isolated Windows guest, or approves preparation of a new VM including the required image acquisition, disk/memory use and virtualization setup. WSL Windows executable interop is not a substitute for guest Windows isolation."
+}

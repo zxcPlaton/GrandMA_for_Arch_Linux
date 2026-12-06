@@ -1,0 +1,119 @@
+Program: gma2onpc.exe
+FUNCTION 140b588a8
+Incoming reference: 140000168
+Incoming reference: 141b6c808
+Incoming reference: Entry Point
+Total incoming references: 3
+
+void entry(void)
+
+{
+  FUN_140b5948c();
+  FUN_140b5873c();
+  return;
+}
+
+
+FUNCTION 140b59b30
+Incoming reference: 1411fdb24
+Incoming reference: 14120190c
+Incoming reference: 141202078
+Incoming reference: 141202258
+Incoming reference: 141202470
+Incoming reference: 141202650
+Incoming reference: 141202910
+Incoming reference: 1412029e0
+Incoming reference: 141202ab8
+Incoming reference: 141203874
+Incoming reference: 141203ce0
+Incoming reference: 141205d9c
+Incoming reference: 141205e60
+Incoming reference: 141205eec
+Incoming reference: 141205fc0
+Incoming reference: 1412073c0
+Incoming reference: 141207458
+Incoming reference: 1412079e0
+Incoming reference: 141207a54
+Incoming reference: 141208070
+Total incoming references: 9293
+
+void __CxxFrameHandler3(void)
+
+{
+                    /* WARNING: Could not recover jumptable at 0x000140b59b30. Too many branches */
+                    /* WARNING: Subroutine does not return */
+                    /* WARNING: Treating indirect jump as call */
+  __CxxFrameHandler3();
+  return;
+}
+
+
+FUNCTION 140b5939c
+Incoming reference: 14137faf4
+Incoming reference: 14137fc24
+Incoming reference: 14137fca4
+Incoming reference: 14137fcb4
+Incoming reference: 14137fd74
+Incoming reference: 14137fe04
+Incoming reference: 14137fe14
+Incoming reference: 14137fe64
+Incoming reference: 14137fe74
+Incoming reference: 14137fe84
+Incoming reference: 14137feac
+Incoming reference: 14137febc
+Incoming reference: 14137ff34
+Incoming reference: 14137ff44
+Incoming reference: 14137ff54
+Incoming reference: 14137ff64
+Incoming reference: 14137ff74
+Incoming reference: 14137ffac
+Incoming reference: 14137ffc4
+Incoming reference: 14137ffe4
+Total incoming references: 841
+
+undefined8 FUN_140b5939c(undefined8 param_1,undefined8 param_2,undefined8 param_3,longlong param_4)
+
+{
+  FUN_140b593bc(param_2,param_4,*(undefined8 *)(param_4 + 0x38));
+  return 1;
+}
+
+
+FUNCTION 140b7a488
+Incoming reference: 1411fdd1c
+Incoming reference: 1411fe038
+Incoming reference: 1411fe510
+Incoming reference: 1411fe598
+Incoming reference: 1411ffc60
+Incoming reference: 14120061c
+Incoming reference: 141201b78
+Incoming reference: 141201bf8
+Incoming reference: 141201d74
+Incoming reference: 141201de8
+Incoming reference: 141201ee0
+Incoming reference: 1412021b8
+Incoming reference: 141202210
+Incoming reference: 141202380
+Incoming reference: 141202714
+Incoming reference: 141202b14
+Incoming reference: 141202bb8
+Incoming reference: 141202d20
+Incoming reference: 1412031ec
+Incoming reference: 141203760
+Total incoming references: 1487
+
+void FUN_140b7a488(longlong param_1,undefined8 param_2,undefined8 param_3,longlong param_4)
+
+{
+  longlong lVar1;
+  
+  lVar1 = *(longlong *)(param_4 + 0x38);
+  FUN_140b593bc(param_2,param_4);
+  if ((*(uint *)(lVar1 + 4) & ((*(uint *)(param_1 + 4) & 0x66) != 0) + 1) != 0) {
+                    /* WARNING: Subroutine does not return */
+    __CxxFrameHandler3(param_1,param_2,param_3,param_4);
+  }
+  return;
+}
+
+

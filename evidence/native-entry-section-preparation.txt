@@ -1,0 +1,153 @@
+Program: gma2onpc.exe
+FUNCTION 140329c70
+Incoming reference: 141b11044
+Incoming reference: 14034f3cc
+Total incoming references: 2
+
+int FUN_140329c70(longlong param_1,char *param_2,longlong param_3,longlong param_4)
+
+{
+  char cVar1;
+  char cVar2;
+  char *pcVar3;
+  longlong lVar4;
+  int iVar5;
+  longlong *plVar6;
+  
+  iVar5 = 0;
+  plVar6 = (longlong *)(param_1 + 0xe0);
+  lVar4 = 0;
+  do {
+    pcVar3 = param_2;
+    do {
+      cVar1 = *pcVar3;
+      cVar2 = pcVar3[*plVar6 - (longlong)param_2];
+      if (cVar1 != cVar2) break;
+      pcVar3 = pcVar3 + 1;
+    } while (cVar2 != '\0');
+    if ((cVar1 == cVar2) && (param_4 != 0)) {
+      plVar6[1] = param_3;
+      plVar6[2] = param_4;
+      return iVar5;
+    }
+    iVar5 = iVar5 + 1;
+    lVar4 = lVar4 + 1;
+    plVar6 = plVar6 + 5;
+    if (3 < lVar4) {
+      return 4;
+    }
+  } while( true );
+}
+
+
+FUNCTION 140329e90
+Incoming reference: 141b1105c
+Incoming reference: 140329e0d
+Incoming reference: 140329e2d
+Incoming reference: 140329e4d
+Total incoming references: 4
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_140329e90(undefined8 param_1,int param_2,undefined8 param_3,longlong param_4)
+
+{
+  int iVar1;
+  undefined1 auStack_108 [32];
+  undefined4 uStack_e8;
+  undefined4 uStack_e4;
+  undefined4 uStack_e0;
+  undefined4 uStack_dc;
+  undefined4 uStack_d8;
+  undefined4 uStack_d4;
+  undefined4 uStack_d0;
+  undefined4 uStack_cc;
+  undefined8 auStack_c8 [17];
+  undefined4 uStack_40;
+  undefined4 uStack_3c;
+  undefined4 uStack_38;
+  undefined4 uStack_34;
+  undefined4 uStack_30;
+  undefined4 uStack_2c;
+  undefined4 uStack_28;
+  undefined4 uStack_24;
+  ulonglong uStack_18;
+  
+  uStack_18 = DAT_14138a048 ^ (ulonglong)auStack_108;
+  if (*(char *)(param_4 + 0x18) != '\0') {
+    FUN_140329fc0(param_1,param_4);
+    uStack_e8 = _DAT_141ad0228;
+    uStack_e4 = _DAT_141ad022c;
+    uStack_e0 = _DAT_141ad0230;
+    uStack_dc = _DAT_141ad0234;
+    uStack_40 = 0x6a09e667;
+    uStack_d8 = _DAT_141ad0238;
+    uStack_d4 = _DAT_141ad023c;
+    uStack_d0 = _DAT_141ad0240;
+    uStack_cc = _DAT_141ad0244;
+    uStack_3c = 0xbb67ae85;
+    uStack_38 = 0x3c6ef372;
+    uStack_34 = 0xa54ff53a;
+    uStack_30 = 0x510e527f;
+    uStack_2c = 0x9b05688c;
+    uStack_28 = 0x1f83d9ab;
+    uStack_24 = 0x5be0cd19;
+    auStack_c8[0] = 0;
+    FUN_140af8d10(auStack_c8,*(undefined8 *)(param_4 + 8),*(undefined4 *)(param_4 + 0x10));
+    FUN_140af8dd0(auStack_c8,&uStack_e8);
+    iVar1 = memcmp(&uStack_e8,&DAT_1413a9030 + (longlong)param_2 * 0x20,0x20);
+    if (iVar1 != 0) {
+                    /* WARNING: Subroutine does not return */
+      exit(0xffffffff);
+    }
+    *(undefined1 *)(param_4 + 0x18) = 0;
+  }
+  FUN_140b58630(uStack_18 ^ (ulonglong)auStack_108);
+  return;
+}
+
+
+FUNCTION 140329b40
+Incoming reference: 141b1102c
+Incoming reference: 14034f327
+Total incoming references: 2
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+undefined8 * FUN_140329b40(undefined8 *param_1)
+
+{
+  undefined8 uVar1;
+  undefined8 *puVar2;
+  longlong lVar3;
+  
+  FUN_140357b30(param_1,&DAT_140e375f8);
+  lVar3 = 4;
+  *param_1 = &DAT_140e36120;
+  puVar2 = param_1 + 0x1c;
+  do {
+    *puVar2 = 0;
+    puVar2[1] = 0;
+    puVar2[2] = 0;
+    *(undefined1 *)(puVar2 + 3) = 1;
+    puVar2[4] = 0;
+    uVar1 = _DAT_141ad0230;
+    puVar2 = puVar2 + 5;
+    lVar3 = lVar3 + -1;
+  } while (lVar3 != 0);
+  param_1[0x31] = _DAT_141ad0228;
+  param_1[0x32] = uVar1;
+  uVar1 = _DAT_141ad0240;
+  param_1[0x33] = _DAT_141ad0238;
+  param_1[0x34] = uVar1;
+  param_1[0x35] = 0;
+  param_1[0x36] = 0;
+  param_1[0x1c] = &DAT_140e37604;
+  param_1[0x21] = &DAT_140e375fc;
+  param_1[0x26] = &DAT_140e375e8;
+  param_1[0x2b] = &DAT_140e375e0;
+  param_1[0x30] = 0;
+  return param_1;
+}
+
+

@@ -1,0 +1,55 @@
+{
+  "blockSize": 4096,
+  "inodeSize": 256,
+  "entries": [
+    {
+      "path": "/",
+      "ino": 2,
+      "mode": "40755",
+      "kind": "directory",
+      "size": 4096
+    },
+    {
+      "path": "/lost+found",
+      "ino": 11,
+      "mode": "40700",
+      "kind": "directory",
+      "size": 16384
+    },
+    {
+      "path": "/boot-2.00#4.tar.gz",
+      "ino": 12,
+      "mode": "100666",
+      "kind": "file",
+      "size": 13196630
+    },
+    {
+      "path": "/kernel-4.2.8-v01.08#actual.tar.gz",
+      "ino": 13,
+      "mode": "100666",
+      "kind": "file",
+      "size": 99769538
+    },
+    {
+      "path": "/gMA2Console_v3.9.63.11.tar.gz",
+      "ino": 14,
+      "mode": "100666",
+      "kind": "file",
+      "size": 525974955
+    },
+    {
+      "path": "/MAxPort_v3.9.63.11.update",
+      "ino": 15,
+      "mode": "100777",
+      "kind": "file",
+      "size": 28008448
+    },
+    {
+      "path": "/autoupdate_gma2",
+      "ino": 16,
+      "mode": "100777",
+      "kind": "file",
+      "size": 2581
+    }
+  ]
+}

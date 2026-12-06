@@ -1,0 +1,16 @@
+✔ HC-128 reference: one byte (3.8784ms)
+✔ HC-128 reference: four bytes (0.6112ms)
+✔ HC-128 reference: sixteen bytes (0.6618ms)
+✔ HC-128 reference: sixty-four bytes (0.6592ms)
+✔ HC-128 reference: sixty-five bytes (0.6885ms)
+✔ Empty data and strict key/IV/input validation (1.2055ms)
+✔ Round trip across multiple P/Q counter cycles and partial final words (2.8847ms)
+✔ Startup analysis refuses an unknown executable before any decode/output (4.5498ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 134.3205

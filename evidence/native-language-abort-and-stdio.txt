@@ -1,0 +1,53 @@
+Program: gma2onpc.exe
+FUNCTION 140b58e5c
+Incoming reference: 141b6c8c8
+Incoming reference: 140b8dab7
+Incoming reference: 140b8dac3
+Incoming reference: 140b8dacf
+Incoming reference: 140b8dadb
+Incoming reference: 140b91557
+Incoming reference: 140b91437
+Incoming reference: 140b9cde7
+Incoming reference: 140b9cdd7
+Incoming reference: 140b9cd77
+Incoming reference: 140b9cd67
+Incoming reference: 140b9cb07
+Incoming reference: 140b9cb13
+Incoming reference: 140b9cb1f
+Incoming reference: 140b9cb2b
+Incoming reference: 140b9cb37
+Incoming reference: 140b9cb43
+Incoming reference: 140b9cb4f
+Incoming reference: 140b9c3b7
+Incoming reference: 140b9c3c3
+Total incoming references: 33
+
+void FUN_140b58e5c(undefined4 *param_1)
+
+{
+  EnterCriticalSection(&DAT_141660c10);
+  *param_1 = 0;
+  LeaveCriticalSection(&DAT_141660c10);
+  FUN_140b58f54();
+  return;
+}
+
+
+FUNCTION 140b59540
+Incoming reference: 141b6c994
+Incoming reference: 140b58714
+Total incoming references: 2
+
+void FUN_140b59540(void)
+
+{
+  ulonglong *puVar1;
+  
+  puVar1 = (ulonglong *)FUN_140114e50();
+  *puVar1 = *puVar1 | 4;
+  puVar1 = (ulonglong *)FUN_14019a910();
+  *puVar1 = *puVar1 | 2;
+  return;
+}
+
+

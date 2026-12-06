@@ -1,0 +1,7 @@
+{
+  "source": "C:/Windows/System32/ws2_32.dll",
+  "sha256": "d4dbce9799d1b6260b20c595f212496a0d3067428a0b5a1a9a33d325f6ca1a4b",
+  "ordinal": 11,
+  "name": "inet_addr",
+  "purpose": "Static export identity only; DLL not loaded or executed."
+}

@@ -1,0 +1,94 @@
+2026-12-05 13:19:21 INFO  (LoggingInitialization) Using log config file: jar:file:/C:/Users/mman9/grandma2-linux-research/toolchain/ghidra_12.2_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-12-05 13:19:21 INFO  (LoggingInitialization) Using log file: C:\Users\mman9\grandma2-linux-research\evidence\ghidra-gmad.log  
+2026-12-05 13:19:21 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-12-05 13:19:21 INFO  (Preferences) Loading user preferences: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\preferences  
+2026-12-05 13:19:21 INFO  (ClassSearcher) Searching for classes...  
+2026-12-05 13:19:22 INFO  (ClassSearcher) Class search complete (690 ms)  
+2026-12-05 13:19:22 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-12-05 13:19:22 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-12-05 13:19:22 INFO  (SecureRandomFactory) Random Number Generator initialization complete: SHA1PRNG  
+2026-12-05 13:19:22 INFO  (DefaultTrustManagerFactory) Loaded 46 trusted CA certificates from the OS trust store.  
+2026-12-05 13:19:22 INFO  (DefaultTrustManagerFactory) Loaded 109 trusted CA certificates from the Java default trust store.  
+2026-12-05 13:19:22 INFO  (AnalyzeHeadless) Headless startup complete (2334 ms)  
+2026-12-05 13:19:22 INFO  (ClassSearcher) Class searcher loaded 60 extension points (19 false positives)  
+2026-12-05 13:19:23 INFO  (HeadlessAnalyzer) HEADLESS Script Paths:
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Base\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\DATA\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\GnuDemangler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Swift\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\MicrosoftCodeAnalyzer\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\SystemEmulation\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\BytePatterns\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Decompiler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\WildcardAssembler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\tools
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\PIC\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Debug\Debugger-rmi-trace\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\BSim\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\PDB\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\DecompilerDependent\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\FunctionID\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\8051\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\VersionTracking\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Debug\Debugger\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\Atmel\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\PyGhidra\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\FileFormats\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\JVM\ghidra_scripts  
+2026-12-05 13:19:23 INFO  (HeadlessAnalyzer) HEADLESS: execution starts  
+2026-12-05 13:19:23 INFO  (HeadlessAnalyzer) Opening existing project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2  
+2026-12-05 13:19:23 INFO  (HeadlessProject) Opening project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2  
+2026-12-05 13:19:23 INFO  (HeadlessAnalyzer) REPORT: Processing input files:   
+2026-12-05 13:19:23 INFO  (HeadlessAnalyzer)      project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2  
+2026-12-05 13:19:23 INFO  (HeadlessAnalyzer) IMPORTING: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad  
+2026-12-05 13:19:30 DEBUG (SleighLanguage) Took 1115ms (520ms inside lock) to initialize language C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\x86\data\languages\x86-64.slaspec -> C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\x86\data\languages\x86-64.sla  
+2026-12-05 13:19:30 INFO  (ProgramLoader) Using Loader: Executable and Linking Format (ELF)  
+2026-12-05 13:19:30 INFO  (ProgramLoader) Using Language/Compiler: x86:LE:64:default:gcc  
+2026-12-05 13:19:30 INFO  (ProgramLoader) Using Library Search Path: [., C:\Windows\SysWOW64, C:\Program Files\JetBrains\PyCharm 2026.2.1\jbr\bin, C:\Windows\Sun\Java\bin, C:\Windows\system32, C:\Windows, C:\Users\mman9\.pi\agent\win-git-bash\ucrt64\bin, C:\Users\mman9\.pi\agent\win-git-bash\usr\bin, C:\Users\mman9\bin, C:\Program Files (x86)\Common Files\Oracle\Java\java8path, C:\Program Files (x86)\Common Files\Oracle\Java\javapath, C:\Windows\System32\Wbem, C:\Windows\System32\WindowsPowerShell\v1.0\, C:\Windows\System32\OpenSSH\, C:\Program Files\nodejs\, C:\Program Files\Docker\Docker\resources\bin, C:\Program Files\WSL\, C:\Program Files (x86)\cloudflared\, C:\Program Files\Git\cmd, C:\Users\mman9\.pi\agent\bin, C:\Users\mman9\AppData\Local\Programs\Python\Launcher\, C:\Users\mman9\.local\bin, C:\Users\mman9\AppData\Local\Microsoft\WindowsApps, C:\Users\mman9\AppData\Local\Programs\Microsoft VS Code\bin, C:\Users\mman9\AppData\Roaming\npm, C:\Users\mman9\AppData\Local\Programs\Microsoft VS Code\bin\copilot-shim, C:\Users\mman9\AppData\Local\Unity\bin]  
+2026-12-05 13:19:32 DEBUG (ElfHeader) Elf relocation table section .rela.plt affecting .plt  
+2026-12-05 13:19:32 DEBUG (ElfProgramBuilder) Discarding 16-byte alignment/filler segment_1.6 at 00719650  
+2026-12-05 13:19:32 DEBUG (ElfProgramBuilder) Discarding 4-byte alignment/filler segment_1.8 at 0071aae4  
+2026-12-05 13:19:32 DEBUG (ElfProgramBuilder) Discarding 12-byte alignment/filler segment_0.5 at 00400304  
+2026-12-05 13:19:32 DEBUG (ElfProgramBuilder) Discarding 8-byte alignment/filler segment_0.8 at 004d3b08  
+2026-12-05 13:19:32 DEBUG (ElfProgramBuilder) Discarding 6-byte alignment/filler segment_0.10 at 004d47ca  
+2026-12-05 13:19:32 DEBUG (ElfProgramBuilder) Discarding 18-byte alignment/filler segment_0.13 at 004d48ee  
+2026-12-05 13:19:32 DEBUG (ElfProgramBuilder) Discarding 4-byte alignment/filler segment_0.15 at 004fdc3c  
+2026-12-05 13:19:37 INFO  (ProgramLoader) Additional info:
+Loading file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad?MD5=63dfb1e4fac74a44f9ee335aebefdd3b...
+------------------------------------------------
+
+  
+2026-12-05 13:19:37 INFO  (HeadlessAnalyzer) IMPORTING: Loaded 0 additional files  
+2026-12-05 13:19:38 INFO  (HeadlessAnalyzer) ANALYZING all memory and code: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad  
+2026-12-05 13:19:38 INFO  (DWARFAnalyzer) Unable to find DWARF information, skipping DWARF analysis  
+2026-12-05 13:21:08 INFO  (AutoAnalysisManager) -----------------------------------------------------
+    Call-Fixup Installer                       0.051 secs
+    Create Function                            1.936 secs
+    DWARF                                      0.003 secs
+    Decompiler Switch Analysis                48.359 secs
+    Disassemble                                4.939 secs
+    Disassemble Entry Points                   0.096 secs
+    ELF Scalar Operand References              0.016 secs
+    Embedded Media                             0.020 secs
+    External Entry References                  0.000 secs
+    Function Start Pre Search                  0.071 secs
+    Function Start Search                      0.319 secs
+    GCC Exception Handlers                     4.588 secs
+    Non-Returning Functions - Discovered       7.208 secs
+    Non-Returning Functions - Known            0.014 secs
+    Shared Return Calls                        3.654 secs
+    Source Language Support                    0.011 secs
+    Subroutine References                      0.593 secs
+    x86 Constant Reference Analyzer           18.021 secs
+-----------------------------------------------------
+     Total Time   89 secs
+-----------------------------------------------------
+  
+2026-12-05 13:21:08 ERROR (HeadlessAnalyzer) REPORT: Analysis timed out at 90 seconds. Processing not completed for file: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad  
+2026-12-05 13:21:08 INFO  (HeadlessAnalyzer) REPORT: Execute script: FocusStrings.java 'C:\Users\mman9\grandma2-linux-research\evidence\gmad-focused.txt' 'ELF-HEADER' 'CMD_SEND_GMAKEY' 'CMD_RECV_GMAKEY'   
+2026-12-05 13:21:16 INFO  (HeadlessAnalyzer) SCRIPT: C:\Users\mman9\grandma2-linux-research\tools\FocusStrings.java  
+2026-12-05 13:21:17 INFO  (HeadlessAnalyzer) ANALYZING changes made by post scripts: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad  
+2026-12-05 13:21:17 INFO  (HeadlessAnalyzer) REPORT: Post-analysis succeeded for file: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad  
+2026-12-05 13:21:17 INFO  (LocalFileSystem) /gmad: file created (mman9)  
+2026-12-05 13:21:17 INFO  (HeadlessAnalyzer) REPORT: Save succeeded for: /gmad (grandma2:/gmad)  
+2026-12-05 13:21:17 INFO  (HeadlessAnalyzer) REPORT: Import succeeded  

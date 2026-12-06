@@ -1,0 +1,28 @@
+# Windows-hosted editor diagnostics use the actual Arch research sysroot.
+# Linux builds use their own CMake compilation database and are unaffected.
+If:
+  PathMatch: '.*'
+CompileFlags:
+  Add:
+    - -std=c++20
+    - --target=x86_64-pc-linux-gnu
+    - -nostdinc++
+    - -IC:/Users/mman9/grandma2-linux-research/include
+    - -isystem
+    - //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16
+    - -isystem
+    - //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16/x86_64-pc-linux-gnu
+    - -isystem
+    - //wsl.localhost/GrandMA-Arch-Research/usr/lib/gcc/x86_64-pc-linux-gnu/16/include
+    - -isystem
+    - //wsl.localhost/GrandMA-Arch-Research/usr/include
+---
+# The private ABI probe is C, not C++; its version-pinned metadata is generated
+# outside the public source tree. Authoritative validation is the native GCC build.
+If:
+  PathMatch: 'experiments/native-core/.*\.c'
+CompileFlags:
+  Remove: [-std=*, -nostdinc++]
+  Add:
+    - -std=c11
+    - -IC:/Users/mman9/AppData/Local/GrandMA2Reference/native-core/generated-02

@@ -1,0 +1,100 @@
+Program: gmad
+FUNCTION 00412544
+Incoming reference: 004feed0
+Incoming reference: 004114d5
+
+undefined2 FUN_00412544(undefined4 param_1,undefined8 param_2,short param_3,short param_4)
+
+{
+  undefined2 uStack_32;
+  
+  if ((param_4 == 0x55) || ((0 < param_4 && (param_4 < 4)))) {
+    if ((*(short *)PTR_DAT_0071aaf0 == 0) || (param_4 != 0x55)) {
+      uStack_32 = 0;
+    }
+    else {
+      uStack_32 = FUN_00413ff3(param_1,param_2,(int)param_3,0x44,0);
+    }
+  }
+  else {
+    uStack_32 = 0xffff;
+  }
+  return uStack_32;
+}
+
+
+FUNCTION 004124c5
+Incoming reference: 004feeb0
+Incoming reference: 00411523
+
+undefined2 FUN_004124c5(undefined4 param_1,undefined8 param_2,short param_3,short param_4)
+
+{
+  undefined2 uStack_32;
+  
+  if ((param_4 == 0x55) || ((0 < param_4 && (param_4 < 4)))) {
+    if ((*(short *)PTR_DAT_0071aaf0 == 0) || (param_4 != 0x55)) {
+      uStack_32 = 0;
+    }
+    else {
+      uStack_32 = FUN_00413ff3(param_1,param_2,(int)param_3,0x45,0);
+    }
+  }
+  else {
+    uStack_32 = 0xffff;
+  }
+  return uStack_32;
+}
+
+
+FUNCTION 0041131c
+Incoming reference: 004fe9a0
+Incoming reference: 00411ca1
+Incoming reference: 00411a03
+Incoming reference: 00411c0d
+
+int FUN_0041131c(void)
+
+{
+  short sVar1;
+  
+  sVar1 = FUN_004120cc(0x55);
+  return (int)sVar1;
+}
+
+
+FUNCTION 00411bb0
+Incoming reference: 004febf0
+Incoming reference: 00411cb5
+
+int FUN_00411bb0(undefined8 param_1,int param_2)
+
+{
+  int iVar1;
+  int iStack_c;
+  
+  iStack_c = 1;
+  while( true ) {
+    if (param_2 < iStack_c) {
+      return -1;
+    }
+    iVar1 = FUN_004116fe(param_1,iStack_c);
+    if (iVar1 != 0) break;
+    iStack_c = iStack_c + 1;
+  }
+  return iStack_c;
+}
+
+
+FUNCTION 00411dc0
+Incoming reference: 004fe880
+Incoming reference: 00411d17
+
+void FUN_00411dc0(long param_1,undefined8 param_2)
+
+{
+  FUN_00411822(param_1,param_2,*(undefined4 *)(param_1 + 0x1c));
+  return;
+}
+
+

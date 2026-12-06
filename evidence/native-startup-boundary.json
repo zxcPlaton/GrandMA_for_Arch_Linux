@@ -1,0 +1,543 @@
+{
+  "file": "C:\\Program Files\\MA Lighting Technologies\\grandma\\grandMA2 onPC 3.9.63.11\\gma2onpc.exe",
+  "sha256": "06cd8332f58494bde0e56e2b097993a4ca3cdf02edc0e7acb9607d5cce648924",
+  "imageBase": "140000000",
+  "dynamicTLS": [
+    {
+      "address": "141aebac0",
+      "storage": "zero-fill",
+      "initialValue": "0"
+    },
+    {
+      "address": "141aebac8",
+      "storage": "zero-fill",
+      "initialValue": "0"
+    }
+  ],
+  "preparation": {
+    "sectionNames": [
+      ".text",
+      ".ctext",
+      ".cdata",
+      ".dtext"
+    ],
+    "integrity": {
+      "section": ".text",
+      "actual": "e005366940a3856344137acb0cc0c3b64de5304a304face9cc61f35878136bfd",
+      "expected": "e005366940a3856344137acb0cc0c3b64de5304a304face9cc61f35878136bfd",
+      "matches": true
+    }
+  },
+  "initializers": {
+    "c": {
+      "begin": "140c1af48",
+      "end": "140c1af68",
+      "slots": 4,
+      "nonzero": 3,
+      "first": [
+        {
+          "slot": "140c1af50",
+          "address": "140b58654",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af58",
+          "address": "140b58710",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af60",
+          "address": "140b58d14",
+          "section": ".text"
+        }
+      ],
+      "last": [
+        {
+          "slot": "140c1af50",
+          "address": "140b58654",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af58",
+          "address": "140b58710",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af60",
+          "address": "140b58d14",
+          "section": ".text"
+        }
+      ],
+      "ctext": []
+    },
+    "cpp": {
+      "begin": "140c154d0",
+      "end": "140c1af40",
+      "slots": 2894,
+      "nonzero": 2893,
+      "first": [
+        {
+          "slot": "140c154d8",
+          "address": "140b58720",
+          "section": ".text"
+        },
+        {
+          "slot": "140c154e0",
+          "address": "14011482c",
+          "section": ".text"
+        },
+        {
+          "slot": "140c154e8",
+          "address": "140010960",
+          "section": ".text"
+        },
+        {
+          "slot": "140c154f0",
+          "address": "140010980",
+          "section": ".text"
+        },
+        {
+          "slot": "140c154f8",
+          "address": "140010f10",
+          "section": ".text"
+        },
+        {
+          "slot": "140c15500",
+          "address": "140011080",
+          "section": ".text"
+        },
+        {
+          "slot": "140c15508",
+          "address": "1400110a0",
+          "section": ".text"
+        },
+        {
+          "slot": "140c15510",
+          "address": "1400110c0",
+          "section": ".text"
+        },
+        {
+          "slot": "140c15518",
+          "address": "140011230",
+          "section": ".text"
+        },
+        {
+          "slot": "140c15520",
+          "address": "140011240",
+          "section": ".text"
+        },
+        {
+          "slot": "140c15528",
+          "address": "140011260",
+          "section": ".text"
+        },
+        {
+          "slot": "140c15530",
+          "address": "1400113d0",
+          "section": ".text"
+        }
+      ],
+      "last": [
+        {
+          "slot": "140c1aee0",
+          "address": "140111870",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1aee8",
+          "address": "1401118d0",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1aef0",
+          "address": "1401118f0",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1aef8",
+          "address": "140111a00",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af00",
+          "address": "140112940",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af08",
+          "address": "1401129a0",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af10",
+          "address": "1401138a0",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af18",
+          "address": "140113900",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af20",
+          "address": "140113920",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af28",
+          "address": "140113a30",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af30",
+          "address": "140114170",
+          "section": ".text"
+        },
+        {
+          "slot": "140c1af38",
+          "address": "1401141d0",
+          "section": ".text"
+        }
+      ],
+      "ctext": []
+    }
+  },
+  "ctext": [
+    {
+      "name": ".ctext",
+      "virtualSize": 23137,
+      "rva": 12640256,
+      "rawSize": 23552,
+      "offset": 12635648,
+      "characteristics": 1610612768,
+      "firstBytes": "70b904c9efb15a3e558a121bb6ba4d3d5e259baaab2da36e965156a44daa2fa5"
+    },
+    {
+      "name": ".cdata",
+      "virtualSize": 23,
+      "rva": 28831744,
+      "rawSize": 512,
+      "offset": 24046080,
+      "characteristics": 3221225536,
+      "firstBytes": "6b53389f9087691fb8012fd6c4f92c495bdfbbeb8a052a1ab2611e2f97e6a454"
+    }
+  ],
+  "candidateImportReferences": [
+    {
+      "address": "140001023",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140001070",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "1400010e3",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140001139",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140001277",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140007269",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140007287",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140008f70",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140008f95",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "14000d78e",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "14000d7bd",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000d7d7",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000df88",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "14000dfab",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000e00c",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000e0ed",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "14000e114",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000e1fb",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000e283",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000e3bf",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000e3e4",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000e45f",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000e484",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000f5d3",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "14000f5ef",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000f66d",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000f6ab",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000f725",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fa0f",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fa3e",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fa6d",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fa92",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fac1",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fae6",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fb15",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fb44",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fb73",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fba2",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fbd1",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fc00",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fc2f",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14000fc5b",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14013b953",
+      "opcode": "call",
+      "target": "KERNEL32.dll!VirtualProtect"
+    },
+    {
+      "address": "140327576",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "14034f391",
+      "opcode": "call",
+      "target": "KERNEL32.dll!VirtualProtect"
+    },
+    {
+      "address": "14034f496",
+      "opcode": "call",
+      "target": "KERNEL32.dll!VirtualProtect"
+    },
+    {
+      "address": "14034f895",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140a29043",
+      "opcode": "call",
+      "target": "KERNEL32.dll!VirtualProtect"
+    },
+    {
+      "address": "140a2a540",
+      "opcode": "call",
+      "target": "KERNEL32.dll!VirtualProtect"
+    },
+    {
+      "address": "140b20982",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryExA"
+    },
+    {
+      "address": "140b209ce",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140b58d5a",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140b58d6d",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140b58d80",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    },
+    {
+      "address": "140b6dfbd",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140b6e0a8",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140b6e0e0",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140b6e2bb",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140b6e43c",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140b6e4df",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140b6e513",
+      "opcode": "call",
+      "target": "KERNEL32.dll!LoadLibraryA"
+    },
+    {
+      "address": "140b6e5ce",
+      "opcode": "call",
+      "target": "KERNEL32.dll!GetProcAddress"
+    }
+  ],
+  "limitations": [
+    "Only version-pinned on-disk state; initializers may modify it.",
+    "Byte-pattern candidates are not verified instruction boundaries or a complete call graph.",
+    "Section names and failed decompilation alone do not establish encryption, protection, or bypass requirements.",
+    "No application/native execution, initialized engine state, ELF feasibility, or functionality verified."
+  ]
+}

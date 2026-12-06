@@ -1,0 +1,103 @@
+CLASS ghidra.program.model.pcode.HighFunctionDBUtil
+private static void ghidra.program.model.pcode.HighFunctionDBUtil.clearObsoleteDynamicLocalsFromDatabase(ghidra.program.model.pcode.HighFunction)
+public static ghidra.program.model.address.Address ghidra.program.model.pcode.HighFunctionDBUtil.getSpacebaseReferenceAddress(ghidra.program.model.address.AddressFactory,ghidra.program.model.pcode.PcodeOp)
+private static void ghidra.program.model.pcode.HighFunctionDBUtil.changeConflictingSymbolNames(java.lang.String,ghidra.program.model.listing.Variable,ghidra.program.model.listing.Function)
+private static ghidra.program.model.listing.Variable ghidra.program.model.pcode.HighFunctionDBUtil.clearConflictingLocalVariables(ghidra.program.model.listing.Function,ghidra.program.model.listing.VariableStorage,ghidra.program.model.address.Address)
+public static void ghidra.program.model.pcode.HighFunctionDBUtil.writeOverride(ghidra.program.model.listing.Function,ghidra.program.model.address.Address,ghidra.program.model.listing.FunctionSignature) throws ghidra.util.exception.InvalidInputException
+public static void ghidra.program.model.pcode.HighFunctionDBUtil.commitLocalNamesToDatabase(ghidra.program.model.pcode.HighFunction,ghidra.program.model.symbol.SourceType)
+public static void ghidra.program.model.pcode.HighFunctionDBUtil.updateDBVariable(ghidra.program.model.pcode.HighSymbol,java.lang.String,ghidra.program.model.data.DataType,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.InvalidInputException,ghidra.util.exception.DuplicateNameException
+private static boolean ghidra.program.model.pcode.HighFunctionDBUtil.isValidUniqueVariable(ghidra.program.model.pcode.HighFunction,ghidra.program.model.listing.Variable)
+private static ghidra.program.model.listing.Variable ghidra.program.model.pcode.HighFunctionDBUtil.getLocalVariable(ghidra.program.model.listing.Function,ghidra.program.model.listing.VariableStorage,ghidra.program.model.address.Address)
+private static ghidra.program.model.listing.Data ghidra.program.model.pcode.HighFunctionDBUtil.setGlobalDataType(ghidra.program.model.pcode.HighSymbol,ghidra.program.model.data.DataType) throws ghidra.util.exception.InvalidInputException
+private static ghidra.program.model.listing.Parameter ghidra.program.model.pcode.HighFunctionDBUtil.getDatabaseParameter(ghidra.program.model.pcode.HighSymbol) throws ghidra.util.exception.InvalidInputException
+public static ghidra.program.model.pcode.DataTypeSymbol ghidra.program.model.pcode.HighFunctionDBUtil.readOverride(ghidra.program.model.symbol.Symbol)
+public static int ghidra.program.model.pcode.HighFunctionDBUtil.getFirstVarArg(ghidra.program.model.listing.Program,ghidra.program.model.address.Address)
+private static ghidra.program.model.listing.Variable ghidra.program.model.pcode.HighFunctionDBUtil.createLocalVariable(ghidra.program.model.listing.Function,ghidra.program.model.data.DataType,ghidra.program.model.listing.VariableStorage,ghidra.program.model.address.Address,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.InvalidInputException
+private static ghidra.program.model.listing.Parameter ghidra.program.model.pcode.HighFunctionDBUtil.getReturnParameter(ghidra.program.model.pcode.HighFunction,boolean,ghidra.program.model.pcode.HighFunctionDBUtil$ReturnCommitOption) throws ghidra.util.exception.InvalidInputException
+public static ghidra.program.model.listing.Variable ghidra.program.model.pcode.HighFunctionDBUtil.getFunctionVariable(ghidra.program.model.pcode.HighSymbol)
+public static void ghidra.program.model.pcode.HighFunctionDBUtil.commitParamsToDatabase(ghidra.program.model.pcode.HighFunction,boolean,ghidra.program.model.pcode.HighFunctionDBUtil$ReturnCommitOption,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+private static ghidra.program.model.listing.Variable[] ghidra.program.model.pcode.HighFunctionDBUtil.gatherMergeSet(ghidra.program.model.listing.Function,ghidra.program.model.listing.Variable)
+private static void ghidra.program.model.pcode.HighFunctionDBUtil.setGlobalName(ghidra.program.model.pcode.HighSymbol,java.lang.String,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+private static java.lang.String ghidra.program.model.pcode.HighFunctionDBUtil.getPrototypeModelForCommit(ghidra.program.model.pcode.HighFunction)
+public static void ghidra.program.model.pcode.HighFunctionDBUtil.writeUnionFacet(ghidra.program.model.listing.Function,ghidra.program.model.data.DataType,int,ghidra.program.model.address.Address,long,boolean,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.InvalidInputException,ghidra.util.exception.DuplicateNameException
+private static java.util.List ghidra.program.model.pcode.HighFunctionDBUtil.getParameters(ghidra.program.model.pcode.HighFunction,boolean) throws ghidra.util.exception.InvalidInputException
+NESTED ghidra.program.model.pcode.HighFunctionDBUtil$ReturnCommitOption
+[NO_COMMIT, COMMIT, COMMIT_NO_VOID]
+CLASS ghidra.program.model.pcode.HighParam
+public void ghidra.program.model.pcode.HighParam.decode(ghidra.program.model.pcode.Decoder) throws ghidra.program.model.pcode.DecoderException
+public int ghidra.program.model.pcode.HighParam.getSlot()
+CLASS ghidra.program.model.listing.Function
+public abstract ghidra.program.model.symbol.ExternalLocation ghidra.program.model.listing.Function.getExternalLocation()
+public abstract ghidra.program.model.listing.Parameter ghidra.program.model.listing.Function.addParameter(ghidra.program.model.listing.Variable,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+public default boolean ghidra.program.model.listing.Function.hasUnknownCallingConventionName()
+public abstract ghidra.program.model.lang.PrototypeModel ghidra.program.model.listing.Function.getCallingConvention()
+public abstract boolean ghidra.program.model.listing.Function.hasCustomVariableStorage()
+public abstract ghidra.program.model.listing.Function ghidra.program.model.listing.Function.getThunkedFunction(boolean)
+public abstract void ghidra.program.model.listing.Function.removeVariable(ghidra.program.model.listing.Variable)
+public abstract void ghidra.program.model.listing.Function.setCustomVariableStorage(boolean)
+public abstract void ghidra.program.model.listing.Function.setSignatureSource(ghidra.program.model.symbol.SourceType)
+public abstract ghidra.program.model.listing.Variable[] ghidra.program.model.listing.Function.getAllVariables()
+public abstract void ghidra.program.model.listing.Function.setThunkedFunction(ghidra.program.model.listing.Function) throws java.lang.IllegalArgumentException
+public abstract ghidra.program.model.listing.Variable[] ghidra.program.model.listing.Function.getVariables(ghidra.program.model.listing.VariableFilter)
+public abstract void ghidra.program.model.listing.Function.replaceParameters(java.util.List,ghidra.program.model.listing.Function$FunctionUpdateType,boolean,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+public abstract void ghidra.program.model.listing.Function.replaceParameters(ghidra.program.model.listing.Function$FunctionUpdateType,boolean,ghidra.program.model.symbol.SourceType,ghidra.program.model.listing.Variable[]) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+public abstract void ghidra.program.model.listing.Function.setReturnType(ghidra.program.model.data.DataType,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.InvalidInputException
+public abstract ghidra.program.model.listing.Variable[] ghidra.program.model.listing.Function.getLocalVariables()
+public abstract ghidra.program.model.listing.Variable[] ghidra.program.model.listing.Function.getLocalVariables(ghidra.program.model.listing.VariableFilter)
+public abstract int ghidra.program.model.listing.Function.getStackPurgeSize()
+public abstract int ghidra.program.model.listing.Function.getAutoParameterCount()
+public abstract boolean ghidra.program.model.listing.Function.isStackPurgeSizeValid()
+public abstract ghidra.program.model.listing.Parameter ghidra.program.model.listing.Function.moveParameter(int,int) throws ghidra.util.exception.InvalidInputException
+public abstract void ghidra.program.model.listing.Function.setNoReturn(boolean)
+public abstract void ghidra.program.model.listing.Function.setStackPurgeSize(int)
+public abstract java.util.Set ghidra.program.model.listing.Function.getCallingFunctions(ghidra.util.task.TaskMonitor)
+public abstract ghidra.program.model.listing.StackFrame ghidra.program.model.listing.Function.getStackFrame()
+public default ghidra.program.model.address.Address[] ghidra.program.model.listing.Function.getFunctionThunkAddresses()
+public abstract ghidra.program.model.address.Address[] ghidra.program.model.listing.Function.getFunctionThunkAddresses(boolean)
+public abstract java.util.Set ghidra.program.model.listing.Function.getCalledFunctions(ghidra.util.task.TaskMonitor)
+public abstract ghidra.program.model.symbol.SourceType ghidra.program.model.listing.Function.getSignatureSource()
+public abstract java.lang.String[] ghidra.program.model.listing.Function.getCommentAsArray()
+public abstract boolean ghidra.program.model.listing.Function.hasVarArgs()
+public abstract void ghidra.program.model.listing.Function.promoteLocalUserLabelsToGlobal()
+public abstract java.lang.String[] ghidra.program.model.listing.Function.getRepeatableCommentAsArray()
+public abstract boolean ghidra.program.model.listing.Function.isInline()
+public abstract void ghidra.program.model.listing.Function.setVarArgs(boolean)
+public abstract ghidra.program.model.listing.Parameter ghidra.program.model.listing.Function.getReturn()
+public abstract boolean ghidra.program.model.listing.Function.addTag(java.lang.String)
+public abstract void ghidra.program.model.listing.Function.setInline(boolean)
+public abstract boolean ghidra.program.model.listing.Function.isThunk()
+public abstract void ghidra.program.model.listing.Function.setBody(ghidra.program.model.address.AddressSetView) throws ghidra.program.database.function.OverlappingFunctionException
+public abstract void ghidra.program.model.listing.Function.removeTag(java.lang.String)
+public abstract void ghidra.program.model.listing.Function.setReturn(ghidra.program.model.data.DataType,ghidra.program.model.listing.VariableStorage,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.InvalidInputException
+public abstract java.lang.String ghidra.program.model.listing.Function.getName()
+public abstract ghidra.program.model.data.DataType ghidra.program.model.listing.Function.getReturnType()
+public abstract void ghidra.program.model.listing.Function.setName(java.lang.String,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+public default ghidra.program.model.symbol.Namespace$Type ghidra.program.model.listing.Function.getType()
+public abstract int ghidra.program.model.listing.Function.getParameterCount()
+public abstract ghidra.program.model.listing.Parameter[] ghidra.program.model.listing.Function.getParameters(ghidra.program.model.listing.VariableFilter)
+public abstract ghidra.program.model.listing.Parameter[] ghidra.program.model.listing.Function.getParameters()
+public abstract ghidra.program.model.listing.FunctionSignature ghidra.program.model.listing.Function.getSignature()
+public abstract ghidra.program.model.listing.FunctionSignature ghidra.program.model.listing.Function.getSignature(boolean)
+public abstract void ghidra.program.model.listing.Function.updateFunction(java.lang.String,ghidra.program.model.listing.Variable,ghidra.program.model.listing.Function$FunctionUpdateType,boolean,ghidra.program.model.symbol.SourceType,ghidra.program.model.listing.Variable[]) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+public abstract void ghidra.program.model.listing.Function.updateFunction(java.lang.String,ghidra.program.model.listing.Variable,java.util.List,ghidra.program.model.listing.Function$FunctionUpdateType,boolean,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+public abstract ghidra.program.model.listing.Parameter ghidra.program.model.listing.Function.insertParameter(int,ghidra.program.model.listing.Variable,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+public abstract void ghidra.program.model.listing.Function.setComment(java.lang.String)
+public abstract java.lang.String ghidra.program.model.listing.Function.getComment()
+public abstract ghidra.program.model.listing.Variable ghidra.program.model.listing.Function.addLocalVariable(ghidra.program.model.listing.Variable,ghidra.program.model.symbol.SourceType) throws ghidra.util.exception.DuplicateNameException,ghidra.util.exception.InvalidInputException
+public abstract void ghidra.program.model.listing.Function.removeParameter(int)
+public abstract java.lang.String ghidra.program.model.listing.Function.getPrototypeString(boolean,boolean)
+public abstract java.lang.String ghidra.program.model.listing.Function.getCallingConventionName()
+public abstract boolean ghidra.program.model.listing.Function.hasNoReturn()
+public abstract java.util.Set ghidra.program.model.listing.Function.getTags()
+public abstract java.lang.String ghidra.program.model.listing.Function.getCallFixup()
+public abstract void ghidra.program.model.listing.Function.setCallFixup(java.lang.String)
+public abstract void ghidra.program.model.listing.Function.setCallingConvention(java.lang.String) throws ghidra.util.exception.InvalidInputException
+public abstract boolean ghidra.program.model.listing.Function.isExternal()
+public abstract ghidra.program.model.listing.Parameter ghidra.program.model.listing.Function.getParameter(int)
+public abstract ghidra.program.model.listing.Program ghidra.program.model.listing.Function.getProgram()
+public abstract boolean ghidra.program.model.listing.Function.isDeleted()
+public abstract java.lang.String ghidra.program.model.listing.Function.getRepeatableComment()
+public abstract void ghidra.program.model.listing.Function.setRepeatableComment(java.lang.String)
+public abstract ghidra.program.model.address.Address ghidra.program.model.listing.Function.getEntryPoint()
+NESTED ghidra.program.model.listing.Function$FunctionUpdateType
+[CUSTOM_STORAGE, DYNAMIC_STORAGE_FORMAL_PARAMS, DYNAMIC_STORAGE_ALL_PARAMS]

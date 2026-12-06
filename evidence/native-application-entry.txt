@@ -1,0 +1,218 @@
+Program: gma2onpc.exe
+FUNCTION 140114930
+Incoming reference: 141af3aac
+Incoming reference: 1411fda30
+Incoming reference: 1411fda68
+Incoming reference: 140b5884e
+Total incoming references: 4
+
+/* WARNING: Removing unreachable block (ram,0x000140114a08) */
+/* WARNING: Removing unreachable block (ram,0x0001401149d3) */
+/* WARNING: Removing unreachable block (ram,0x000140114980) */
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_140114930(undefined8 param_1,undefined8 param_2,undefined8 param_3)
+
+{
+  longlong *plVar1;
+  undefined4 *puVar2;
+  undefined8 uVar3;
+  bool bVar4;
+  ulonglong uVar5;
+  int iVar6;
+  int iVar7;
+  longlong lVar8;
+  longlong lVar9;
+  longlong lVar10;
+  longlong lVar11;
+  byte bVar12;
+  longlong lVar13;
+  byte in_XCR0;
+  undefined1 auStack_728 [32];
+  undefined4 uStack_708;
+  undefined4 uStack_700;
+  undefined8 uStack_6f8;
+  undefined1 *puStack_6f0;
+  undefined4 *puStack_6e8;
+  undefined8 *puStack_6e0;
+  undefined8 uStack_6d8;
+  undefined4 uStack_6d0;
+  uint uStack_6cc;
+  undefined8 uStack_6c8;
+  undefined8 uStack_6c0;
+  undefined8 uStack_6b8;
+  undefined4 auStack_6a8 [2];
+  undefined1 auStack_6a0 [104];
+  undefined *apuStack_638 [53];
+  longlong lStack_490;
+  undefined8 uStack_488;
+  char acStack_468 [528];
+  undefined1 auStack_258 [272];
+  undefined1 uStack_148;
+  undefined1 auStack_147 [271];
+  ulonglong uStack_38;
+  
+  uStack_38 = DAT_14138a048 ^ (ulonglong)auStack_728;
+  FUN_14034f310(apuStack_638);
+  FUN_140329d00(apuStack_638);
+  plVar1 = (longlong *)cpuid_Version_info(1);
+  uStack_6d8 = *plVar1;
+  uStack_6cc = *(uint *)(plVar1 + 1);
+  uStack_6d0 = *(undefined4 *)((longlong)plVar1 + 0xc);
+  if ((uStack_6cc >> 0x1a & 1) == 0) {
+    MessageBoxA(0,&DAT_140c1f1d0,&DAT_140c1f1c0,0x10);
+    goto LAB_140114d05;
+  }
+  plVar1 = (longlong *)cpuid_Version_info(1);
+  uStack_6d8 = *plVar1;
+  uStack_6cc = *(uint *)(plVar1 + 1);
+  if (((*(uint *)((longlong)plVar1 + 0xc) & 0x18000000) == 0x18000000) &&
+     (uVar3 = xinuse(0), (in_XCR0 & (byte)uVar3 & 6) == 6)) {
+    puVar2 = (undefined4 *)cpuid_Extended_Feature_Enumeration_info(7);
+    uStack_6cc = puVar2[2];
+    uStack_6d0 = puVar2[3];
+    bVar12 = (byte)((uint)puVar2[1] >> 5) & 1;
+    uVar5 = (ulonglong)uStack_6d8 >> 0x20;
+    uStack_6d8 = CONCAT44((int)uVar5,*puVar2);
+  }
+  else {
+    bVar12 = 0;
+  }
+  _DAT_1415f95a0 = (uint)bVar12;
+  lVar8 = CreateMutexA(0,0,&DAT_140c1f1f8);
+  iVar6 = GetLastError();
+  if (iVar6 == 0xb7) {
+LAB_140114a60:
+    bVar4 = true;
+  }
+  else {
+    iVar6 = GetLastError();
+    bVar4 = false;
+    if (iVar6 == 5) goto LAB_140114a60;
+  }
+  lVar9 = FindWindowW(&DAT_140c1f228,0);
+  if ((lVar9 == 0) || (iVar6 = IsWindow(lVar9), iVar6 == 0)) {
+    if (!bVar4) {
+      uStack_6d8 = 0;
+      iVar6 = FUN_140c0e000(param_3,&uStack_6d8);
+      DAT_141772a48 = param_1;
+      iVar7 = FUN_140c0e250();
+      lVar9 = uStack_6d8;
+      if (iVar7 != 0) {
+        uStack_6c8 = CONCAT44(uStack_6c8._4_4_,1);
+        uStack_6c0 = 0;
+        uStack_6b8 = 0;
+        GdiplusStartup(&uStack_6d8,&uStack_6c8,0);
+        FUN_140c0e2d0(iVar6,lVar9);
+        GdiplusShutdown(uStack_6d8);
+      }
+      lVar13 = 0;
+      if (0 < (longlong)iVar6) {
+        do {
+          free(*(undefined8 *)(lVar9 + lVar13 * 8));
+          lVar13 = lVar13 + 1;
+        } while (lVar13 < iVar6);
+      }
+      free(lVar9);
+      if (lVar8 != 0) {
+        ReleaseMutex(lVar8);
+        CloseHandle(lVar8);
+      }
+      if (DAT_141770784 - 1U < 2) {
+        GetModuleFileNameA(0,auStack_258,0x104);
+        FUN_140348650(acStack_468,auStack_258,0,0);
+        uStack_148 = 0;
+        auStack_258[0] = 0;
+        if (acStack_468[0] != '\0') {
+          lVar13 = strrchr(acStack_468,0x2f);
+          lVar9 = strrchr(acStack_468,0x5c);
+          lVar8 = -1;
+          if (lVar13 == 0) {
+            lVar11 = 0x7fffffff;
+          }
+          else {
+            lVar11 = -1;
+            do {
+              lVar11 = lVar11 + 1;
+            } while (*(char *)(lVar13 + lVar11) != '\0');
+          }
+          if (lVar9 == 0) {
+            lVar10 = 0x7fffffff;
+          }
+          else {
+            lVar10 = -1;
+            do {
+              lVar10 = lVar10 + 1;
+            } while (*(char *)(lVar9 + lVar10) != '\0');
+          }
+          if ((int)lVar11 < (int)lVar10) {
+            lVar9 = lVar13;
+          }
+          if (lVar9 != 0) {
+            FUN_14019ff70(&uStack_148,&DAT_140d8b470,acStack_468);
+            lVar13 = -1;
+            do {
+              lVar13 = lVar13 + 1;
+            } while (*(char *)(lVar9 + lVar13) != '\0');
+            do {
+              lVar11 = lVar8 + 1;
+              lVar8 = lVar8 + 1;
+            } while (acStack_468[lVar11] != '\0');
+            auStack_147[(lVar8 - lVar13) + -1] = 0;
+            FUN_14019ff70(auStack_258,&DAT_140d8b470,lVar9 + 1);
+          }
+        }
+        uStack_6c8 = 0;
+        uStack_6c0 = 0;
+        uStack_6b8 = 0;
+        memset(auStack_6a0,0,0x60);
+        puStack_6e0 = &uStack_6c8;
+        auStack_6a8[0] = 0x68;
+        puStack_6e8 = auStack_6a8;
+        puStack_6f0 = &uStack_148;
+        uStack_6f8 = 0;
+        uStack_700 = 0;
+        uStack_708 = 0;
+        CreateProcessA(acStack_468,&DAT_140c1f25c,0,0);
+      }
+    }
+  }
+  else {
+    ShowWindow(lVar9,9);
+    SetForegroundWindow(lVar9);
+  }
+LAB_140114d05:
+  apuStack_638[0] = &DAT_140e38bf0;
+  if (lStack_490 != 0) {
+    FUN_140af8dd0(lStack_490,uStack_488);
+    free(lStack_490,0xa8);
+    lStack_490 = 0;
+  }
+  FUN_140357d90(apuStack_638);
+  FUN_140b58630(uStack_38 ^ (ulonglong)auStack_728);
+  return;
+}
+
+
+FUNCTION 140b59568
+Incoming reference: 140b587e0
+Total incoming references: 1
+
+undefined * FUN_140b59568(void)
+
+{
+  return &DAT_141aebac8;
+}
+
+
+FUNCTION 140b59570
+Incoming reference: 140b58810
+Total incoming references: 1
+
+undefined * FUN_140b59570(void)
+
+{
+  return &DAT_141aebac0;
+}
+
+

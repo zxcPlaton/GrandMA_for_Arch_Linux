@@ -1,0 +1,28 @@
+2026-12-05T14:56:40Z
+e9fcfa916df6252df554eedbf6c5e1fdeb7d1e399f00328a5da9d0846af2ff1e  include/gma2/effect_curve.hpp
+ec6c1ea6e877f417be797d7a389ab2801d1273f05f61e48407a753043e821181  src/effect_curve.cpp
+61a65382bd5d01e3e028dcfde805cd9db585de0aff0bef5208252a832748b07d  tests/effect_curve_tests.cpp
+f7e3cf92275ba18d11a3e6968dc2bb90d8c35cb00c1e0d6f612110b9a31d49ad  tests/root_start_tests.cpp
+326beedd0e2dcf8c8510aea396afeb8623d285fbdf8c67117868b8f83c844d3e  CMakeLists.txt
+[1/2] Building CXX object CMakeFiles/root-start-tests.dir/tests/root_start_tests.cpp.o
+[2/2] Linking CXX executable root-start-tests
+/root/grandma2-release/effect-curve-tests: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=92f92bf711410fe0a754ddfcddcad520500854c6, for GNU/Linux 4.4.0, not stripped
+Test project /root/grandma2-release
+    Start 1: container-unit
+1/7 Test #1: container-unit ...................   Passed    0.01 sec
+    Start 2: binary-reader-unit
+2/7 Test #2: binary-reader-unit ...............   Passed    0.00 sec
+    Start 3: record-unit
+3/7 Test #3: record-unit ......................   Passed    0.01 sec
+    Start 4: root-start-unit
+4/7 Test #4: root-start-unit ..................   Passed    0.00 sec
+    Start 5: effect-curve-unit
+5/7 Test #5: effect-curve-unit ................   Passed    0.01 sec
+    Start 6: record-vendor-demos
+6/7 Test #6: record-vendor-demos ..............   Passed    0.09 sec
+    Start 7: root-start-vendor-demos
+7/7 Test #7: root-start-vendor-demos ..........   Passed    0.08 sec
+
+100% tests passed out of 7
+
+Total Test time (real) =   0.20 sec

@@ -1,0 +1,27 @@
+2026-12-05 12:36:00 INFO  (LoggingInitialization) Using log config file: jar:file:/C:/Users/mman9/Downloads/ghidra_12.2_PUBLIC_20261016/ghidra_12.2_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-12-05 12:36:00 INFO  (LoggingInitialization) Using log file: C:\Users\mman9\grandma2-linux-research\evidence\ghidra.log  
+2026-12-05 12:36:00 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-12-05 12:36:00 INFO  (Preferences) Loading user preferences: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\preferences  
+2026-12-05 12:36:00 INFO  (ClassSearcher) Searching for classes...  
+2026-12-05 12:36:01 INFO  (ClassSearcher) Class search complete (1288 ms)  
+2026-12-05 12:36:02 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-12-05 12:36:02 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-12-05 12:36:02 INFO  (SecureRandomFactory) Random Number Generator initialization complete: SHA1PRNG  
+2026-12-05 12:36:02 INFO  (DefaultTrustManagerFactory) Loaded 46 trusted CA certificates from the OS trust store.  
+2026-12-05 12:36:02 INFO  (DefaultTrustManagerFactory) Loaded 109 trusted CA certificates from the Java default trust store.  
+2026-12-05 12:36:02 INFO  (FileCacheMaintenanceDaemon) Starting cache cleanup: C:\Users\mman9\AppData\Local\ghidra\fscache2  
+2026-12-05 12:36:02 INFO  (FileCacheMaintenanceDaemon) Finished cache cleanup, estimated storage used: 0  
+2026-12-05 12:36:03 INFO  (AnalyzeHeadless) Headless startup complete (4415 ms)  
+2026-12-05 12:36:03 INFO  (ClassSearcher) Class searcher loaded 59 extension points (19 false positives)  
+2026-12-05 12:36:03 ERROR (HeadlessAnalyzer) Abort due to Headless analyzer error: org/osgi/framework/BundleException java.lang.NoClassDefFoundError: org/osgi/framework/BundleException
+	at ghidra.app.script.GhidraScriptUtil.acquireBundleHostReference(GhidraScriptUtil.java:442)
+	at ghidra.app.util.headless.HeadlessAnalyzer.processLocal(HeadlessAnalyzer.java:423)
+	at ghidra.app.util.headless.AnalyzeHeadless.launch(AnalyzeHeadless.java:211)
+	at ghidra.GhidraLauncher.launch(GhidraLauncher.java:78)
+	at ghidra.Ghidra.main(Ghidra.java:41)
+Caused by: java.lang.ClassNotFoundException: org.osgi.framework.BundleException
+	at java.base/java.net.URLClassLoader.findClass(URLClassLoader.java:377)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:557)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:490)
+	... 5 more
+ 

@@ -1,0 +1,92 @@
+Program: gma2onpc.exe
+FUNCTION 140c0e000
+Incoming reference: 14000027c
+Incoming reference: 141b7b5f8
+Incoming reference: 1411fd9a0
+Incoming reference: 1411fda00
+Incoming reference: 140114aba
+Total incoming references: 5
+Incomplete: Low-level Error: Bad instruction count exceeded:
+    ...
+    Instruction at (ram,0x000140c0dfeb) overlaps instruction at (ram,0x000140c0dfea)
+
+FUNCTION 140c0e250
+Incoming reference: 141b7b64c
+Incoming reference: 140114ac9
+Total incoming references: 2
+
+void FUN_140c0e250(void)
+
+{
+  do {
+                    /* WARNING: Do nothing block with infinite loop */
+  } while( true );
+}
+
+
+FUNCTION 140c0e2d0
+Incoming reference: 141b7b658
+Incoming reference: 140114b01
+Total incoming references: 2
+
+/* WARNING: Control flow encountered bad instruction data */
+/* WARNING: Instruction at (ram,0x000140c0e2d4) overlaps instruction at (ram,0x000140c0e2d0)
+    */
+/* WARNING: Removing unreachable block (ram,0x000140c0e2e2) */
+
+void FUN_140c0e2d0(undefined8 param_1,longlong param_2)
+
+{
+  uint *puVar1;
+  uint uVar2;
+  uint uVar3;
+  undefined1 *puVar4;
+  undefined1 uVar5;
+  uint uVar6;
+  uint uVar7;
+  uint unaff_EBX;
+  int unaff_EBP;
+  undefined1 *unaff_RSI;
+  undefined1 *unaff_RDI;
+  undefined2 in_FPUControlWord;
+  undefined2 in_FPUStatusWord;
+  undefined2 in_FPUTagWord;
+  undefined2 in_FPULastInstructionOpcode;
+  undefined8 in_FPUDataPointer;
+  undefined8 in_FPUInstructionPointer;
+  
+  *(undefined2 *)(unaff_RDI + 0x736ea48b) = in_FPUControlWord;
+  *(undefined2 *)(unaff_RDI + 0x736ea48f) = in_FPUStatusWord;
+  *(undefined2 *)(unaff_RDI + 0x736ea493) = in_FPUTagWord;
+  *(undefined8 *)(unaff_RDI + 0x736ea49f) = in_FPUDataPointer;
+  *(undefined8 *)(unaff_RDI + 0x736ea497) = in_FPUInstructionPointer;
+  *(undefined2 *)(unaff_RDI + 0x736ea49d) = in_FPULastInstructionOpcode;
+  do {
+    unaff_EBX = CONCAT22((short)(unaff_EBX >> 0x10),
+                         CONCAT11((byte)(unaff_EBX >> 8) & DAT_15229692d,(char)unaff_EBX));
+    uVar5 = in((short)param_2);
+    *unaff_RDI = uVar5;
+    puVar4 = unaff_RSI + 1;
+    unaff_RDI[1] = *unaff_RSI;
+    puVar1 = (uint *)(unaff_RDI + 0x4e1be828);
+    uVar2 = *puVar1;
+    *puVar1 = *puVar1 - (unaff_EBP + 8U);
+    puVar1 = (uint *)(param_2 + -0x5b744827);
+    uVar6 = (uint)(uVar2 < unaff_EBP + 8U);
+    uVar2 = *puVar1;
+    uVar3 = *puVar1;
+    uVar7 = *puVar1 + unaff_EBX;
+    *puVar1 = uVar7 + uVar6;
+    unaff_RSI = unaff_RSI + 2;
+    out(*puVar4,(short)param_2);
+    unaff_RDI = unaff_RDI + 2;
+  } while (CARRY4(uVar2,unaff_EBX) || CARRY4(uVar7,uVar6));
+  if (*puVar1 == 0 || (SCARRY4(uVar3,unaff_EBX) != SCARRY4(uVar7,uVar6)) != (int)*puVar1 < 0) {
+                    /* WARNING: Bad instruction - Truncating control flow here */
+    halt_baddata();
+  }
+                    /* WARNING: Bad instruction - Truncating control flow here */
+  halt_baddata();
+}
+
+

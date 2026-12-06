@@ -1,0 +1,19 @@
+Program: gma2onpc.exe
+FUNCTION 14007292a
+Incoming reference: 141aef57c
+Total incoming references: 1
+
+void FUN_140072920(void)
+
+{
+  ulonglong auStackX_8 [4];
+  
+  DAT_1413997fc = TlsAlloc();
+  timeGetDevCaps(auStackX_8,8);
+  DAT_1417dcdb8 = (undefined4)auStackX_8[0];
+  timeBeginPeriod(auStackX_8[0] & 0xffffffff);
+  FUN_140b58b4c(FUN_140c02760);
+  return;
+}
+
+
