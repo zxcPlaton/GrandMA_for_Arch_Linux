@@ -40,3 +40,32 @@ Helper: `tools/wine-onpc-run.sh {start|stop|status|shot|doctor}`.
 - Multicast `AddMembership 236.4.1.0 ... No Cable` may still limit MA-Net sessions between machines.
 - Performance: ~110% CPU on one core (software rasterizer, no DRI3 in WSLg).
 - Multi-computer operation, DMX/USB hardware, and console parity remain unverified.
+
+## Fix 2: black area on window resize (solved 2026-12-06)
+Symptom: at the default 1352x800 window the UI renders correctly, but enlarging /
+maximizing leaves a large black region — content stays at the old surface size.
+
+Cause: Wine's **builtin wined3d does not recreate the D3D9 swapchain** on resize.
+The window grows, the backbuffer does not.
+
+Fix: install **DXVK v2.5.3** d3d9/dxgi/d3d11 into `drive_c/windows/system32` and force
+native (`WINEDLLOVERRIDES=...;d3d9,d3d11,dxgi=n`). WSLg exposes no hardware Vulkan,
+so lavapipe is used:
+
+    pacman -S vulkan-swrast
+    VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+    wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /d vulkan /f
+
+Verified fill ratios measured from window captures (non-black rows / height):
+
+    1908x1107 -> 100%
+    1914x1130 -> 100%
+    1000x600  ->  98%
+    1914x1130 -> 100%   (after shrinking, back to full)
+Screenshot: evidence/wine-onpc-dxvk-resized.png
+
+Notes:
+- Without lavapipe DXVK aborts: `dxvk::DxvkError` / `0x20474343` — no Vulkan device.
+- Wine virtual desktop (`wine explorer /desktop=...`) also avoids the black area but
+  fixes the window size, so it is a workaround, not a fix.
+- `tools/wine-onpc-run.sh doctor` reports the nsiproxy and DXVK state.

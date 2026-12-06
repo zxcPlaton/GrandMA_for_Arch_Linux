@@ -1,12 +1,24 @@
 #!/bin/bash
-# Working grandMA2 onPC launcher for Arch/WSL under Wine.
-# Recipe proven 2026-12-06: MA-Net crash root cause was missing nsiproxy
-# driver registration in the prefix (GetAdaptersInfo returned error 2).
+# grandMA2 onPC 3.9.63.11 launcher for Arch Linux / WSLg under Wine 11.23.
+#
+# Proven 2026-12-06. Two independent fixes are required:
+#   1. nsiproxy + NDIS must be registered in the prefix, otherwise Wine reports
+#      zero adapters (GetAdaptersInfo = error 2) and MA-Net crashes the app
+#      with ACCESS_VIOLATION.
+#   2. Wine's builtin wined3d does NOT recreate the swapchain on window resize:
+#      content stays 1352x800 and the rest of the window is black. Installing
+#      DXVK (d3d9/dxgi/d3d11) on top of a Vulkan ICD fixes resize completely
+#      (verified 100% fill at 1914x1130, 1000x600, and back).
+#
+# WSLg has no hardware Vulkan, so lavapipe (vulkan-swrast) is used:
+#   pacman -S vulkan-swrast
+#   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 set -u
-export WINEPREFIX=/root/gma2-wine/final
+export WINEPREFIX="${WINEPREFIX:-/root/gma2-wine/final}"
 export WINEARCH=win64
-export WINEDEBUG=-all
-export WINEDLLOVERRIDES="mscoree=d;mshtml=d;winemenubuilder.exe=d"
+export WINEDEBUG="${WINEDEBUG:--all}"
+export WINEDLLOVERRIDES="mscoree=d;mshtml=d;winemenubuilder.exe=d;d3d9,d3d11,dxgi=n"
+export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
 export DISPLAY="${DISPLAY:-:0}"
 
 APP_DIR="$WINEPREFIX/drive_c/Program Files/MA Lighting Technologies/grandma/grandMA2 onPC 3.9.63.11"
@@ -14,8 +26,13 @@ APP_DIR="$WINEPREFIX/drive_c/Program Files/MA Lighting Technologies/grandma/gran
 case "${1:-start}" in
   doctor)
     echo "prefix: $WINEPREFIX"
-    echo "system.reg nsiproxy: $(grep -c nsiproxy "$WINEPREFIX/system.reg" 2>/dev/null)"
-    echo "service key: $(wine reg query 'HKLM\System\CurrentControlSet\Services\nsiproxy' >/dev/null 2>&1 && echo present || echo missing)"
+    echo "nsiproxy regs: $(grep -c nsiproxy "$WINEPREFIX/system.reg" 2>/dev/null)"
+    echo "nsiproxy service: $(wine reg query 'HKLM\System\CurrentControlSet\Services\nsiproxy' >/dev/null 2>&1 && echo present || echo MISSING)"
+    for d in d3d9 dxgi d3d11; do
+      f="$WINEPREFIX/drive_c/windows/system32/$d.dll"
+      if [ -f "$f" ] && [ "$(stat -c%s "$f")" -gt 1000000 ]; then echo "$d.dll: DXVK"; else echo "$d.dll: wine builtin"; fi
+    done
+    echo "vulkan icd: $VK_ICD_FILENAMES $([ -f "$VK_ICD_FILENAMES" ] && echo ok || echo MISSING)"
     ;;
   start)
     cd "$APP_DIR" || exit 1
