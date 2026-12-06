@@ -1,0 +1,4 @@
+.appimage-build/
+*.AppImage
+*.tar.gz
+*.tar.xz
