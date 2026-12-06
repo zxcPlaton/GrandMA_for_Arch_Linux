@@ -1,0 +1,159 @@
+// Offscreen renderer: draws the port's window into a PNG without X11.
+//
+// This exists so the UI can be verified deterministically. A screenshot depends
+// on a display server, a window manager and a compositor; this depends on the
+// same Ui/Surface code the window uses and nothing else. It is also how the
+// interactive layout is checked in CI-less environments.
+
+#include "gma2port/browser.hpp"
+#include "gma2port/surface.hpp"
+#include "gma2port/ui.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+#include <zlib.h>
+
+namespace {
+
+// Minimal PNG writer: 8-bit RGB, stored with zlib. Enough to inspect the frame,
+// and it keeps the binary's dependency list at zlib only.
+std::uint32_t crc32(const unsigned char* data, std::size_t len, std::uint32_t crc) {
+  static std::uint32_t table[256];
+  static bool init = false;
+  if (!init) {
+    for (std::uint32_t i = 0; i < 256; ++i) {
+      std::uint32_t c = i;
+      for (int k = 0; k < 8; ++k) {
+        if ((c & 1u) != 0u)
+          c = 0xEDB88320u ^ (c >> 1);
+        else
+          c >>= 1;
+      }
+      table[i] = c;
+    }
+    init = true;
+  }
+  crc = crc ^ 0xFFFFFFFFu;
+  for (std::size_t i = 0; i < len; ++i)
+    crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+  return crc ^ 0xFFFFFFFFu;
+}
+
+void put_be32(std::vector<unsigned char>& out, std::uint32_t v) {
+  out.push_back(static_cast<unsigned char>(v >> 24));
+  out.push_back(static_cast<unsigned char>(v >> 16));
+  out.push_back(static_cast<unsigned char>(v >> 8));
+  out.push_back(static_cast<unsigned char>(v));
+}
+
+void chunk(std::vector<unsigned char>& out, const char* type,
+           const std::vector<unsigned char>& body) {
+  put_be32(out, static_cast<std::uint32_t>(body.size()));
+  std::vector<unsigned char> typed(type, type + 4);
+  typed.insert(typed.end(), body.begin(), body.end());
+  out.insert(out.end(), typed.begin(), typed.end());
+  put_be32(out, crc32(typed.data(), typed.size(), 0));
+}
+
+bool write_png(const char* path, const gma2port::Surface& s) {
+  const int w = s.width();
+  const int h = s.height();
+
+  std::vector<unsigned char> raw;
+  raw.reserve(static_cast<std::size_t>(h) * (1 + static_cast<std::size_t>(w) * 3));
+  for (int y = 0; y < h; ++y) {
+    raw.push_back(0); // filter: none
+    for (int x = 0; x < w; ++x) {
+      const std::uint32_t px = s.data()[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                       static_cast<std::size_t>(x)];
+      raw.push_back(static_cast<unsigned char>((px >> 16) & 0xFF));
+      raw.push_back(static_cast<unsigned char>((px >> 8) & 0xFF));
+      raw.push_back(static_cast<unsigned char>(px & 0xFF));
+    }
+  }
+
+  std::vector<unsigned char> comp;
+  comp.resize(compressBound(static_cast<uLong>(raw.size())));
+  uLongf comp_len = static_cast<uLongf>(comp.size());
+  if (compress(comp.data(), &comp_len, raw.data(), static_cast<uLong>(raw.size())) != Z_OK)
+    return false;
+  comp.resize(comp_len);
+
+  std::vector<unsigned char> png = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+  std::vector<unsigned char> ihdr;
+  put_be32(ihdr, static_cast<std::uint32_t>(w));
+  put_be32(ihdr, static_cast<std::uint32_t>(h));
+  ihdr.push_back(8); // bit depth
+  ihdr.push_back(2); // colour type: truecolour
+  ihdr.push_back(0);
+  ihdr.push_back(0);
+  ihdr.push_back(0);
+  chunk(png, "IHDR", ihdr);
+  chunk(png, "IDAT", comp);
+  chunk(png, "IEND", {});
+
+  std::FILE* f = std::fopen(path, "wb");
+  if (!f)
+    return false;
+  const bool ok = std::fwrite(png.data(), 1, png.size(), f) == png.size();
+  std::fclose(f);
+  return ok;
+}
+
+gma2::SequenceEntry seq(std::size_t position, std::string name, std::size_t cues) {
+  gma2::SequenceEntry s;
+  s.position = position;
+  s.name = std::move(name);
+  for (std::size_t i = 1; i <= cues; ++i) {
+    gma2::CueEntry c;
+    c.position = i;
+    c.name = "Cue " + std::to_string(i);
+    s.cues.push_back(std::move(c));
+  }
+  return s;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::printf("usage: gma2-port-offscreen <out.png> [filter]\n");
+    return 2;
+  }
+
+  gma2port::ShowSummary summary;
+  summary.file = "demo show";
+  summary.version = "3.9.63.11";
+  summary.show_name = "OFFSCREEN";
+  summary.objects = 45;
+  summary.text_fields = 16370;
+  summary.tree_nodes = 13395;
+  summary.tree_depth = 7;
+  summary.stations = {gma2port::PoolItem{"", "2_Light", false},
+                      gma2port::PoolItem{"", "2_Ultra", false}};
+  summary.hierarchy = {seq(1, "OPENERS", 4), seq(2, "BALLADS", 3), seq(3, "FINALE", 2)};
+
+  gma2port::Browser browser;
+  browser.load(summary.hierarchy);
+  if (argc >= 3)
+    browser.set_filter(argv[2]);
+  browser.set_selection(2);
+
+  gma2port::Ui ui;
+  gma2port::Surface surface(1280, 800);
+  browser.ensure_visible(ui.browser_rows(surface.width(), surface.height()));
+  ui.render(surface, summary, browser);
+
+  if (!write_png(argv[1], surface)) {
+    std::fprintf(stderr, "cannot write %s\n", argv[1]);
+    return 1;
+  }
+
+  // Report what was drawn so the frame can be checked without opening the image.
+  std::printf("rows=%zu selection=%zu scroll=%zu visible_rows=%d\n", browser.rows().size(),
+              browser.selection(), browser.scroll(),
+              ui.browser_rows(surface.width(), surface.height()));
+  return 0;
+}

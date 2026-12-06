@@ -23,6 +23,30 @@ The user intends public GitHub publication. **AppImage is a candidate, not a man
 - Native `gma2_effects` now computes the original subform's **8192-sample** table from sorted runtime cubic segments, with inclusive `i/8191` sampling, period/hold boundary selection, binary32 Horner arithmetic and `[0,1]` saturation. Evidence includes original `1402ca2e0` disassembly and independently decoded PE constants; see `evidence/effect-curve-layout.md`. Control-point/spline coefficient generation, playback, fixture/layer composition and programmer integration remain unimplemented. This is executable math, not a complete effect engine or a decoded show-form loader.
 - The latest sources passed **7/7** CTest checks in ordinary Debug, ASan/UBSan with strict warnings/`-Werror`, and optimized Release on **2026-12-05**. Receipts: `evidence/native-effect-curve-{normal,sanitize,release}.log`, including source hashes. The added curve test includes independent numeric vectors, a full-table reference sweep and malformed inputs; both official demo integration checks actually ran. The first strict Release attempt failed on a root-start fixture zero-fill warning; the fixture was rewritten to append zero bytes, without disabling diagnostics, and all three configurations were rerun. Failed log retained as `native-effect-curve-release-failed.log`. Earlier 3/4/6-test receipts are historical, not proof for later edits.
 
+## Native port (`gma2-port`)
+An independent reimplementation in its own Xlib window: no Wine, no Windows binaries, no
+Qt/GTK/SDL. Dependencies are `libX11`, `libz`, `libc`, `libstdc++`. Current scope is a
+**read-only show browser**, which is not the console: there is no programmer, Store,
+playback, effects engine, DMX, MA-Net or show saving.
+
+```sh
+/root/gm2build/gma2-port 'shows/mean girls.show.gz'   # interactive window
+/root/gm2build/gma2-port --check 'show.show.gz'        # dump rows, no display
+/root/gm2build/gma2-port-offscreen frame.png           # render to PNG, no display
+```
+
+Verified against a real 3.9.60.38 show (`mean girls`): typically 95 sequences and 314
+cues become 409 browsable rows; the object tree decodes to 13395 nodes at depth 7.
+Navigation (arrow/page keys, selection clamping, scroll follow, case-insensitive filter)
+lives in `port/src/browser.cpp` with no X11 dependency and is covered by `browser-unit`.
+Details and pixel audits: `evidence/native-cue-browser.md`.
+
+Known limits, stated rather than papered over: modern (3.9.x) cue **names** are not
+recovered and display as `CUE n`; the next field of that format was measured and no
+single offset fits, recorded as a negative result in
+`evidence/native-modern-cue-layout-experiment.md`. There is no text-entry widget yet, so
+filtering is exercised through `--check`/the browser API rather than typed into the window.
+
 ## Build the implemented components
 Inside the dedicated Arch distribution:
 

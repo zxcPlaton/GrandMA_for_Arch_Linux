@@ -1,7 +1,7 @@
 #pragma once
+#include "gma2port/browser.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -25,6 +25,9 @@ struct ShowSummary {
     std::vector<PoolItem> cues;      // DB_CUE records under sequences
     std::size_t tree_nodes = 0;
     std::size_t tree_depth = 0;
+    // The recovered sequence/cue hierarchy itself, so the interactive browser
+    // filters real show data instead of re-parsed strings.
+    std::vector<gma2::SequenceEntry> hierarchy;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -35,7 +38,12 @@ public:
 
     // Renders the whole window into the surface. Must be called with the same
     // width/height as the window so hit-testing below stays in sync.
-    void render(Surface& s, const ShowSummary& show) const;
+    void render(Surface& s, const ShowSummary& show, const Browser& browser) const;
+
+    // Number of cue-browser rows the viewport can show at this window size.
+    // The window code uses it both for the drawing and for Page Up / Page Down,
+    // so the two can never disagree about the page height.
+    [[nodiscard]] int browser_rows(int width, int height) const;
 
     // Hit-testing for the few clickable regions this port implements.
     struct Rect {
@@ -48,7 +56,9 @@ public:
 
 private:
     void title_bar(Surface& s, const ShowSummary& show) const;
-    void status_bar(Surface& s, int width, int height, const ShowSummary& show) const;
+    void status_bar(Surface& s, int width, int height, const ShowSummary& show,
+                    const Browser& browser) const;
+    void cue_browser(Surface& s, int x, int y, int w, int h, const Browser& browser) const;
     void pool(Surface& s, int x, int y, int w, int h, const std::string& title,
               const std::vector<PoolItem>& items) const;
 

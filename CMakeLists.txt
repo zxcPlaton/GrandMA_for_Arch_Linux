@@ -63,11 +63,22 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 
+add_executable(browser-tests tests/browser_tests.cpp)
+target_link_libraries(browser-tests PRIVATE gma2port_ui)
+target_compile_options(browser-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+add_test(NAME browser-unit COMMAND browser-tests)
+
 add_executable(gma2-port port/src/main.cpp)
 target_link_libraries(gma2-port PRIVATE gma2port_ui X11::X11)
 target_compile_options(gma2-port PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+
+# Offscreen renderer: same Ui/Surface code, no X11. Used to verify the frame
+# deterministically instead of depending on a screenshot.
+add_executable(gma2-port-offscreen port/src/offscreen.cpp)
+target_link_libraries(gma2-port-offscreen PRIVATE gma2port_ui ZLIB::ZLIB)
+target_compile_options(gma2-port-offscreen PRIVATE -Wall -Wextra -Wpedantic -Wconversion)

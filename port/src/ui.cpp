@@ -9,6 +9,10 @@ namespace {
 // command line across the bottom and a thin status bar.
 constexpr double kLeftPoolFraction = 0.22;
 constexpr double kRightPoolFraction = 0.20;
+
+// Row pitch of the cue browser. browser_rows() derives the page size from this
+// same value, so Page Up / Page Down always move by one visible screen.
+constexpr int kBrowserRowHeight = 13;
 } // namespace
 
 Ui::Rect Ui::command_line(int width, int height) const {
@@ -27,17 +31,66 @@ void Ui::title_bar(Surface& s, const ShowSummary& show) const {
   s.text(s.width() - 90, (t_.title_bar - 7) / 2, show.version, t_.text_dim, 1);
 }
 
-void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show) const {
+void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
+                    const Browser& browser) const {
   const int y = height - t_.status_bar;
   s.fill_rect(0, y, width, t_.status_bar, t_.panel_dark);
   s.fill_rect(0, y, width, 1, t_.panel);
   s.text(8, y + (t_.status_bar - 7) / 2, "READ ONLY  --  NATIVE GMA2 PORT",
          t_.text_dim, 1);
-  const std::string stats = std::to_string(show.objects) + " ROOTS  " +
-                            std::to_string(show.tree_nodes) + " OBJECTS";
+
+  std::string stats = std::to_string(browser.cue_count()) + " CUES  " +
+                      std::to_string(browser.sequence_count()) + " SEQS  " +
+                      std::to_string(show.objects) + " ROOTS";
+  if (!browser.filter().empty())
+    stats += "  [" + browser.filter() + "]";
   s.text(width - Surface::text_width(stats, 1) - 8, y + (t_.status_bar - 7) / 2, stats,
          t_.text_dim, 1);
 }
+
+// Rows the viewport can hold, from the same geometry render() uses.
+int Ui::browser_rows(int width, int height) const {
+  const int top = t_.title_bar + t_.gap;
+  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int available = bottom - top - 24; // title line + margin
+  (void)width;
+  return available > 0 ? available / kBrowserRowHeight : 0;
+}
+
+void Ui::cue_browser(Surface& s, int x, int y, int w, int h,
+                     const Browser& browser) const {
+  const auto& rows = browser.rows();
+  s.text(x, y, "SEQUENCES / CUES", t_.accent, 1);
+  int row_y = y + 16;
+
+  if (rows.empty()) {
+    // An empty show and an over-restrictive filter need different actions from
+    // the user, so they must not look the same.
+    s.text(x, row_y,
+           browser.filter().empty() ? "NO CUES IN THIS SHOW" : "NO MATCH FOR FILTER",
+           t_.text_muted, 1);
+    return;
+  }
+
+  const auto rows_fit = static_cast<std::size_t>(browser_rows(s.width(), s.height()));
+  const std::size_t first = browser.scroll();
+  for (std::size_t i = first; i < rows.size() && i < first + rows_fit; ++i) {
+    if (row_y + kBrowserRowHeight > y + h)
+      break;
+    const auto& r = rows[i];
+    const bool sel = i == browser.selection();
+    if (sel)
+      s.fill_rect(x - 4, row_y - 2, w + 8, kBrowserRowHeight, t_.accent_dark);
+
+    const std::uint32_t colour =
+        sel ? t_.well : (r.is_sequence ? t_.accent : t_.text_dim);
+    const int indent = r.indent * 14;
+    s.text(x + indent, row_y + 3, r.key, colour, 1);
+    s.text(x + indent + 4 + Surface::text_width(r.key, 1), row_y + 3, r.label, colour, 1);
+    row_y += kBrowserRowHeight;
+  }
+}
+
 
 void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
               const std::vector<PoolItem>& items) const {
@@ -61,7 +114,7 @@ void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
   }
 }
 
-void Ui::render(Surface& s, const ShowSummary& show) const {
+void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser) const {
   s.clear(t_.background);
   title_bar(s, show);
 
@@ -81,26 +134,14 @@ void Ui::render(Surface& s, const ShowSummary& show) const {
       PoolItem{std::to_string(show.text_fields), "TEXT FIELDS", false}};
   pool(s, t_.gap, top, left_w - t_.gap, bottom - top, "SHOW", show_items);
 
-  // Viewport: the dark well area where the console draws its programme.
-  s.fill_rect(viewport_x, top, viewport_w, bottom - top, t_.well);
+  // Viewport: the area where the console draws its programme. It uses the
+  // window background measured from the real capture (0x1A1A1A, 60.6% of the
+  // window), not the input-well black: the well is only for text inputs, and
+  // filling half the window with it would contradict the measurement.
+  s.fill_rect(viewport_x, top, viewport_w, bottom - top, t_.background);
   s.frame_rect(viewport_x, top, viewport_w, bottom - top, t_.panel);
-  s.text_centered(viewport_x, top + 8, viewport_w, "VIEWPORT", t_.text_muted, 1);
 
-  // Viewport lists recovered cues; when a show has none, say so plainly
-  // instead of padding the area with unrelated class names.
-  int line_y = top + 26;
-  if (show.cues.empty()) {
-    s.text(viewport_x + 8, line_y, "NO CUES IN THIS SHOW", t_.text_muted, 1);
-  } else {
-    s.text(viewport_x + 8, line_y, "CUES", t_.accent, 1);
-    line_y += 16;
-    for (const auto& c : show.cues) {
-      if (line_y + 12 > bottom - 6)
-        break;
-      s.text(viewport_x + 8, line_y, c.number + "  " + c.name, t_.text_dim, 1);
-      line_y += 13;
-    }
-  }
+  cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, bottom - top - 12, browser);
 
   pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
        show.sequences);
@@ -113,7 +154,7 @@ void Ui::render(Surface& s, const ShowSummary& show) const {
   s.fill_rect(46, cmd.y + 6, cmd.w - 54, cmd.h - 12, t_.well);
   s.text(52, cmd.y + (cmd.h - 7) / 2, ">", t_.text_dim, 1);
 
-  status_bar(s, w, h, show);
+  status_bar(s, w, h, show, browser);
 }
 
 } // namespace gma2port

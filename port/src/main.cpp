@@ -1,5 +1,4 @@
 #include "gma2port/ui.hpp"
-#include "gma2/class_catalog.hpp"
 #include "gma2/show_file.hpp"
 #include "gma2/tree.hpp"
 #include "gma2/cue.hpp"
@@ -9,7 +8,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
-#include <functional>
 #include <string>
 #include <vector>
 
@@ -50,7 +48,8 @@ gma2port::ShowSummary load_summary(const std::string& path) {
 
   // Sequences with their own cues, in show order. The hierarchy is used rather
   // than two flat lists, so a cue is shown under the sequence it belongs to.
-  for (const auto& seq : gma2::read_sequences_from(container, roots)) {
+  const auto sequences = gma2::read_sequences_from(container, roots);
+  for (const auto& seq : sequences) {
     out.sequences.push_back(gma2port::PoolItem{
         std::to_string(seq.position),
         seq.name ? *seq.name : std::string("SEQUENCE " + std::to_string(seq.position)), false});
@@ -60,6 +59,7 @@ gma2port::ShowSummary load_summary(const std::string& path) {
           cue.name ? *cue.name : std::string("CUE " + std::to_string(cue.position)), false});
     }
   }
+  out.hierarchy = sequences;
 
   return out;
 }
@@ -174,6 +174,14 @@ int main(int argc, char** argv) {
     std::printf("stations:  %zu\nsequences: %zu\ncues:      %zu\ntree:      %zu nodes, depth %zu\n",
                 summary.stations.size(), summary.sequences.size(), summary.cues.size(),
                 summary.tree_nodes, summary.tree_depth);
+    // Dump the browser rows so the interactive view's content can be verified
+    // without a display: the same Browser class feeds the window.
+    gma2port::Browser browser;
+    browser.load(summary.hierarchy);
+    std::printf("browser rows: %zu\n", browser.rows().size());
+    for (const auto& r : browser.rows()) {
+      std::printf("  %*s%s  %s\n", r.indent * 2, "", r.key.c_str(), r.label.c_str());
+    }
     return 0;
   }
 
@@ -185,8 +193,18 @@ int main(int argc, char** argv) {
 
   gma2port::Ui ui;
   gma2port::Surface surface(width, height);
-  ui.render(surface, summary);
-  present(win, surface);
+  gma2port::Browser browser;
+  browser.load(summary.hierarchy);
+
+  // Redraws the whole frame. Every state change funnels through here so the
+  // window can never show rows that disagree with the browser's selection.
+  const auto redraw = [&]() {
+    browser.ensure_visible(ui.browser_rows(win.width, win.height));
+    ui.render(surface, summary, browser);
+    present(win, surface);
+  };
+
+  redraw();
 
   bool running = true;
   while (running) {
@@ -214,14 +232,62 @@ int main(int argc, char** argv) {
         win.img->data = static_cast<char*>(std::calloc(
             static_cast<std::size_t>(win.img->bytes_per_line) * static_cast<std::size_t>(win.height), 1));
         surface = gma2port::Surface(win.width, win.height);
-        ui.render(surface, summary);
-        present(win, surface);
+        redraw();
       }
       break;
     case KeyPress: {
       const KeySym ks = XLookupKeysym(&ev.xkey, 0);
-      if (ks == XK_Escape || ks == XK_q)
+      const int page = ui.browser_rows(win.width, win.height);
+      if (ks == XK_Escape || ks == XK_q) {
         running = false;
+      } else if (ks == XK_Up || ks == XK_k) {
+        browser.move(-1);
+        redraw();
+      } else if (ks == XK_Down || ks == XK_j) {
+        browser.move(1);
+        redraw();
+      } else if (ks == XK_Page_Up) {
+        browser.move_page(-page);
+        redraw();
+      } else if (ks == XK_Page_Down) {
+        browser.move_page(page);
+        redraw();
+      } else if (ks == XK_Home) {
+        browser.set_selection(0);
+        redraw();
+      } else if (ks == XK_End) {
+        browser.set_selection(browser.rows().empty() ? 0 : browser.rows().size() - 1);
+        redraw();
+      } else if (ks == XK_BackSpace) {
+        // Backspace shortens the filter; when it is already empty it does
+        // nothing rather than clearing anything else.
+        std::string f = browser.filter();
+        if (!f.empty()) {
+          f.pop_back();
+          browser.set_filter(f);
+          redraw();
+        }
+      }
+      break;
+    }
+    case ButtonPress: {
+      // Clicking a row selects it. The row is derived from the same geometry
+      // the renderer used, so a click cannot select a row that is not drawn.
+      const int vis = ui.browser_rows(win.width, win.height);
+      if (vis > 0) {
+        const int top = 24 /*title_bar*/ + 8 /*gap*/ + 16 /*browser title*/;
+        const int rel = ev.xbutton.y - top;
+        if (rel >= 0) {
+          const int row = rel / 13;
+          if (row < vis) {
+            const auto idx = browser.scroll() + static_cast<std::size_t>(row);
+            if (idx < browser.rows().size()) {
+              browser.set_selection(idx);
+              redraw();
+            }
+          }
+        }
+      }
       break;
     }
     default:
