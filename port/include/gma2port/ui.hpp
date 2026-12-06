@@ -1,5 +1,7 @@
 #pragma once
 #include "gma2port/browser.hpp"
+#include "gma2port/command_line.hpp"
+#include "gma2port/programmer.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
 #include <string>
@@ -30,6 +32,12 @@ struct ShowSummary {
     std::vector<gma2::SequenceEntry> hierarchy;
 };
 
+// Everything the window draws that is not derived from the show file itself.
+struct SessionState {
+    const CommandLine* command = nullptr;
+    const Programmer* programmer = nullptr;
+};
+
 // Layout of the console window, measured from a real onPC capture:
 // title bar, left pool, right pool, viewport area, command line, status bar.
 class Ui {
@@ -38,7 +46,8 @@ public:
 
     // Renders the whole window into the surface. Must be called with the same
     // width/height as the window so hit-testing below stays in sync.
-    void render(Surface& s, const ShowSummary& show, const Browser& browser) const;
+    void render(Surface& s, const ShowSummary& show, const Browser& browser,
+                const SessionState& session) const;
 
     // Number of cue-browser rows the viewport can show at this window size.
     // The window code uses it both for the drawing and for Page Up / Page Down,
@@ -57,8 +66,11 @@ public:
 private:
     void title_bar(Surface& s, const ShowSummary& show) const;
     void status_bar(Surface& s, int width, int height, const ShowSummary& show,
-                    const Browser& browser) const;
+                    const Browser& browser, const SessionState& session) const;
     void cue_browser(Surface& s, int x, int y, int w, const Browser& browser) const;
+    void command_bar(Surface& s, int width, int height, const SessionState& session) const;
+    void programmer_panel(Surface& s, int x, int y, int w, int h,
+                          const SessionState& session) const;
     void pool(Surface& s, int x, int y, int w, int h, const std::string& title,
               const std::vector<PoolItem>& items) const;
 

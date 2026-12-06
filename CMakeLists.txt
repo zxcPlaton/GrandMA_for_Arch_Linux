@@ -63,7 +63,7 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -72,6 +72,21 @@ add_executable(browser-tests tests/browser_tests.cpp)
 target_link_libraries(browser-tests PRIVATE gma2port_ui)
 target_compile_options(browser-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 add_test(NAME browser-unit COMMAND browser-tests)
+
+add_executable(command-line-tests tests/command_line_tests.cpp)
+target_link_libraries(command-line-tests PRIVATE gma2port_ui)
+target_compile_options(command-line-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+add_test(NAME command-line-unit COMMAND command-line-tests)
+
+add_executable(command-tests tests/command_tests.cpp)
+target_link_libraries(command-tests PRIVATE gma2port_ui)
+target_compile_options(command-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+add_test(NAME command-unit COMMAND command-tests)
+
+add_executable(programmer-tests tests/programmer_tests.cpp)
+target_link_libraries(programmer-tests PRIVATE gma2port_ui)
+target_compile_options(programmer-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+add_test(NAME programmer-unit COMMAND programmer-tests)
 
 add_executable(gma2-port port/src/main.cpp)
 target_link_libraries(gma2-port PRIVATE gma2port_ui X11::X11)

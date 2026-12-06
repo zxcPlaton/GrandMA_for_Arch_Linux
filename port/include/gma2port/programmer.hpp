@@ -1,0 +1,59 @@
+#pragma once
+#include "gma2port/command.hpp"
+
+#include <cstddef>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// One fixture's value in the programmer.
+struct ProgrammerValue {
+    int number = 0;
+    double percent = 0.0;
+    bool is_zero = false; // meaningful for Zero vs absolute 0
+};
+
+// The programmer: values staged for output.
+//
+// Scope is stated plainly because it matters: this is an **in-memory** model
+// used by the port's UI. It does not drive DMX, does not talk to MA-Net and does
+// not write to a show file. It exists so the command line behaves like the real
+// one (At, Clear, Off, selection feedback), not so the port can control rigs.
+class Programmer {
+public:
+    // Applies a parsed command and returns the console-style response line.
+    // Commands this programmer cannot perform return an explicit failure text
+    // rather than a cheerful acknowledgement.
+    struct Result {
+        bool ok = false;
+        std::string message;
+    };
+    [[nodiscard]] Result apply(const Command& cmd);
+
+    // Current selection, as the console shows it above the command line.
+    [[nodiscard]] const std::vector<int>& selection() const { return selection_; }
+
+    // Values currently in the programmer, ordered by fixture number.
+    [[nodiscard]] std::vector<ProgrammerValue> values() const;
+
+    [[nodiscard]] std::size_t value_count() const { return values_.size(); }
+    [[nodiscard]] bool empty() const { return values_.empty(); }
+    [[nodiscard]] const std::string& last_message() const { return last_message_; }
+    [[nodiscard]] bool last_ok() const { return last_ok_; }
+
+private:
+    Result select(const Command& cmd);
+    Result set_at(const Command& cmd);
+    Result clear_all();
+    Result off(const Command& cmd);
+
+    std::vector<int> selection_;
+    // Keyed by fixture number so listing is stable regardless of edit order.
+    std::map<int, double> values_;
+    std::string last_message_;
+    bool last_ok_ = true;
+};
+
+} // namespace gma2port

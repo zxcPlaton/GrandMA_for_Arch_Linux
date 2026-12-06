@@ -1,0 +1,184 @@
+// Tests for the console command parser.
+//
+// The important property is not "it parses the good cases" but "an unsupported
+// or malformed command never looks like a success". Every negative case below
+// asserts that a specific error is produced.
+
+#include "gma2port/command.hpp"
+
+#include <cstdio>
+#include <string>
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const char* what, int line) {
+  if (!ok) {
+    std::printf("FAIL %s (line %d)\n", what, line);
+    ++failures;
+  }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+
+void test_empty() {
+  CHECK(gma2port::parse_command("").kind == gma2port::CommandKind::Empty);
+  CHECK(gma2port::parse_command("   ").kind == gma2port::CommandKind::Empty);
+}
+
+void test_clear_and_help() {
+  CHECK(gma2port::parse_command("Clear").kind == gma2port::CommandKind::Clear);
+  CHECK(gma2port::parse_command("clr").kind == gma2port::CommandKind::Clear);
+  CHECK(gma2port::parse_command("help").kind == gma2port::CommandKind::Help);
+  CHECK(gma2port::parse_command("?").kind == gma2port::CommandKind::Help);
+}
+
+void test_select_single_and_ranges() {
+  auto c = gma2port::parse_command("Fixture 1");
+  CHECK(c.kind == gma2port::CommandKind::Select);
+  CHECK(c.target.kind == gma2port::ObjectKind::Fixture);
+  CHECK(c.target.numbers().size() == 1);
+  CHECK(c.target.numbers()[0] == 1);
+
+  c = gma2port::parse_command("fixture 1 thru 5");
+  CHECK(c.kind == gma2port::CommandKind::Select);
+  CHECK(c.target.numbers() == std::vector<int>({1, 2, 3, 4, 5}));
+
+  c = gma2port::parse_command("Fixture 1 Thru 3 + 7");
+  CHECK(c.target.numbers() == std::vector<int>({1, 2, 3, 7}));
+
+  c = gma2port::parse_command("Channel 1 Thru 3 + 2");
+  // Overlapping ranges are merged, not duplicated: setting a value twice would
+  // otherwise change the reported count.
+  CHECK(c.target.numbers() == std::vector<int>({1, 2, 3}));
+}
+
+void test_set_at_variants() {
+  auto c = gma2port::parse_command("fixture 1 at 50");
+  CHECK(c.kind == gma2port::CommandKind::SetAt);
+  CHECK(c.at.mode == gma2port::AtMode::Absolute);
+  CHECK(c.at.percent == 50.0);
+
+  c = gma2port::parse_command("fixture 1 at full");
+  CHECK(c.at.mode == gma2port::AtMode::Full);
+
+  c = gma2port::parse_command("fixture 1 at zero");
+  CHECK(c.at.mode == gma2port::AtMode::Zero);
+
+  c = gma2port::parse_command("fixture 1 at +10");
+  CHECK(c.at.mode == gma2port::AtMode::RelativeAdd);
+  CHECK(c.at.percent == 10.0);
+
+  c = gma2port::parse_command("fixture 1 at -10");
+  CHECK(c.at.mode == gma2port::AtMode::RelativeSub);
+
+  c = gma2port::parse_command("fixture 1 at 75%");
+  CHECK(c.at.mode == gma2port::AtMode::Absolute);
+  CHECK(c.at.percent == 75.0);
+}
+
+void test_store_forms() {
+  auto c = gma2port::parse_command("Store Cue 5");
+  CHECK(c.kind == gma2port::CommandKind::Store);
+  CHECK(c.container.kind == gma2port::ObjectKind::Cue);
+  CHECK(c.container.numbers() == std::vector<int>({5}));
+
+  c = gma2port::parse_command("Store Sequence 2 Cue 7");
+  CHECK(c.container.kind == gma2port::ObjectKind::Sequence);
+  CHECK(c.container.numbers() == std::vector<int>({2}));
+  CHECK(c.target.kind == gma2port::ObjectKind::Cue);
+  CHECK(c.target.numbers() == std::vector<int>({7}));
+}
+
+void test_go_goto() {
+  CHECK(gma2port::parse_command("go").kind == gma2port::CommandKind::Go);
+
+  auto c = gma2port::parse_command("go sequence 3");
+  CHECK(c.kind == gma2port::CommandKind::Go);
+  CHECK(c.target.kind == gma2port::ObjectKind::Sequence);
+
+  c = gma2port::parse_command("goto cue 4");
+  CHECK(c.kind == gma2port::CommandKind::Goto);
+  CHECK(c.target.kind == gma2port::ObjectKind::Cue);
+
+  // Bare `Goto 5` means cue 5 on a console.
+  c = gma2port::parse_command("goto 5");
+  CHECK(c.kind == gma2port::CommandKind::Goto);
+  CHECK(c.target.kind == gma2port::ObjectKind::Cue);
+  CHECK(c.target.numbers() == std::vector<int>({5}));
+}
+
+void test_label_needs_quotes() {
+  auto c = gma2port::parse_command("Label Cue 1 \"intro\"");
+  CHECK(c.kind == gma2port::CommandKind::Label);
+  CHECK(c.label == "intro");
+
+  c = gma2port::parse_command("Label Cue 1 intro");
+  CHECK(c.kind == gma2port::CommandKind::Invalid);
+  CHECK(!c.error.empty());
+
+  c = gma2port::parse_command("Label Cue 1 \"unterminated");
+  CHECK(c.kind == gma2port::CommandKind::Invalid);
+}
+
+void test_negative_cases_are_explicit() {
+  struct Case {
+    const char* line;
+  };
+  const Case cases[] = {
+      {"frobnicate 1"},          // unknown command
+      {"fixture"},               // selector without number
+      {"fixture 1 at"},          // At without value
+      {"fixture 1 at 200"},      // out of 0..100
+      {"fixture 1 at abc"},      // not a number
+      {"fixture 1 2"},           // two numbers without + / Thru
+      {"fixture thru 5"},        // Thru without a left number
+      {"fixture 1 thru 0"},      // backwards range
+      {"store"},                 // Store without destination
+      {"store cue"},             // Store without number
+      {"delete"},                // Delete without object
+      {"go sequence"},           // Go without number
+      {"off flurb 1"},           // unknown object type
+      {"fixture 1 at 50 extra"}, // trailing junk
+  };
+  for (const auto& c : cases) {
+    const auto parsed = gma2port::parse_command(c.line);
+    const bool ok = parsed.kind == gma2port::CommandKind::Invalid && !parsed.error.empty();
+    if (!ok)
+      std::printf("  not rejected: \"%s\"\n", c.line);
+    CHECK(ok);
+  }
+}
+
+void test_case_insensitive() {
+  CHECK(gma2port::parse_command("CLEAR").kind == gma2port::CommandKind::Clear);
+  CHECK(gma2port::parse_command("FIXTURE 1 AT 50").kind ==
+        gma2port::CommandKind::SetAt);
+}
+
+void test_raw_is_preserved() {
+  const auto c = gma2port::parse_command("  Fixture 1 At 50  ");
+  CHECK(c.raw == "  Fixture 1 At 50  ");
+}
+
+} // namespace
+
+int main() {
+  test_empty();
+  test_clear_and_help();
+  test_select_single_and_ranges();
+  test_set_at_variants();
+  test_store_forms();
+  test_go_goto();
+  test_label_needs_quotes();
+  test_negative_cases_are_explicit();
+  test_case_insensitive();
+  test_raw_is_preserved();
+
+  if (failures == 0)
+    std::printf("command tests: all checks passed\n");
+  else
+    std::printf("command tests: %d failure(s)\n", failures);
+  return failures == 0 ? 0 : 1;
+}

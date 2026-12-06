@@ -1,0 +1,448 @@
+#include "gma2port/command.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+
+namespace gma2port {
+
+namespace {
+
+std::string lower(std::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  for (const char c : s) {
+    const auto u = static_cast<unsigned char>(c);
+    out.push_back(u < 0x80 ? static_cast<char>(std::tolower(u)) : c);
+  }
+  return out;
+}
+
+struct Token {
+    std::string text;
+    bool is_number = false;
+    bool is_quoted = false;
+    long number = 0;
+};
+
+bool tokenize(const std::string& line, std::vector<Token>& out, std::string& error) {
+  std::size_t i = 0;
+  while (i < line.size()) {
+    const char c = line[i];
+    if (c == ' ' || c == '\t') {
+      ++i;
+      continue;
+    }
+    if (c == '"') {
+      // Quoted label: take everything up to the closing quote.
+      const std::size_t start = ++i;
+      while (i < line.size() && line[i] != '"')
+        ++i;
+      if (i >= line.size()) {
+        error = "unterminated quote";
+        return false;
+      }
+      Token t;
+      t.text = line.substr(start, i - start);
+      t.is_quoted = true;
+      out.push_back(std::move(t));
+      ++i;
+      continue;
+    }
+    const std::size_t start = i;
+    while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '"')
+      ++i;
+    Token t;
+    t.text = line.substr(start, i - start);
+    if (!t.text.empty() &&
+        std::all_of(t.text.begin(), t.text.end(),
+                    [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)) != 0; })) {
+      t.is_number = true;
+      // A selector number is small; a huge value is a typo, not an object.
+      char* end = nullptr;
+      const long v = std::strtol(t.text.c_str(), &end, 10);
+      if (end != nullptr && *end == '\0' && v >= 0 && v <= 1000000)
+        t.number = v;
+      else
+        t.is_number = false;
+    }
+    out.push_back(std::move(t));
+  }
+  return true;
+}
+
+ObjectKind kind_from_word(const std::string& w) {
+  if (w == "fixture" || w == "fixtures")
+    return ObjectKind::Fixture;
+  if (w == "channel" || w == "channels")
+    return ObjectKind::Channel;
+  if (w == "cue" || w == "cues")
+    return ObjectKind::Cue;
+  if (w == "sequence" || w == "sequences" || w == "seq")
+    return ObjectKind::Sequence;
+  if (w == "executor" || w == "executors" || w == "exec")
+    return ObjectKind::Executor;
+  if (w == "group" || w == "groups")
+    return ObjectKind::Group;
+  return ObjectKind::None;
+}
+
+// Parses `1 Thru 5 + 8` starting at index i. Stops at the first token that is
+// not part of the list, so callers can continue with `At` etc.
+bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
+                       std::vector<NumberRange>& ranges, std::string& error) {
+  bool any = false;
+  bool expect_number = true;
+  while (i < toks.size()) {
+    const Token& t = toks[i];
+    const std::string w = lower(t.text);
+    if (t.is_number) {
+      if (!expect_number) {
+        // Two numbers in a row: the second should have had `+` or `Thru`.
+        error = "expected + or Thru before " + t.text;
+        return false;
+      }
+      NumberRange r;
+      r.from = static_cast<int>(t.number);
+      r.to = r.from;
+      // Look ahead for `Thru <n>`.
+      if (i + 2 < toks.size() && lower(toks[i + 1].text) == "thru" &&
+          toks[i + 2].is_number) {
+        r.to = static_cast<int>(toks[i + 2].number);
+        if (r.to < r.from) {
+          error = "Thru range runs backwards";
+          return false;
+        }
+        i += 3;
+      } else {
+        ++i;
+      }
+      ranges.push_back(r);
+      any = true;
+      expect_number = false;
+      continue;
+    }
+    if (w == "thru") {
+      error = "Thru needs a number on both sides";
+      return false;
+    }
+    if (w == "+" || w == "and") {
+      if (expect_number) {
+        error = "expected a number after +";
+        return false;
+      }
+      expect_number = true;
+      ++i;
+      continue;
+    }
+    break; // some other keyword: the list is finished
+  }
+  if (expect_number && any) {
+    error = "trailing + with no number";
+    return false;
+  }
+  return true;
+}
+
+// Parses an At value: `50`, `Full`, `Zero`, `+10`, `-10`, `50%`.
+bool parse_at_value(const std::vector<Token>& toks, std::size_t& i, AtValue& at,
+                    std::string& error) {
+  if (i >= toks.size()) {
+    error = "At needs a value";
+    return false;
+  }
+  const std::string w = lower(toks[i].text);
+  if (w == "full") {
+    at.mode = AtMode::Full;
+    at.percent = 100.0;
+    ++i;
+    return true;
+  }
+  if (w == "zero" || w == "0") {
+    at.mode = AtMode::Zero;
+    at.percent = 0.0;
+    ++i;
+    return true;
+  }
+
+  std::string text = toks[i].text;
+  AtMode mode = AtMode::Absolute;
+  if (!text.empty() && (text.front() == '+' || text.front() == '-')) {
+    mode = text.front() == '+' ? AtMode::RelativeAdd : AtMode::RelativeSub;
+    text.erase(text.begin());
+  }
+  if (!text.empty() && text.back() == '%')
+    text.pop_back();
+  if (text.empty()) {
+    error = "At needs a value";
+    return false;
+  }
+  char* end = nullptr;
+  const double v = std::strtod(text.c_str(), &end);
+  if (end == nullptr || *end != '\0') {
+    error = "At value is not a number: " + toks[i].text;
+    return false;
+  }
+  if (v < 0.0 || v > 100.0) {
+    error = "At value out of range 0..100";
+    return false;
+  }
+  at.mode = mode;
+  at.percent = v;
+  ++i;
+  return true;
+}
+
+} // namespace
+
+// Defined below; declared here so the error-kind invariant in parse_command()
+// is applied in exactly one place.
+Command parse_command_inner(const std::string& line);
+
+std::vector<int> Selector::numbers() const {
+  std::vector<int> out;
+  for (const auto& r : ranges)
+    for (int n = r.from; n <= r.to; ++n)
+      out.push_back(n);
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
+const char* object_kind_name(ObjectKind kind) {
+  switch (kind) {
+  case ObjectKind::Fixture:
+    return "Fixture";
+  case ObjectKind::Channel:
+    return "Channel";
+  case ObjectKind::Cue:
+    return "Cue";
+  case ObjectKind::Sequence:
+    return "Sequence";
+  case ObjectKind::Executor:
+    return "Executor";
+  case ObjectKind::Group:
+    return "Group";
+  case ObjectKind::None:
+    break;
+  }
+  return "";
+}
+
+Command parse_command(const std::string& line) {
+  Command cmd = parse_command_inner(line);
+  // Invariant enforced in one place instead of at every early return: a command
+  // that reports an error must never also present a success kind. Without this,
+  // `Store` with no destination was reported as CommandKind::Store plus an
+  // error, and a caller checking only the kind would treat it as done.
+  if (!cmd.error.empty())
+    cmd.kind = CommandKind::Invalid;
+  return cmd;
+}
+
+Command parse_command_inner(const std::string& line) {
+  Command cmd;
+  cmd.raw = line;
+
+  std::vector<Token> toks;
+  std::string error;
+  if (!tokenize(line, toks, error)) {
+    cmd.error = error;
+    return cmd;
+  }
+  if (toks.empty()) {
+    cmd.kind = CommandKind::Empty;
+    return cmd;
+  }
+
+  const std::string head = lower(toks[0].text);
+  std::size_t i = 0;
+
+  if (head == "clear" || head == "clr") {
+    cmd.kind = CommandKind::Clear;
+    return cmd;
+  }
+  if (head == "help" || head == "?") {
+    cmd.kind = CommandKind::Help;
+    return cmd;
+  }
+  if (head == "off") {
+    cmd.kind = CommandKind::Off;
+    ++i;
+    if (i < toks.size()) {
+      const ObjectKind k = kind_from_word(lower(toks[i].text));
+      if (k == ObjectKind::None) {
+        cmd.error = "Off: unknown object type " + toks[i].text;
+        return cmd;
+      }
+      cmd.target.kind = k;
+      ++i;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Off needs an object number";
+        return cmd;
+      }
+    }
+    return cmd;
+  }
+  if (head == "go" || head == "goto") {
+    const bool is_goto = head == "goto";
+    cmd.kind = is_goto ? CommandKind::Goto : CommandKind::Go;
+    ++i;
+    // `Go` with nothing after it acts on the current executor.
+    if (i >= toks.size())
+      return cmd;
+    const ObjectKind k = kind_from_word(lower(toks[i].text));
+    if (k == ObjectKind::None) {
+      // `Goto 5` means Cue 5.
+      if (is_goto && toks[i].is_number) {
+        cmd.target.kind = ObjectKind::Cue;
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+          return cmd;
+        return cmd;
+      }
+      cmd.error = std::string(is_goto ? "Goto" : "Go") + ": unknown object type " +
+                  toks[i].text;
+      return cmd;
+    }
+    cmd.target.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = std::string(is_goto ? "Goto" : "Go") + " needs a number";
+      return cmd;
+    }
+    return cmd;
+  }
+  if (head == "delete") {
+    cmd.kind = CommandKind::Delete;
+    ++i;
+    if (i >= toks.size()) {
+      cmd.error = "Delete needs an object";
+      return cmd;
+    }
+    const ObjectKind k = kind_from_word(lower(toks[i].text));
+    if (k == ObjectKind::None) {
+      cmd.error = "Delete: unknown object type " + toks[i].text;
+      return cmd;
+    }
+    cmd.target.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "Delete needs a number";
+      return cmd;
+    }
+    return cmd;
+  }
+  if (head == "label") {
+    cmd.kind = CommandKind::Label;
+    ++i;
+    if (i >= toks.size()) {
+      cmd.error = "Label needs an object";
+      return cmd;
+    }
+    const ObjectKind k = kind_from_word(lower(toks[i].text));
+    if (k == ObjectKind::None) {
+      cmd.error = "Label: unknown object type " + toks[i].text;
+      return cmd;
+    }
+    cmd.target.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "Label needs a number";
+      return cmd;
+    }
+    if (i >= toks.size() || !toks[i].is_quoted) {
+      cmd.error = "Label needs a quoted name";
+      return cmd;
+    }
+    cmd.label = toks[i].text;
+    return cmd;
+  }
+  if (head == "store") {
+    cmd.kind = CommandKind::Store;
+    ++i;
+    if (i >= toks.size()) {
+      // Hyper-literal reading of the console: Store with nothing named is not
+      // supported here, so say so instead of inventing a destination.
+      cmd.error = "Store needs a destination, e.g. Store Cue 1";
+      return cmd;
+    }
+    const ObjectKind k0 = kind_from_word(lower(toks[i].text));
+    if (k0 == ObjectKind::None) {
+      cmd.error = "Store: unknown object type " + toks[i].text;
+      return cmd;
+    }
+    ++i;
+    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error))
+      return cmd;
+    if (cmd.container.ranges.empty()) {
+      cmd.error = "Store needs a number";
+      return cmd;
+    }
+    cmd.container.kind = k0;
+    // Optional nested object: `Store Sequence 1 Cue 2`.
+    if (i < toks.size()) {
+      const ObjectKind k1 = kind_from_word(lower(toks[i].text));
+      if (k1 == ObjectKind::None) {
+        cmd.error = "Store: unexpected " + toks[i].text;
+        return cmd;
+      }
+      ++i;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Store: nested object needs a number";
+        return cmd;
+      }
+      cmd.target.kind = k1;
+    }
+    if (i < toks.size()) {
+      cmd.error = "Store: unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+
+  // Object selector, possibly followed by At: `Fixture 1 Thru 5 At 50`.
+  const ObjectKind kind = kind_from_word(head);
+  if (kind != ObjectKind::None) {
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "expected an object number after " + toks[0].text;
+      return cmd;
+    }
+    cmd.target.kind = kind;
+    if (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "at") {
+        ++i;
+        if (!parse_at_value(toks, i, cmd.at, cmd.error))
+          return cmd;
+        cmd.kind = CommandKind::SetAt;
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        return cmd;
+      }
+      cmd.error = "unexpected " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = CommandKind::Select;
+    return cmd;
+  }
+
+  cmd.error = "unknown command: " + toks[0].text;
+  return cmd;
+}
+
+} // namespace gma2port

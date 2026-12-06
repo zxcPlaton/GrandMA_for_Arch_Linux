@@ -1,4 +1,5 @@
 #include "gma2port/ui.hpp"
+#include <cstdio>
 #include <string>
 
 namespace gma2port {
@@ -32,16 +33,23 @@ void Ui::title_bar(Surface& s, const ShowSummary& show) const {
 }
 
 void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
-                    const Browser& browser) const {
+                    const Browser& browser, const SessionState& session) const {
   const int y = height - t_.status_bar;
   s.fill_rect(0, y, width, t_.status_bar, t_.panel_dark);
   s.fill_rect(0, y, width, 1, t_.panel);
-  s.text(8, y + (t_.status_bar - 7) / 2, "READ ONLY  --  NATIVE GMA2 PORT",
+  // The scope statement stays visible at all times: this port reads shows and
+  // models a programmer, it does not drive output.
+  s.text(8, y + (t_.status_bar - 7) / 2, "READ ONLY SHOW DATA  --  NO DMX OUTPUT",
          t_.text_dim, 1);
 
   std::string stats = std::to_string(browser.cue_count()) + " CUES  " +
                       std::to_string(browser.sequence_count()) + " SEQS  " +
                       std::to_string(show.objects) + " ROOTS";
+  if (session.programmer != nullptr && !session.programmer->selection().empty()) {
+    stats += "  SEL ";
+    const auto& sel = session.programmer->selection();
+    stats += std::to_string(sel.size()) + "F";
+  }
   if (!browser.filter().empty())
     stats += "  [" + browser.filter() + "]";
   s.text(width - Surface::text_width(stats, 1) - 8, y + (t_.status_bar - 7) / 2, stats,
@@ -114,7 +122,65 @@ void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
   }
 }
 
-void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser) const {
+void Ui::command_bar(Surface& s, int width, int height, const SessionState& session) const {
+  const auto cmd = command_line(width, height);
+  s.fill_rect(cmd.x, cmd.y, cmd.w, cmd.h, t_.panel);
+  s.fill_rect(cmd.x, cmd.y, cmd.w, 1, t_.accent);
+
+  // Response line: the console prints the last command's result just above the
+  // input, and turns it red on failure. Keeping that colour rule means a
+  // rejected command cannot be mistaken for a successful one.
+  if (session.programmer != nullptr) {
+    const auto& msg = session.programmer->last_message();
+    if (!msg.empty()) {
+      const int y = cmd.y - 13;
+      s.fill_rect(0, y - 1, width, 12, t_.panel_dark);
+      s.text(52, y, msg, session.programmer->last_ok() ? t_.text_dim : t_.warn, 1);
+    }
+  }
+
+  s.text(8, cmd.y + (cmd.h - 7) / 2, "CMD", t_.accent, 1);
+  s.fill_rect(46, cmd.y + 6, cmd.w - 54, cmd.h - 12, t_.well);
+  s.text(52, cmd.y + (cmd.h - 7) / 2, ">", t_.text_dim, 1);
+
+  if (session.command == nullptr)
+    return;
+  const std::string& text = session.command->text();
+  const int text_x = 60;
+  s.text(text_x, cmd.y + (cmd.h - 7) / 2, text, t_.text, 1);
+
+  // Cursor: a caret block at the insertion point. Drawn from the measured text
+  // width so it lands exactly where the next character will appear.
+  const std::string before = text.substr(0, session.command->cursor());
+  const int caret_x = text_x + Surface::text_width(before, 1);
+  const int caret_y = cmd.y + 8;
+  s.fill_rect(caret_x, caret_y, 2, cmd.h - 16, t_.accent);
+}
+
+void Ui::programmer_panel(Surface& s, int x, int y, int w, int h,
+                          const SessionState& session) const {
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, "PROGRAMMER", t_.well, 1);
+
+  int row_y = y + 19;
+  if (session.programmer == nullptr || session.programmer->empty()) {
+    s.text(x + 5, row_y, "EMPTY", t_.text_muted, 1);
+    return;
+  }
+  char buf[32];
+  for (const auto& v : session.programmer->values()) {
+    if (row_y + 12 > y + h)
+      break;
+    std::snprintf(buf, sizeof buf, "%d  %.1f%%", v.number, v.percent);
+    s.text(x + 5, row_y, buf, t_.accent, 1);
+    row_y += 12;
+  }
+}
+
+void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
+                const SessionState& session) const {
   s.clear(t_.background);
   title_bar(s, show);
 
@@ -128,11 +194,16 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser) con
   const int viewport_x = left_w + t_.gap;
   const int viewport_w = w - left_w - right_w - 2 * t_.gap;
 
+  // Left column: show information on top, the live programmer beneath it. The
+  // console keeps the programmer permanently visible, so the port does too.
+  const int show_pool_h = 90;
   const std::vector<PoolItem> show_items = {
       PoolItem{show.version, show.show_name.empty() ? "NO SHOW" : show.show_name, true},
       PoolItem{std::to_string(show.objects), "OBJECTS", false},
       PoolItem{std::to_string(show.text_fields), "TEXT FIELDS", false}};
-  pool(s, t_.gap, top, left_w - t_.gap, bottom - top, "SHOW", show_items);
+  pool(s, t_.gap, top, left_w - t_.gap, show_pool_h, "SHOW", show_items);
+  programmer_panel(s, t_.gap, top + show_pool_h + t_.gap, left_w - t_.gap,
+                   bottom - top - show_pool_h - t_.gap, session);
 
   // Viewport: the area where the console draws its programme. It uses the
   // window background measured from the real capture (0x1A1A1A, 60.6% of the
@@ -146,15 +217,8 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser) con
   pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
        show.sequences);
 
-  // Command line, the signature element of the console.
-  const auto cmd = command_line(w, h);
-  s.fill_rect(cmd.x, cmd.y, cmd.w, cmd.h, t_.panel);
-  s.fill_rect(cmd.x, cmd.y, cmd.w, 1, t_.accent);
-  s.text(8, cmd.y + (cmd.h - 7) / 2, "CMD", t_.accent, 1);
-  s.fill_rect(46, cmd.y + 6, cmd.w - 54, cmd.h - 12, t_.well);
-  s.text(52, cmd.y + (cmd.h - 7) / 2, ">", t_.text_dim, 1);
-
-  status_bar(s, w, h, show, browser);
+  command_bar(s, w, h, session);
+  status_bar(s, w, h, show, browser, session);
 }
 
 } // namespace gma2port

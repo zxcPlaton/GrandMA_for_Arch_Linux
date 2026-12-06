@@ -199,17 +199,24 @@ int main(int argc, char** argv) {
   gma2port::Surface surface(width, height);
   gma2port::Browser browser;
   browser.load(summary.hierarchy);
+  gma2port::CommandLine line;
+  gma2port::Programmer programmer;
+  gma2port::SessionState session;
+  session.command = &line;
+  session.programmer = &programmer;
 
   // Redraws the whole frame. Every state change funnels through here so the
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
     browser.ensure_visible(ui.browser_rows(win.width, win.height));
-    ui.render(surface, summary, browser);
+    ui.render(surface, summary, browser, session);
     present(win, surface);
-    // State trace on stderr: navigation can be checked from outside the process
-    // instead of inferring it from pixels.
-    std::fprintf(stderr, "state: sel=%zu scroll=%zu rows=%zu\n", browser.selection(),
-                 browser.scroll(), browser.rows().size());
+    // State trace on stderr: navigation and command effects can be checked from
+    // outside the process instead of inferred from pixels.
+    std::fprintf(stderr, "state: sel=%zu scroll=%zu rows=%zu cmd=\"%s\" prog=%zu msg=%s\n",
+                 browser.selection(), browser.scroll(), browser.rows().size(),
+                 line.text().c_str(), programmer.value_count(),
+                 programmer.last_message().c_str());
   };
 
   redraw();
@@ -246,13 +253,55 @@ int main(int argc, char** argv) {
     case KeyPress: {
       const KeySym ks = XLookupKeysym(&ev.xkey, 0);
       const int page = ui.browser_rows(win.width, win.height);
-      if (ks == XK_Escape || ks == XK_q) {
+
+      // Typing goes to the command line. This is the console's primary input, so
+      // printable characters are inserted verbatim rather than triggering
+      // navigation shortcuts.
+      char buf[8] = {};
+      KeySym sym_ignored = 0;
+      const int n = XLookupString(&ev.xkey, buf, sizeof buf - 1, &sym_ignored, nullptr);
+      std::fprintf(stderr, "key: code=%u state=0x%x ks=0x%lx n=%d b0=%d\n",
+                   static_cast<unsigned>(ev.xkey.keycode),
+                   static_cast<unsigned>(ev.xkey.state), static_cast<unsigned long>(ks), n,
+                   n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
+
+      if (ks == XK_Escape) {
         running = false;
-      } else if (ks == XK_Up || ks == XK_k) {
-        browser.move(-1);
+      } else if (ks == XK_Return || ks == XK_KP_Enter) {
+        const std::string submitted = line.text();
+        line.submit(submitted);
+        const auto applied = programmer.apply(gma2port::parse_command(submitted));
+        std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
+                     applied.ok ? 1 : 0, applied.message.c_str());
         redraw();
-      } else if (ks == XK_Down || ks == XK_j) {
-        browser.move(1);
+      } else if (ks == XK_BackSpace) {
+        line.backspace();
+        redraw();
+      } else if (ks == XK_Delete) {
+        line.delete_forward();
+        redraw();
+      } else if (ks == XK_Left) {
+        line.move_left();
+        redraw();
+      } else if (ks == XK_Right) {
+        line.move_right();
+        redraw();
+      } else if (ks == XK_Up) {
+        // Up/Down walk command history when a command is being typed, and move
+        // the cue browser when the command line is empty. Without this split the
+        // console's own history keys would fight the show browser.
+        if (line.empty()) {
+          browser.move(-1);
+        } else {
+          line.history_prev();
+        }
+        redraw();
+      } else if (ks == XK_Down) {
+        if (line.empty()) {
+          browser.move(1);
+        } else {
+          line.history_next();
+        }
         redraw();
       } else if (ks == XK_Page_Up) {
         browser.move_page(-page);
@@ -261,20 +310,20 @@ int main(int argc, char** argv) {
         browser.move_page(page);
         redraw();
       } else if (ks == XK_Home) {
-        browser.set_selection(0);
+        line.move_home();
         redraw();
       } else if (ks == XK_End) {
-        browser.set_selection(browser.rows().empty() ? 0 : browser.rows().size() - 1);
+        line.move_end();
         redraw();
-      } else if (ks == XK_BackSpace) {
-        // Backspace shortens the filter; when it is already empty it does
-        // nothing rather than clearing anything else.
-        std::string f = browser.filter();
-        if (!f.empty()) {
-          f.pop_back();
-          browser.set_filter(f);
-          redraw();
-        }
+      } else if (ks == XK_Tab) {
+        // Tab filters the cue browser by the typed text: a small, honest
+        // convenience that does not pretend to be the console's full syntax
+        // completion.
+        browser.set_filter(line.text());
+        redraw();
+      } else if (n > 0 && buf[0] >= 0x20 && buf[0] != 0x7F) {
+        line.insert(std::string(buf, static_cast<std::size_t>(n)));
+        redraw();
       }
       break;
     }

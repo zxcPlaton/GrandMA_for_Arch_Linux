@@ -1,0 +1,164 @@
+#include "gma2port/programmer.hpp"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace gma2port {
+
+namespace {
+
+std::string percent_text(double v) {
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%.1f", v);
+  return std::string(buf);
+}
+
+std::string join_numbers(const std::vector<int>& nums, std::size_t limit) {
+  std::string out;
+  for (std::size_t i = 0; i < nums.size() && i < limit; ++i) {
+    if (i != 0)
+      out += ", ";
+    out += std::to_string(nums[i]);
+  }
+  if (nums.size() > limit)
+    out += ", ...";
+  return out;
+}
+
+} // namespace
+
+std::vector<ProgrammerValue> Programmer::values() const {
+  std::vector<ProgrammerValue> out;
+  out.reserve(values_.size());
+  for (const auto& [number, percent] : values_) {
+    ProgrammerValue v;
+    v.number = number;
+    v.percent = percent;
+    v.is_zero = percent <= 0.0;
+    out.push_back(v);
+  }
+  return out;
+}
+
+Programmer::Result Programmer::select(const Command& cmd) {
+  if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel) {
+    return {false, std::string("cannot select a ") + object_kind_name(cmd.target.kind) +
+                       " in the programmer"};
+  }
+  selection_ = cmd.target.numbers();
+  return {true, std::string(object_kind_name(cmd.target.kind)) + " " +
+                    join_numbers(selection_, 8)};
+}
+
+Programmer::Result Programmer::set_at(const Command& cmd) {
+  if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel) {
+    return {false, std::string("At is only implemented for Fixture/Channel, not ") +
+                       object_kind_name(cmd.target.kind)};
+  }
+  const auto nums = cmd.target.numbers();
+  if (nums.empty())
+    return {false, "no objects to set"};
+
+  for (const int n : nums) {
+    double v = 0.0;
+    switch (cmd.at.mode) {
+    case AtMode::Full:
+      v = 100.0;
+      break;
+    case AtMode::Zero:
+      v = 0.0;
+      break;
+    case AtMode::Absolute:
+      v = cmd.at.percent;
+      break;
+    case AtMode::RelativeAdd:
+    case AtMode::RelativeSub: {
+      // Relative values are relative to what is already staged; an unset fixture
+      // starts from 0 rather than from an invented default.
+      const auto it = values_.find(n);
+      const double base = it == values_.end() ? 0.0 : it->second;
+      v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
+                                             : base - cmd.at.percent;
+      v = std::clamp(v, 0.0, 100.0);
+      break;
+    }
+    }
+    values_[n] = v;
+  }
+  selection_ = nums;
+  return {true, "At " + percent_text(cmd.at.mode == AtMode::Full ? 100.0 : cmd.at.percent) +
+                    " -> " + std::to_string(nums.size()) +
+                    (nums.size() == 1 ? " fixture" : " fixtures")};
+}
+
+Programmer::Result Programmer::clear_all() {
+  values_.clear();
+  selection_.clear();
+  return {true, "programmer cleared"};
+}
+
+Programmer::Result Programmer::off(const Command& cmd) {
+  // `Off` with no target clears the whole programmer, as on the console.
+  if (cmd.target.empty())
+    return clear_all();
+  if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel)
+    return {false, "Off is only implemented for Fixture/Channel"};
+
+  std::size_t removed = 0;
+  for (const int n : cmd.target.numbers()) {
+    removed += values_.erase(n);
+    auto it = std::find(selection_.begin(), selection_.end(), n);
+    if (it != selection_.end())
+      selection_.erase(it);
+  }
+  // Removing something that was never staged is not an error on a console, but
+  // reporting the real count avoids the impression that work was done.
+  return {true, "Off: " + std::to_string(removed) + " removed"};
+}
+
+Programmer::Result Programmer::apply(const Command& cmd) {
+  Result r;
+  switch (cmd.kind) {
+  case CommandKind::Empty:
+    r = {true, ""};
+    break;
+  case CommandKind::Clear:
+    r = clear_all();
+    break;
+  case CommandKind::Off:
+    r = off(cmd);
+    break;
+  case CommandKind::Select:
+    r = select(cmd);
+    break;
+  case CommandKind::SetAt:
+    r = set_at(cmd);
+    break;
+  case CommandKind::Help:
+    r = {true,
+         "Clear | Fixture n [Thru m] [At v] | Off [Fixture n] | "
+         "Go [Sequence n] | Goto Cue n"};
+    break;
+  case CommandKind::Store:
+    r = {false, "Store is not implemented: this port has no show-writing engine"};
+    break;
+  case CommandKind::Delete:
+    r = {false, "Delete is not implemented: this port is read-only on show data"};
+    break;
+  case CommandKind::Label:
+    r = {false, "Label is not implemented: this port cannot write names back"};
+    break;
+  case CommandKind::Go:
+  case CommandKind::Goto:
+    r = {false, "playback is not implemented: no cue engine in this port"};
+    break;
+  case CommandKind::Invalid:
+    r = {false, cmd.error.empty() ? "invalid command" : cmd.error};
+    break;
+  }
+  last_message_ = r.message;
+  last_ok_ = r.ok;
+  return r;
+}
+
+} // namespace gma2port

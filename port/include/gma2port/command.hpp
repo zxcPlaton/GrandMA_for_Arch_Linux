@@ -1,0 +1,75 @@
+#pragma once
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// A set of object numbers, e.g. `1`, `1 Thru 5`, `1 Thru 5 + 8`.
+struct NumberRange {
+    int from = 0;
+    int to = 0; // inclusive, >= from
+    [[nodiscard]] std::size_t count() const {
+        return static_cast<std::size_t>(to - from + 1);
+    }
+};
+
+// What kind of object a selector addresses. Only kinds the port can actually act
+// on are listed: adding names here without behaviour would be a lie.
+enum class ObjectKind { None, Fixture, Channel, Cue, Sequence, Executor, Group };
+
+struct Selector {
+    ObjectKind kind = ObjectKind::None;
+    std::vector<NumberRange> ranges;
+    [[nodiscard]] bool empty() const { return kind == ObjectKind::None; }
+    // Flattens the ranges into individual numbers.
+    [[nodiscard]] std::vector<int> numbers() const;
+};
+
+// The value side of `At`.
+enum class AtMode { Absolute, RelativeAdd, RelativeSub, Full, Zero };
+
+struct AtValue {
+    AtMode mode = AtMode::Absolute;
+    double percent = 0.0; // 0..100 for Absolute/Relative
+};
+
+enum class CommandKind {
+    Invalid,
+    Empty,
+    Clear,
+    Off,
+    Select,   // Fixture 1 Thru 5
+    SetAt,    // <selector> At 50
+    Store,    // Store Cue 1 / Store Sequence 1 Cue 2
+    Go,       // Go Sequence 1 / Go
+    Goto,     // Goto Cue 5
+    Delete,   // Delete Cue 1
+    Label,    // Label Cue 1 "name"
+    Help,
+};
+
+struct Command {
+    CommandKind kind = CommandKind::Invalid;
+
+    Selector target;    // the object being acted on
+    Selector container; // outer object for `Store Sequence 1 Cue 2`
+    AtValue at;
+
+    std::string label;  // for Label
+    std::string error;  // set when kind == Invalid
+    std::string raw;    // the original line, for echoing back
+};
+
+// Human-readable name of an object kind, as the console prints it.
+[[nodiscard]] const char* object_kind_name(ObjectKind kind);
+
+// Parses one console command line.
+//
+// This is a bounded subset of the real grandMA2 syntax: only the forms the port
+// implements. Anything else returns CommandKind::Invalid with a specific error
+// rather than being silently accepted, so an unsupported command can never look
+// like a successful one.
+[[nodiscard]] Command parse_command(const std::string& line);
+
+} // namespace gma2port

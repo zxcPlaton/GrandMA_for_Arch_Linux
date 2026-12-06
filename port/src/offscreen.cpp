@@ -144,7 +144,27 @@ int main(int argc, char** argv) {
   gma2port::Ui ui;
   gma2port::Surface surface(1280, 800);
   browser.ensure_visible(ui.browser_rows(surface.width(), surface.height()));
-  ui.render(surface, summary, browser);
+
+  // Optional command line state for verifying typing without a display:
+  // argv[3] is typed into the command line, then submitted.
+  gma2port::CommandLine line;
+  gma2port::Programmer programmer;
+  if (argc >= 4) {
+    for (const char* p = argv[3]; *p; ++p)
+      line.insert(*p);
+    if (argc >= 5) {
+      const std::string submitted = line.text();
+      line.submit(submitted);
+      const auto applied = programmer.apply(gma2port::parse_command(submitted));
+      std::printf("command=%s ok=%d msg=%s\n", submitted.c_str(), applied.ok ? 1 : 0,
+                  applied.message.c_str());
+    }
+  }
+  gma2port::SessionState session;
+  session.command = &line;
+  session.programmer = &programmer;
+
+  ui.render(surface, summary, browser, session);
 
   if (!write_png(argv[1], surface)) {
     std::fprintf(stderr, "cannot write %s\n", argv[1]);
