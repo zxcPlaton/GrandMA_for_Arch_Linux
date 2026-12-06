@@ -2,6 +2,7 @@
 #include "gma2/class_catalog.hpp"
 #include "gma2/show_file.hpp"
 #include "gma2/tree.hpp"
+#include "gma2/cue.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <cstdio>
@@ -56,8 +57,16 @@ gma2port::ShowSummary load_summary(const std::string& path) {
           out.sequences.push_back(gma2port::PoolItem{
               std::to_string(out.sequences.size() + 1), "SEQUENCE", false});
         }
-        if (is_cue)
-          out.cues.push_back(gma2port::PoolItem{std::to_string(++cue_number), "CUE", false});
+        if (is_sequence) {
+          auto& back = out.sequences.back();
+          if (const auto nm = gma2::read_object_name(container, n.record))
+            back.name = *nm;
+        }
+        if (is_cue) {
+          const auto nm = gma2::read_object_name(container, n.record);
+          out.cues.push_back(gma2port::PoolItem{std::to_string(++cue_number),
+                                               nm ? *nm : std::string("CUE"), false});
+        }
         for (const auto& c : n.children)
           walk(c, under_sequence || is_sequence);
       };

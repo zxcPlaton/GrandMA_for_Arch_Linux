@@ -1,7 +1,7 @@
 #include "gma2/show_file.hpp"
 #include "gma2/tree.hpp"
+#include "gma2/cue.hpp"
 #include "gma2/class_catalog.hpp"
-#include <algorithm>
 #include <exception>
 #include <functional>
 #include <iostream>
@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
     return 2;
   }
 
-  enum class Mode { Summary, Objects, Strings, Tree } mode = Mode::Summary;
+  enum class Mode { Summary, Objects, Strings, Tree, Cues } mode = Mode::Summary;
   std::uint32_t only_class = 0;
   bool filter_class = false;
   std::string path;
@@ -53,6 +53,8 @@ int main(int argc, char** argv) {
       mode = Mode::Strings;
     } else if (arg == "--tree") {
       mode = Mode::Tree;
+    } else if (arg == "--cues") {
+      mode = Mode::Cues;
     } else if (arg == "--class") {
       if (i + 1 >= argc) {
         std::cerr << "--class needs a numeric class id\n";
@@ -74,6 +76,21 @@ int main(int argc, char** argv) {
   }
 
   try {
+    if (mode == Mode::Cues) {
+      const auto container = gma2::read_container(path);
+      const auto sequences = gma2::collect_named(container, 93); // DB_SEQUENCE
+      const auto cues = gma2::collect_named(container, 95);      // DB_CUE
+      std::cout << "sequences: " << sequences.size() << "\n";
+      for (const auto& seq : sequences)
+        std::cout << "  @" << seq.header_offset << "  "
+                  << (seq.name ? *seq.name : std::string("<no name>")) << "\n";
+      std::cout << "cues: " << cues.size() << "\n";
+      for (const auto& c : cues)
+        std::cout << "  @" << c.header_offset << "  "
+                  << (c.name ? *c.name : std::string("<no name>")) << "\n";
+      return 0;
+    }
+
     if (mode == Mode::Tree) {
       const auto container = gma2::read_container(path);
       const auto roots = gma2::build_tree(container);
