@@ -1,7 +1,9 @@
 #include "gma2/show_file.hpp"
+#include "gma2/tree.hpp"
 #include "gma2/class_catalog.hpp"
 #include <algorithm>
 #include <exception>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -35,7 +37,7 @@ int main(int argc, char** argv) {
     return 2;
   }
 
-  enum class Mode { Summary, Objects, Strings } mode = Mode::Summary;
+  enum class Mode { Summary, Objects, Strings, Tree } mode = Mode::Summary;
   std::uint32_t only_class = 0;
   bool filter_class = false;
   std::string path;
@@ -49,6 +51,8 @@ int main(int argc, char** argv) {
       mode = Mode::Objects;
     } else if (arg == "--strings") {
       mode = Mode::Strings;
+    } else if (arg == "--tree") {
+      mode = Mode::Tree;
     } else if (arg == "--class") {
       if (i + 1 >= argc) {
         std::cerr << "--class needs a numeric class id\n";
@@ -70,6 +74,33 @@ int main(int argc, char** argv) {
   }
 
   try {
+    if (mode == Mode::Tree) {
+      const auto container = gma2::read_container(path);
+      const auto roots = gma2::build_tree(container);
+      const auto st = gma2::stats_of(roots);
+      const auto* ver = &container.version;
+
+      std::function<void(const gma2::TreeNode&, int)> dump =
+          [&](const gma2::TreeNode& n, int depth) {
+            std::cout << std::string(static_cast<std::size_t>(depth) * 2, ' ')
+                      << n.record.class_id << ' ' << class_name(n.record.class_id)
+                      << "  @" << n.record.header_offset << " ("
+                      << (n.record.end_offset - n.record.payload_offset) << " B)";
+            if (n.children_decoded)
+              std::cout << "  children=" << n.children.size();
+            std::cout << '\n';
+            for (const auto& c : n.children)
+              dump(c, depth + 1);
+          };
+      std::cout << "format: " << ver->text() << "\n";
+      for (const auto& r : roots)
+        dump(r, 0);
+      std::cerr << "roots=" << st.roots << " nodes=" << st.nodes
+                << " decoded=" << st.decoded_children << " max_depth=" << st.max_depth
+                << '\n';
+      return 0;
+    }
+
     const auto show = gma2::open_show(path);
 
     std::size_t string_count = 0;

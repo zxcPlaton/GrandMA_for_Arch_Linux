@@ -33,7 +33,8 @@ void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show) 
   s.fill_rect(0, y, width, 1, t_.panel);
   s.text(8, y + (t_.status_bar - 7) / 2, "READ ONLY  --  NATIVE GMA2 PORT",
          t_.text_dim, 1);
-  const std::string stats = std::to_string(show.objects) + " OBJECTS";
+  const std::string stats = std::to_string(show.objects) + " ROOTS  " +
+                            std::to_string(show.tree_nodes) + " OBJECTS";
   s.text(width - Surface::text_width(stats, 1) - 8, y + (t_.status_bar - 7) / 2, stats,
          t_.text_dim, 1);
 }
@@ -85,16 +86,24 @@ void Ui::render(Surface& s, const ShowSummary& show) const {
   s.frame_rect(viewport_x, top, viewport_w, bottom - top, t_.panel);
   s.text_centered(viewport_x, top + 8, viewport_w, "VIEWPORT", t_.text_muted, 1);
 
+  // Viewport lists recovered cues; when a show has none, say so plainly
+  // instead of padding the area with unrelated class names.
   int line_y = top + 26;
-  for (const auto& c : show.classes) {
-    if (line_y + 12 > bottom - 6)
-      break;
-    s.text(viewport_x + 8, line_y, c.number + "  " + c.name, t_.text_dim, 1);
-    line_y += 13;
+  if (show.cues.empty()) {
+    s.text(viewport_x + 8, line_y, "NO CUES IN THIS SHOW", t_.text_muted, 1);
+  } else {
+    s.text(viewport_x + 8, line_y, "CUES", t_.accent, 1);
+    line_y += 16;
+    for (const auto& c : show.cues) {
+      if (line_y + 12 > bottom - 6)
+        break;
+      s.text(viewport_x + 8, line_y, c.number + "  " + c.name, t_.text_dim, 1);
+      line_y += 13;
+    }
   }
 
-  pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "STATIONS",
-       show.stations);
+  pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
+       show.sequences);
 
   // Command line, the signature element of the console.
   const auto cmd = command_line(w, h);

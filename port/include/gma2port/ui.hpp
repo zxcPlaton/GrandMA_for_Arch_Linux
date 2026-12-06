@@ -20,8 +20,11 @@ struct ShowSummary {
     std::string show_name;
     std::size_t objects = 0;
     std::size_t text_fields = 0;
-    std::vector<PoolItem> stations; // read from DB_NETWORK_CONFIG
-    std::vector<PoolItem> classes;  // read from the record index
+    std::vector<PoolItem> stations;  // read from DB_NETWORK_CONFIG
+    std::vector<PoolItem> sequences; // read from the recovered object tree
+    std::vector<PoolItem> cues;      // DB_CUE records under sequences
+    std::size_t tree_nodes = 0;
+    std::size_t tree_depth = 0;
 };
 
 // Layout of the console window, measured from a real onPC capture:

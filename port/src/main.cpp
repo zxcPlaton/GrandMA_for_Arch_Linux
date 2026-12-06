@@ -1,12 +1,14 @@
 #include "gma2port/ui.hpp"
 #include "gma2/class_catalog.hpp"
 #include "gma2/show_file.hpp"
+#include "gma2/tree.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -36,10 +38,32 @@ gma2port::ShowSummary load_summary(const std::string& path) {
           out.stations.push_back(gma2port::PoolItem{"", s.text, false});
       }
     }
-    const auto* c = gma2::lookup_class(o.class_id);
-    out.classes.push_back(
-        gma2port::PoolItem{std::to_string(o.class_id), c ? std::string(c->name) : "<unknown>", false});
   }
+
+  // Object tree: children of collections are real objects (sequences, cues).
+  const auto container = gma2::read_container(path);
+  const auto roots = gma2::build_tree(container);
+  const auto st = gma2::stats_of(roots);
+  out.tree_nodes = st.nodes;
+  out.tree_depth = st.max_depth;
+
+  std::size_t cue_number = 0;
+  std::function<void(const gma2::TreeNode&, bool)> walk =
+      [&](const gma2::TreeNode& n, bool under_sequence) {
+        const bool is_sequence = n.record.class_id == 93; // DB_SEQUENCE
+        const bool is_cue = n.record.class_id == 95;      // DB_CUE
+        if (is_sequence) {
+          out.sequences.push_back(gma2port::PoolItem{
+              std::to_string(out.sequences.size() + 1), "SEQUENCE", false});
+        }
+        if (is_cue)
+          out.cues.push_back(gma2port::PoolItem{std::to_string(++cue_number), "CUE", false});
+        for (const auto& c : n.children)
+          walk(c, under_sequence || is_sequence);
+      };
+  for (const auto& r : roots)
+    walk(r, false);
+
   return out;
 }
 
@@ -150,8 +174,9 @@ int main(int argc, char** argv) {
     std::printf("file:    %s\nversion: %s\nshow:    %s\nobjects: %zu\ntext:    %zu\n",
                 summary.file.c_str(), summary.version.c_str(), summary.show_name.c_str(),
                 summary.objects, summary.text_fields);
-    std::printf("stations: %zu\nclasses: %zu\n", summary.stations.size(),
-                summary.classes.size());
+    std::printf("stations:  %zu\nsequences: %zu\ncues:      %zu\ntree:      %zu nodes, depth %zu\n",
+                summary.stations.size(), summary.sequences.size(), summary.cues.size(),
+                summary.tree_nodes, summary.tree_depth);
     return 0;
   }
 
