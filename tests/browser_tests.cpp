@@ -231,6 +231,27 @@ void test_empty_show() {
   CHECK(b.selection() == 0);
 }
 
+void test_last_row_stays_reachable() {
+  // Regression: browser_rows() was computed from a different height than the
+  // one cue_browser() clipped against, so the final row was counted as visible
+  // but never drawn. Selecting the last item then left no selection band on
+  // screen at all.
+  gma2port::Browser b;
+  std::vector<gma2::SequenceEntry> seqs;
+  for (std::size_t i = 1; i <= 40; ++i)
+    seqs.push_back(make_sequence(i, "S" + std::to_string(i), 1));
+  b.load(seqs);
+
+  b.set_selection(b.rows().size() - 1);
+  constexpr int kRows = 10;
+  b.ensure_visible(kRows);
+
+  // The selected row must sit inside the drawn window [scroll, scroll+rows).
+  CHECK(b.selection() >= b.scroll());
+  CHECK(b.selection() < b.scroll() + kRows);
+  CHECK(b.scroll() + kRows <= b.rows().size());
+}
+
 } // namespace
 
 int main() {
@@ -245,6 +266,7 @@ int main() {
   test_filter_resets_selection();
   test_reload_resets_state();
   test_empty_show();
+  test_last_row_stays_reachable();
 
   if (failures == 0)
     std::printf("browser tests: all checks passed\n");

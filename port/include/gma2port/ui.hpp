@@ -58,7 +58,7 @@ private:
     void title_bar(Surface& s, const ShowSummary& show) const;
     void status_bar(Surface& s, int width, int height, const ShowSummary& show,
                     const Browser& browser) const;
-    void cue_browser(Surface& s, int x, int y, int w, int h, const Browser& browser) const;
+    void cue_browser(Surface& s, int x, int y, int w, const Browser& browser) const;
     void pool(Surface& s, int x, int y, int w, int h, const std::string& title,
               const std::vector<PoolItem>& items) const;
 

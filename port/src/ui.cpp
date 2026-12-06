@@ -47,18 +47,20 @@ void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
   s.text(width - Surface::text_width(stats, 1) - 8, y + (t_.status_bar - 7) / 2, stats,
          t_.text_dim, 1);
 }
-
-// Rows the viewport can hold, from the same geometry render() uses.
+// Rows the viewport can hold. Derived from the browser pane height exactly as
+// render() passes it to cue_browser(), so the count and the drawing cannot
+// disagree about the last row (that mismatch made the selection band vanish
+// when the selection was the final row).
 int Ui::browser_rows(int width, int height) const {
+  (void)width;
   const int top = t_.title_bar + t_.gap;
   const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
-  const int available = bottom - top - 24; // title line + margin
-  (void)width;
+  const int pane_h = bottom - top - 12; // what render() hands to cue_browser()
+  const int available = pane_h - 16;    // title line
   return available > 0 ? available / kBrowserRowHeight : 0;
 }
 
-void Ui::cue_browser(Surface& s, int x, int y, int w, int h,
-                     const Browser& browser) const {
+void Ui::cue_browser(Surface& s, int x, int y, int w, const Browser& browser) const {
   const auto& rows = browser.rows();
   s.text(x, y, "SEQUENCES / CUES", t_.accent, 1);
   int row_y = y + 16;
@@ -75,8 +77,6 @@ void Ui::cue_browser(Surface& s, int x, int y, int w, int h,
   const auto rows_fit = static_cast<std::size_t>(browser_rows(s.width(), s.height()));
   const std::size_t first = browser.scroll();
   for (std::size_t i = first; i < rows.size() && i < first + rows_fit; ++i) {
-    if (row_y + kBrowserRowHeight > y + h)
-      break;
     const auto& r = rows[i];
     const bool sel = i == browser.selection();
     if (sel)
@@ -141,7 +141,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser) con
   s.fill_rect(viewport_x, top, viewport_w, bottom - top, t_.background);
   s.frame_rect(viewport_x, top, viewport_w, bottom - top, t_.panel);
 
-  cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, bottom - top - 12, browser);
+  cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
 
   pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
        show.sequences);

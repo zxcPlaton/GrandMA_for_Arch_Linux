@@ -108,6 +108,10 @@ bool create(AppWindow& w, int width, int height) {
   w.width = width;
   w.height = height;
   XMapWindow(w.dpy, w.win);
+  XSync(w.dpy, 0);
+  // Print the window id: some compositors (WSLg's Weston, for one) do not list
+  // client windows under the root, so the id is needed to capture the frame.
+  std::fprintf(stderr, "window-id: 0x%lx\n", static_cast<unsigned long>(w.win));
   return true;
 }
 
@@ -202,6 +206,10 @@ int main(int argc, char** argv) {
     browser.ensure_visible(ui.browser_rows(win.width, win.height));
     ui.render(surface, summary, browser);
     present(win, surface);
+    // State trace on stderr: navigation can be checked from outside the process
+    // instead of inferring it from pixels.
+    std::fprintf(stderr, "state: sel=%zu scroll=%zu rows=%zu\n", browser.selection(),
+                 browser.scroll(), browser.rows().size());
   };
 
   redraw();
