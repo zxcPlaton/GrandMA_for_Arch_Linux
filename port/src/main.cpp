@@ -1,0 +1,216 @@
+#include "gma2port/ui.hpp"
+#include "gma2/class_catalog.hpp"
+#include "gma2/show_file.hpp"
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <string>
+#include <vector>
+
+namespace {
+
+// Loads what the port can honestly show from a real show file: summary data,
+// station names from DB_NETWORK_CONFIG and the object class list.
+gma2port::ShowSummary load_summary(const std::string& path) {
+  const auto show = gma2::open_show(path);
+  gma2port::ShowSummary out;
+  out.file = path;
+  out.version = show.version.text();
+  out.objects = show.objects.size();
+
+  for (const auto& o : show.objects) {
+    out.text_fields += o.strings.size();
+    if (o.class_id == 4 && out.show_name.empty()) {
+      // DB_GLOBAL_SETTINGS: the show name is the field that is not a path.
+      for (const auto& s : o.strings) {
+        if (s.text.find('/') == std::string::npos && s.text.size() > 1)
+          out.show_name = s.text;
+      }
+    }
+    if (o.class_id == 17) {
+      for (const auto& s : o.strings) {
+        if (s.text.size() >= 2 && s.text.find('/') == std::string::npos)
+          out.stations.push_back(gma2port::PoolItem{"", s.text, false});
+      }
+    }
+    const auto* c = gma2::lookup_class(o.class_id);
+    out.classes.push_back(
+        gma2port::PoolItem{std::to_string(o.class_id), c ? std::string(c->name) : "<unknown>", false});
+  }
+  return out;
+}
+
+struct AppWindow {
+  Display* dpy = nullptr;
+  Window win = 0;
+  GC gc = nullptr;
+  XImage* img = nullptr;
+  int width = 0;
+  int height = 0;
+};
+
+bool create(AppWindow& w, int width, int height) {
+  w.dpy = XOpenDisplay(nullptr);
+  if (!w.dpy) {
+    std::fprintf(stderr, "cannot open X display\n");
+    return false;
+  }
+  const int screen = DefaultScreen(w.dpy);
+  w.win = XCreateSimpleWindow(w.dpy, RootWindow(w.dpy, screen), 0, 0,
+                              static_cast<unsigned>(width), static_cast<unsigned>(height), 0,
+                              BlackPixel(w.dpy, screen), BlackPixel(w.dpy, screen));
+  XStoreName(w.dpy, w.win, "grandMA2 onPC (native port)");
+  XSelectInput(w.dpy, w.win, ExposureMask | KeyPressMask | StructureNotifyMask |
+                                 ButtonPressMask | PointerMotionMask);
+  w.gc = XCreateGC(w.dpy, w.win, 0, nullptr);
+
+  // A 32-bit image in the server's native byte order lets us blit the same
+  // pixel buffer the UI renders into.
+  Visual* visual = DefaultVisual(w.dpy, screen);
+  const int depth = DefaultDepth(w.dpy, screen);
+  w.img = XCreateImage(w.dpy, visual, static_cast<unsigned>(depth), ZPixmap, 0, nullptr,
+                       static_cast<unsigned>(width), static_cast<unsigned>(height), 32, 0);
+  if (!w.img) {
+    std::fprintf(stderr, "cannot create X image\n");
+    return false;
+  }
+  w.img->data = static_cast<char*>(std::calloc(static_cast<std::size_t>(w.img->bytes_per_line) *
+                                                   static_cast<std::size_t>(height),
+                                               1));
+  if (!w.img->data) {
+    std::fprintf(stderr, "cannot allocate image buffer\n");
+    return false;
+  }
+  w.width = width;
+  w.height = height;
+  XMapWindow(w.dpy, w.win);
+  return true;
+}
+
+// Blits the surface into the X image. X wants 0x00RRGGBB on little-endian
+// TrueColor visuals, which is exactly what Surface stores.
+void present(AppWindow& w, const gma2port::Surface& s) {
+  const auto* src = s.data();
+  for (int y = 0; y < w.height; ++y) {
+    auto* row = reinterpret_cast<std::uint32_t*>(w.img->data +
+                                                 static_cast<std::size_t>(y) * w.img->bytes_per_line);
+    for (int x = 0; x < w.width; ++x)
+      row[x] = src[static_cast<std::size_t>(y) * static_cast<std::size_t>(w.width) +
+                   static_cast<std::size_t>(x)];
+  }
+  XPutImage(w.dpy, w.win, w.gc, w.img, 0, 0, 0, 0,
+            static_cast<unsigned>(w.width), static_cast<unsigned>(w.height));
+  XFlush(w.dpy);
+}
+
+void usage() {
+  std::printf("gma2-port -- native grandMA2 onPC port (no Wine)\n\n"
+              "  gma2-port <show file>     open a show in the window\n"
+              "  gma2-port --check <show>  print what would be shown, no window\n\n"
+              "The window is drawn with Xlib only: no toolkit, no Wine, no GPU.\n");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    usage();
+    return 2;
+  }
+  bool check_only = false;
+  std::string path;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--help" || a == "-h") {
+      usage();
+      return 0;
+    } else if (a == "--check") {
+      check_only = true;
+    } else {
+      path = a;
+    }
+  }
+  if (path.empty()) {
+    usage();
+    return 2;
+  }
+
+  gma2port::ShowSummary summary;
+  try {
+    summary = load_summary(path);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "error: %s\n", e.what());
+    return 1;
+  }
+
+  if (check_only) {
+    std::printf("file:    %s\nversion: %s\nshow:    %s\nobjects: %zu\ntext:    %zu\n",
+                summary.file.c_str(), summary.version.c_str(), summary.show_name.c_str(),
+                summary.objects, summary.text_fields);
+    std::printf("stations: %zu\nclasses: %zu\n", summary.stations.size(),
+                summary.classes.size());
+    return 0;
+  }
+
+  const int width = 1280;
+  const int height = 800;
+  AppWindow win;
+  if (!create(win, width, height))
+    return 1;
+
+  gma2port::Ui ui;
+  gma2port::Surface surface(width, height);
+  ui.render(surface, summary);
+  present(win, surface);
+
+  bool running = true;
+  while (running) {
+    XEvent ev;
+    XNextEvent(win.dpy, &ev);
+    switch (ev.type) {
+    case Expose:
+      present(win, surface);
+      break;
+    case ConfigureNotify:
+      if (ev.xconfigure.width != win.width || ev.xconfigure.height != win.height) {
+        win.width = ev.xconfigure.width;
+        win.height = ev.xconfigure.height;
+        // Recreate the image for the new size, then redraw.
+        if (win.img && win.img->data) {
+          XDestroyImage(win.img);
+          win.img = nullptr;
+        }
+        win.img = XCreateImage(win.dpy, DefaultVisual(win.dpy, DefaultScreen(win.dpy)),
+                               static_cast<unsigned>(DefaultDepth(win.dpy, DefaultScreen(win.dpy))),
+                               ZPixmap, 0, nullptr, static_cast<unsigned>(win.width),
+                               static_cast<unsigned>(win.height), 32, 0);
+        if (!win.img)
+          break;
+        win.img->data = static_cast<char*>(std::calloc(
+            static_cast<std::size_t>(win.img->bytes_per_line) * static_cast<std::size_t>(win.height), 1));
+        surface = gma2port::Surface(win.width, win.height);
+        ui.render(surface, summary);
+        present(win, surface);
+      }
+      break;
+    case KeyPress: {
+      const KeySym ks = XLookupKeysym(&ev.xkey, 0);
+      if (ks == XK_Escape || ks == XK_q)
+        running = false;
+      break;
+    }
+    default:
+      break;
+    }
+  }
+
+  if (win.img && win.img->data)
+    XDestroyImage(win.img);
+  XFreeGC(win.dpy, win.gc);
+  XDestroyWindow(win.dpy, win.win);
+  XCloseDisplay(win.dpy);
+  return 0;
+}

@@ -51,3 +51,15 @@ if(BUILD_TESTING)
   add_test(NAME show-file-vendor-demos COMMAND show-file-tests "${DEMO_DIR}/rpu demo show.show.gz" "${DEMO_DIR}/gma2_start_show.show.gz")
  endif()
 endif()
+
+# --- Native port: independent UI, no Wine, no toolkit ----------------------
+# Own Xlib window + own software renderer. Links only X11, zlib and libc.
+find_package(X11 REQUIRED)
+add_library(gma2port_ui port/src/ui.cpp)
+target_include_directories(gma2port_ui PUBLIC port/include)
+target_link_libraries(gma2port_ui PUBLIC gma2_show)
+target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+
+add_executable(gma2-port port/src/main.cpp)
+target_link_libraries(gma2-port PRIVATE gma2port_ui X11::X11)
+target_compile_options(gma2-port PRIVATE -Wall -Wextra -Wpedantic -Wconversion)

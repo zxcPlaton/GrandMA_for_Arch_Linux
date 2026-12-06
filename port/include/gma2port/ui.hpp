@@ -1,0 +1,55 @@
+#pragma once
+#include "gma2port/surface.hpp"
+#include "gma2port/theme.hpp"
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// One entry in the show / pool listings shown by the port.
+struct PoolItem {
+    std::string number;
+    std::string name;
+    bool active = false;
+};
+
+struct ShowSummary {
+    std::string file;
+    std::string version;
+    std::string show_name;
+    std::size_t objects = 0;
+    std::size_t text_fields = 0;
+    std::vector<PoolItem> stations; // read from DB_NETWORK_CONFIG
+    std::vector<PoolItem> classes;  // read from the record index
+};
+
+// Layout of the console window, measured from a real onPC capture:
+// title bar, left pool, right pool, viewport area, command line, status bar.
+class Ui {
+public:
+    explicit Ui(Theme t = {}) : t_(t) {}
+
+    // Renders the whole window into the surface. Must be called with the same
+    // width/height as the window so hit-testing below stays in sync.
+    void render(Surface& s, const ShowSummary& show) const;
+
+    // Hit-testing for the few clickable regions this port implements.
+    struct Rect {
+        int x = 0, y = 0, w = 0, h = 0;
+        bool contains(int px, int py) const {
+            return px >= x && py >= y && px < x + w && py < y + h;
+        }
+    };
+    Rect command_line(int width, int height) const;
+
+private:
+    void title_bar(Surface& s, const ShowSummary& show) const;
+    void status_bar(Surface& s, int width, int height, const ShowSummary& show) const;
+    void pool(Surface& s, int x, int y, int w, int h, const std::string& title,
+              const std::vector<PoolItem>& items) const;
+
+    Theme t_;
+};
+
+} // namespace gma2port

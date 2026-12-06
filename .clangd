@@ -8,6 +8,7 @@ CompileFlags:
     - --target=x86_64-pc-linux-gnu
     - -nostdinc++
     - -IC:/Users/mman9/grandma2-linux-research/include
+    - -IC:/Users/mman9/grandma2-linux-research/port/include
     - -isystem
     - //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16
     - -isystem
