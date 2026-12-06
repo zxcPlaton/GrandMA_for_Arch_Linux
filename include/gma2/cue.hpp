@@ -1,6 +1,7 @@
 #pragma once
 #include "gma2/container.hpp"
 #include "gma2/record.hpp"
+#include "gma2/tree.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -32,5 +33,30 @@ struct NamedObject {
 // Convenience: every object of one class in the show tree.
 [[nodiscard]] std::vector<NamedObject> collect_named(const Container& container,
                                                      std::uint32_t class_id);
+
+// One cue as it sits inside a sequence.
+struct CueEntry {
+    std::size_t position = 0; // order inside the sequence, 1-based
+    std::size_t header_offset = 0;
+    std::optional<std::string> name;
+};
+
+// One DB_SEQUENCE with the cues found under it.
+// `position` is the sequence's order in the show, not a stored cue number:
+// cue numbering may be derived by the console and is not read here.
+struct SequenceEntry {
+    std::size_t position = 0;
+    std::size_t header_offset = 0;
+    std::optional<std::string> name;
+    std::vector<CueEntry> cues;
+};
+
+// Walks the show tree and returns every sequence with its cues, in show order.
+[[nodiscard]] std::vector<SequenceEntry> read_sequences(const Container& container);
+
+// Same, but reuses an already-built tree. The port uses this so a show file is
+// decoded once instead of once per consumer.
+[[nodiscard]] std::vector<SequenceEntry> read_sequences_from(
+    const Container& container, const std::vector<TreeNode>& roots);
 
 } // namespace gma2

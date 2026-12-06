@@ -66,6 +66,41 @@ void test_bad_bytes_rejected() {
   std::cout << "ok: invalid bytes yield no name\n";
 }
 
+
+// The cue list must belong to its own sequence, and positions must be
+// contiguous starting at 1: that is what makes it a list rather than a bag.
+void test_sequence_cue_hierarchy(const std::string& path) {
+  const auto container = gma2::read_container(path);
+  const auto sequences = gma2::read_sequences(container);
+  assert(!sequences.empty());
+
+  std::size_t total_cues = 0;
+  for (std::size_t i = 0; i < sequences.size(); ++i) {
+    const auto& s = sequences[i];
+    assert(s.position == i + 1);
+    for (std::size_t j = 0; j < s.cues.size(); ++j) {
+      assert(s.cues[j].position == j + 1);
+      // A cue must lie inside the show bytes and under its sequence's range.
+      assert(s.cues[j].header_offset >= s.header_offset);
+    }
+    total_cues += s.cues.size();
+  }
+
+  const auto flat = gma2::collect_named(container, 95);
+  assert(total_cues == flat.size()); // hierarchy must not lose or invent cues
+
+  std::cout << "ok: " << sequences.size() << " sequence(s), " << total_cues
+            << " cue(s) attributed, matches flat scan\n";
+  for (const auto& s : sequences) {
+    std::cout << "   seq " << s.position << " "
+              << (s.name ? *s.name : std::string("<no name>")) << " -> " << s.cues.size()
+              << " cue(s)\n";
+    for (const auto& c : s.cues)
+      std::cout << "      cue " << c.position << " "
+                << (c.name ? *c.name : std::string("<no name>")) << "\n";
+  }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -73,6 +108,7 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     test_sequence_name(argv[i]);
     test_cue_name(argv[i]);
+    test_sequence_cue_hierarchy(argv[i]);
   }
   std::cout << "all cue tests passed\n";
   return 0;

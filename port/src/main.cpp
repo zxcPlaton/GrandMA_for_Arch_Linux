@@ -48,30 +48,18 @@ gma2port::ShowSummary load_summary(const std::string& path) {
   out.tree_nodes = st.nodes;
   out.tree_depth = st.max_depth;
 
-  std::size_t cue_number = 0;
-  std::function<void(const gma2::TreeNode&, bool)> walk =
-      [&](const gma2::TreeNode& n, bool under_sequence) {
-        const bool is_sequence = n.record.class_id == 93; // DB_SEQUENCE
-        const bool is_cue = n.record.class_id == 95;      // DB_CUE
-        if (is_sequence) {
-          out.sequences.push_back(gma2port::PoolItem{
-              std::to_string(out.sequences.size() + 1), "SEQUENCE", false});
-        }
-        if (is_sequence) {
-          auto& back = out.sequences.back();
-          if (const auto nm = gma2::read_object_name(container, n.record))
-            back.name = *nm;
-        }
-        if (is_cue) {
-          const auto nm = gma2::read_object_name(container, n.record);
-          out.cues.push_back(gma2port::PoolItem{std::to_string(++cue_number),
-                                               nm ? *nm : std::string("CUE"), false});
-        }
-        for (const auto& c : n.children)
-          walk(c, under_sequence || is_sequence);
-      };
-  for (const auto& r : roots)
-    walk(r, false);
+  // Sequences with their own cues, in show order. The hierarchy is used rather
+  // than two flat lists, so a cue is shown under the sequence it belongs to.
+  for (const auto& seq : gma2::read_sequences_from(container, roots)) {
+    out.sequences.push_back(gma2port::PoolItem{
+        std::to_string(seq.position),
+        seq.name ? *seq.name : std::string("SEQUENCE " + std::to_string(seq.position)), false});
+    for (const auto& cue : seq.cues) {
+      out.cues.push_back(gma2port::PoolItem{
+          std::to_string(seq.position) + "." + std::to_string(cue.position),
+          cue.name ? *cue.name : std::string("CUE " + std::to_string(cue.position)), false});
+    }
+  }
 
   return out;
 }
