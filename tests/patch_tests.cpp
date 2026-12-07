@@ -203,6 +203,53 @@ void test_unknown_type_is_refused() {
   std::cout << "ok: unknown fixture types are refused\n";
 }
 
+// A 16-bit pan must use two channels. With one channel the value quantises to
+// 256 steps, so a slow sweep jumps visibly; the fine channel exists precisely to
+// get finer than that.
+void test_sixteen_bit_pan_writes_coarse_and_fine() {
+  const auto* spot = gma2port::find_profile("SPOT");
+  assert(spot != nullptr);
+  // dim + pan(coarse,fine) + tilt(coarse,fine) + rgb = 8 channels.
+  assert(spot->footprint() == 8);
+  assert(spot->offset_of("pan") == 1);
+  assert(spot->fine_offset_of("pan") == 2);
+  assert(spot->offset_of("tilt") == 3);
+  assert(spot->fine_offset_of("tilt") == 4);
+  // An 8-bit attribute has no fine channel.
+  assert(spot->fine_offset_of("red") == -1);
+
+  gma2port::PatchTable patch;
+  assert(patch.set(PatchEntry{1, 1, 1, 8}));
+  patch.set_type(1, "SPOT");
+
+  gma2port::AttributeLevels attrs{{{1, "pan"}, 50.0}};
+  const auto frame = gma2port::percent_to_dmx_patched({{1, 100.0}}, patch, 1, attrs);
+  // 50% of 65535 is 32767.5, which rounds to 32768 = 0x8000 -> coarse 0x80, fine
+  // 0x00. My first version of this test expected 0x7FFF, which is the truncating
+  // answer; the code rounds, and rounding is the correct behaviour for a level.
+  assert(frame[1] == 0x80);
+  assert(frame[2] == 0x00);
+
+  // 25% = 16383.75 -> 16384 = 0x4000.
+  const auto quarter = gma2port::percent_to_dmx_patched(
+      {{1, 100.0}}, patch, 1, gma2port::AttributeLevels{{{1, "pan"}, 25.0}});
+  assert(quarter[1] == 0x40);
+  assert(quarter[2] == 0x00);
+
+  auto pair_of = [&](double pct) {
+    const auto f = gma2port::percent_to_dmx_patched(
+        {{1, 100.0}}, patch, 1, gma2port::AttributeLevels{{{1, "pan"}, pct}});
+    return std::pair<int, int>(f[1], f[2]);
+  };
+  // Two values separated by 0.01% must differ: at 8-bit they would be identical.
+  assert(pair_of(50.0) != pair_of(50.01));
+  const auto lo = pair_of(0.0);
+  const auto hi = pair_of(100.0);
+  assert(lo.first == 0 && lo.second == 0);
+  assert(hi.first == 255 && hi.second == 255);
+  std::cout << "ok: 16-bit pan writes coarse and fine channels\n";
+}
+
 int main() {
   test_set_and_find();
   test_refuses_past_512();
@@ -217,6 +264,7 @@ int main() {
   test_rgbw_attributes_land_on_their_own_channels();
   test_attribute_on_untyped_fixture_is_ignored();
   test_unknown_type_is_refused();
+  test_sixteen_bit_pan_writes_coarse_and_fine();
   std::cout << "all patch tests passed\n";
   return 0;
 }

@@ -146,7 +146,23 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
       const double master = v == values.end() ? 100.0 : v->second;
       level = percent * std::clamp(master, 0.0, 100.0) / 100.0;
     }
-    write(static_cast<std::size_t>(e->address) - 1 + static_cast<std::size_t>(off), level);
+    // A 16-bit attribute occupies two channels: coarse then fine. Writing only the
+    // coarse byte quantises the value to 256 steps, which is what makes a mover
+    // jump instead of glide. The low byte carries the remainder.
+    const int fine_off = profile->fine_offset_of(attribute);
+    const std::size_t base = static_cast<std::size_t>(e->address) - 1;
+    if (fine_off >= 0) {
+      const double clamped = std::clamp(level, 0.0, 100.0);
+      const long wide = std::lround(clamped * 65535.0 / 100.0);
+      const std::size_t ci = base + static_cast<std::size_t>(off);
+      const std::size_t fi = base + static_cast<std::size_t>(fine_off);
+      if (ci < frame.size())
+        frame[ci] = static_cast<std::uint8_t>((wide >> 8) & 0xFF);
+      if (fi < frame.size())
+        frame[fi] = static_cast<std::uint8_t>(wide & 0xFF);
+      continue;
+    }
+    write(base + static_cast<std::size_t>(off), level);
   }
   return frame;
 }

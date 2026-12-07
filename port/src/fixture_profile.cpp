@@ -41,12 +41,14 @@ std::vector<FixtureProfile> build_profiles() {
 
   FixtureProfile mover;
   mover.name = "SPOT";
+  // Pan and tilt are 16-bit: coarse then fine for each. An 8-bit mover steps in
+  // roughly 1.4 degrees, so a slow sweep visibly jumps instead of gliding.
   mover.slots = {{"dim", 0},
-                 {"pan", 1},
-                 {"tilt", 2},
-                 {"red", 3},
-                 {"green", 4},
-                 {"blue", 5}};
+                 {"pan", 1, true},   // coarse at 1, fine at 2
+                 {"tilt", 3, true},  // coarse at 3, fine at 4
+                 {"red", 5},
+                 {"green", 6},
+                 {"blue", 7}};
   p.push_back(mover);
 
   return p;
@@ -68,6 +70,15 @@ int FixtureProfile::offset_of(const std::string& attribute) const {
   // keeps the parser from needing a table of every spelling.
   if (want == "COLOR" || want == "COLOUR" || want == "COL")
     return offset_of("red");
+  return -1;
+}
+
+int FixtureProfile::fine_offset_of(const std::string& attribute) const {
+  const std::string want = upper(attribute);
+  for (const auto& slot : slots) {
+    if (upper(slot.name) == want)
+      return slot.is_16bit ? static_cast<int>(slot.offset) + 1 : -1;
+  }
   return -1;
 }
 

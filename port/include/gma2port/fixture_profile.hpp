@@ -14,6 +14,11 @@ namespace gma2port {
 struct AttributeSlot {
     std::string name; // as the user types it, e.g. "red"
     std::uint16_t offset = 0;
+    // True when the attribute is 16-bit and occupies this channel plus the next
+    // one as its fine (LSB) part. A mover addressed through one 8-bit channel
+    // snaps in 1.4-degree steps instead of gliding, which is the difference
+    // between a usable moving head and a strobing one.
+    bool is_16bit = false;
 };
 
 // A fixture type: a name plus its ordered channel layout.
@@ -24,9 +29,24 @@ struct FixtureProfile {
     [[nodiscard]] bool has(const std::string& attribute) const;
     // Offset of `attribute`, or -1 when this fixture type does not have it.
     [[nodiscard]] int offset_of(const std::string& attribute) const;
+    // Total channels occupied, counting the fine channel of every 16-bit slot.
+    // slots.size() alone would under-count a mover by two and let the next patch
+    // land inside its tilt-fine channel.
     [[nodiscard]] std::uint16_t footprint() const {
-        return static_cast<std::uint16_t>(slots.size());
+        std::uint16_t n = 0;
+        for (const auto& s : slots)
+            n = static_cast<std::uint16_t>(n + 1 + (s.is_16bit ? 1 : 0));
+        return n;
     }
+    // True when this type has a 16-bit attribute, so callers know to write fine.
+    [[nodiscard]] bool has_16bit() const {
+        for (const auto& s : slots)
+            if (s.is_16bit)
+                return true;
+        return false;
+    }
+    // Offset of the fine channel for `attribute`, or -1.
+    [[nodiscard]] int fine_offset_of(const std::string& attribute) const;
 };
 
 // Looks up a fixture type by name, case-insensitively. Returns nullptr for an
