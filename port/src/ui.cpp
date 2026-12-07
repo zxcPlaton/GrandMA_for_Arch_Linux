@@ -3,6 +3,8 @@
 #include "gma2port/console.hpp"
 #include <cstdio>
 #include <string>
+#include <algorithm>
+#include <vector>
 
 namespace gma2port {
 
@@ -28,6 +30,22 @@ std::string fmt_time(const std::optional<double>& v) {
   char buf[32];
   std::snprintf(buf, sizeof buf, "%.2fs", *v);
   return buf;
+}
+
+// Rows for the patch panel. The number column shows the fixture, the name column
+// the real destination, so a user can see at a glance where a fixture actually
+// lives instead of trusting that fixture N is channel N.
+std::vector<PoolItem> patch_pool_items(const SessionState& session) {
+  std::vector<PoolItem> items;
+  if (session.console == nullptr)
+    return items;
+  for (const auto& e : session.console->patch().entries()) {
+    std::string dest = "U" + std::to_string(e.universe) + " @ " + std::to_string(e.address);
+    if (e.footprint > 1)
+      dest += " +" + std::to_string(e.footprint);
+    items.push_back(PoolItem{std::to_string(e.fixture), dest, true});
+  }
+  return items;
 }
 } // namespace
 
@@ -270,11 +288,10 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   // Real pool contents read from the show: presets and fixtures. They are drawn
   // only when the show actually has them, so an empty show does not get a
   // decorative list that implies objects that are not there.
-  const int programmer_top =
-      (show.presets.empty() && show.fixtures.empty())
-          ? top + show_pool_h + t_.gap
-          : top + show_pool_h + t_.gap + kPoolBlockH + t_.gap;
-  if (!show.presets.empty() || !show.fixtures.empty()) {
+  const std::vector<PoolItem> patch_items = patch_pool_items(session);
+  const bool have_pools = !show.presets.empty() || !show.fixtures.empty();
+  int programmer_top = top + show_pool_h + t_.gap;
+  if (have_pools) {
     int px = t_.gap;
     const int pw = (left_w - 2 * t_.gap) / 2;
     if (!show.presets.empty()) {
@@ -285,6 +302,17 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     if (!show.fixtures.empty())
       pool(s, px, top + show_pool_h + t_.gap, pw, kPoolBlockH,
            "FIXTURES " + std::to_string(show.fixtures.size()), show.fixtures);
+    programmer_top += kPoolBlockH + t_.gap;
+  }
+  // The patch is a setup fact, not a decoration: it is drawn only once something
+  // is patched, and it shows the real universe/address the user typed. Before
+  // this the patch existed only inside a command response and vanished from view
+  // the moment the next command scrolled it away.
+  if (!patch_items.empty()) {
+    const int h = std::min(kPoolBlockH, 18 + static_cast<int>(patch_items.size()) * 15 + 2);
+    pool(s, t_.gap, programmer_top, left_w - t_.gap, h,
+         "PATCH " + std::to_string(patch_items.size()), patch_items);
+    programmer_top += h + t_.gap;
   }
   programmer_panel(s, t_.gap, programmer_top, left_w - t_.gap,
                    bottom - programmer_top, session);

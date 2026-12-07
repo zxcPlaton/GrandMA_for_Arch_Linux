@@ -6,6 +6,7 @@
 // interactive layout is checked in CI-less environments.
 
 #include "gma2port/browser.hpp"
+#include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
 #include "gma2port/surface.hpp"
@@ -175,20 +176,34 @@ int main(int argc, char** argv) {
   // the next argument is typed into the command line, then submitted.
   gma2port::CommandLine line;
   gma2port::Programmer programmer;
+  // Kept here because CommandLine::submit() clears its text: reading line.text()
+  // after submit returns an empty string, which silently skipped the console.
+  std::string submitted;
   if (argc > argi + 1) {
     for (const char* p = argv[argi + 1]; *p; ++p)
       line.insert(*p);
     if (argc > argi + 2) {
-      const std::string submitted = line.text();
+      submitted = line.text();
       line.submit(submitted);
       const auto applied = programmer.apply(gma2port::parse_command(submitted));
       std::printf("command=%s ok=%d msg=%s\n", submitted.c_str(), applied.ok ? 1 : 0,
                   applied.message.c_str());
     }
   }
+  // The console exists so the frame can show setup state (the patch panel) that
+  // only lives in the console. Without it, offscreen frames could never prove the
+  // panel draws, which would leave the panel unverified.
+  gma2port::Console console;
+  if (!submitted.empty()) {
+    const auto console_result = console.apply(gma2port::parse_command(submitted), programmer);
+    std::printf("console=%s ok=%d msg=%s\n", submitted.c_str(),
+                console_result.ok ? 1 : 0, console_result.message.c_str());
+  }
   gma2port::SessionState session;
   session.command = &line;
   session.programmer = &programmer;
+  session.console = &console;
+  session.protocol = "art-net";
   // Draw the executor column too, so the offscreen frame matches the window and
   // the faders can be verified without a display. Same bank the window builds.
   gma2port::ExecutorBank bank;
@@ -208,6 +223,13 @@ int main(int argc, char** argv) {
   ui.render(surface, summary, browser, session);
   std::printf("executors=%zu fader0=%.2f\n", bank.size(),
               bank.size() > 0 ? bank.fader(0) : 0.0);
+  // The patch panel is drawn from the console's table, so printing that table is
+  // the text-level proof that the panel's rows are the real patch and not a
+  // decorative list.
+  for (const auto& e : console.patch().entries())
+    std::printf("patchpanel: fixture=%d universe=%u address=%u footprint=%u\n", e.fixture,
+                static_cast<unsigned>(e.universe), static_cast<unsigned>(e.address),
+                static_cast<unsigned>(e.footprint));
 
   if (!write_png(argv[1], surface)) {
     std::fprintf(stderr, "cannot write %s\n", argv[1]);
