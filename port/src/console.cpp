@@ -213,6 +213,11 @@ void Console::set_master(double level) {
   dirty_ = true;
 }
 
+void Console::set_sequence_master(int sequence, double level) {
+  masters_[sequence] = std::clamp(level, 0.0, 1.0);
+  dirty_ = true;
+}
+
 Console::Result Console::go(int sequence, int cue_number, double now) {
   const StoredCue* cue = find_cue(sequence, cue_number);
   if (cue == nullptr) {
@@ -223,7 +228,9 @@ Console::Result Console::go(int sequence, int cue_number, double now) {
   FadeTarget target;
   target.timing = cue->timing;
   target.target = cue->values;
-  fade_.start(target, now);
+  // The sequence's own engine starts, so another sequence already playing keeps
+  // fading instead of being replaced by this Go.
+  seats_[sequence].start(target, now);
   playhead_ = cue_number;
   playhead_sequence_ = sequence;
   // A snap cue finishes its fade immediately, so the UI's "fade is running" test
@@ -481,10 +488,9 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
   case CommandKind::SetAt:
   case CommandKind::Clear:
   case CommandKind::Off:
-    // Programming edits change what is on output, so the fade engine's current
-    // values follow the programmer. Without this a Go would fade from the wrong
-    // starting point (or from nothing at all).
-    fade_.set_values(programmer.raw_values());
+    // Only sequence 1's seat follows the programmer, which is what a bare
+    // `Fixture 1 At 50` means: programming is not a playback head.
+    seats_[1].set_values(programmer.raw_values());
     // Raw channels bypass the patch and go straight to the wire, so they are
     // carried separately from the fixture map.
     channels_ = programmer.raw_channels();
@@ -504,14 +510,30 @@ std::map<int, double> Console::tick(double now, bool emit) {
   }
   last_now_ = std::max(last_now_, now);
 
-  const auto values = fade_.tick(now);
-  // Effects are layered on the cue output before it leaves the console, so a
-  // running effect reaches the rig on the same frames as the fade.
-  const auto merged =
-      effects_.size() == 0 ? values : effects_.apply(values, now);
-  // A fader scales the cue output. Applying it here, before the sink, is what
-  // makes a fader at 0 actually dark: previously the fader was drawn and its
-  // level reported, but the frame sent was the unscaled cue output.
+  // Every sequence runs its own fade engine. A single shared engine meant only one
+  // sequence could play at a time, which made the executor buttons look like they
+  // worked while a second Go silently replaced the first sequence's fade. Each
+  // sequence is ticked and its output scaled by that executor's fader, then the
+  // per-fixture maximum (HTP) is taken, which is what a console does.
+  std::map<int, double> values;
+  for (auto& [seq, fade] : seats_) {
+    const auto seq_values = fade.tick(now);
+    double level = 1.0;
+    const auto it = masters_.find(seq);
+    if (it != masters_.end())
+      level = it->second;
+    for (const auto& [fixture, percent] : seq_values) {
+      const double scaled_seq = std::clamp(percent * level, 0.0, 100.0);
+      auto out_it = values.find(fixture);
+      if (out_it == values.end() || scaled_seq > out_it->second)
+        values[fixture] = scaled_seq;
+    }
+  }
+  // Effects are layered on the combined cue output before it leaves the console,
+  // so a running effect reaches the rig on the same frames as the fades.
+  const auto merged = effects_.size() == 0 ? values : effects_.apply(values, now);
+  // The grand master scales the whole rig. Applying it before the sink is what
+  // makes a master at 0 actually dark rather than merely drawn.
   std::map<int, double> scaled = merged;
   if (master_ < 1.0) {
     for (auto& [fixture, percent] : scaled) {
@@ -533,6 +555,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
   }
   // The frame just sent reflects the current state, so nothing is pending.
   dirty_ = false;
+  last_output_ = scaled;
   return scaled;
 }
 

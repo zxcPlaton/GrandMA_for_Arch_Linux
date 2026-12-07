@@ -53,7 +53,9 @@ public:
     // Returns the values currently on output.
     std::map<int, double> tick(double now, bool emit = true);
 
-    [[nodiscard]] const std::map<int, double>& output_values() const { return fade_.values(); }
+    [[nodiscard]] const std::map<int, double>& output_values() const {
+        return last_output_;
+    }
     [[nodiscard]] const std::vector<StoredCue>& cues() const { return cues_; }
     [[nodiscard]] int current_cue() const { return playhead_; }
     // Sequence the playhead is in. Needed so an executor knows which sequence it is
@@ -66,9 +68,26 @@ public:
     // before it reaches the sink, so a fader at 0 really is darkness and not just
     // a drawn bar.
     void set_master(double level);
+    // A sequence's own master from its executor fader. Separate from the grand
+    // master so executor 3's fader cannot dim every other sequence.
+    void set_sequence_master(int sequence, double level);
     [[nodiscard]] double master() const { return master_; }
-    [[nodiscard]] bool fade_running() const { return fade_.running(); }
-    [[nodiscard]] double fade_progress(double now) const { return fade_.progress(now); }
+    [[nodiscard]] bool fade_running() const {
+        for (const auto& [seq, f] : seats_) {
+            static_cast<void>(seq);
+            if (f.running())
+                return true;
+        }
+        return false;
+    }
+    [[nodiscard]] double fade_progress(double now) const {
+        double best = 1.0;
+        for (const auto& [seq, f] : seats_) {
+            static_cast<void>(seq);
+            best = std::min(best, f.progress(now));
+        }
+        return best;
+    }
     [[nodiscard]] std::uint64_t frames_sent() const {
         return output_ ? output_->frames_sent() : frames_computed_;
     }
@@ -120,7 +139,13 @@ private:
     // they address the wire directly instead of going through the patch.
     std::map<int, double> channels_;
     std::shared_ptr<OutputSink> output_;
-    FadeEngine fade_;
+    // One fade engine per sequence, so two sequences can play at once. Keyed by
+    // sequence number; created on first use.
+    std::map<int, FadeEngine> seats_;
+    // Per-sequence master from its executor fader, 0..1.
+    std::map<int, double> masters_;
+    // Last frame handed to the caller, for output_values().
+    std::map<int, double> last_output_;
     EffectEngine effects_;
     FadeTiming pending_timing_;
     int playhead_ = 0;

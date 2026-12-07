@@ -675,6 +675,45 @@ void test_update_refuses_missing_cue() {
   std::cout << "ok: Update refuses a missing cue and an empty programmer\n";
 }
 
+// Two sequences must be able to play at the same time. A single shared fade
+// engine meant the second Go replaced the first sequence's fade, so executor
+// buttons across sequences were decorative -- only one could ever be live.
+void test_two_sequences_play_at_once() {
+  Harness h;
+  // Sequence 1 drives fixture 1 to 100%, sequence 2 drives fixture 2 to 100%.
+  h.run("Fixture 1 At 100");
+  const auto s1 = h.console.apply(gma2port::parse_command("Store Sequence 1 Cue 1"),
+                                 h.programmer);
+  assert(s1.ok);
+  h.run("Clear");
+  h.run("Fixture 2 At 100");
+  const auto s2 = h.console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"),
+                                 h.programmer);
+  assert(s2.ok);
+
+  assert(h.console.apply(gma2port::parse_command("Go Sequence 1 Cue 1"), h.programmer).ok);
+  assert(h.console.apply(gma2port::parse_command("Go Sequence 2 Cue 1"), h.programmer).ok);
+
+  // Both fixtures are live. Before per-sequence engines, the second Go wiped the
+  // first sequence's fade and fixture 1 would read 0 here.
+  const auto vals = h.console.tick(0.0, false);
+  assert(vals.at(1) == 100.0);
+  assert(vals.at(2) == 100.0);
+
+  // A sequence master only affects its own sequence.
+  h.console.set_sequence_master(2, 0.5);
+  const auto vals2 = h.console.tick(0.1, false);
+  assert(vals2.at(1) == 100.0);
+  assert(vals2.at(2) == 50.0);
+
+  // And the grand master still scales everything.
+  h.console.set_master(0.0);
+  const auto vals3 = h.console.tick(0.2, false);
+  assert(vals3.at(1) == 0.0);
+  assert(vals3.at(2) == 0.0);
+  std::cout << "ok: two sequences play at once, with independent masters\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -700,6 +739,7 @@ int main() {
   test_authored_effect_moves_udp();
   test_master_scales_sent_frame();
   test_go_is_sequence_aware();
+  test_two_sequences_play_at_once();
   test_update_refuses_missing_cue();
   std::cout << "all console tests passed\n";
   return 0;

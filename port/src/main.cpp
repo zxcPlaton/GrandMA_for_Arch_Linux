@@ -407,7 +407,7 @@ int main(int argc, char** argv) {
           // The fader must actually scale output. Before this the bank level was
           // drawn and logged while the frame sent stayed at the unscaled cue
           // output, so a fader at 0 still lit the rig.
-          console.set_master(bank.fader(idx));
+          console.set_sequence_master(static_cast<int>(idx) + 1, bank.fader(idx));
           dragging_executor = static_cast<int>(idx);
           std::fprintf(stderr, "fader: exec=%zu level=%.2f\n", idx, bank.fader(idx));
         } else {
@@ -463,7 +463,7 @@ int main(int argc, char** argv) {
                              static_cast<double>(track_h);
           bank.set_fader(idx, rel);
           // Same as the click path: a dragged fader must change what is sent.
-          console.set_master(bank.fader(idx));
+          console.set_sequence_master(static_cast<int>(idx) + 1, bank.fader(idx));
           redraw();
         }
       }
