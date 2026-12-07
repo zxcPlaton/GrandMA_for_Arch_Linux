@@ -10,6 +10,7 @@
 
 #include "gma2port/surface.hpp"
 
+#include "gma2port/ui.hpp"
 #include <cassert>
 #include <iostream>
 
@@ -52,11 +53,46 @@ void test_long_text_off_edge() {
   std::cout << "ok: drawing 400 characters off the edge does not crash\n";
 }
 
+// The DMX monitor doubles as a patch grid, so its cells must sit in the same place
+// for the renderer and the mouse. These are the properties that make that true:
+// geometry depends only on the channel number, neighbours do not overlap, and a
+// cell outside the panel is refused rather than drawn partly.
+void test_dmx_grid_geometry_is_stable() {
+  gma2port::Ui ui;
+
+  const auto a = ui.dmx_cell_rect(300, 500, 700, 84, 5);
+  const auto b = ui.dmx_cell_rect(300, 500, 700, 84, 5);
+  assert(a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h);
+  assert(a.w > 0);
+
+  const auto c1 = ui.dmx_cell_rect(300, 500, 700, 84, 1);
+  const auto c2 = ui.dmx_cell_rect(300, 500, 700, 84, 2);
+  assert(c1.x != c2.x && c1.y == c2.y);
+  assert(!c1.contains(c2.x, c2.y));
+
+  const auto c8 = ui.dmx_cell_rect(300, 500, 700, 84, 8);
+  const auto c9 = ui.dmx_cell_rect(300, 500, 700, 84, 9);
+  // Channel 9 wraps to the first column of the next row, so it aligns with
+  // channel 1 and NOT with channel 8 (which is the last column). Asserting
+  // c9.x == c8.x was my mistake, not a layout defect.
+  assert(c9.y > c8.y);
+  assert(c9.x == c1.x);
+
+  assert(ui.dmx_cell_rect(300, 500, 700, 84, 0).w == 0);
+  assert(ui.dmx_cell_rect(300, 500, 700, 84, 513).w == 0);
+  assert(ui.dmx_cell_rect(300, 500, 700, 20, 100).w == 0);
+
+  // A corner of the window is not a channel cell.
+  assert(ui.dmx_channel_at(1280, 800, 0, 0) == 0);
+  std::cout << "ok: the DMX grid is stable and hit-testable\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
   test_partial_still_draws();
   test_long_text_off_edge();
+  test_dmx_grid_geometry_is_stable();
   std::cout << "all surface tests passed\n";
   return 0;
 }

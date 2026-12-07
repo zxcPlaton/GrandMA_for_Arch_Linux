@@ -461,6 +461,31 @@ int main(int argc, char** argv) {
         }
       }
 
+      // Clicking a DMX cell patches the selected fixture at that address: this is
+      // the actual Setup workflow (pick a fixture, pick an address). It goes through
+      // the command layer so a mouse patch and a typed `Patch Fixture ...` produce
+      // identical state, including the footprint and type checks.
+      {
+        const int ch = ui.dmx_channel_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (ch > 0) {
+          const auto& sel = programmer.selection();
+          if (sel.empty()) {
+            std::fprintf(stderr, "dmx-click: channel=%d no fixture selected\n", ch);
+          } else {
+            const int fixture = sel.front();
+            const auto r = console.apply(
+                gma2port::parse_command("Patch Fixture " + std::to_string(fixture) +
+                                        " At Universe 1 Address " +
+                                        std::to_string(ch)),
+                programmer);
+            std::fprintf(stderr, "dmx-click: channel=%d fixture=%d ok=%d %s\n", ch,
+                         fixture, r.ok ? 1 : 0, r.message.c_str());
+          }
+          redraw();
+          break;
+        }
+      }
+
       // Clicking a row selects it. The row is derived from the same geometry
       // the renderer used, so a click cannot select a row that is not drawn.
       const int vis = ui.browser_rows(win.width, win.height);

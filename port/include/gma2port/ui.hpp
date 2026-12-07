@@ -87,6 +87,15 @@ public:
     // True when the point is inside the fader part (lower area) rather than the
     // button part (upper). The window uses this to decide drag vs Go.
     [[nodiscard]] bool point_in_fader(int width, int height, int px, int py) const;
+    // DMX channel (1-based) whose cell is at this point in the monitor, or 0. The
+    // monitor grid must have fixed geometry for this to exist: a layout that skipped
+    // dark rows would move cells under the cursor as levels changed, so clicking a
+    // channel would patch a different one than the user aimed at.
+    // Cell for one DMX channel in the monitor, in window coordinates. Empty when
+    // the monitor is too small to show that channel. Shared by drawing and hit
+    // testing so a click cannot land on a cell that was not drawn.
+    [[nodiscard]] Rect dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const;
+    [[nodiscard]] int dmx_channel_at(int width, int height, int px, int py) const;
     // Index of the patch-table row at this point, or -1. The patch panel is drawn
     // from a position that depends on what the show contains, so the hit test takes
     // the same ShowSummary the renderer took. Deriving the position twice is how a

@@ -218,16 +218,14 @@ void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
     row_y += row_h;
   }
 }
-
-// The monitor draws DMX bytes, not percentages. Format: 8 channels per row, each
-// shown as a 3-digit value with a small bar, so a level that is off is visibly off
-// rather than merely a small number.
+// The monitor draws DMX bytes, not percentages. The grid is fixed: every channel
+// keeps a permanent cell, including dark ones. Skipping dark rows made the layout
+// move as levels changed, so a channel could not be found or clicked reliably;
+// grandMA's own DMX view also keeps a stable grid.
 void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
                      const SessionState& session) const {
   if (session.console == nullptr)
     return;
-  // Universe 1 is what the operator watches while patching; multi-universe output
-  // still goes to every universe, this is a view of one.
   const auto frame = session.console->dmx_frame(1);
 
   s.fill_rect(x, y, w, h, t_.panel_dark);
@@ -235,35 +233,68 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
   s.text(x + 5, y + 5, "DMX OUTPUT  UNIVERSE 1", t_.well, 1);
 
-  constexpr int kPerRow = 8;
-  constexpr int kCellW = 42;
-  int row_y = y + 20;
-  for (int base = 0; base < 512; base += kPerRow) {
-    if (row_y + 12 > y + h)
+  int lit = 0;
+  for (int ch = 1; ch <= 512; ++ch) {
+    const auto cell = dmx_cell_rect(x, y, w, h, ch);
+    if (cell.w == 0)
       break;
-    int cx = x + 5;
-    bool any = false;
-    for (int i = 0; i < kPerRow; ++i) {
-      const std::size_t ch = static_cast<std::size_t>(base + i);
-      const int value = ch < frame.size() ? static_cast<int>(frame[ch]) : 0;
-      if (value != 0)
-        any = true;
-      // Skip whole rows that are dark: 512 channels of zeros is noise, and a
-      // monitor that shows everything is no better than one that shows nothing.
-      if (value != 0) {
-        std::string label = std::to_string(base + i + 1) + ":" + std::to_string(value);
-        s.text(cx, row_y, label, t_.accent, 1);
-        const int bar_h = value * 6 / 255;
-        if (bar_h > 0)
-          s.fill_rect(cx, row_y + 8, 30, bar_h, t_.accent);
-      }
-      cx += kCellW;
+    const auto idx = static_cast<std::size_t>(ch - 1);
+    const int value = idx < frame.size() ? static_cast<int>(frame[idx]) : 0;
+    if (value != 0) {
+      s.text(cell.x, cell.y, std::to_string(ch) + ":" + std::to_string(value),
+             t_.accent, 1);
+      ++lit;
+    } else {
+      // A dark channel still shows its number, dimmed: the number is how the user
+      // finds channel 217 without having to light it first.
+      s.text(cell.x, cell.y, std::to_string(ch), t_.text_dim, 1);
     }
-    if (any)
-      row_y += 16;
   }
-  if (row_y == y + 20)
-    s.text(x + 5, row_y, "all channels at zero", t_.text_dim, 1);
+  if (lit == 0)
+    s.text(x + 5, y + 18, "all channels at zero", t_.text_dim, 1);
+}
+
+// Fixed grid: 16 columns x 32 rows of channel cells, 16 px tall, one row of 8
+// channels each. Position depends only on `channel`, never on level.
+Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const {
+  static_cast<void>(mh);
+  constexpr int kCols = 8;
+  constexpr int kCellW = 42;
+  constexpr int kCellH = 16;
+  if (channel < 1 || channel > 512)
+    return {};
+  const int i = channel - 1;
+  const int col = i % kCols;
+  const int row = i / kCols;
+  const int cx = mx + 5 + col * kCellW;
+  const int cy = my + 20 + row * kCellH;
+  // Refuse cells that fall outside the panel rather than drawing over the border
+  // or returning coordinates a click could match outside the monitor.
+  if (cx + kCellW > mx + mw || cy + kCellH > my + 20 + mh)
+    return {};
+  return {cx, cy, kCellW, kCellH};
+}
+
+int Ui::dmx_channel_at(int width, int height, int px, int py) const {
+  // Same geometry the renderer used for the monitor. Derived here, not stored, so
+  // a resize cannot leave the two out of step.
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int viewport_x = left_w + t_.gap;
+  const int viewport_w = width - left_w - right_w - 2 * t_.gap;
+  const int mx = viewport_x + 8;
+  const int my = bottom - kCueDetailHeight - 92;
+  const int mw = viewport_w - 16;
+  const int mh = 84;
+  for (int ch = 1; ch <= 512; ++ch) {
+    const auto r = dmx_cell_rect(mx, my, mw, mh, ch);
+    if (r.w == 0)
+      return 0;
+    if (r.contains(px, py))
+      return ch;
+  }
+  return 0;
 }
 
 void Ui::command_bar(Surface& s, int width, int height, const SessionState& session) const {
