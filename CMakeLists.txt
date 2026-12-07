@@ -175,3 +175,7 @@ install(TARGETS gma2-port RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(TARGETS gma2-show RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES packaging/gma2port.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+# The desktop entry names Icon=gma2port, so the icon has to be installed under that
+# name. Without it the launcher shows a generic placeholder.
+install(FILES packaging/gma2port.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/64x64/apps)
