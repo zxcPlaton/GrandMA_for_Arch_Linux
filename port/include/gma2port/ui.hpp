@@ -46,6 +46,10 @@ struct ShowSummary {
     // decoded, and the loader then installs cues with timing and no picture rather than
     // inventing one.
     std::map<std::size_t, std::vector<gma2::CueLevels>> levels;
+    // False when two channels resolved to the same address field, which makes the
+    // address map untrustworthy. The loader refuses to write levels in that case
+    // rather than driving a subtly wrong rig; see evidence/native-cue-levels-located.md.
+    bool levels_reliable = false;
 };
 
 // Everything the window draws that is not derived from the show file itself.

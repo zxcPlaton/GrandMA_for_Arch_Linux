@@ -35,10 +35,16 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
     int sequence = 0;
     for (const auto& seq : summary.hierarchy) {
         ++sequence;
-        // Decoded levels for this sequence, when the show carried them. Only percent
-        // records become programmer levels: the others are pan/tilt angles in degrees,
-        // and writing -44.28 into a dimmer channel would be a different kind of wrong
-        // than leaving it dark.
+        // Decoded levels for this sequence. Two gates apply before anything reaches a
+        // cue, and both exist because the level encoding is only partly proven:
+        //
+        //   1. summary.levels_reliable must be true. The channel field the decoder uses
+        //      as an address is NOT an absolute DMX address: the theatre show has 386
+        //      channels resolving to 52 distinct values. Writing those would put several
+        //      channels on one output and let the last record win.
+        //   2. only percent records are taken. The others are pan/tilt angles in
+        //      degrees, and -44.28 in a dimmer is a different kind of wrong than dark.
+        const bool use_levels = summary.levels_reliable;
         const auto seq_it = summary.levels.find(static_cast<std::size_t>(sequence));
         for (const auto& cue : seq.cues) {
             StoredCue stored;
@@ -48,7 +54,7 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
             if (cue.name)
                 stored.label = *cue.name;
 
-            if (seq_it != summary.levels.end()) {
+            if (use_levels && seq_it != summary.levels.end()) {
                 const std::size_t position = cue.position;
                 for (const auto& decoded : seq_it->second) {
                     if (decoded.cue_position != position)

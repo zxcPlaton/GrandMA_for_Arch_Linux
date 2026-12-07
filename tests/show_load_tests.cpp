@@ -151,6 +151,7 @@ void test_decoded_levels_reach_the_cue() {
     deg.percent = false;
     cue_levels.levels.push_back(deg);
     s.levels[1].push_back(cue_levels);
+    s.levels_reliable = true;
 
     assert(gma2port::load_cues_into(console, s) == 3);
     const auto* loaded = console.find_cue(1, 1);

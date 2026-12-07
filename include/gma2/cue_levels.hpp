@@ -30,7 +30,21 @@ struct CueLevels {
 // Decodes every cue of every sequence. Only levels for channels the show actually
 // has are returned; a record whose id falls outside the channel table is refused
 // rather than clamped onto a neighbouring address.
-[[nodiscard]] std::map<std::size_t, std::vector<CueLevels>>
+//
+// `address_map_reliable` is false when two channels resolve to the same DMX address.
+// The channel field at +36 is NOT an absolute address -- measured: 386 channels gave
+// only 52 distinct values across nine universes' worth of restarts (see
+// evidence/native-cue-levels-located.md). When two channels share a value they land
+// on the same output channel and the later record wins, so a decoder that reports
+// levels anyway would drive a subtly wrong rig. Callers must check this flag before
+// writing anything to the wire.
+struct CueLevelDecode {
+    std::map<std::size_t, std::vector<CueLevels>> sequences;
+    bool address_map_reliable = false;
+    std::size_t colliding_channels = 0;
+};
+
+[[nodiscard]] CueLevelDecode
 decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots);
 
 // Total number of channel records, i.e. the size of the id space.

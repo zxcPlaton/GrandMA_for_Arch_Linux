@@ -75,11 +75,11 @@ std::size_t channel_count(const std::vector<TreeNode>& roots) {
     return count;
 }
 
-std::map<std::size_t, std::vector<CueLevels>>
+CueLevelDecode
 decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots) {
-    // Channel table: DFS position -> DMX address. The channel record carries its own
-    // index at +28, and in the measured shows it matched the DFS position for every
-    // channel (386/386), so the ordering is checked rather than assumed.
+    // Channel table: DFS position -> address field at +36. The channel record carries
+    // its own index at +28, and it matched the DFS position for every channel
+    // (386/386), so the ordering is checked rather than assumed.
     std::vector<std::uint16_t> addresses;
     {
         std::function<void(const TreeNode&)> walk = [&](const TreeNode& n) {
@@ -94,7 +94,21 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
             walk(r);
     }
 
-    std::map<std::size_t, std::vector<CueLevels>> out;
+    // Two channels resolving to one address means the field cannot be trusted as an
+    // absolute address. Counted rather than assumed: the theatre show has 386
+    // channels over 52 distinct values, and a show that happens to be injective still
+    // gets a correct frame.
+    CueLevelDecode result;
+    {
+        std::set<std::uint16_t> seen;
+        for (const auto addr : addresses) {
+            if (!seen.insert(addr).second)
+                ++result.colliding_channels;
+        }
+        result.address_map_reliable = result.colliding_channels == 0;
+    }
+
+    std::map<std::size_t, std::vector<CueLevels>>& out = result.sequences;
     std::size_t sequence = 0;
 
     std::function<void(const TreeNode&)> walk = [&](const TreeNode& n) {
@@ -140,7 +154,7 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
     };
     for (const auto& r : roots)
         walk(r);
-    return out;
+    return result;
 }
 
 } // namespace gma2
