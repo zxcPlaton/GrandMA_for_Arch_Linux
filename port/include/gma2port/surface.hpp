@@ -17,11 +17,26 @@ public:
     int height() const { return h_; }
     const std::uint32_t* data() const { return px_.data(); }
 
+    // Reads one pixel. Bounds are checked and 0 is returned outside the surface,
+    // so a test (or a future renderer) cannot walk off the buffer by accident.
+    [[nodiscard]] std::uint32_t at(int x, int y) const {
+        if (x < 0 || y < 0 || x >= w_ || y >= h_)
+            return 0;
+        return px_[static_cast<std::size_t>(y) * static_cast<std::size_t>(w_) +
+                   static_cast<std::size_t>(x)];
+    }
+
     void clear(std::uint32_t c) { std::fill(px_.begin(), px_.end(), c); }
 
     void fill_rect(int x, int y, int w, int h, std::uint32_t c) {
         const int x0 = std::max(0, x), y0 = std::max(0, y);
         const int x1 = std::min(w_, x + w), y1 = std::min(h_, y + h);
+        // A rectangle entirely off the right or bottom edge clamps to x0 >= x1.
+        // std::fill with a reversed range is undefined behaviour and crashed the
+        // window when a long help message ran past the right edge, so the empty
+        // case is skipped explicitly instead of being left to the library.
+        if (x0 >= x1)
+            return;
         for (int yy = y0; yy < y1; ++yy) {
             auto* row = &px_[static_cast<std::size_t>(yy) * w_];
             std::fill(row + x0, row + x1, c);

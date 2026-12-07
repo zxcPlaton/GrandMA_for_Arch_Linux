@@ -148,6 +148,11 @@ target_link_libraries(sacn-tests PRIVATE gma2port_ui)
 target_compile_options(sacn-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME sacn-unit COMMAND sacn-tests)
 
+add_executable(surface-tests tests/surface_tests.cpp)
+target_link_libraries(surface-tests PRIVATE gma2port_ui)
+target_compile_options(surface-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME surface-unit COMMAND surface-tests)
+
 # Installation: the port plus its show-inspection tool. The offscreen renderer and
 # the test binaries are development artifacts and are not installed.
 include(GNUInstallDirs)
