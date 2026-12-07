@@ -272,6 +272,94 @@ void test_group_stores_selection_and_resolves() {
   std::cout << "ok: groups store a selection, survive Clear, and expand\n";
 }
 
+// A preset is a reusable look. The console's own store/recall is useless without
+// one: every rig position would need its colour retyped from scratch.
+// `values()` returns one row per (fixture, attribute), so a fixture has several
+// entries. Looking a level up by fixture number needs a helper rather than a map
+// lookup, and it has to tolerate the fixture being absent entirely.
+bool has_fixture(const gma2port::Programmer& p, int fixture) {
+  for (const auto& v : p.values())
+    if (v.is_fixture && v.number == fixture && v.attribute.empty())
+      return true;
+  return false;
+}
+
+void check_fixture_percent(const gma2port::Programmer& p, int fixture, double want) {
+  for (const auto& v : p.values()) {
+    if (v.is_fixture && v.number == fixture && v.attribute.empty()) {
+      check(v.percent == want, "fixture dimmer level", __LINE__);
+      return;
+    }
+  }
+  check(false, "fixture dimmer level present", __LINE__);
+}
+
+void test_preset_stores_and_reapplies_a_look() {
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto r = p.apply(gma2port::parse_command(line));
+    assert(r.ok);
+    return r;
+  };
+
+  // Record a look: dimmer 100 and red 100 on fixture 1.
+  run("Fixture 1 At Full");
+  run("Fixture 1 At Red Full");
+  const auto stored = run("Store Preset 1");
+  assert(stored.ok);
+  assert(p.presets().count(1) == 1);
+
+  // Change the look, then recall the preset: the recorded values come back.
+  run("Clear");
+  assert(p.values().empty());
+  run("Fixture 1 At Green 50");
+  assert(p.attributes().count({1, "green"}) == 1);
+  run("Preset 1");
+  assert(p.attributes().count({1, "red"}) == 1);
+  assert(p.attributes().at({1, "red"}) == 100.0);
+  check_fixture_percent(p, 1, 100.0);
+
+  // Every attribute of the source fixture must survive the recall, not just one. A
+  // recall that mapped one level per target consumed a single attribute (ordered
+  // alphabetically, so `blue` won) and silently dropped the rest.
+  run("Fixture 1 At Full");
+  run("Fixture 1 At Red Full");
+  run("Fixture 1 At Green 50");
+  run("Fixture 1 At Blue 25");
+  run("Store Preset 3");
+  run("Clear");
+  run("Fixture 2");
+  run("Preset 3");
+  assert(p.attributes().at({2, "red"}) == 100.0);
+  assert(p.attributes().at({2, "green"}) == 50.0);
+  assert(p.attributes().at({2, "blue"}) == 25.0);
+
+  // A preset recorded on fixture 1 must be usable on fixture 7: that is what makes
+  // it reusable instead of a copy.
+  run("Clear");
+  run("Fixture 7");
+  run("Preset 1");
+  check_fixture_percent(p, 7, 100.0);
+  assert(p.attributes().at({7, "red"}) == 100.0);
+  // Fixture 1 must not be touched by recalling onto fixture 7.
+  assert(!has_fixture(p, 1));
+
+  // Recalling onto an empty selection is refused rather than silently doing nothing.
+  run("Clear");
+  const auto none = p.apply(gma2port::parse_command("Preset 1"));
+  assert(!none.ok);
+
+  // A preset that was never stored must be refused.
+  const auto missing = p.apply(gma2port::parse_command("Preset 9"));
+  assert(!missing.ok);
+
+  // Storing an empty programmer must not create a preset handle onto nothing.
+  const auto empty_store = p.apply(gma2port::parse_command("Store Preset 5"));
+  assert(!empty_store.ok);
+  assert(p.presets().count(5) == 0);
+  std::cout << "ok: presets store a look and reapply it to any selection\n";
+}
+
 int main() {
   test_at_absolute_sets_values();
   test_at_full_and_zero();
@@ -288,6 +376,7 @@ int main() {
   test_channel_is_a_separate_namespace();
   test_attributes_are_listed_and_cleared();
   test_group_stores_selection_and_resolves();
+  test_preset_stores_and_reapplies_a_look();
   test_channel_relative_and_clear();
   test_values_report_namespace();
 

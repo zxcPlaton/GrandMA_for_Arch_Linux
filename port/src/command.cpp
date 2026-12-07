@@ -97,6 +97,8 @@ ObjectKind kind_from_word(const std::string& w) {
     return ObjectKind::Executor;
   if (w == "group" || w == "groups")
     return ObjectKind::Group;
+  if (w == "preset" || w == "presets")
+    return ObjectKind::Preset;
   return ObjectKind::None;
 }
 
@@ -245,6 +247,8 @@ const char* object_kind_name(ObjectKind kind) {
     return "Executor";
   case ObjectKind::Group:
     return "Group";
+  case ObjectKind::Preset:
+    return "Preset";
   case ObjectKind::None:
     break;
   }

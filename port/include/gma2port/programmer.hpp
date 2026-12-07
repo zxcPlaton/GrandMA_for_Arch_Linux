@@ -72,6 +72,20 @@ public:
     // Fixtures of a group, or an empty vector when it does not exist.
     [[nodiscard]] std::vector<int> group_fixtures(int number) const;
 
+    // A stored look: the levels captured from the programmer. Declared before the
+    // accessors so they can name it.
+    struct Preset {
+        std::map<int, double> values; // fixture -> percent
+        AttributeLevels attributes;   // (fixture, attribute) -> percent
+    };
+    // Saves the staged levels as preset `number`; returns the entry count.
+    std::size_t store_preset(int number);
+    // Applies preset `number` to `targets`, in stored order. Applying in order is
+    // what makes a preset reusable across rig positions instead of pinned to the
+    // fixture numbers it was recorded from.
+    Result apply_preset(int number, const std::vector<int>& targets);
+    [[nodiscard]] const std::map<int, Preset>& presets() const { return presets_; }
+
 private:
     Result select(const Command& cmd);
     Result set_at(const Command& cmd);
@@ -90,6 +104,8 @@ private:
     AttributeLevels attributes_;
     // Group number -> fixture numbers, captured from the selection at Store time.
     std::map<int, std::vector<int>> groups_;
+    // Preset number -> stored look.
+    std::map<int, Preset> presets_;
     std::string last_message_;
     bool last_ok_ = true;
 };

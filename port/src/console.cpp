@@ -305,7 +305,8 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
   case CommandKind::Store:
     // `Store Group n` is handled by the programmer, which owns groups; the
     // console only deals with cues.
-    if (cmd.container.kind == ObjectKind::Group)
+    if (cmd.container.kind == ObjectKind::Group ||
+        cmd.container.kind == ObjectKind::Preset)
       return {false, {}};
     return store(cmd, programmer);
   case CommandKind::Update:

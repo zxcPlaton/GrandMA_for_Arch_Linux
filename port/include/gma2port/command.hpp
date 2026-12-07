@@ -17,7 +17,7 @@ struct NumberRange {
 
 // What kind of object a selector addresses. Only kinds the port can actually act
 // on are listed: adding names here without behaviour would be a lie.
-enum class ObjectKind { None, Fixture, Channel, Cue, Sequence, Executor, Group };
+enum class ObjectKind { None, Fixture, Channel, Cue, Sequence, Executor, Group, Preset };
 
 struct Selector {
     ObjectKind kind = ObjectKind::None;

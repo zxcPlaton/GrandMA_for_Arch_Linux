@@ -77,6 +77,75 @@ std::size_t Programmer::store_group(int number) {
   return selection_.size();
 }
 
+std::size_t Programmer::store_preset(int number) {
+  Preset p;
+  p.values = values_;
+  p.attributes = attributes_;
+  const std::size_t n = p.values.size() + p.attributes.size();
+  // Storing an empty preset would be a handle onto nothing; the caller refuses it.
+  if (n > 0)
+    presets_[number] = std::move(p);
+  return n;
+}
+
+Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& targets) {
+  const auto it = presets_.find(number);
+  if (it == presets_.end())
+    return {false, "Preset " + std::to_string(number) + " does not exist"};
+  if (targets.empty())
+    return {false, "Preset: nothing is selected to apply it to"};
+  const Preset& p = it->second;
+
+  // The recording is a list of source fixtures; each one owns ALL of its recorded
+  // levels (its dimmer and every attribute). Mapping one level per target was wrong:
+  // a fixture's attributes are ordered alphabetically, so a single target consumed
+  // `blue` and dropped `red`/`green`, and the recall lit nothing but blue. The
+  // mapping is source fixture -> target fixture, then all of that fixture's levels
+  // are replayed onto it.
+  std::map<int, int> source_to_target;
+  {
+    std::size_t i = 0;
+    for (const auto& [src, unused] : p.values) {
+      static_cast<void>(unused);
+      if (i >= targets.size())
+        break;
+      source_to_target[src] = targets[i];
+      ++i;
+    }
+    // A fixture that contributed only attributes (a colour-only profile has no dim)
+    // still needs a target, otherwise its colour has nowhere to go.
+    for (const auto& [key, unused] : p.attributes) {
+      static_cast<void>(unused);
+      if (source_to_target.count(key.first) != 0)
+        continue;
+      if (i >= targets.size())
+        break;
+      source_to_target[key.first] = targets[i];
+      ++i;
+    }
+  }
+
+  std::size_t applied = 0;
+  for (const auto& [src, percent] : p.values) {
+    const auto t = source_to_target.find(src);
+    if (t == source_to_target.end())
+      continue;
+    values_[t->second] = percent;
+    ++applied;
+  }
+  for (const auto& [key, percent] : p.attributes) {
+    const auto t = source_to_target.find(key.first);
+    if (t == source_to_target.end())
+      continue;
+    attributes_[{t->second, key.second}] = percent;
+    ++applied;
+  }
+  selection_ = targets;
+  return {true, "Applied preset " + std::to_string(number) + " to " +
+                    std::to_string(targets.size()) + " fixture(s), " +
+                    std::to_string(applied) + " value(s)"};
+}
+
 std::vector<int> Programmer::group_fixtures(int number) const {
   const auto it = groups_.find(number);
   return it == groups_.end() ? std::vector<int>() : it->second;
@@ -265,6 +334,17 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     r = off(cmd);
     break;
   case CommandKind::Select:
+    // `Preset 1` recalls a stored look. It is a selection-style command because it
+    // acts on the current selection rather than naming fixtures itself.
+    if (cmd.target.kind == ObjectKind::Preset) {
+      const auto numbers = cmd.target.numbers();
+      if (numbers.empty()) {
+        r = {false, "Preset: needs a number"};
+        break;
+      }
+      r = apply_preset(numbers.front(), selection_);
+      break;
+    }
     r = select(cmd);
     break;
   case CommandKind::SetAt:
@@ -288,6 +368,21 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // `Store Group n` saves the current fixture selection as a group. Groups belong
     // to the programmer because it owns the selection, and they must survive Clear
     // (that is the point of a group), which is why they are not cleared with it.
+    if (cmd.container.kind == ObjectKind::Preset) {
+      std::string msg;
+      for (const int n : cmd.container.numbers()) {
+        const std::size_t count = store_preset(n);
+        if (count == 0)
+          r = {false, "Store Preset: programmer is empty, nothing to store"};
+        else
+          msg += (msg.empty() ? "" : ", ") + std::string("Preset ") + std::to_string(n) +
+                 " (" + std::to_string(count) + " values)";
+      }
+      if (msg.empty())
+        break;
+      r = {true, "Stored " + msg};
+      break;
+    }
     if (cmd.container.kind == ObjectKind::Group) {
       if (selection_.empty()) {
         r = {false, "Store Group: selection is empty, nothing to store"};
