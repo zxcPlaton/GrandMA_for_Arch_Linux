@@ -52,9 +52,26 @@ public:
     [[nodiscard]] std::size_t size() const { return entries_.size(); }
     [[nodiscard]] const std::vector<PatchEntry>& entries() const { return entries_; }
 
+    // Mirroring for pan and tilt.
+    //
+    // A moving head hung upside-down or facing the wrong way has its pan and tilt
+    // running backwards. On the console that is a patch property, not a per-cue
+    // correction: you invert once and every cue afterwards is right. Without it the
+    // only way to make such a fixture behave is to reverse every value by hand,
+    // which no real show does.
+    //
+    // Kept beside `types_` rather than in PatchEntry for the same reason the type is:
+    // PatchEntry stays a plain aggregate so existing code cannot quietly break.
+    void set_inverted(int fixture, bool pan, bool tilt);
+    // True when the axis is inverted. An unpatched or unknown fixture is not
+    // inverted, so the common case needs no stored entry at all.
+    [[nodiscard]] bool pan_inverted(int fixture) const;
+    [[nodiscard]] bool tilt_inverted(int fixture) const;
+
     void clear() {
         entries_.clear();
         types_.clear();
+        inverted_.clear();
     }
 
     // Largest universe referenced, so a sender knows how many universes to emit.
@@ -63,6 +80,10 @@ public:
 private:
     std::vector<PatchEntry> entries_;
     std::map<int, std::string> types_;
+    // Bit 1 = pan inverted, bit 2 = tilt inverted. A struct would read better but
+    // would need an operator== for the map; a byte is enough and cannot disagree
+    // with itself.
+    std::map<int, unsigned char> inverted_;
     std::string error_;
 };
 

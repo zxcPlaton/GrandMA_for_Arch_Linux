@@ -550,6 +550,41 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                     std::to_string(e.fixtures.size()) + " fixture(s)";
     return {true, last_message_};
   }
+  case CommandKind::Invert: {
+    // Named fixtures win; otherwise the programmer's selection is used, which is what
+    // `Fixture 1 Thru 4` then `Invert Pan` means on a console. An unpatched fixture is
+    // refused rather than remembered for later: inversion is a property of a patched
+    // output, and storing it on a fixture that has no channels would look like it
+    // worked and then do nothing.
+    std::vector<int> fixtures = cmd.target.numbers();
+    if (fixtures.empty())
+      fixtures = programmer.selection();
+    if (fixtures.empty())
+      return {false, "Invert: nothing selected"};
+    std::size_t changed = 0;
+    for (const int f : fixtures) {
+      const auto* e = patch_.find(f);
+      if (e == nullptr)
+        continue;
+      // Keep the axis that is not named exactly as it was. Forcing the other axis to
+      // false would make `Invert Pan` silently un-invert a tilt someone had set.
+      const bool pan = cmd.invert_pan ? !patch_.pan_inverted(f) : patch_.pan_inverted(f);
+      const bool tilt =
+          cmd.invert_tilt ? !patch_.tilt_inverted(f) : patch_.tilt_inverted(f);
+      patch_.set_inverted(f, pan, tilt);
+      ++changed;
+    }
+    if (changed == 0)
+      return {false, "Invert: none of those fixtures are patched"};
+    dirty_ = true;
+    std::string what;
+    if (cmd.invert_pan && cmd.invert_tilt)
+      what = "pan and tilt";
+    else
+      what = cmd.invert_pan ? "pan" : "tilt";
+    last_message_ = "Inverted " + what + " on " + std::to_string(changed) + " fixture(s)";
+    return {true, last_message_};
+  }
   case CommandKind::Highlight: {
     // A bare `Highlight` toggles, a qualified one sets. The selection is captured
     // now, because that is what the operator was looking at when they pressed it.

@@ -75,6 +75,10 @@ enum class CommandKind {
     // while everything else drops to zero, so an operator can see what they are
     // about to touch without changing any stored value.
     Highlight,
+    // Invert Pan|Tilt: mirror one axis for the named fixtures. A mover hung upside
+    // down runs its pan and tilt backwards, and the console fixes that in the patch so
+    // every cue afterwards is right instead of every cue being wrong.
+    Invert,
     Help,
 };
 
@@ -140,6 +144,12 @@ struct Command {
     // which toggles. Without the flag a bare Highlight could only ever turn on.
     bool highlight_on = true;
     bool highlight_explicit = false;
+    // Invert: which axis, for the fixtures named in target. `invert_pan` and
+    // `invert_tilt` are separate because a fixture can be mounted so only one of them
+    // is backwards -- physically common, and forcing both to change would break the
+    // axis that was already right.
+    bool invert_pan = false;
+    bool invert_tilt = false;
     std::string error;  // set when kind == Invalid
     std::string raw;    // the original line, for echoing back
 };

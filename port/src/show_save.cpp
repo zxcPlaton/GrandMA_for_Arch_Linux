@@ -79,6 +79,15 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     const auto t = show.patch_types.find(p.fixture);
     if (t != show.patch_types.end() && !t->second.empty())
       f << " type=" << t->second;
+    // Pan/tilt mirroring travels with the patch entry it belongs to, and only when
+    // set, so a normal show keeps the same file it had before this existed.
+    const auto inv = show.patch_inverted.find(p.fixture);
+    if (inv != show.patch_inverted.end() && inv->second != 0) {
+      if ((inv->second & 1) != 0)
+        f << " invpan=1";
+      if ((inv->second & 2) != 0)
+        f << " invtilt=1";
+    }
     f << "\n";
   }
   // Groups and presets. Both live in the programmer at runtime, which is why they
@@ -288,6 +297,15 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         } else if (key == "type") {
           // Kept in the parallel map, matching how it is stored at runtime.
           result.patch_types[p.fixture] = val;
+        } else if (key == "invpan" || key == "invtilt") {
+          // Only an explicit 1 sets the bit. Reading anything else as false would
+          // silently un-mirror an axis, which is invisible until a mover points the
+          // wrong way mid-show.
+          if (val == "1") {
+            unsigned char bits = result.patch_inverted[p.fixture];
+            bits = static_cast<unsigned char>(bits | (key == "invpan" ? 1 : 2));
+            result.patch_inverted[p.fixture] = bits;
+          }
         }
       }
       // A patch line missing its universe or address is a corrupt record, not a
@@ -396,6 +414,16 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   for (const auto& p : console.patch().entries())
     s.patches.push_back(p);
   s.patch_types = console.patch().types();
+  // Mirroring belongs to the patch, so it is snapshotted with it.
+  for (const auto& p : console.patch().entries()) {
+    unsigned char bits = 0;
+    if (console.patch().pan_inverted(p.fixture))
+      bits = static_cast<unsigned char>(bits | 1);
+    if (console.patch().tilt_inverted(p.fixture))
+      bits = static_cast<unsigned char>(bits | 2);
+    if (bits != 0)
+      s.patch_inverted[p.fixture] = bits;
+  }
   return s;
 }
 
@@ -416,6 +444,14 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     const auto t = show.patch_types.find(p.fixture);
     if (t != show.patch_types.end())
       console.patch().set_type(p.fixture, t->second);
+    // Restore mirroring with the patch. Without this a reloaded show points every
+    // inverted mover the wrong way, which looks like a failed patch rather than a
+    // lost flag.
+    const auto inv = show.patch_inverted.find(p.fixture);
+    if (inv != show.patch_inverted.end()) {
+      const unsigned char bits = inv->second;
+      console.patch().set_inverted(p.fixture, (bits & 1) != 0, (bits & 2) != 0);
+    }
   }
   // Restore each executor's sequence and level. The sequence was previously skipped
   // as "a property of the loaded show file", but nothing else set it at load time

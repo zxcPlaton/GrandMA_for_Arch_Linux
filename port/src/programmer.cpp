@@ -476,6 +476,10 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // Executors live in the bank the console was given, not in the programmer.
     r = {false, "Assign needs the console: run it through Console"};
     break;
+  case CommandKind::Invert:
+    // Inversion is a patch property, and the patch belongs to the console.
+    r = {false, "Invert needs the console: run it through Console"};
+    break;
   case CommandKind::Speed:
     // The speed master drives the console's effect clock, which the programmer does
     // not own; claiming ok here would report a rate change that never happened.

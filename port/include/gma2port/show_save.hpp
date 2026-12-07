@@ -81,6 +81,10 @@ struct SavedShow {
     // PatchEntry so that struct stays a four-field aggregate; without this a saved
     // RGBW would reload as a plain dimmer and its colours would go dark.
     std::map<int, std::string> patch_types;
+    // Pan/tilt inversion, keyed by fixture: bit 1 pan, bit 2 tilt. A mirrored axis is
+    // a property of how a mover is hung, so it is show data. Losing it on reload would
+    // point every mover the wrong way and look like a broken patch.
+    std::map<int, unsigned char> patch_inverted;
     // Groups: an operator's fixture selections ("the back truss"). They live in the
     // programmer, and leaving them out of the file meant every save silently lost
     // them -- a reloaded show answered `Group 1 does not exist`.

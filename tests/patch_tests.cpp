@@ -250,6 +250,62 @@ void test_sixteen_bit_pan_writes_coarse_and_fine() {
   std::cout << "ok: 16-bit pan writes coarse and fine channels\n";
 }
 
+// Mirroring a pan or tilt axis is a patch property of how a mover is hung. The wire
+// value must be the mirror, while the value the console holds stays what the operator
+// typed -- otherwise un-inverting would double the error instead of fixing it.
+void test_inverted_pan_mirrors_the_wire_only() {
+  gma2port::PatchTable patch;
+  gma2port::PatchEntry e;
+  e.fixture = 1;
+  e.universe = 1;
+  e.address = 1;
+  e.footprint = 8;
+  assert(patch.set(e));
+  patch.set_type(1, "SPOT");
+
+  gma2port::AttributeLevels attrs;
+  attrs[{1, "pan"}] = 25.0;
+  attrs[{1, "tilt"}] = 25.0;
+  const std::map<int, double> values;
+
+  // Nothing inverted: pan and tilt both carry a quarter of their range.
+  auto frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
+  const std::size_t pan_coarse = 1; // SPOT: pan at offset 1, tilt at offset 3
+  const std::size_t tilt_coarse = 3;
+  const auto plain_pan = frame[pan_coarse];
+  const auto plain_tilt = frame[tilt_coarse];
+  assert(plain_pan == 64); // 25% of 255
+  assert(plain_tilt == 64);
+
+  // Invert pan only: pan mirrors, tilt does not move.
+  patch.set_inverted(1, true, false);
+  assert(patch.pan_inverted(1));
+  assert(!patch.tilt_inverted(1));
+  frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
+  assert(frame[pan_coarse] == static_cast<std::uint8_t>(255 - plain_pan));
+  assert(frame[tilt_coarse] == plain_tilt);
+
+  // Invert both: both mirror independently.
+  patch.set_inverted(1, true, true);
+  frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
+  assert(frame[pan_coarse] == static_cast<std::uint8_t>(255 - plain_pan));
+  assert(frame[tilt_coarse] == static_cast<std::uint8_t>(255 - plain_tilt));
+
+  // The staged level is untouched by mirroring: the console still holds 25%.
+  assert(attrs.at({1, "pan"}) == 25.0);
+
+  // Clearing both axes leaves no stale entry that a later reader could trust.
+  patch.set_inverted(1, false, false);
+  assert(!patch.pan_inverted(1));
+  assert(!patch.tilt_inverted(1));
+  frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
+  assert(frame[pan_coarse] == plain_pan);
+
+  // An unpatched fixture is never inverted, so the common path needs no entry.
+  assert(!patch.pan_inverted(99));
+  assert(!patch.tilt_inverted(99));
+}
+
 int main() {
   test_set_and_find();
   test_refuses_past_512();
@@ -265,6 +321,7 @@ int main() {
   test_attribute_on_untyped_fixture_is_ignored();
   test_unknown_type_is_refused();
   test_sixteen_bit_pan_writes_coarse_and_fine();
+  test_inverted_pan_mirrors_the_wire_only();
   std::cout << "all patch tests passed\n";
   return 0;
 }

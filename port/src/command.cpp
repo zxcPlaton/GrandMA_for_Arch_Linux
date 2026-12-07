@@ -373,6 +373,50 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  if (head == "invert") {
+    // Invert Pan|Tilt for the selected fixtures, or for named ones. The axis must be
+    // named: guessing which one the user meant would silently mirror the wrong axis,
+    // and a mirrored tilt on a mover is very hard to diagnose from the desk.
+    ++i;
+    if (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "pan")
+        cmd.invert_pan = true;
+      else if (w == "tilt")
+        cmd.invert_tilt = true;
+      else if (w == "both") {
+        cmd.invert_pan = true;
+        cmd.invert_tilt = true;
+      }
+    }
+    if (!cmd.invert_pan && !cmd.invert_tilt) {
+      cmd.error = "Invert takes Pan, Tilt or Both";
+      return cmd;
+    }
+    ++i;
+    // Optional explicit fixture list after the axis: `Invert Pan Fixture 1 Thru 4`.
+    if (i < toks.size()) {
+      const ObjectKind k = kind_from_word(lower(toks[i].text));
+      if (k != ObjectKind::Fixture) {
+        cmd.error = "Invert: expected Fixture <n> after the axis";
+        return cmd;
+      }
+      ++i;
+      cmd.target.kind = ObjectKind::Fixture;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Invert: needs a fixture number";
+        return cmd;
+      }
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = CommandKind::Invert;
+    return cmd;
+  }
   if (head == "highlight") {
     // `Highlight` toggles; `Highlight On` / `Highlight Off` are explicit. A bare
     // toggle is what the console's Highlight key does, so it must not require an

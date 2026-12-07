@@ -73,6 +73,31 @@ std::string PatchTable::type_of(int fixture) const {
   return it == types_.end() ? std::string() : it->second;
 }
 
+// Pan/tilt mirroring. Both bits are cleared when neither axis is inverted, so a
+// fixture that was once inverted and then fixed leaves no stale entry behind -- the
+// kind of leftover that makes a later reader believe an axis is still reversed.
+void PatchTable::set_inverted(int fixture, bool pan, bool tilt) {
+  unsigned char bits = 0;
+  if (pan)
+    bits |= 1;
+  if (tilt)
+    bits |= 2;
+  if (bits == 0)
+    inverted_.erase(fixture);
+  else
+    inverted_[fixture] = bits;
+}
+
+bool PatchTable::pan_inverted(int fixture) const {
+  const auto it = inverted_.find(fixture);
+  return it != inverted_.end() && (it->second & 1) != 0;
+}
+
+bool PatchTable::tilt_inverted(int fixture) const {
+  const auto it = inverted_.find(fixture);
+  return it != inverted_.end() && (it->second & 2) != 0;
+}
+
 std::uint16_t PatchTable::max_universe() const {
   std::uint16_t u = 0;
   for (const auto& e : entries_)
@@ -151,6 +176,14 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     // jump instead of glide. The low byte carries the remainder.
     const int fine_off = profile->fine_offset_of(attribute);
     const std::size_t base = static_cast<std::size_t>(e->address) - 1;
+    // Pan/tilt mirroring happens here, at the last possible moment, so the stored
+    // value stays what the operator typed while the wire carries the mirrored one.
+    // Mirroring the percent earlier would make a later save record the inverted
+    // number, and then un-inverting would double the error instead of fixing it.
+    if ((attribute == "pan" && patch.pan_inverted(fixture)) ||
+        (attribute == "tilt" && patch.tilt_inverted(fixture))) {
+      level = 100.0 - level;
+    }
     if (fine_off >= 0) {
       const double clamped = std::clamp(level, 0.0, 100.0);
       const long wide = std::lround(clamped * 65535.0 / 100.0);
