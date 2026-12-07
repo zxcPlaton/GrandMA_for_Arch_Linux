@@ -134,13 +134,21 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::SetAt:
     r = set_at(cmd);
     break;
+  case CommandKind::Timing:
+    // Fade/Delay set the timing the next Store records. That is the console's
+    // business, not the programmer's, so nothing changes here.
+    r = {true, ""};
+    break;
   case CommandKind::Help:
     r = {true,
          "Clear | Fixture n [Thru m] [At v] | Off [Fixture n] | "
          "Go [Sequence n] | Goto Cue n"};
     break;
   case CommandKind::Store:
-    r = {false, "Store is not implemented: this port has no show-writing engine"};
+    // Handled by Console: it owns the cue store. Reaching here means the
+    // command ran without a console attached, which is a real limitation, not
+    // a silent success.
+    r = {false, "Store needs the cue engine: run it through Console"};
     break;
   case CommandKind::Delete:
     r = {false, "Delete is not implemented: this port is read-only on show data"};
@@ -150,7 +158,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     break;
   case CommandKind::Go:
   case CommandKind::Goto:
-    r = {false, "playback is not implemented: no cue engine in this port"};
+    r = {false, "Go needs the cue engine: run it through Console"};
     break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};

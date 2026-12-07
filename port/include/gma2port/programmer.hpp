@@ -43,6 +43,10 @@ public:
     [[nodiscard]] const std::string& last_message() const { return last_message_; }
     [[nodiscard]] bool last_ok() const { return last_ok_; }
 
+    // Direct access used by the console when it records a cue and when the fade
+    // engine drives output. Values are percents in 0..100, keyed by fixture.
+    [[nodiscard]] const std::map<int, double>& raw_values() const { return values_; }
+
 private:
     Result select(const Command& cmd);
     Result set_at(const Command& cmd);

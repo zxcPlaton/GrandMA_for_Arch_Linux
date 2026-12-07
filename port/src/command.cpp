@@ -266,6 +266,31 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Help;
     return cmd;
   }
+  // Bare `Fade 2.5` / `Delay 1` set the timing the next Store records. The
+  // console also accepts these with a selector (`Cue 3 Fade 2`), but acting on
+  // an existing cue's timing is not implemented, so only the bare form is
+  // accepted here rather than accepting and ignoring the selector.
+  if (head == "fade" || head == "delay") {
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = toks[0].text + " needs a number of seconds";
+      return cmd;
+    }
+    const double seconds = static_cast<double>(toks[i].number);
+    if (seconds < 0.0) {
+      cmd.error = toks[0].text + " cannot be negative";
+      return cmd;
+    }
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = CommandKind::Timing;
+    cmd.timing_seconds = seconds;
+    cmd.label = head;
+    return cmd;
+  }
   if (head == "off") {
     cmd.kind = CommandKind::Off;
     ++i;
@@ -428,6 +453,30 @@ Command parse_command_inner(const std::string& line) {
         if (!parse_at_value(toks, i, cmd.at, cmd.error))
           return cmd;
         cmd.kind = CommandKind::SetAt;
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        return cmd;
+      }
+      // `<selector> Fade 2.5` / `<selector> Delay 1` set the timing a cue stores.
+      if (w == "fade" || w == "delay") {
+        ++i;
+        if (i >= toks.size() || !toks[i].is_number) {
+          cmd.error = toks[i - 1].text + " needs a number of seconds";
+          return cmd;
+        }
+        const double seconds = static_cast<double>(toks[i].number);
+        if (seconds < 0.0) {
+          cmd.error = toks[i - 1].text + " cannot be negative";
+          return cmd;
+        }
+        ++i;
+        cmd.kind = CommandKind::Timing;
+        cmd.timing_seconds = seconds;
+        // Which timing was given is carried in label, so the runtime can tell
+        // Fade from Delay without adding a second field.
+        cmd.label = w;
         if (i < toks.size()) {
           cmd.error = "unexpected trailing " + toks[i].text;
           return cmd;

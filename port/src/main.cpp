@@ -1,14 +1,16 @@
+#include "gma2port/artnet.hpp"
+#include "gma2port/console.hpp"
 #include "gma2port/show_summary.hpp"
 #include "gma2port/ui.hpp"
-#include "gma2/show_file.hpp"
-#include "gma2/tree.hpp"
-#include "gma2/cue.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -85,9 +87,12 @@ void present(AppWindow& w, const gma2port::Surface& s) {
 
 void usage() {
   std::printf("gma2-port -- native grandMA2 onPC port (no Wine)\n\n"
-              "  gma2-port <show file>     open a show in the window\n"
-              "  gma2-port --check <show>  print what would be shown, no window\n\n"
-              "The window is drawn with Xlib only: no toolkit, no Wine, no GPU.\n");
+              "  gma2-port <show file>              open a show in the window\n"
+              "  gma2-port --check <show>           print what would be shown, no window\n"
+              "  gma2-port --artnet host[:port[:universe]] <show>\n"
+              "                                    emit Art-Net while playing cues\n\n"
+              "The window is drawn with Xlib only: no toolkit, no Wine, no GPU.\n"
+              "Without --artnet the console is silent and sends no DMX.\n");
 }
 
 } // namespace
@@ -99,6 +104,10 @@ int main(int argc, char** argv) {
   }
   bool check_only = false;
   std::string path;
+  std::string artnet_host = "127.0.0.1";
+  std::uint16_t artnet_port = 6454;
+  std::uint16_t artnet_universe = 0;
+  bool artnet_on = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--help" || a == "-h") {
@@ -106,6 +115,23 @@ int main(int argc, char** argv) {
       return 0;
     } else if (a == "--check") {
       check_only = true;
+    } else if (a == "--artnet" && i + 1 < argc) {
+      // --artnet host:port:universe  (port and universe optional)
+      std::string spec = argv[++i];
+      const auto c1 = spec.find(':');
+      if (c1 != std::string::npos) {
+        artnet_host = spec.substr(0, c1);
+        const auto c2 = spec.find(':', c1 + 1);
+        const std::string p = spec.substr(c1 + 1, c2 == std::string::npos ? std::string::npos
+                                                                        : c2 - c1 - 1);
+        if (!p.empty())
+          artnet_port = static_cast<std::uint16_t>(std::stoi(p));
+        if (c2 != std::string::npos)
+          artnet_universe = static_cast<std::uint16_t>(std::stoi(spec.substr(c2 + 1)));
+      } else {
+        artnet_host = spec;
+      }
+      artnet_on = true;
     } else {
       path = a;
     }
@@ -153,6 +179,28 @@ int main(int argc, char** argv) {
   browser.load(summary.hierarchy);
   gma2port::CommandLine line;
   gma2port::Programmer programmer;
+
+  // The output stage: null unless --artnet was given, so running the port cannot
+  // silently start broadcasting to a rig the user did not ask for.
+  std::shared_ptr<gma2port::ArtNetSender> output;
+  if (artnet_on) {
+    output = std::make_shared<gma2port::ArtNetSender>(artnet_host, artnet_port,
+                                                      artnet_universe);
+    if (!output->ok()) {
+      std::fprintf(stderr, "error: artnet: %s\n", output->error().c_str());
+      return 1;
+    }
+    std::fprintf(stderr, "artnet: %s:%u universe %u\n", artnet_host.c_str(),
+                 static_cast<unsigned>(artnet_port),
+                 static_cast<unsigned>(artnet_universe));
+  }
+  gma2port::Console console(output);
+
+  const auto now_seconds = []() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  };
+
   gma2port::SessionState session;
   session.command = &line;
   session.programmer = &programmer;
@@ -175,9 +223,37 @@ int main(int argc, char** argv) {
 
   bool running = true;
   while (running) {
-    XEvent ev;
-    XNextEvent(win.dpy, &ev);
-    switch (ev.type) {
+    // Wait for input, but never longer than one frame interval: a fade has to
+    // keep emitting while the window is idle, and a blocking XNextEvent would
+    // freeze the output exactly when a cue is playing.
+    constexpr int kFrameMs = 25; // 40 frames per second
+    int fd = ConnectionNumber(win.dpy);
+    fd_set fds;
+    FD_ZERO(&fds);
+    FD_SET(fd, &fds);
+    timeval tv{};
+    tv.tv_sec = 0;
+    tv.tv_usec = kFrameMs * 1000;
+    const int ready = ::select(fd + 1, &fds, nullptr, nullptr, &tv);
+
+    // Drive the fade and push a frame every pass, whether or not input arrived.
+    // This is what makes Go actually reach the rig.
+    if (console.fade_running() || console.frames_sent() == 0) {
+      const auto values = console.tick(now_seconds(), output != nullptr);
+      std::fprintf(stderr,
+                   "tick: t=%.3f frames=%llu running=%d progress=%.3f values=%zu\n",
+                   now_seconds(), static_cast<unsigned long long>(console.frames_sent()),
+                   console.fade_running() ? 1 : 0, console.fade_progress(now_seconds()),
+                   values.size());
+      redraw();
+    }
+
+    if (ready <= 0)
+      continue; // timeout: loop to emit the next frame
+    while (XPending(win.dpy) > 0) {
+      XEvent ev;
+      XNextEvent(win.dpy, &ev);
+      switch (ev.type) {
     case Expose:
       present(win, surface);
       break;
@@ -222,7 +298,15 @@ int main(int argc, char** argv) {
       } else if (ks == XK_Return || ks == XK_KP_Enter) {
         const std::string submitted = line.text();
         line.submit(submitted);
-        const auto applied = programmer.apply(gma2port::parse_command(submitted));
+        const auto parsed = gma2port::parse_command(submitted);
+        auto applied = programmer.apply(parsed);
+        // Timing/Store/Go are the console's business: the programmer cannot
+        // store or play back. Use its answer when it actually handled the verb.
+        const auto console_result = console.apply(parsed, programmer);
+        if (!console_result.message.empty()) {
+          applied.ok = console_result.ok;
+          applied.message = console_result.message;
+        }
         std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
                      applied.ok ? 1 : 0, applied.message.c_str());
         redraw();
@@ -301,6 +385,7 @@ int main(int argc, char** argv) {
     }
     default:
       break;
+      }
     }
   }
 

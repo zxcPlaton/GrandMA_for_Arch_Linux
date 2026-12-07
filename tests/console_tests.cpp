@@ -1,0 +1,182 @@
+#include "gma2port/console.hpp"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <cassert>
+#include <cstring>
+#include <iostream>
+
+// These tests exercise the whole path with no network: Store -> Go -> fade ->
+// frames. The Art-Net byte layout is proven separately in artnet-tests; here the
+// question is only whether Go makes values actually move over the cue's time.
+class Harness {
+public:
+    gma2port::Console console;
+    gma2port::Programmer programmer;
+
+    void run(const std::string& line) {
+      const auto cmd = gma2port::parse_command(line);
+      assert(cmd.kind != gma2port::CommandKind::Invalid);
+      static_cast<void>(programmer.apply(cmd));
+      static_cast<void>(console.apply(cmd, programmer));
+    }
+};
+
+void test_store_refuses_empty_programmer() {
+  Harness h;
+  const auto cmd = gma2port::parse_command("Store Cue 1");
+  const auto r = h.console.apply(cmd, h.programmer);
+  assert(!r.ok);
+  assert(h.console.cues().empty());
+  std::cout << "ok: Store refuses an empty programmer\n";
+}
+
+void test_store_then_go_snaps() {
+  Harness h;
+  h.run("Fixture 1 Thru 2 At 100");
+  h.run("Store Cue 1");
+
+  assert(h.console.cues().size() == 1);
+  assert(h.console.cues()[0].values.at(1) == 100.0);
+
+  h.run("Go Cue 1");
+  // No timing was given, so the cue snaps: values are at the target at once.
+  h.console.tick(0.0);
+  assert(!h.console.fade_running());
+  assert(h.console.output_values().at(1) == 100.0);
+  std::cout << "ok: Store then Go with no timing snaps\n";
+}
+
+void test_go_fades_over_recorded_time() {
+  Harness h;
+  // Cue 1 is a 1 s fade up to 100. The timing is recorded on the cue that will
+  // be triggered, so Go has something to obey.
+  h.run("Fixture 1 At 100");
+  h.run("Fade 1");
+  h.run("Store Cue 1");
+
+  // Cue 2 is a snap back to zero, with its own timing cleared to prove cues
+  // keep their own fade rather than sharing one global value.
+  h.run("Fixture 1 At 0");
+  h.run("Fade 0");
+  h.run("Store Cue 2");
+
+  h.console.tick(0.0);
+  h.run("Go Cue 2"); // snap to 0 first so the fade up is visible
+  h.console.tick(0.0);
+  assert(h.console.output_values().at(1) == 0.0);
+
+  h.run("Go Cue 1"); // from 0 up to 100 over 1 s
+  h.console.tick(0.0);
+  assert(h.console.output_values().at(1) == 0.0);
+  h.console.tick(0.5);
+  // Halfway through a 1 s fade from 0 to 100 the value must be 50, not 0 or 100.
+  const double mid = h.console.output_values().at(1);
+  assert(mid > 40.0 && mid < 60.0);
+  h.console.tick(1.0);
+  assert(h.console.output_values().at(1) == 100.0);
+  std::cout << "ok: Go fades to the cue over its recorded fade time\n";
+}
+
+void test_delay_is_honoured() {
+  Harness h;
+  // Cue 1: go to 100 after a 2 s delay over a 1 s fade.
+  h.run("Fixture 1 At 100");
+  h.run("Delay 2");
+  h.run("Fade 1");
+  h.run("Store Cue 1");
+
+  // Park the output at 0 so the delayed move is visible from a known start.
+  h.run("Fixture 1 At 0");
+  h.console.tick(0.0);
+  assert(h.console.output_values().at(1) == 0.0);
+
+  h.run("Go Cue 1");
+  h.console.tick(1.0); // still within the 2 s delay
+  assert(h.console.output_values().at(1) == 0.0);
+  h.console.tick(2.5); // delay over, half of the 1 s fade done
+  const double v = h.console.output_values().at(1);
+  assert(v > 40.0 && v < 60.0);
+  std::cout << "ok: the delay is honoured before the fade starts\n";
+}
+
+void test_go_unknown_cue_fails_loudly() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  const auto cmd = gma2port::parse_command("Go Cue 7");
+  const auto r = h.console.apply(cmd, h.programmer);
+  assert(!r.ok);
+  assert(r.message.find("does not exist") != std::string::npos);
+  std::cout << "ok: Go to a missing cue fails loudly\n";
+}
+
+// The real end-to-end proof: a value stored in a cue and faded on Go arrives as
+// Art-Net bytes on a socket, ramping across frames.
+void test_end_to_end_to_udp() {
+  constexpr std::uint16_t kPort = 64560;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sender = std::make_shared<gma2port::ArtNetSender>("127.0.0.1", kPort, 0);
+  assert(sender->ok());
+
+  gma2port::Console console(sender);
+  gma2port::Programmer prog;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(prog.apply(cmd));
+    static_cast<void>(console.apply(cmd, prog));
+  };
+
+  run("Fixture 1 At 100");
+  run("Fade 1");
+  run("Store Cue 1");
+  // Park at 0 so the fade up has a real start; otherwise Go would fade 100 to 100.
+  run("Fixture 1 At 0");
+  run("Go Cue 1");
+
+  // Emit frames across the fade and capture the level in each one.
+  std::vector<int> levels;
+  for (double t = 0.0; t <= 1.0; t += 0.25) {
+    console.tick(t, true);
+    std::vector<std::uint8_t> buf(1024);
+    const ssize_t got = ::recv(rx, buf.data(), buf.size(), 0);
+    assert(got == static_cast<ssize_t>(gma2port::kArtDmxPacketSize));
+    levels.push_back(buf[gma2port::kArtDmxDataOffset]);
+  }
+  ::close(rx);
+
+  assert(levels.size() == 5);
+  // The ramp must be monotonic from 0 to 255; that is the whole point of a fade.
+  for (std::size_t i = 1; i < levels.size(); ++i)
+    assert(levels[i] >= levels[i - 1]);
+  assert(levels.front() == 0);
+  assert(levels.back() == 255);
+  assert(levels[2] > 100 && levels[2] < 155); // ~50% at the midpoint
+
+  std::cout << "ok: end-to-end ramp over UDP:";
+  for (int v : levels)
+    std::cout << " " << v;
+  std::cout << "\n";
+}
+
+int main() {
+  test_store_refuses_empty_programmer();
+  test_store_then_go_snaps();
+  test_go_fades_over_recorded_time();
+  test_delay_is_honoured();
+  test_go_unknown_cue_fails_loudly();
+  test_end_to_end_to_udp();
+  std::cout << "all console tests passed\n";
+  return 0;
+}

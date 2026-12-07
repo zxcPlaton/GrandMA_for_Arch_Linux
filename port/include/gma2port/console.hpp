@@ -1,0 +1,78 @@
+#pragma once
+#include "gma2port/artnet.hpp"
+#include "gma2port/command.hpp"
+#include "gma2port/fade.hpp"
+#include "gma2port/programmer.hpp"
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// A cue the port itself stored: a snapshot of the programmer plus its timing.
+struct StoredCue {
+    int sequence = 1;
+    int number = 1;
+    std::map<int, double> values;
+    FadeTiming timing;
+};
+
+// The running console: cues, a playhead, a fade, and an output.
+//
+// This is the smallest thing that can honestly be called a console rather than a
+// show viewer: it stores what the programmer holds, advances on Go, moves values
+// over the cue's fade time, and pushes frames out as Art-Net.
+//
+// What it is not: there is no patch table (fixture N -> channel N, stated in the
+// docs), no effects, no executor faders, no show saving.
+class Console {
+public:
+    // `output` may be null, in which case frames are computed and counted but not
+    // sent. That keeps the timing behaviour testable with no network at all.
+    explicit Console(std::shared_ptr<ArtNetSender> output = nullptr);
+
+    // Applies a parsed command. Timing commands (Fade/Delay) set the values the
+    // next Store records; they do not change the playhead.
+    struct Result {
+        bool ok = false;
+        std::string message;
+    };
+    [[nodiscard]] Result apply(const Command& cmd, const Programmer& programmer);
+
+    // Advances the fade to `now` and emits one frame. Call this from the UI loop.
+    // Returns the values currently on output.
+    std::map<int, double> tick(double now, bool emit = true);
+
+    [[nodiscard]] const std::map<int, double>& output_values() const { return fade_.values(); }
+    [[nodiscard]] const std::vector<StoredCue>& cues() const { return cues_; }
+    [[nodiscard]] int current_cue() const { return playhead_; }
+    [[nodiscard]] bool fade_running() const { return fade_.running(); }
+    [[nodiscard]] double fade_progress(double now) const { return fade_.progress(now); }
+    [[nodiscard]] std::uint64_t frames_sent() const {
+        return output_ ? output_->frames_sent() : frames_computed_;
+    }
+    [[nodiscard]] const std::string& last_message() const { return last_message_; }
+
+    // Timing the next Store will record, as set by Fade/Delay.
+    [[nodiscard]] const FadeTiming& pending_timing() const { return pending_timing_; }
+
+private:
+    Result store(const Command& cmd, const Programmer& programmer);
+    Result go(int cue_number, double now);
+    const StoredCue* find_cue(int number) const;
+
+    std::vector<StoredCue> cues_;
+    std::shared_ptr<ArtNetSender> output_;
+    FadeEngine fade_;
+    FadeTiming pending_timing_;
+    int playhead_ = 0;
+    std::uint64_t frames_computed_ = 0;
+    std::string last_message_;
+    bool has_clock_ = false;
+    double last_now_ = 0.0;
+};
+
+} // namespace gma2port

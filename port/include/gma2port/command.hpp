@@ -41,6 +41,7 @@ enum class CommandKind {
     Off,
     Select,   // Fixture 1 Thru 5
     SetAt,    // <selector> At 50
+    Timing,   // <selector> Fade 2.5 / <selector> Delay 1
     Store,    // Store Cue 1 / Store Sequence 1 Cue 2
     Go,       // Go Sequence 1 / Go
     Goto,     // Goto Cue 5
@@ -55,6 +56,10 @@ struct Command {
     Selector target;    // the object being acted on
     Selector container; // outer object for `Store Sequence 1 Cue 2`
     AtValue at;
+
+    // Set by a Timing command (Fade / Delay), in seconds. Negative input is
+    // rejected at parse time rather than clamped silently.
+    double timing_seconds = 0.0;
 
     std::string label;  // for Label
     std::string error;  // set when kind == Invalid

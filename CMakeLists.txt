@@ -63,7 +63,7 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/console.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -88,6 +88,11 @@ target_link_libraries(programmer-tests PRIVATE gma2port_ui)
 target_compile_options(programmer-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 add_test(NAME programmer-unit COMMAND programmer-tests)
 
+add_executable(fade-tests tests/fade_tests.cpp)
+target_link_libraries(fade-tests PRIVATE gma2port_ui)
+target_compile_options(fade-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+add_test(NAME fade-unit COMMAND fade-tests)
+
 add_executable(gma2-port port/src/main.cpp)
 target_link_libraries(gma2-port PRIVATE gma2port_ui X11::X11)
 target_compile_options(gma2-port PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -97,3 +102,23 @@ target_compile_options(gma2-port PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 add_executable(gma2-port-offscreen port/src/offscreen.cpp)
 target_link_libraries(gma2-port-offscreen PRIVATE gma2port_ui ZLIB::ZLIB)
 target_compile_options(gma2-port-offscreen PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+
+# Tests must never be built with NDEBUG. All of them use assert() as the check
+# itself, so a Release build would empty every test while still reporting pass.
+# This is not cosmetic: it was silently true for every test target before.
+foreach(test_target
+    container-tests binary-reader-tests record-tests root-start-tests
+    effect-curve-tests cue-tests tree-tests show-file-tests browser-tests
+    command-line-tests command-tests programmer-tests fade-tests)
+  target_compile_options(${test_target} PRIVATE -UNDEBUG)
+endforeach()
+
+add_executable(artnet-tests tests/artnet_tests.cpp)
+target_link_libraries(artnet-tests PRIVATE gma2port_ui)
+target_compile_options(artnet-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME artnet-unit COMMAND artnet-tests)
+
+add_executable(console-tests tests/console_tests.cpp)
+target_link_libraries(console-tests PRIVATE gma2port_ui)
+target_compile_options(console-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME console-unit COMMAND console-tests)
