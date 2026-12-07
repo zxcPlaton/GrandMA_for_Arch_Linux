@@ -1,5 +1,5 @@
 #pragma once
-#include "gma2port/artnet.hpp"
+#include "gma2port/output.hpp"
 #include "gma2port/command.hpp"
 #include "gma2port/effect.hpp"
 #include "gma2port/fade.hpp"
@@ -37,7 +37,9 @@ class Console {
 public:
     // `output` may be null, in which case frames are computed and counted but not
     // sent. That keeps the timing behaviour testable with no network at all.
-    explicit Console(std::shared_ptr<ArtNetSender> output = nullptr);
+    // Takes any OutputSink, so Art-Net and sACN share the cue engine instead of
+    // each needing its own copy of the fade and patch logic.
+    explicit Console(std::shared_ptr<OutputSink> output = nullptr);
 
     // Applies a parsed command. Timing commands (Fade/Delay) set the values the
     // next Store records; they do not change the playhead.
@@ -98,7 +100,7 @@ private:
 
     std::vector<StoredCue> cues_;
     PatchTable patch_;
-    std::shared_ptr<ArtNetSender> output_;
+    std::shared_ptr<OutputSink> output_;
     FadeEngine fade_;
     EffectEngine effects_;
     FadeTiming pending_timing_;

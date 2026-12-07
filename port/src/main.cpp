@@ -1,4 +1,4 @@
-#include "gma2port/artnet.hpp"
+#include "gma2port/output.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
@@ -109,6 +109,7 @@ int main(int argc, char** argv) {
   std::uint16_t artnet_port = 6454;
   std::uint16_t artnet_universe = 0;
   bool artnet_on = false;
+  bool sacn_on = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--help" || a == "-h") {
@@ -116,6 +117,13 @@ int main(int argc, char** argv) {
       return 0;
     } else if (a == "--check") {
       check_only = true;
+    } else if (a == "--sacn" && i + 1 < argc) {
+      // Same parser, different wire format. Port defaults to the E1.31 port.
+      sacn_on = true;
+      artnet_port = 5568;
+      ++i;
+      artnet_host = argv[i];
+      artnet_on = true;
     } else if (a == "--artnet" && i + 1 < argc) {
       // --artnet host:port:universe  (port and universe optional)
       std::string spec = argv[++i];
@@ -183,16 +191,16 @@ int main(int argc, char** argv) {
 
   // The output stage: null unless --artnet was given, so running the port cannot
   // silently start broadcasting to a rig the user did not ask for.
-  std::shared_ptr<gma2port::ArtNetSender> output;
+  std::shared_ptr<gma2port::OutputSink> output;
   if (artnet_on) {
-    output = std::make_shared<gma2port::ArtNetSender>(artnet_host, artnet_port,
-                                                      artnet_universe);
+    output = sacn_on ? gma2port::make_sacn_sink(artnet_host, artnet_port)
+                     : gma2port::make_artnet_sink(artnet_host, artnet_port, artnet_universe);
     if (!output->ok()) {
-      std::fprintf(stderr, "error: artnet: %s\n", output->error().c_str());
+      std::fprintf(stderr, "error: %s: socket unavailable\n", output->protocol());
       return 1;
     }
-    std::fprintf(stderr, "artnet: %s:%u universe %u\n", artnet_host.c_str(),
-                 static_cast<unsigned>(artnet_port),
+    std::fprintf(stderr, "%s: %s:%u universe %u\n", output->protocol(),
+                 artnet_host.c_str(), static_cast<unsigned>(artnet_port),
                  static_cast<unsigned>(artnet_universe));
   }
   gma2port::Console console(output);

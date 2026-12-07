@@ -5,7 +5,7 @@
 
 namespace gma2port {
 
-Console::Console(std::shared_ptr<ArtNetSender> output) : output_(std::move(output)) {}
+Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)) {}
 
 void Console::put_cue(const StoredCue& cue) {
   const auto existing = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
@@ -334,8 +334,9 @@ std::map<int, double> Console::tick(double now, bool emit) {
       // The patch table is always supplied; an empty table falls back to the
       // identity mapping, so a show with no patch still behaves.
       // Every universe the patch uses, not just universe 1: a show spanning
-      // several universes would otherwise lose all its other fixtures.
-      output_->send_all_universes(merged, &patch_);
+      // several universes would otherwise lose all its other fixtures. The sink
+      // decides the wire format, so this path serves Art-Net and sACN alike.
+      output_->send_frame(merged, patch_);
     else
       ++frames_computed_;
   }

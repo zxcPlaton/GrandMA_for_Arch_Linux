@@ -1,3 +1,5 @@
+#include "gma2port/artnet.hpp"
+#include "gma2port/sacn.hpp"
 #include "gma2port/console.hpp"
 
 #include <arpa/inet.h>
@@ -144,7 +146,7 @@ void test_end_to_end_to_udp() {
   timeval tv{2, 0};
   ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 
-  auto sender = std::make_shared<gma2port::ArtNetSender>("127.0.0.1", kPort, 0);
+  auto sender = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
   assert(sender->ok());
 
   gma2port::Console console(sender);
@@ -201,7 +203,7 @@ void test_effect_reaches_udp() {
   timeval tv{2, 0};
   ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 
-  auto sender = std::make_shared<gma2port::ArtNetSender>("127.0.0.1", kPort, 0);
+  auto sender = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
   assert(sender->ok());
   gma2port::Console console(sender);
 
@@ -335,6 +337,45 @@ void test_patch_command() {
   std::cout << "ok: Patch reaches the table and refuses a bad address\n";
 }
 
+// The same cue engine must drive sACN. If this passes only for Art-Net, the
+// OutputSink abstraction is decorative and the second protocol is dead code.
+void test_end_to_end_over_sacn() {
+  constexpr std::uint16_t kPort = 64562;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sink = gma2port::make_sacn_sink("127.0.0.1", kPort);
+  assert(sink->ok());
+  gma2port::Console console(sink);
+  gma2port::Programmer prog;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(prog.apply(cmd));
+    static_cast<void>(console.apply(cmd, prog));
+  };
+
+  run("Fixture 1 At 100");
+  run("Store Cue 1");
+  run("Go Cue 1");
+  console.tick(0.0, true);
+
+  std::vector<std::uint8_t> buf(1024);
+  const ssize_t got = ::recv(rx, buf.data(), buf.size(), 0);
+  assert(got == static_cast<ssize_t>(gma2port::kSacnPacketSize));
+  // Prove it really is E1.31 and that the level arrived in slot 1.
+  assert(std::memcmp(buf.data() + 0x04, "ASC-E1.17", 9) == 0);
+  assert(buf[gma2port::kSacnDataOffset] == 255);
+  ::close(rx);
+  std::cout << "ok: the same cue plays over sACN and slot 1 reaches 255\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -350,6 +391,7 @@ int main() {
   test_copy_requires_at();
   test_label_cue();
   test_patch_command();
+  test_end_to_end_over_sacn();
   std::cout << "all console tests passed\n";
   return 0;
 }

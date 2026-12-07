@@ -63,7 +63,7 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -142,6 +142,11 @@ add_executable(patch-tests tests/patch_tests.cpp)
 target_link_libraries(patch-tests PRIVATE gma2port_ui)
 target_compile_options(patch-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME patch-unit COMMAND patch-tests)
+
+add_executable(sacn-tests tests/sacn_tests.cpp)
+target_link_libraries(sacn-tests PRIVATE gma2port_ui)
+target_compile_options(sacn-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME sacn-unit COMMAND sacn-tests)
 
 # Installation: the port plus its show-inspection tool. The offscreen renderer and
 # the test binaries are development artifacts and are not installed.
