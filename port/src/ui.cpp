@@ -535,11 +535,26 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   // Right column: executors when the window has a bank, otherwise the sequence
   // pool. Drawing both would overlap, and the executor bank already lists the
   // sequences, so the pool is only a fallback for the read-only view.
-  if (session.executors != nullptr)
-    executor_column(s, w - right_w, top, right_w - t_.gap, bottom - top, session);
-  else
+  if (session.executors != nullptr) {
+    // Stored cues get the lower part of the column. They are the session's own work,
+    // and the browser on the left shows the show file rather than them, so this is
+    // the only place a stored cue is visible.
+    const int list_h = 120;
+    executor_column(s, w - right_w, top, right_w - t_.gap,
+                    bottom - top - list_h - t_.gap, session);
+    stored_cue_list(s, w - right_w, bottom - list_h, right_w - t_.gap, list_h, session);
+  } else if (session.console != nullptr) {
+    // No executor bank, but there is a console: the session can still store cues, so
+    // the list must still appear. Tying it to the bank meant an offscreen frame with
+    // an empty show drew no cue list at all, which is how this was noticed.
+    const int list_h = 120;
+    pool(s, w - right_w, top, right_w - t_.gap, bottom - top - list_h - t_.gap,
+         "SEQUENCES", show.sequences);
+    stored_cue_list(s, w - right_w, bottom - list_h, right_w - t_.gap, list_h, session);
+  } else {
     pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
          show.sequences);
+  }
 
   command_bar(s, w, h, session);
   status_bar(s, w, h, show, browser, session);
@@ -639,6 +654,58 @@ void Ui::executor_column(Surface& s, int x, int y, int w, int h,
     char pct[16];
     std::snprintf(pct, sizeof pct, "%d%%", static_cast<int>(e.fader * 100.0 + 0.5));
     s.text(track_x + track_w + 6, track_y + track_h / 2, pct, t_.text_dim, 1);
+  }
+}
+
+// The cues this session stored. Ordered by sequence then number, because that is
+// how a cue list is read. The current cue is marked with the playhead's arrow rather
+// than by colour alone: colour-only state is invisible to anyone who cannot tell the
+// two shades apart.
+void Ui::stored_cue_list(Surface& s, int x, int y, int w, int h,
+                         const SessionState& session) const {
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, "CUES IN THIS SESSION", t_.well, 1);
+
+  const Console* console = session.console;
+  if (console == nullptr) {
+    s.text(x + 5, y + 22, "NO CONSOLE", t_.text_muted, 1);
+    return;
+  }
+  const auto& cues = console->cues();
+  if (cues.empty()) {
+    // Saying nothing would look like a drawing bug. An empty list is a fact: nothing
+    // has been stored yet.
+    s.text(x + 5, y + 22, "NOTHING STORED YET", t_.text_muted, 1);
+    return;
+  }
+
+  const int row_h = 11;
+  const int top = y + 18;
+  const int fit = (y + h - top - 2) / row_h;
+  int row = 0;
+  for (const auto& c : cues) {
+    if (row >= fit)
+      break;
+    const bool current =
+        c.number == console->current_cue() && c.sequence == console->current_sequence();
+    const int ry = top + row * row_h;
+    std::string line = (current ? ">" : " ") + std::to_string(c.sequence) + "." +
+                       std::to_string(c.number);
+    // Block cues are marked because they behave differently: they hold everything,
+    // not a delta, and an operator reading a list needs to see which is which.
+    if (c.block)
+      line += " [BLOCK]";
+    if (!c.label.empty())
+      line += "  " + c.label;
+    s.text(x + 4, ry + 2, line, current ? t_.well : t_.text_dim, 1);
+    ++row;
+  }
+  if (static_cast<std::size_t>(row) < cues.size()) {
+    s.text(x + 4, top + fit * row_h - 1,
+           "+" + std::to_string(cues.size() - static_cast<std::size_t>(row)) + " more",
+           t_.text_muted, 1);
   }
 }
 

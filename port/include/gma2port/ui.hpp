@@ -161,6 +161,11 @@ private:
               const std::vector<PoolItem>& items) const;
     void executor_column(Surface& s, int x, int y, int w, int h,
                          const SessionState& session) const;
+    // The cues this session has stored, listed in the right column. The browser above
+    // reads the show file, so without this a user could store a cue and see no sign
+    // anywhere in the window that it exists.
+    void stored_cue_list(Surface& s, int x, int y, int w, int h,
+                         const SessionState& session) const;
 
     Theme t_;
 };
