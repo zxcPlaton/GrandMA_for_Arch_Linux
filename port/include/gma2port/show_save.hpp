@@ -33,6 +33,10 @@ struct SavedCue {
     int number = 1;
     FadeTiming timing;
     std::map<int, double> values;
+    // Colour/position levels. Saving only `values` would drop every colour a cue
+    // holds, so a reloaded show would play intensity from memory and colour from
+    // nothing.
+    std::map<std::pair<int, std::string>, double> attributes;
 };
 
 struct SavedExecutor {

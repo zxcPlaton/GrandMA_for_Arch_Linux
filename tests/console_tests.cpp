@@ -768,6 +768,70 @@ void test_two_sequences_play_at_once() {
   std::cout << "ok: two sequences play at once, with independent masters\n";
 }
 
+// A cue used to store only the dimmer map, so every colour level was silently
+// discarded at Store: the operator would program red, store, Go, and still see the
+// colour only because it was still staged in the programmer. This pins the whole
+// path on the wire -- Store keeps the colour, Clear removes it, and Go brings it
+// back from the cue and fades it in.
+void test_stored_cue_keeps_colour_and_fades_it() {
+  constexpr std::uint16_t kPort = 64572;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sink = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
+  gma2port::Console console(sink);
+  gma2port::Programmer prog;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(prog.apply(cmd));
+    const auto r = console.apply(cmd, prog);
+    assert(r.ok);
+  };
+  auto red_channel = [&](double now) {
+    console.tick(now, true);
+    std::vector<std::uint8_t> buf(1024);
+    if (::recv(rx, buf.data(), buf.size(), 0) <= 18)
+      return -1;
+    return static_cast<int>(buf[18 + 10]); // red sits at address 11
+  };
+
+  run("Patch Fixture 1 At Universe 1 Address 11 Type RGBW");
+  run("Fixture 1 At Full");
+  run("Fixture 1 At Red Full");
+  run("Fade 2");
+  run("Store Cue 1");
+
+  const auto& all_cues = console.cues();
+  const auto cue_it = std::find_if(all_cues.begin(), all_cues.end(), [](const auto& c) {
+    return c.sequence == 1 && c.number == 1;
+  });
+  assert(cue_it != all_cues.end());
+  // The colour really is in the cue, not just in the programmer.
+  assert(cue_it->attributes.at({1, "red"}) == 100.0);
+
+  // Clear the programmer: without the stored attribute the fixture goes dark.
+  run("Clear");
+  assert(red_channel(0.0) == 0);
+
+  // Go brings the colour back from the cue over two seconds.
+  run("Go Cue 1");
+  const int start = red_channel(0.0);
+  const int mid = red_channel(1.0);
+  const int done = red_channel(2.0);
+  assert(done == 255);
+  // Halfway is genuinely in between, so the colour fades rather than snapping.
+  assert(mid > start && mid < done);
+  ::close(rx);
+  std::cout << "ok: a stored cue keeps colour and fades it on the wire\n";
+}
+
 // The user-facing claim this proves: a red command and a green command must
 // produce two different DMX channels. Before fixture types, every attribute went
 // to channel 1, so red, green and blue were indistinguishable on the wire.
@@ -838,6 +902,7 @@ int main() {
   test_effect_rejects_incomplete_commands();
   test_authored_effect_moves_udp();
   test_colour_reaches_distinct_wire_channels();
+  test_stored_cue_keeps_colour_and_fades_it();
   test_master_scales_sent_frame();
   test_go_is_sequence_aware();
   test_two_sequences_play_at_once();

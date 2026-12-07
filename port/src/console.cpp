@@ -118,6 +118,7 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
     cue.sequence = sequence;
     cue.number = n;
     cue.values = programmer.raw_values();
+    cue.attributes = programmer.attributes();
     cue.timing = pending_timing_;
     if (existing != cues_.end())
       *existing = cue; // overwrite, which is what Store does on an existing cue
@@ -185,6 +186,8 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
     }
     for (const auto& [fixture, percent] : programmer.raw_values())
       it->values[fixture] = percent;
+    for (const auto& [key, percent] : programmer.attributes())
+      it->attributes[key] = percent;
     // Timing deliberately untouched: that is what the cue already owns.
     ++updated;
   }
@@ -231,6 +234,12 @@ Console::Result Console::go(int sequence, int cue_number, double now) {
   // The sequence's own engine starts, so another sequence already playing keeps
   // fading instead of being replaced by this Go.
   seats_[sequence].start(target, now);
+  // Colour and position fade on the same timing as the dimmer, which is what a
+  // cue means: one transition, not a snap plus a fade.
+  AttributeFadeTarget attr_target;
+  attr_target.timing = cue->timing;
+  attr_target.target = cue->attributes;
+  attr_seats_[sequence].start(attr_target, now);
   playhead_ = cue_number;
   playhead_sequence_ = sequence;
   // A snap cue finishes its fade immediately, so the UI's "fade is running" test
@@ -553,6 +562,24 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // Effects are layered on the combined cue output before it leaves the console,
   // so a running effect reaches the rig on the same frames as the fades.
   const auto merged = effects_.size() == 0 ? values : effects_.apply(values, now);
+
+  // Attribute fades combine by the same HTP rule as the dimmer: the highest level
+  // staged by any live sequence wins per (fixture, attribute). The sequence master
+  // is applied once, here, and not again in the sink.
+  AttributeLevels attrs = attributes_;
+  for (auto& [seq, fade] : attr_seats_) {
+    const auto seq_attrs = fade.tick(now);
+    double level = 1.0;
+    const auto it = masters_.find(seq);
+    if (it != masters_.end())
+      level = it->second;
+    for (const auto& [key, percent] : seq_attrs) {
+      const double v = std::clamp(percent * level, 0.0, 100.0);
+      auto out_it = attrs.find(key);
+      if (out_it == attrs.end() || v > out_it->second)
+        attrs[key] = v;
+    }
+  }
   // The grand master scales the whole rig. Applying it before the sink is what
   // makes a master at 0 actually dark rather than merely drawn.
   std::map<int, double> scaled = merged;
@@ -570,7 +597,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
       // several universes would otherwise lose all its other fixtures. The sink
       // decides the wire format, so this path serves Art-Net and sACN alike.
       // Raw channel levels are passed separately because they bypass the patch.
-      output_->send_frame(scaled, patch_, channels_, attributes_);
+      output_->send_frame(scaled, patch_, channels_, attrs);
     else
       ++frames_computed_;
   }

@@ -52,6 +52,10 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       << " delay=" << fmt_opt(c.timing.delay) << "\n";
     for (const auto& [fx, pct] : c.values)
       f << "v " << fx << " " << pct << "\n";
+    // Attribute lines use their own record so a colour level can never be mistaken
+    // for a dimmer level of the same fixture.
+    for (const auto& [key, pct] : c.attributes)
+      f << "a " << key.first << " " << key.second << " " << pct << "\n";
   }
   for (const auto& e : show.effects) {
     f << "effect " << e.number << " " << (e.name.empty() ? "-" : e.name) << " base=" << e.base
@@ -154,6 +158,23 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         return false;
       }
       cur_cue->values[fx] = pct;
+    } else if (kind == "a") {
+      if (cur_cue == nullptr) {
+        error = "line " + std::to_string(line_no) + ": attribute outside a cue";
+        return false;
+      }
+      int fx = 0;
+      std::string attribute;
+      double pct = 0.0;
+      if (!(is >> fx >> attribute >> pct) || attribute.empty()) {
+        error = "line " + std::to_string(line_no) + ": bad attribute";
+        return false;
+      }
+      if (pct < 0.0 || pct > 100.0) {
+        error = "line " + std::to_string(line_no) + ": attribute out of range";
+        return false;
+      }
+      cur_cue->attributes[{fx, attribute}] = pct;
     } else if (kind == "effect") {
       SavedEffect e;
       std::string name, tok;
@@ -259,6 +280,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sc.number = c.number;
     sc.timing = c.timing;
     sc.values = c.values;
+    sc.attributes = c.attributes;
     s.cues.push_back(sc);
   }
   for (const auto& e : console.effects().effects()) {
@@ -337,6 +359,7 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     c.number = sc.number;
     c.timing = sc.timing;
     c.values = sc.values;
+    c.attributes = sc.attributes;
     console.put_cue(c);
   }
 }

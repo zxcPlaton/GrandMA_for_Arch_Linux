@@ -14,11 +14,19 @@
 
 namespace gma2port {
 
+// Attribute levels stored in a cue, keyed by (fixture, attribute). Kept next to
+// `values` rather than inside it because a colour level is not a dimmer level:
+// storing one in the other map would overwrite the fixture's intensity.
+using CueAttributes = std::map<std::pair<int, std::string>, double>;
+
 // A cue the port itself stored: a snapshot of the programmer plus its timing.
 struct StoredCue {
     int sequence = 1;
     int number = 1;
     std::map<int, double> values;
+    // Colour/position levels. Without this a cue stored only the dimmer, so every
+    // colour command was silently discarded at Store.
+    CueAttributes attributes;
     FadeTiming timing;
     // Name set by `Label`. Empty means the cue has no stored label, which the
     // console shows as a bare cue number.
@@ -144,6 +152,9 @@ private:
     // One fade engine per sequence, so two sequences can play at once. Keyed by
     // sequence number; created on first use.
     std::map<int, FadeEngine> seats_;
+    // Attribute fades, one per sequence, so colour moves over the cue's fade time
+    // instead of snapping at the start while the dimmer creeps.
+    std::map<int, AttributeFadeEngine> attr_seats_;
     // Per-sequence master from its executor fader, 0..1.
     std::map<int, double> masters_;
     // Last frame handed to the caller, for output_values().

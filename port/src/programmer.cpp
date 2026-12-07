@@ -154,6 +154,10 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
 Programmer::Result Programmer::clear_all() {
   values_.clear();
   channels_.clear();
+  // Colour/position levels are part of the programmer too. Leaving them behind
+  // meant `Clear` wiped the dimmer but kept the colour, so a cleared rig could
+  // still show the last colour someone programmed.
+  attributes_.clear();
   selection_.clear();
   return {true, "programmer cleared"};
 }
@@ -169,6 +173,18 @@ Programmer::Result Programmer::off(const Command& cmd) {
   std::size_t removed = 0;
   for (const int n : cmd.target.numbers()) {
     removed += src.erase(n);
+    // Off must drop that fixture's attributes as well, otherwise the level is
+    // gone but its colour stays lit.
+    if (cmd.target.kind == ObjectKind::Fixture) {
+      for (auto it = attributes_.begin(); it != attributes_.end();) {
+        if (it->first.first == n) {
+          it = attributes_.erase(it);
+          ++removed;
+        } else {
+          ++it;
+        }
+      }
+    }
     auto it = std::find(selection_.begin(), selection_.end(), n);
     if (it != selection_.end())
       selection_.erase(it);

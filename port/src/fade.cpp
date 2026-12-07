@@ -10,27 +10,28 @@ namespace {
 // produce a negative or over-range level even if a target is malformed.
 double clamp_percent(double v) { return std::clamp(v, 0.0, 100.0); }
 
-double value_or_zero(const std::map<int, double>& m, int key) {
+template <typename Key> double value_or_zero(const std::map<Key, double>& m, const Key& key) {
   const auto it = m.find(key);
   return it == m.end() ? 0.0 : it->second;
 }
 
 } // namespace
 
-void FadeEngine::set_values(const std::map<int, double>& v) {
+template <typename Key>
+void FadeEngineT<Key>::set_values(const std::map<Key, double>& v) {
   current_ = v;
   for (auto& kv : current_)
     kv.second = clamp_percent(kv.second);
 }
 
-void FadeEngine::start(const FadeTarget& target, double now) {
+template <typename Key> void FadeEngineT<Key>::start(const FadeTargetT<Key>& target, double now) {
   start_values_ = current_;
   target_values_ = target.target;
   for (auto& kv : target_values_)
     kv.second = clamp_percent(kv.second);
 
-  // Every fixture that appears on either side has to be interpolated: a fixture
-  // that was lit and is absent from the new cue must fade out, not vanish.
+  // Every key that appears on either side has to be interpolated: a fixture that
+  // was lit and is absent from the new cue must fade out, not vanish.
   for (const auto& kv : target_values_) {
     if (start_values_.find(kv.first) == start_values_.end())
       start_values_[kv.first] = 0.0;
@@ -58,7 +59,7 @@ void FadeEngine::start(const FadeTarget& target, double now) {
   }
 }
 
-double FadeEngine::progress(double now) const {
+template <typename Key> double FadeEngineT<Key>::progress(double now) const {
   if (!started_)
     return 0.0;
   if (!running_)
@@ -73,7 +74,7 @@ double FadeEngine::progress(double now) const {
   return elapsed / fade_;
 }
 
-std::map<int, double> FadeEngine::tick(double now) {
+template <typename Key> std::map<Key, double> FadeEngineT<Key>::tick(double now) {
   // Time only moves forward. A caller that steps back would otherwise make
   // values jump backwards; ignoring the call is the honest response.
   if (now < last_time_)
@@ -106,5 +107,11 @@ std::map<int, double> FadeEngine::tick(double now) {
   }
   return current_;
 }
+
+// Exactly the two key types the console uses. Anything else would be a template
+// instantiation nobody asked for, and the compilation cost of the whole math per
+// type is not worth carrying.
+template class FadeEngineT<int>;
+template class FadeEngineT<AttributeKey>;
 
 } // namespace gma2port

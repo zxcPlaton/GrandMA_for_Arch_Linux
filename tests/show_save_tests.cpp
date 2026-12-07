@@ -248,6 +248,38 @@ void test_fixture_type_survives_save_and_load() {
   std::cout << "ok: fixture types survive a save/load round trip\n";
 }
 
+// Colour stored in a cue has to survive Save/Load. Before this the cue record kept
+// only dimmer values, so a saved show reloaded with intensity and no colour at
+// all -- the fixtures would come back white.
+void test_cue_attributes_survive_save_and_load() {
+  const std::string path = "/tmp/gma2port_cueattr.show";
+  gma2port::SavedShow s;
+  gma2port::SavedCue c;
+  c.sequence = 1;
+  c.number = 3;
+  c.timing.fade = 2.5;
+  c.values[1] = 100.0;
+  c.attributes[{1, "red"}] = 100.0;
+  c.attributes[{1, "blue"}] = 25.0;
+  s.cues.push_back(c);
+  std::string err;
+  assert(gma2port::save_show(path, s, err));
+
+  gma2port::SavedShow back;
+  assert(gma2port::load_show(path, back, err));
+  std::remove(path.c_str());
+  assert(back.cues.size() == 1);
+  const auto& bc = back.cues.front();
+  assert(bc.number == 3);
+  assert(bc.timing.fade.has_value() && *bc.timing.fade == 2.5);
+  assert(bc.attributes.size() == 2);
+  assert(bc.attributes.at({1, "red"}) == 100.0);
+  assert(bc.attributes.at({1, "blue"}) == 25.0);
+  // Dimensions must not be confused: the dimmer is 100, not the blue level.
+  assert(bc.values.at(1) == 100.0);
+  std::cout << "ok: cue attributes survive a save/load round trip\n";
+}
+
 int main() {
   test_round_trip_preserves_everything();
   test_unset_timing_stays_unset();
@@ -259,6 +291,7 @@ int main() {
   test_load_replaces_console_patch();
   test_patch_line_needs_universe_and_address();
   test_fixture_type_survives_save_and_load();
+  test_cue_attributes_survive_save_and_load();
   std::cout << "all show-save tests passed\n";
   return 0;
 }
