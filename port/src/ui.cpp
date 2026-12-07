@@ -54,18 +54,24 @@ void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
   s.fill_rect(0, y, width, 1, t_.panel);
   // The status line must not claim there is no output once there is one: an
   // earlier version said "NO DMX OUTPUT" unconditionally, which was false as soon
-  // as Art-Net was wired up and would have made a dead rig look intentional.
-  const bool live = session.console != nullptr && session.console->frames_sent() > 0;
-  const std::string scope =
-      session.console == nullptr
-          ? "SHOW DATA ONLY  --  READ ONLY"
-          : (live ? "ART-NET OUTPUT LIVE" : "ART-NET ARMED  --  WAITING FOR GO");
-  s.text(8, y + (t_.status_bar - 7) / 2, scope.c_str(),
-         live ? t_.accent : t_.text_dim, 1);
+  // as output was wired up. It then said "ART-NET" even under sACN, which was the
+  // same kind of lie in a smaller font.
+  const bool has_console = session.console != nullptr;
+  const bool live = has_console && session.console->frames_sent() > 0;
+  const std::string proto = session.protocol == nullptr ? "DMX" : session.protocol;
+  const std::string scope = !has_console
+                                ? "SHOW DATA ONLY  --  READ ONLY"
+                                : (live ? proto + " OUTPUT LIVE"
+                                        : proto + " ARMED  --  WAITING FOR GO");
+  s.text(8, y + (t_.status_bar - 7) / 2, scope.c_str(), live ? t_.accent : t_.text_dim, 1);
 
   std::string stats = std::to_string(browser.cue_count()) + " CUES  " +
                       std::to_string(browser.sequence_count()) + " SEQS  " +
                       std::to_string(show.objects) + " ROOTS";
+  // The patch is a setup fact a user checks constantly, so at least its size is
+  // visible instead of being hidden behind a command the user has to remember.
+  if (has_console)
+    stats += "  " + std::to_string(session.console->patch().size()) + " PATCHED";
   if (session.programmer != nullptr && !session.programmer->selection().empty()) {
     stats += "  SEL ";
     const auto& sel = session.programmer->selection();

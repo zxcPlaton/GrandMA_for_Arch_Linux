@@ -48,6 +48,9 @@ struct SessionState {
     // previous layout, so offscreen screenshots of show data alone are unaffected.
     const ExecutorBank* executors = nullptr;
     const Console* console = nullptr;
+    // Name of the active output protocol, e.g. "art-net" or "sacn". Null when the
+    // console is silent; the status bar must not claim a protocol it is not using.
+    const char* protocol = nullptr;
 };
 
 // Layout of the console window, measured from a real onPC capture:

@@ -144,7 +144,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
          "Fixture n [Thru m] [At v] | Off [Fixture n] | Clear | "
          "Fade s | Delay s | Store Cue n | Go [Cue n] | Goto Cue n | "
          "Delete Cue n | Copy Cue a At Cue b | Move Cue a At Cue b | "
-         "Label Cue n \"name\" | Patch Fixture n At Universe u Address a | "
+         "Label Cue n \"name\" | Patch Fixture n At Universe u Address a [Footprint f] | "
          "Save <file> | Load <file>"};
     break;
   case CommandKind::Store:

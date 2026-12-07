@@ -226,6 +226,9 @@ int main(int argc, char** argv) {
   }
   session.executors = &bank;
   session.console = &console;
+  // The protocol name comes from the sink itself, so the status bar cannot claim
+  // Art-Net while the sACN sink is the one sending.
+  session.protocol = output ? output->protocol() : nullptr;
   int dragging_executor = -1;
 
   // Redraws the whole frame. Every state change funnels through here so the
