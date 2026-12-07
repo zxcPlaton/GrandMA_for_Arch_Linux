@@ -141,8 +141,11 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     break;
   case CommandKind::Help:
     r = {true,
-         "Clear | Fixture n [Thru m] [At v] | Off [Fixture n] | "
-         "Go [Sequence n] | Goto Cue n"};
+         "Fixture n [Thru m] [At v] | Off [Fixture n] | Clear | "
+         "Fade s | Delay s | Store Cue n | Go [Cue n] | Goto Cue n | "
+         "Delete Cue n | Copy Cue a At Cue b | Move Cue a At Cue b | "
+         "Label Cue n \"name\" | Patch Fixture n At Universe u Address a | "
+         "Save <file> | Load <file>"};
     break;
   case CommandKind::Store:
     // Handled by Console: it owns the cue store. Reaching here means the

@@ -252,8 +252,9 @@ int main(int argc, char** argv) {
     const int ready = ::select(fd + 1, &fds, nullptr, nullptr, &tv);
 
     // Drive the fade and push a frame every pass, whether or not input arrived.
-    // This is what makes Go actually reach the rig.
-    if (console.fade_running() || console.frames_sent() == 0) {
+    // `needs_frame()` covers what a fade-only test misses: a snap cue finishes its
+    // fade instantly, so without it such a cue would never be sent at all.
+    if (console.fade_running() || console.needs_frame()) {
       const auto values = console.tick(now_seconds(), output != nullptr);
       std::fprintf(stderr,
                    "tick: t=%.3f frames=%llu running=%d progress=%.3f values=%zu\n",

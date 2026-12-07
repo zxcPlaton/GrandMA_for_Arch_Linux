@@ -59,6 +59,10 @@ public:
     [[nodiscard]] std::uint64_t frames_sent() const {
         return output_ ? output_->frames_sent() : frames_computed_;
     }
+    // True when something changed that has not reached the wire yet: a stored cue,
+    // a Go, a programmer edit, or a patch. The UI loop emits on this even when no
+    // fade is running, so a snap cue actually sends a frame.
+    [[nodiscard]] bool needs_frame() const { return dirty_; }
     [[nodiscard]] const std::string& last_message() const { return last_message_; }
 
     // Timing the next Store will record, as set by Fade/Delay.
@@ -100,6 +104,10 @@ private:
     FadeTiming pending_timing_;
     int playhead_ = 0;
     std::uint64_t frames_computed_ = 0;
+    // Set when an edit or a Go changed what should be on the wire. A snap cue
+    // finishes its fade immediately, so without this flag nothing would ever be
+    // sent for it: the UI only emits while a fade is running.
+    bool dirty_ = true;
     std::string last_message_;
     bool has_clock_ = false;
     double last_now_ = 0.0;

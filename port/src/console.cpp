@@ -124,6 +124,7 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   }
 
   last_message_ = "Stored " + std::to_string(stored) + " cue(s)";
+  dirty_ = true;
   return {true, last_message_};
 }
 
@@ -137,6 +138,10 @@ Console::Result Console::go(int cue_number, double now) {
   target.target = cue->values;
   fade_.start(target, now);
   playhead_ = cue_number;
+  // A snap cue finishes its fade immediately, so the UI's "fade is running" test
+  // would never emit a frame for it. Marking the state dirty is what makes a snap
+  // cue actually reach the rig.
+  dirty_ = true;
 
   last_message_ = "Go cue " + std::to_string(cue_number);
   return {true, last_message_};
@@ -232,6 +237,7 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     e.footprint = 1;
     if (!patch_.set(e))
       return {false, patch_.error()};
+    dirty_ = true;
     last_message_ = "Patched fixture " + std::to_string(e.fixture) + " to universe " +
                     std::to_string(e.universe) + " address " + std::to_string(e.address);
     return {true, last_message_};
@@ -302,6 +308,7 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     // values follow the programmer. Without this a Go would fade from the wrong
     // starting point (or from nothing at all).
     fade_.set_values(programmer.raw_values());
+    dirty_ = true;
     return {false, {}};
   default:
     // Everything else is handled by the programmer, or refused there. Saying so
@@ -324,12 +331,14 @@ std::map<int, double> Console::tick(double now, bool emit) {
       effects_.size() == 0 ? values : effects_.apply(values, now);
   if (emit) {
     if (output_)
-      // The patch table is always supplied; an empty table lights nothing, which
-      // is honest for a show where nothing has been patched yet.
+      // The patch table is always supplied; an empty table falls back to the
+      // identity mapping, so a show with no patch still behaves.
       output_->send_patched(merged, &patch_);
     else
       ++frames_computed_;
   }
+  // The frame just sent reflects the current state, so nothing is pending.
+  dirty_ = false;
   return merged;
 }
 

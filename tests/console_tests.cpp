@@ -51,6 +51,22 @@ void test_store_then_go_snaps() {
   std::cout << "ok: Store then Go with no timing snaps\n";
 }
 
+// A snap cue must announce that a frame is owed. The window loop used to emit
+// only while a fade was running, so a cue with no timing sent nothing at all and
+// the rig stayed dark even though the console reported Go success.
+void test_snap_cue_requests_a_frame() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Store Cue 1");
+  h.run("Go Cue 1");
+  // Before any tick the state is owed; the snap itself is not running.
+  assert(h.console.needs_frame());
+  h.console.tick(0.0);
+  assert(!h.console.fade_running());
+  assert(!h.console.needs_frame());
+  std::cout << "ok: a snap cue asks for a frame and clears once sent\n";
+}
+
 void test_go_fades_over_recorded_time() {
   Harness h;
   // Cue 1 is a 1 s fade up to 100. The timing is recorded on the cue that will
@@ -322,6 +338,7 @@ void test_patch_command() {
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
+  test_snap_cue_requests_a_frame();
   test_go_fades_over_recorded_time();
   test_delay_is_honoured();
   test_go_unknown_cue_fails_loudly();
