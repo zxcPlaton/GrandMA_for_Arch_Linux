@@ -9,6 +9,8 @@
 // well as the partially visible case which must still draw.
 
 #include "gma2port/surface.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/programmer.hpp"
 
 #include "gma2port/ui.hpp"
 #include <cassert>
@@ -142,6 +144,53 @@ void test_universe_buttons_are_hit_testable() {
   std::cout << "ok: universe buttons are inside the header and hit-testable\n";
 }
 
+// The stored-cue list takes the bottom of the right column, so the executor grid must
+// stop above it. When it did not, a click on a cue row hit an executor that was not
+// drawn there -- the picture and the click disagreed, and the cue could not be
+// started with the mouse at all.
+void test_cue_list_and_executors_do_not_overlap() {
+  gma2port::Ui ui;
+  const int w = 1280, h = 800;
+
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+  assert(run("Fixture 1 At Full").ok);
+  assert(run("Store Cue 1").ok);
+  assert(run("Clear").ok);
+  assert(run("Fixture 1 At 20").ok);
+  assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
+
+  gma2port::SessionState session;
+  session.console = &console;
+
+  // Every cue row is clickable and reports its own index.
+  const auto r0 = ui.stored_cue_row_rect(w, h, 0, session);
+  const auto r1 = ui.stored_cue_row_rect(w, h, 1, session);
+  assert(r0.w > 0 && r1.w > 0);
+  assert(r0.y != r1.y);
+  assert(ui.stored_cue_at(w, h, r0.x + r0.w / 2, r0.y + r0.h / 2, session) == 0);
+  assert(ui.stored_cue_at(w, h, r1.x + r1.w / 2, r1.y + r1.h / 2, session) == 1);
+
+  // No executor rect may contain a cue row: the two are different controls and a
+  // click must belong to exactly one of them.
+  for (std::size_t i = 0; i < 8; ++i) {
+    const auto e = ui.executor_rect(w, h, i);
+    if (e.w == 0)
+      break;
+    assert(!e.contains(r0.x + r0.w / 2, r0.y + r0.h / 2));
+    assert(!e.contains(r1.x + r1.w / 2, r1.y + r1.h / 2));
+  }
+  // A row past the end of the list is not clickable.
+  assert(ui.stored_cue_row_rect(w, h, 50, session).w == 0);
+  std::cout << "ok: cue list and executor grid do not overlap\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -150,6 +199,7 @@ int main() {
   test_dmx_grid_geometry_is_stable();
   test_every_type_row_is_reachable();
   test_universe_buttons_are_hit_testable();
+  test_cue_list_and_executors_do_not_overlap();
   std::cout << "all surface tests passed\n";
   return 0;
 }

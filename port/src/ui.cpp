@@ -567,7 +567,12 @@ Ui::Rect Ui::executor_rect(int width, int height, std::size_t index) const {
   const int top = t_.title_bar + t_.gap;
   const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
   const int x = width - right_w;
-  const int col_h = bottom - top;
+  // The executor column is shortened to leave room for the stored-cue list, and the
+  // same reservation is made here. Without it the hit test still covered the whole
+  // column, so a click on the cue list landed on an executor that was not drawn
+  // there -- the click and the picture disagreed.
+  const int list_h = 120;
+  const int col_h = bottom - top - list_h - t_.gap;
   // Two executors side by side, as on a 2-wide executor page.
   constexpr int kCols = 2;
   const int cell_w = (right_w - t_.gap) / kCols;
@@ -707,6 +712,40 @@ void Ui::stored_cue_list(Surface& s, int x, int y, int w, int h,
            "+" + std::to_string(cues.size() - static_cast<std::size_t>(row)) + " more",
            t_.text_muted, 1);
   }
+}
+
+Ui::Rect Ui::stored_cue_row_rect(int width, int height, std::size_t row,
+                                 const SessionState& session) const {
+  static_cast<void>(session);
+  // Same numbers the drawing uses. Any change here must change stored_cue_list too,
+  // which is exactly why both live next to each other.
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int list_h = 120;
+  const int x = width - right_w;
+  const int y = bottom - list_h;
+  const int w = right_w - t_.gap;
+  const int row_h = 11;
+  const int top = y + 18;
+  const int fit = (y + list_h - top - 2) / row_h;
+  if (static_cast<int>(row) >= fit)
+    return {};
+  return {x + 1, top + static_cast<int>(row) * row_h, w - 2, row_h};
+}
+
+int Ui::stored_cue_at(int width, int height, int px, int py,
+                      const SessionState& session) const {
+  if (session.console == nullptr)
+    return -1;
+  const auto& cues = session.console->cues();
+  for (std::size_t i = 0; i < cues.size(); ++i) {
+    const auto r = stored_cue_row_rect(width, height, i, session);
+    if (r.w == 0)
+      return -1;
+    if (r.contains(px, py))
+      return static_cast<int>(i);
+  }
+  return -1;
 }
 
 } // namespace gma2port

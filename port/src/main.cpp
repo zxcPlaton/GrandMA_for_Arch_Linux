@@ -549,6 +549,31 @@ int main(int argc, char** argv) {
         }
       }
 
+      // Clicking a stored cue runs it. The list is only useful if it is also a
+      // control surface: reading cue numbers and then typing them by hand would make
+      // the panel decoration.
+      {
+        const int crow =
+            ui.stored_cue_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y, session);
+        if (crow >= 0) {
+          const auto& cues = console.cues();
+          if (static_cast<std::size_t>(crow) < cues.size()) {
+            const auto& c = cues[static_cast<std::size_t>(crow)];
+            const auto go = console.apply(
+                gma2port::parse_command("Go Sequence " + std::to_string(c.sequence) +
+                                        " Cue " + std::to_string(c.number)),
+                programmer);
+            response_text = go.message;
+            session.response = response_text.c_str();
+            session.response_ok = go.ok;
+            std::fprintf(stderr, "cue-click: seq=%d cue=%d ok=%d msg=%s\n", c.sequence,
+                         c.number, go.ok ? 1 : 0, go.message.c_str());
+            redraw();
+            break;
+          }
+        }
+      }
+
       // Universe -/+ in the DMX header. Clamped to the protocol's usable range so
       // the label can never show a universe that no packet can address.
       {

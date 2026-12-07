@@ -132,6 +132,15 @@ public:
     [[nodiscard]] Rect dmx_panel_rect(int width, int height) const;
     [[nodiscard]] Rect type_panel_rect(int width, int height) const;
     [[nodiscard]] Rect type_row_rect(int x, int y, int w, int h, std::size_t index) const;
+    // Index into console->cues() at this point, or -1. Public because the window is
+    // what turns a click into a Go, and the list a user sees must be the list they
+    // can click.
+    [[nodiscard]] int stored_cue_at(int width, int height, int px, int py,
+                                    const SessionState& session) const;
+    // Rect of row `row` in the stored cue list, shared by drawing and hit testing so
+    // the two cannot disagree about where a row is.
+    [[nodiscard]] Rect stored_cue_row_rect(int width, int height, std::size_t row,
+                                           const SessionState& session) const;
 
 private:
     void title_bar(Surface& s, const ShowSummary& show) const;
