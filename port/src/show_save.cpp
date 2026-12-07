@@ -49,7 +49,7 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   f << "gma2port-show 1\n";
   for (const auto& c : show.cues) {
     f << "cue " << c.sequence << " " << c.number << " fade=" << fmt_opt(c.timing.fade)
-      << " delay=" << fmt_opt(c.timing.delay) << "\n";
+      << " delay=" << fmt_opt(c.timing.delay) << (c.block ? " block=1" : "") << "\n";
     for (const auto& [fx, pct] : c.values)
       f << "v " << fx << " " << pct << "\n";
     // Attribute lines use their own record so a colour level can never be mistaken
@@ -162,6 +162,17 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           !parse_opt(delay_tok.substr(eqd + 1), c.timing.delay)) {
         error = "line " + std::to_string(line_no) + ": bad timing value";
         return false;
+      }
+      // Optional trailing block=1. Read rather than required so older files, written
+      // before block cues existed, still load as normal delta cues.
+      std::string rest;
+      if (is >> rest) {
+        if (rest == "block=1")
+          c.block = true;
+        else {
+          error = "line " + std::to_string(line_no) + ": unexpected cue field " + rest;
+          return false;
+        }
       }
       result.cues.push_back(c);
       cur_cue = &result.cues.back();

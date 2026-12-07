@@ -122,6 +122,10 @@ struct Command {
     // duration to record, the other a rate multiplier, and sharing a field would make
     // `Speed 2` and `Fade 2` indistinguishable downstream.
     double speed_factor = 1.0;
+    // Block: store the whole stage picture instead of only this cue's changes. A
+    // block cue starts a new tracking chain, so the flag belongs to the command and
+    // not to a global mode that would silently affect later stores.
+    bool block = false;
     std::string error;  // set when kind == Invalid
     std::string raw;    // the original line, for echoing back
 };

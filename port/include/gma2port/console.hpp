@@ -32,6 +32,10 @@ struct StoredCue {
     // Name set by `Label`. Empty means the cue has no stored label, which the
     // console shows as a bare cue number.
     std::string label;
+    // True for a block cue: this cue holds the whole stage picture, not a delta. The
+    // stored values are already absolute either way; the flag records the intent so a
+    // reloaded show and an operator can tell the two apart.
+    bool block = false;
 };
 
 // The running console: cues, a playhead, a fade, and an output.

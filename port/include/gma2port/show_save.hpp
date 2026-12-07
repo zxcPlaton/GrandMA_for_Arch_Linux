@@ -37,6 +37,10 @@ struct SavedCue {
     // holds, so a reloaded show would play intensity from memory and colour from
     // nothing.
     std::map<std::pair<int, std::string>, double> attributes;
+    // Block flag. A block cue holds the whole picture; without this a reloaded show
+    // could not tell a block from a delta, so the intent would be lost even though
+    // the values themselves survive.
+    bool block = false;
 };
 
 struct SavedExecutor {

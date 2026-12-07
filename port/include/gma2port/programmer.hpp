@@ -45,7 +45,12 @@ public:
     [[nodiscard]] std::vector<ProgrammerValue> values() const;
 
     [[nodiscard]] std::size_t value_count() const { return values_.size(); }
-    [[nodiscard]] bool empty() const { return values_.empty() && channels_.empty(); }
+    // Attributes count as content: `Fixture 1 At Red Full` stages a colour and
+    // nothing else, so a dimmer-and-channel-only test called that programmer empty and
+    // refused to store it.
+    [[nodiscard]] bool empty() const {
+        return values_.empty() && channels_.empty() && attributes_.empty();
+    }
     [[nodiscard]] const std::string& last_message() const { return last_message_; }
     [[nodiscard]] bool last_ok() const { return last_ok_; }
 

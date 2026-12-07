@@ -1226,6 +1226,93 @@ void test_macros_store_and_replay_commands() {
   std::cout << "ok: macros store and replay commands\n";
 }
 
+// A block cue stores the whole stage picture, not a delta. It exists to start a new
+// tracking chain, so the test checks exactly that: after a block cue, a delta cue
+// changes only what it names and everything else stays.
+void test_block_cue_captures_the_whole_picture() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  // Build up a picture across two cues: fixture 1 at full, then fixture 2 at 50.
+  assert(run("Fixture 1 At Full").ok);
+  assert(run("Store Cue 1").ok);
+  assert(run("Clear").ok);
+  assert(run("Fixture 2 At 50").ok);
+  assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
+  assert(console.apply(gma2port::parse_command("Go Cue 1"), p).ok);
+  static_cast<void>(console.tick(0.0, false));
+  assert(console.apply(gma2port::parse_command("Go Cue 2"), p).ok);
+  static_cast<void>(console.tick(0.1, false));
+  // The tracked picture now holds both fixtures.
+  assert(console.tracked_values(1).at(1) == 100.0);
+  assert(console.tracked_values(1).at(2) == 50.0);
+
+  // Cue 3 is a block: it changes only fixture 3, but must capture 1 and 2 as well.
+  assert(run("Fixture 3 At 25").ok);
+  assert(run("Store Cue 3 Block").ok);
+  assert(run("Clear").ok);
+
+  const auto& cues = console.cues();
+  const auto c3 = std::find_if(cues.begin(), cues.end(),
+                               [](const auto& c) { return c.number == 3; });
+  assert(c3 != cues.end());
+  assert(c3->block);
+  // All three fixtures are in the block, not just fixture 3.
+  assert(c3->values.size() == 3);
+  assert(c3->values.at(1) == 100.0);
+  assert(c3->values.at(2) == 50.0);
+  assert(c3->values.at(3) == 25.0);
+
+  // A normal cue remains a delta even after a block exists.
+  assert(run("Fixture 4 At 75").ok);
+  assert(run("Store Cue 4").ok);
+  assert(run("Clear").ok);
+  const auto c4 = std::find_if(cues.begin(), cues.end(),
+                               [](const auto& c) { return c.number == 4; });
+  assert(c4 != cues.end());
+  assert(!c4->block);
+  assert(c4->values.size() == 1);
+
+  // Playing the block reproduces the whole picture on the wire.
+  assert(console.apply(gma2port::parse_command("Go Cue 3"), p).ok);
+  static_cast<void>(console.tick(0.2, false));
+  const auto& out = console.output_values();
+  assert(out.at(1) == 100.0);
+  assert(out.at(2) == 50.0);
+  assert(out.at(3) == 25.0);
+
+  // `Block` is only accepted on Store, and only as a trailing word.
+  assert(gma2port::parse_command("Store Cue 5 Block").block);
+  assert(!gma2port::parse_command("Store Cue 5").block);
+  assert(gma2port::parse_command("Store Block Cue 5").kind ==
+         gma2port::CommandKind::Invalid);
+
+  // Save/Load must keep both the block flag and cue colour. The console's own save
+  // path was filling in neither, so a reloaded show came back colourless.
+  const std::string path = "/tmp/gma2port-block-show.show";
+  assert(run("Fixture 1 At Red Full").ok);
+  assert(run("Store Cue 6 Block").ok);
+  assert(run("Save " + path).ok);
+  gma2port::Console loaded;
+  gma2port::Programmer lp;
+  assert(loaded.apply(gma2port::parse_command("Load " + path), lp).ok);
+  const auto& lc = loaded.cues();
+  const auto c6 = std::find_if(lc.begin(), lc.end(),
+                               [](const auto& c) { return c.number == 6; });
+  assert(c6 != lc.end());
+  assert(c6->block);
+  assert(c6->attributes.count({1, "red"}) == 1);
+  assert(c6->attributes.at({1, "red"}) == 100.0);
+
+  std::cout << "ok: a block cue captures the whole picture\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1263,6 +1350,7 @@ int main() {
   test_speed_master_changes_the_effect_rate();
   test_cues_track_what_they_do_not_mention();
   test_macros_store_and_replay_commands();
+  test_block_cue_captures_the_whole_picture();
   std::cout << "all console tests passed\n";
   return 0;
 }

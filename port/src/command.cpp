@@ -821,6 +821,13 @@ Command parse_command_inner(const std::string& line) {
       return cmd;
     }
     cmd.container.kind = k0;
+    // Optional `Block` may appear right after the destination number, before any
+    // nested object. It is checked first because `Block` is not an object kind, and
+    // the nested-object branch would reject it as one.
+    if (i < toks.size() && lower(toks[i].text) == "block") {
+      cmd.block = true;
+      ++i;
+    }
     // Optional nested object: `Store Sequence 1 Cue 2`.
     if (i < toks.size()) {
       const ObjectKind k1 = kind_from_word(lower(toks[i].text));
@@ -836,6 +843,12 @@ Command parse_command_inner(const std::string& line) {
         return cmd;
       }
       cmd.target.kind = k1;
+    }
+    // `Block` is also accepted after a nested destination, so `Store Sequence 1 Cue 2
+    // Block` works as an operator would write it.
+    if (i < toks.size() && lower(toks[i].text) == "block") {
+      cmd.block = true;
+      ++i;
     }
     if (i < toks.size()) {
       cmd.error = "Store: unexpected trailing " + toks[i].text;

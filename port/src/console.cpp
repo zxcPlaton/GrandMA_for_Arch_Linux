@@ -106,9 +106,11 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   if (numbers.empty())
     return {false, "Store: no cue number"};
 
-  // Storing nothing would create an empty cue, which the console does not do
-  // from an empty programmer either. Refuse instead of writing a hollow cue.
-  if (programmer.empty())
+  // Storing nothing would create an empty cue, which the console does not do from an
+  // empty programmer either. A block cue is the exception only when the sequence
+  // already holds a picture: capturing that picture with no programmer change is
+  // exactly what a block is for.
+  if (programmer.empty() && !(cmd.block && !tracked_[sequence].empty()))
     return {false, "Store: programmer is empty, nothing to store"};
 
   int stored = 0;
@@ -119,8 +121,19 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
     StoredCue cue;
     cue.sequence = sequence;
     cue.number = n;
-    cue.values = programmer.raw_values();
-    cue.attributes = programmer.attributes();
+    cue.block = cmd.block;
+    // A block cue captures the whole picture: the sequence's tracked state with the
+    // programmer's changes written over it. A normal cue stores only the programmer,
+    // which is a delta. Without this a block cue would still be a delta and would not
+    // break the tracking chain it exists to start.
+    if (cmd.block) {
+      cue.values = tracked_[sequence];
+      cue.attributes = tracked_attrs_[sequence];
+    }
+    for (const auto& [fixture, percent] : programmer.raw_values())
+      cue.values[fixture] = percent;
+    for (const auto& [key, percent] : programmer.attributes())
+      cue.attributes[key] = percent;
     cue.timing = pending_timing_;
     if (existing != cues_.end())
       *existing = cue; // overwrite, which is what Store does on an existing cue
@@ -630,6 +643,11 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         sc.number = c.number;
         sc.timing = c.timing;
         sc.values = c.values;
+        // Colour, position and block flag are cue data. Omitting them here meant a
+        // saved show reloaded with every colour gone -- the attributes line existed in
+        // the format but this path never filled it in.
+        sc.attributes = c.attributes;
+        sc.block = c.block;
         saved.cues.push_back(sc);
       }
       for (const auto& e : effects_.effects()) {
@@ -684,6 +702,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       c.number = sc.number;
       c.timing = sc.timing;
       c.values = sc.values;
+      c.attributes = sc.attributes;
+      c.block = sc.block;
       cues_.push_back(c);
     }
     for (const auto& se : saved.effects) {
