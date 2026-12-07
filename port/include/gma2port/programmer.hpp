@@ -86,6 +86,12 @@ public:
     Result apply_preset(int number, const std::vector<int>& targets);
     [[nodiscard]] const std::map<int, Preset>& presets() const { return presets_; }
 
+    // Bulk replacement, used when a saved show is loaded. Loading replaces rather
+    // than merges: a leftover group from the previous show would resolve to fixtures
+    // the new show never had.
+    void set_groups(std::map<int, std::vector<int>> groups);
+    void set_presets(std::map<int, Preset> presets);
+
 private:
     Result select(const Command& cmd);
     Result set_at(const Command& cmd);

@@ -953,6 +953,59 @@ void test_repatch_keeps_the_fixture_type() {
   std::cout << "ok: re-patching keeps the fixture type and footprint\n";
 }
 
+// Groups and presets live in the programmer, not the console, so the save loop wrote
+// neither: a reloaded show answered `Group 1 does not exist` and lost every recorded
+// look. They are show data and must round-trip.
+void test_groups_and_presets_survive_save_and_load() {
+  const std::string path = "/tmp/gma2port-groups-presets.show";
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  // Record a group and a look, then save.
+  assert(run("Fixture 3 Thru 5").ok);
+  assert(p.apply(gma2port::parse_command("Store Group 1")).ok);
+  assert(run("Clear").ok);
+  assert(run("Fixture 1 At Full").ok);
+  assert(run("Fixture 1 At Red Full").ok);
+  assert(p.apply(gma2port::parse_command("Store Preset 7")).ok);
+  assert(run("Save " + path).ok);
+
+  // Wipe both sides, then load into a fresh console and programmer.
+  gma2port::Console loaded;
+  gma2port::Programmer lp;
+  assert(lp.groups().empty());
+  assert(lp.presets().empty());
+  const auto lr = loaded.apply(gma2port::parse_command("Load " + path), lp);
+  assert(lr.ok);
+
+  // The group must be back, and must still resolve to its fixtures.
+  assert(lp.groups().count(1) == 1);
+  assert(lp.group_fixtures(1) == std::vector<int>({3, 4, 5}));
+  const auto sel = lp.apply(gma2port::parse_command("Group 1"));
+  assert(sel.ok);
+  assert(lp.selection() == std::vector<int>({3, 4, 5}));
+
+  // The preset must be back with its dimmer and its colour level.
+  assert(lp.presets().count(7) == 1);
+  const auto& preset = lp.presets().at(7);
+  assert(preset.values.at(1) == 100.0);
+  assert(preset.attributes.at({1, "red"}) == 100.0);
+
+  // Loading replaces rather than merges: a group from a previous show must not
+  // survive into the loaded one.
+  lp.set_groups({{99, {42}}});
+  gma2port::Console again;
+  assert(again.apply(gma2port::parse_command("Load " + path), lp).ok);
+  assert(lp.groups().count(99) == 0);
+  assert(lp.groups().count(1) == 1);
+  std::cout << "ok: groups and presets survive save and load\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -985,6 +1038,7 @@ int main() {
   test_update_refuses_missing_cue();
   test_dmx_monitor_frame_matches_the_wire();
   test_repatch_keeps_the_fixture_type();
+  test_groups_and_presets_survive_save_and_load();
   std::cout << "all console tests passed\n";
   return 0;
 }

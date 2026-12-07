@@ -251,7 +251,7 @@ Console::Result Console::go(int sequence, int cue_number, double now) {
   last_message_ = "Go cue " + std::to_string(cue_number);
   return {true, last_message_};
 }
-Console::Result Console::apply(const Command& cmd, const Programmer& programmer) {
+Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   switch (cmd.kind) {
   case CommandKind::Timing: {
     // The command carries which timing it is in `label`.
@@ -490,6 +490,16 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
       // The patch belongs to the show; leaving it out meant every save lost it.
       for (const auto& p : patch_.entries())
         saved.patches.push_back(p);
+      // Groups and presets live in the programmer, but they are show data and were
+      // being dropped on every save: a reloaded show answered `Group 1 does not
+      // exist` and lost every recorded look.
+      saved.groups = programmer.groups();
+      for (const auto& [number, preset] : programmer.presets()) {
+        SavedPreset sp;
+        sp.values = preset.values;
+        sp.attributes = preset.attributes;
+        saved.presets[number] = std::move(sp);
+      }
       if (!save_show(cmd.path, saved, error))
         return {false, "Save: " + error};
       last_message_ = "Saved " + std::to_string(saved.cues.size()) + " cue(s) to " + cmd.path;
@@ -525,6 +535,19 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     for (const auto& p : saved.patches) {
       if (!patch_.set(p))
         return {false, "Load: patch rejected: " + patch_.error()};
+    }
+    // Groups and presets are replaced, not merged: a leftover group from the previous
+    // show would resolve to fixtures the loaded show never had.
+    programmer.set_groups(saved.groups);
+    {
+      std::map<int, Programmer::Preset> presets;
+      for (const auto& [number, sp] : saved.presets) {
+        Programmer::Preset preset;
+        preset.values = sp.values;
+        preset.attributes = sp.attributes;
+        presets[number] = std::move(preset);
+      }
+      programmer.set_presets(std::move(presets));
     }
     dirty_ = true;
     last_message_ = "Loaded " + std::to_string(saved.cues.size()) + " cue(s) from " +

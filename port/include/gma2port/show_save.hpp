@@ -56,6 +56,13 @@ struct SavedEffect {
     double phase = 0.0;
 };
 
+// A stored look as written to the show file: the dimmer levels and the attribute
+// levels of each recorded fixture.
+struct SavedPreset {
+    std::map<int, double> values;
+    std::map<std::pair<int, std::string>, double> attributes;
+};
+
 struct SavedShow {
     std::vector<SavedCue> cues;
     std::vector<SavedEffect> effects;
@@ -67,6 +74,13 @@ struct SavedShow {
     // PatchEntry so that struct stays a four-field aggregate; without this a saved
     // RGBW would reload as a plain dimmer and its colours would go dark.
     std::map<int, std::string> patch_types;
+    // Groups: an operator's fixture selections ("the back truss"). They live in the
+    // programmer, and leaving them out of the file meant every save silently lost
+    // them -- a reloaded show answered `Group 1 does not exist`.
+    std::map<int, std::vector<int>> groups;
+    // Presets: stored looks, keyed by preset number. A preset is show data, not
+    // transient programmer state, so losing one costs the whole recorded look.
+    std::map<int, SavedPreset> presets;
 };
 
 // Writes the show. Returns false and sets `error` on failure instead of throwing,

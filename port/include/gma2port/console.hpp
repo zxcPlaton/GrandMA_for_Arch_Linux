@@ -55,7 +55,10 @@ public:
         bool ok = false;
         std::string message;
     };
-    [[nodiscard]] Result apply(const Command& cmd, const Programmer& programmer);
+    // Non-const programmer: saving and loading must carry groups and presets, which
+    // live in the programmer because it owns the selection. A const parameter forced
+    // them to be silently dropped from the show file.
+    [[nodiscard]] Result apply(const Command& cmd, Programmer& programmer);
 
     // Advances the fade to `now` and emits one frame. Call this from the UI loop.
     // Returns the values currently on output.

@@ -151,6 +151,14 @@ std::vector<int> Programmer::group_fixtures(int number) const {
   return it == groups_.end() ? std::vector<int>() : it->second;
 }
 
+void Programmer::set_groups(std::map<int, std::vector<int>> groups) {
+  groups_ = std::move(groups);
+}
+
+void Programmer::set_presets(std::map<int, Preset> presets) {
+  presets_ = std::move(presets);
+}
+
 Programmer::Result Programmer::select(const Command& cmd) {
   // A group expands to the fixtures it was stored with. Without this, `Group 1`
   // parsed fine but could never select anything, which is the whole point of a

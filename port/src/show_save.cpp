@@ -80,6 +80,26 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       f << " type=" << t->second;
     f << "\n";
   }
+  // Groups and presets. Both live in the programmer at runtime, which is why they
+  // were missed: the save loop only walked the console. They are show data, and
+  // omitting them made a reloaded show forget every remembered selection.
+  for (const auto& [number, fixtures] : show.groups) {
+    f << "group " << number;
+    for (int fx : fixtures)
+      f << " " << fx;
+    f << "\n";
+  }
+  for (const auto& [number, preset] : show.presets) {
+    if (preset.values.empty() && preset.attributes.empty())
+      continue; // an empty preset is not a look; do not write a handle onto nothing
+    f << "preset " << number << "\n";
+    for (const auto& [fx, pct] : preset.values)
+      f << "pv " << fx << " " << pct << "\n";
+    // Separate records for dimmer and attribute levels, for the same reason cues
+    // have `v` and `a`: a colour must never overwrite an intensity.
+    for (const auto& [key, pct] : preset.attributes)
+      f << "pa " << key.first << " " << key.second << " " << pct << "\n";
+  }
   f.flush();
   if (!f) {
     error = "write failed";
@@ -111,6 +131,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   int line_no = 1;
   SavedCue* cur_cue = nullptr;
   SavedEffect* cur_effect = nullptr;
+  // A preset's pv/pa lines follow its `preset` record, so the reader needs to know
+  // which one it is filling; an orphan pv is a corrupt file, not a silent drop.
+  SavedPreset* cur_preset = nullptr;
 
   while (std::getline(f, line)) {
     ++line_no;
@@ -262,6 +285,58 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       result.patches.push_back(p);
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if (kind == "group") {
+      int number = 0;
+      if (!(is >> number)) {
+        error = "line " + std::to_string(line_no) + ": bad group";
+        return false;
+      }
+      std::vector<int> fixtures;
+      int fx = 0;
+      while (is >> fx)
+        fixtures.push_back(fx);
+      // A group with no fixtures would answer `Group n` with an empty selection,
+      // which looks like the group exists and does nothing.
+      if (fixtures.empty()) {
+        error = "line " + std::to_string(line_no) + ": group has no fixtures";
+        return false;
+      }
+      result.groups[number] = std::move(fixtures);
+      cur_cue = nullptr;
+      cur_effect = nullptr;
+    } else if (kind == "preset") {
+      int number = 0;
+      if (!(is >> number)) {
+        error = "line " + std::to_string(line_no) + ": bad preset";
+        return false;
+      }
+      result.presets[number] = SavedPreset{};
+      cur_preset = &result.presets[number];
+      cur_cue = nullptr;
+      cur_effect = nullptr;
+    } else if (kind == "pv" || kind == "pa") {
+      if (cur_preset == nullptr) {
+        error = "line " + std::to_string(line_no) + ": " + kind + " outside a preset";
+        return false;
+      }
+      if (kind == "pv") {
+        int fx = 0;
+        double pct = 0.0;
+        if (!(is >> fx >> pct)) {
+          error = "line " + std::to_string(line_no) + ": bad pv";
+          return false;
+        }
+        cur_preset->values[fx] = pct;
+      } else {
+        int fx = 0;
+        double pct = 0.0;
+        std::string attribute;
+        if (!(is >> fx >> attribute >> pct)) {
+          error = "line " + std::to_string(line_no) + ": bad pa";
+          return false;
+        }
+        cur_preset->attributes[{fx, attribute}] = pct;
+      }
     } else {
       error = "line " + std::to_string(line_no) + ": unknown record " + kind;
       return false;
