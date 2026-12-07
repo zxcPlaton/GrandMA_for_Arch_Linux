@@ -62,9 +62,17 @@ public:
     // than on fixture-N-is-channel-N. A null table keeps the unpatched behaviour.
     bool send_patched(const std::map<int, double>& values, const PatchTable* patch);
 
+    // Sends one ArtDMX packet per universe present in the patch table. A show that
+    // spans more than one universe needs this: a single-universe sender silently
+    // drops every fixture patched past universe 1, which looks like a dead rig.
+    // Returns the number of packets sent.
+    std::size_t send_all_universes(const std::map<int, double>& values,
+                                   const PatchTable* patch);
+
     [[nodiscard]] std::uint16_t universe() const { return universe_; }
 
     [[nodiscard]] std::uint64_t frames_sent() const { return frames_sent_; }
+    [[nodiscard]] std::uint64_t packets_sent() const { return packets_sent_; }
 
 private:
     int fd_ = -1;
@@ -73,6 +81,7 @@ private:
     std::uint16_t universe_ = 0;
     std::uint8_t sequence_ = 0;
     std::uint64_t frames_sent_ = 0;
+    std::uint64_t packets_sent_ = 0;
     std::string error_;
     std::uint32_t addr_ = 0; // IPv4 in host byte order
 };

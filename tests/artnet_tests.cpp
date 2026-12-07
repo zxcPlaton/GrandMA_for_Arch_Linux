@@ -8,7 +8,6 @@
 #include <cassert>
 #include <cstring>
 #include <iostream>
-#include <thread>
 
 namespace {
 
@@ -119,6 +118,59 @@ void test_bad_address_reports() {
 
 } // namespace
 
+// A show patched across two universes must produce a packet for each. The old
+// sender emitted one packet on a fixed universe, so every fixture patched past
+// universe 1 silently never appeared on the wire.
+void test_multi_universe_send() {
+  int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(fd >= 0);
+  sockaddr_in me{};
+  me.sin_family = AF_INET;
+  me.sin_port = 0;
+  me.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(fd, reinterpret_cast<sockaddr*>(&me), sizeof me) == 0);
+  socklen_t len = sizeof me;
+  assert(::getsockname(fd, reinterpret_cast<sockaddr*>(&me), &len) == 0);
+  timeval tv{};
+  tv.tv_sec = 1;
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  // Sender points at the receiver's ephemeral port.
+  gma2port::ArtNetSender sender("127.0.0.1", ntohs(me.sin_port), 0);
+  assert(sender.ok());
+
+  gma2port::PatchTable patch;
+  assert(patch.set(gma2port::PatchEntry{1, 1, 10, 1}));
+  assert(patch.set(gma2port::PatchEntry{2, 2, 20, 1}));
+
+  const auto sent = sender.send_all_universes({{1, 100.0}, {2, 50.0}}, &patch);
+  assert(sent == 2);
+  assert(sender.packets_sent() == 2);
+
+  std::uint8_t buf[640];
+  int seen_u1 = 0, seen_u2 = 0;
+  for (int i = 0; i < 2; ++i) {
+    const auto n = ::recv(fd, buf, sizeof buf, 0);
+    assert(n == 530);
+    // SubUni is little endian at offset 14; the low nibble is the universe.
+    const int uni = buf[14] | ((buf[15] & 0x0f) << 8);
+    const int ch10 = buf[18 + 9];
+    const int ch20 = buf[18 + 19];
+    if (uni == 0) {
+      seen_u1 = 1;
+      assert(ch10 == 255);
+      assert(ch20 == 0);
+    } else if (uni == 1) {
+      seen_u2 = 1;
+      assert(ch20 == 128);
+      assert(ch10 == 0);
+    }
+  }
+  assert(seen_u1 && seen_u2);
+  ::close(fd);
+  std::cout << "ok: a two-universe patch sends both universes, each on its own\n";
+}
+
 int main() {
   test_packet_layout();
   test_percent_to_dmx_endpoints();
@@ -127,6 +179,7 @@ int main() {
   test_real_udp_delivery();
   test_sequence_advances();
   test_bad_address_reports();
+  test_multi_universe_send();
   std::cout << "all artnet tests passed\n";
   return 0;
 }

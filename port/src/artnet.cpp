@@ -120,7 +120,47 @@ bool ArtNetSender::send_patched(const std::map<int, double>& values,
   if (sequence_ == 0)
     sequence_ = 1;
   ++frames_sent_;
+  ++packets_sent_;
   return true;
+}
+
+std::size_t ArtNetSender::send_all_universes(const std::map<int, double>& values,
+                                             const PatchTable* patch) {
+  if (fd_ < 0)
+    return 0;
+  // Nothing patched: a single frame on the configured universe is the only thing
+  // that can be meant, so keep the old behaviour rather than sending nothing.
+  if (patch == nullptr || patch->size() == 0)
+    return send_patched(values, patch) ? 1 : 0;
+
+  sockaddr_in to{};
+  to.sin_family = AF_INET;
+  to.sin_port = htons(port_);
+  to.sin_addr.s_addr = addr_;
+
+  std::size_t sent_count = 0;
+  // One-based in the table, 0-based on the wire; iterate to the largest universe
+  // actually used. An unpatched universe in the middle still sends (all zeros),
+  // because a receiver holding the previous frame would otherwise stay lit.
+  for (std::uint16_t u = 1; u <= patch->max_universe(); ++u) {
+    const auto levels = percent_to_dmx_patched(values, *patch, u);
+    const auto packet =
+        build_art_dmx(static_cast<std::uint16_t>(u - 1), sequence_, levels);
+    const ssize_t n = ::sendto(fd_, packet.data(), packet.size(), 0,
+                               reinterpret_cast<const sockaddr*>(&to), sizeof to);
+    if (n != static_cast<ssize_t>(packet.size())) {
+      error_ = "short send on universe " + std::to_string(u);
+      continue;
+    }
+    ++sequence_;
+    if (sequence_ == 0)
+      sequence_ = 1;
+    ++packets_sent_;
+    ++sent_count;
+  }
+  if (sent_count > 0)
+    ++frames_sent_;
+  return sent_count;
 }
 
 } // namespace gma2port

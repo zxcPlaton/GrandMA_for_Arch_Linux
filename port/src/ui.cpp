@@ -1,5 +1,6 @@
 #include "gma2port/ui.hpp"
 #include "gma2port/executor.hpp"
+#include "gma2port/console.hpp"
 #include <cstdio>
 #include <string>
 
@@ -51,10 +52,16 @@ void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
   const int y = height - t_.status_bar;
   s.fill_rect(0, y, width, t_.status_bar, t_.panel_dark);
   s.fill_rect(0, y, width, 1, t_.panel);
-  // The scope statement stays visible at all times: this port reads shows and
-  // models a programmer, it does not drive output.
-  s.text(8, y + (t_.status_bar - 7) / 2, "READ ONLY SHOW DATA  --  NO DMX OUTPUT",
-         t_.text_dim, 1);
+  // The status line must not claim there is no output once there is one: an
+  // earlier version said "NO DMX OUTPUT" unconditionally, which was false as soon
+  // as Art-Net was wired up and would have made a dead rig look intentional.
+  const bool live = session.console != nullptr && session.console->frames_sent() > 0;
+  const std::string scope =
+      session.console == nullptr
+          ? "SHOW DATA ONLY  --  READ ONLY"
+          : (live ? "ART-NET OUTPUT LIVE" : "ART-NET ARMED  --  WAITING FOR GO");
+  s.text(8, y + (t_.status_bar - 7) / 2, scope.c_str(),
+         live ? t_.accent : t_.text_dim, 1);
 
   std::string stats = std::to_string(browser.cue_count()) + " CUES  " +
                       std::to_string(browser.sequence_count()) + " SEQS  " +

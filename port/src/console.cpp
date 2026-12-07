@@ -333,7 +333,9 @@ std::map<int, double> Console::tick(double now, bool emit) {
     if (output_)
       // The patch table is always supplied; an empty table falls back to the
       // identity mapping, so a show with no patch still behaves.
-      output_->send_patched(merged, &patch_);
+      // Every universe the patch uses, not just universe 1: a show spanning
+      // several universes would otherwise lose all its other fixtures.
+      output_->send_all_universes(merged, &patch_);
     else
       ++frames_computed_;
   }
