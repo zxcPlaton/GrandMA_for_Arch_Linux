@@ -320,6 +320,32 @@ Command parse_command_inner(const std::string& line) {
   // Speed master: a rate multiplier for the effect layer. Requires an explicit
   // factor; a bare `Speed` would have to guess between "show me" and "reset to 1",
   // so it is refused instead of guessed.
+  // Art-Net discovery. Takes an optional broadcast address and timeout so it can be
+  // pointed at a specific segment; both are optional because the defaults are what
+  // an operator wants.
+  // Art-Net discovery: `Nodes [host[:port]] [timeout_ms]`. The address form accepts a
+  // port because a test — and a rig with a forwarded port — cannot answer on 6454.
+  if (head == "nodes" || head == "discover") {
+    cmd.kind = CommandKind::Nodes;
+    ++i;
+    if (i < toks.size() && !toks[i].is_number) {
+      cmd.path = toks[i].text; // host, optionally host:port
+      ++i;
+    }
+    if (i < toks.size()) {
+      if (!toks[i].is_number) {
+        cmd.error = "Nodes: expected a timeout in milliseconds, got " + toks[i].text;
+        return cmd;
+      }
+      cmd.timing_seconds = toks[i].real;
+      ++i;
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
   if (head == "speed") {
     ++i;
     if (i >= toks.size() || !toks[i].is_number) {

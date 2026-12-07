@@ -65,6 +65,9 @@ enum class CommandKind {
     // Speed <factor>: effect speed master. A global multiplier on effect time, as
     // the console's speed master is.
     Speed,
+    // Nodes: Art-Net discovery. An operator action, not a background poll, so it is a
+    // command rather than something the frame loop does on its own.
+    Nodes,
     Help,
 };
 

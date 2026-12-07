@@ -1,6 +1,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/artnet.hpp"
 #include "gma2port/show_save.hpp"
+#include "gma2port/discovery.hpp"
 
 #include <algorithm>
 
@@ -472,6 +473,47 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::Speed: {
     set_effect_speed(cmd.speed_factor);
     last_message_ = "Speed " + std::to_string(effect_speed_);
+    return {true, last_message_};
+  }
+  case CommandKind::Nodes: {
+    // Bounded wait, then report exactly what answered. An empty result is stated as
+    // "no nodes answered" rather than silently printing nothing, because silence and
+    // an empty list look identical in a log and mean different things.
+    const int timeout_ms = cmd.timing_seconds > 0.0
+                               ? static_cast<int>(cmd.timing_seconds)
+                               : 1000;
+    // The address may carry a port (`host:port`). Without that a test or a rig behind
+    // a forwarded port could not be asked, since discovery would only ever send to 6454.
+    std::string broadcast = cmd.path.empty() ? "255.255.255.255" : cmd.path;
+    std::uint16_t port = 6454;
+    const auto colon = broadcast.rfind(':');
+    if (colon != std::string::npos) {
+      const std::string p = broadcast.substr(colon + 1);
+      if (!p.empty())
+        port = static_cast<std::uint16_t>(std::stoi(p));
+      broadcast = broadcast.substr(0, colon);
+    }
+    const auto nodes = discover_artnet_nodes(timeout_ms, broadcast, port);
+    if (nodes.empty()) {
+      last_message_ = "No Art-Net nodes answered in " + std::to_string(timeout_ms) + "ms";
+      return {true, last_message_};
+    }
+    std::string msg = std::to_string(nodes.size()) + " node(s): ";
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+      if (i != 0)
+        msg += "; ";
+      const auto& n = nodes[i];
+      msg += n.ip + " " + (n.short_name.empty() ? n.long_name : n.short_name);
+      if (!n.universes.empty()) {
+        msg += " u";
+        for (std::size_t k = 0; k < n.universes.size(); ++k) {
+          if (k != 0)
+            msg += ",";
+          msg += std::to_string(n.universes[k]);
+        }
+      }
+    }
+    last_message_ = msg;
     return {true, last_message_};
   }
   case CommandKind::Assign: {
