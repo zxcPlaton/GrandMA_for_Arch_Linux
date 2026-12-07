@@ -112,6 +112,11 @@ void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
   }
   if (!browser.filter().empty())
     stats += "  [" + browser.filter() + "]";
+  // Highlight is a mode that silently changes what the rig shows, so it must be
+  // visible. Otherwise an operator can leave the desk in highlight and spend a long
+  // time wondering why the plot is dark.
+  if (has_console && session.console->highlight_on())
+    stats += "  HIGHLIGHT";
   // Received frames are a fact a user checks when a rig looks dead: "IN 0" means no
   // source is talking, "IN 812" means something is talking and the problem is
   // elsewhere. Counting only accepted frames keeps garbage from looking like input.
