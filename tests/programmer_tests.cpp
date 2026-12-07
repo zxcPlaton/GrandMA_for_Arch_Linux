@@ -26,6 +26,50 @@ gma2port::Programmer::Result run(gma2port::Programmer& p, const char* line) {
   return p.apply(gma2port::parse_command(line));
 }
 
+// Fixtures and channels are different namespaces. Before this was fixed both
+// wrote key 10 into one map, so `Channel 10 At 90` silently overwrote the fixture.
+void test_channel_is_a_separate_namespace() {
+  gma2port::Programmer p;
+  CHECK(run(p, "Fixture 10 At 50").ok);
+  CHECK(run(p, "Channel 10 At 90").ok);
+  CHECK(p.raw_values().at(10) == 50.0);
+  CHECK(p.raw_channels().at(10) == 90.0);
+  CHECK(p.raw_values().size() == 1);
+  CHECK(p.raw_channels().size() == 1);
+
+  // Off on one namespace must not touch the other.
+  CHECK(run(p, "Off Channel 10").ok);
+  CHECK(p.raw_channels().empty());
+  CHECK(p.raw_values().at(10) == 50.0);
+}
+
+// A relative channel edit is relative to the channel's own staged value.
+void test_channel_relative_and_clear() {
+  gma2port::Programmer p;
+  CHECK(run(p, "Channel 1 At 40").ok);
+  CHECK(run(p, "Channel 1 At +10").ok);
+  CHECK(p.raw_channels().at(1) == 50.0);
+  CHECK(run(p, "Channel 1 At -20").ok);
+  CHECK(p.raw_channels().at(1) == 30.0);
+  CHECK(run(p, "Clear").ok);
+  CHECK(p.raw_channels().empty());
+}
+
+// The listed values must say which namespace each entry came from, otherwise a
+// user cannot tell a fixture from a raw channel.
+void test_values_report_namespace() {
+  gma2port::Programmer p;
+  CHECK(run(p, "Fixture 1 At 10").ok);
+  CHECK(run(p, "Channel 2 At 20").ok);
+  const auto vals = p.values();
+  CHECK(vals.size() == 2);
+  CHECK(vals[0].is_fixture);
+  CHECK(vals[0].number == 1);
+  CHECK(!vals[1].is_fixture);
+  CHECK(vals[1].number == 2);
+  CHECK(vals[1].percent == 20.0);
+}
+
 void test_at_absolute_sets_values() {
   gma2port::Programmer p;
   auto r = run(p, "Fixture 1 Thru 3 At 50");
@@ -164,6 +208,9 @@ int main() {
   test_at_on_non_fixture_is_refused();
   test_selection_is_reported();
   test_values_are_listed_in_number_order();
+  test_channel_is_a_separate_namespace();
+  test_channel_relative_and_clear();
+  test_values_report_namespace();
 
   if (failures == 0)
     std::printf("programmer tests: all checks passed\n");

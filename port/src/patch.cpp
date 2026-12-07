@@ -90,4 +90,18 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
   return frame;
 }
 
+void apply_raw_channels(std::vector<std::uint8_t>& frame,
+                        const std::map<int, double>& channels) {
+  for (const auto& [channel, percent] : channels) {
+    // 1-based on the console; 0 would mean "before channel 1".
+    if (channel < 1)
+      continue;
+    const std::size_t idx = static_cast<std::size_t>(channel) - 1;
+    if (idx >= frame.size())
+      continue;
+    const double clamped = std::clamp(percent, 0.0, 100.0);
+    frame[idx] = static_cast<std::uint8_t>(std::lround(clamped * 255.0 / 100.0));
+  }
+}
+
 } // namespace gma2port

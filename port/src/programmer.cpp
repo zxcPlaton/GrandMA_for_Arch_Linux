@@ -29,15 +29,35 @@ std::string join_numbers(const std::vector<int>& nums, std::size_t limit) {
 
 std::vector<ProgrammerValue> Programmer::values() const {
   std::vector<ProgrammerValue> out;
-  out.reserve(values_.size());
+  out.reserve(values_.size() + channels_.size());
   for (const auto& [number, percent] : values_) {
     ProgrammerValue v;
     v.number = number;
     v.percent = percent;
     v.is_zero = percent <= 0.0;
+    v.is_fixture = true;
+    out.push_back(v);
+  }
+  for (const auto& [number, percent] : channels_) {
+    ProgrammerValue v;
+    v.number = number;
+    v.percent = percent;
+    v.is_zero = percent <= 0.0;
+    v.is_fixture = false;
     out.push_back(v);
   }
   return out;
+}
+
+// Which map a command edits. Fixtures and channels are separate namespaces:
+// `Fixture 10 At 50` must not change channel 10, and before this existed it did,
+// silently, because both wrote key 10 into one map.
+std::map<int, double>& Programmer::edit_map(ObjectKind kind) {
+  return kind == ObjectKind::Channel ? channels_ : values_;
+}
+
+const std::map<int, double>& Programmer::edit_map(ObjectKind kind) const {
+  return kind == ObjectKind::Channel ? channels_ : values_;
 }
 
 Programmer::Result Programmer::select(const Command& cmd) {
@@ -59,6 +79,11 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   if (nums.empty())
     return {false, "no objects to set"};
 
+  // Fixtures and channels are distinct namespaces. Writing both into values_
+  // meant `Fixture 10 At 50` then `Channel 10 At 90` left one entry at 90.
+  auto& dst = edit_map(cmd.target.kind);
+  const char* noun = cmd.target.kind == ObjectKind::Channel ? "channel" : "fixture";
+
   for (const int n : nums) {
     double v = 0.0;
     switch (cmd.at.mode) {
@@ -73,26 +98,27 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
       break;
     case AtMode::RelativeAdd:
     case AtMode::RelativeSub: {
-      // Relative values are relative to what is already staged; an unset fixture
+      // Relative values are relative to what is already staged; an unset object
       // starts from 0 rather than from an invented default.
-      const auto it = values_.find(n);
-      const double base = it == values_.end() ? 0.0 : it->second;
+      const auto it = dst.find(n);
+      const double base = it == dst.end() ? 0.0 : it->second;
       v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
                                              : base - cmd.at.percent;
       v = std::clamp(v, 0.0, 100.0);
       break;
     }
     }
-    values_[n] = v;
+    dst[n] = v;
   }
   selection_ = nums;
   return {true, "At " + percent_text(cmd.at.mode == AtMode::Full ? 100.0 : cmd.at.percent) +
                     " -> " + std::to_string(nums.size()) +
-                    (nums.size() == 1 ? " fixture" : " fixtures")};
+                    (nums.size() == 1 ? " " : " ") + noun + (nums.size() == 1 ? "" : "s")};
 }
 
 Programmer::Result Programmer::clear_all() {
   values_.clear();
+  channels_.clear();
   selection_.clear();
   return {true, "programmer cleared"};
 }
@@ -104,9 +130,10 @@ Programmer::Result Programmer::off(const Command& cmd) {
   if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel)
     return {false, "Off is only implemented for Fixture/Channel"};
 
+  auto& src = edit_map(cmd.target.kind);
   std::size_t removed = 0;
   for (const int n : cmd.target.numbers()) {
-    removed += values_.erase(n);
+    removed += src.erase(n);
     auto it = std::find(selection_.begin(), selection_.end(), n);
     if (it != selection_.end())
       selection_.erase(it);
@@ -141,7 +168,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     break;
   case CommandKind::Help:
     r = {true,
-         "Fixture n [Thru m] [At v] | Off [Fixture n] | Clear | "
+         "Fixture n [Thru m] [At v] | Channel n [Thru m] [At v] | Off [Fixture n] | Clear | "
          "Fade s | Delay s | Store Cue n | Go [Cue n] | Goto Cue n | "
          "Delete Cue n | Copy Cue a At Cue b | Move Cue a At Cue b | "
          "Label Cue n \"name\" | Patch Fixture n At Universe u Address a [Footprint f] | "

@@ -100,6 +100,9 @@ private:
 
     std::vector<StoredCue> cues_;
     PatchTable patch_;
+    // Raw channel levels from `Channel n At v`, kept apart from fixtures because
+    // they address the wire directly instead of going through the patch.
+    std::map<int, double> channels_;
     std::shared_ptr<OutputSink> output_;
     FadeEngine fade_;
     EffectEngine effects_;

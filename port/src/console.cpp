@@ -326,6 +326,9 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     // values follow the programmer. Without this a Go would fade from the wrong
     // starting point (or from nothing at all).
     fade_.set_values(programmer.raw_values());
+    // Raw channels bypass the patch and go straight to the wire, so they are
+    // carried separately from the fixture map.
+    channels_ = programmer.raw_channels();
     dirty_ = true;
     return {false, {}};
   default:
@@ -354,7 +357,8 @@ std::map<int, double> Console::tick(double now, bool emit) {
       // Every universe the patch uses, not just universe 1: a show spanning
       // several universes would otherwise lose all its other fixtures. The sink
       // decides the wire format, so this path serves Art-Net and sACN alike.
-      output_->send_frame(merged, patch_);
+      // Raw channel levels are passed separately because they bypass the patch.
+      output_->send_frame(merged, patch_, channels_);
     else
       ++frames_computed_;
   }

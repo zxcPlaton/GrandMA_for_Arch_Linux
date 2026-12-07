@@ -8,11 +8,12 @@
 
 namespace gma2port {
 
-// One fixture's value in the programmer.
+// One fixture's or channel's value in the programmer.
 struct ProgrammerValue {
     int number = 0;
     double percent = 0.0;
-    bool is_zero = false; // meaningful for Zero vs absolute 0
+    bool is_zero = false;    // meaningful for Zero vs absolute 0
+    bool is_fixture = true;  // false means this is a raw DMX channel
 };
 
 // The programmer: values staged for output.
@@ -39,7 +40,7 @@ public:
     [[nodiscard]] std::vector<ProgrammerValue> values() const;
 
     [[nodiscard]] std::size_t value_count() const { return values_.size(); }
-    [[nodiscard]] bool empty() const { return values_.empty(); }
+    [[nodiscard]] bool empty() const { return values_.empty() && channels_.empty(); }
     [[nodiscard]] const std::string& last_message() const { return last_message_; }
     [[nodiscard]] bool last_ok() const { return last_ok_; }
 
@@ -47,15 +48,25 @@ public:
     // engine drives output. Values are percents in 0..100, keyed by fixture.
     [[nodiscard]] const std::map<int, double>& raw_values() const { return values_; }
 
+    // Raw DMX channels, kept apart from fixtures. `Channel 10 At 50` writes here
+    // and goes straight to channel 10 of universe 1, bypassing the patch, which
+    // is what a channel layer does on the console.
+    [[nodiscard]] const std::map<int, double>& raw_channels() const { return channels_; }
+
 private:
     Result select(const Command& cmd);
     Result set_at(const Command& cmd);
     Result clear_all();
     Result off(const Command& cmd);
+    // The map an edit targets: fixtures or raw channels.
+    [[nodiscard]] std::map<int, double>& edit_map(ObjectKind kind);
+    [[nodiscard]] const std::map<int, double>& edit_map(ObjectKind kind) const;
 
     std::vector<int> selection_;
     // Keyed by fixture number so listing is stable regardless of edit order.
     std::map<int, double> values_;
+    // Raw channel levels, a separate namespace from fixtures.
+    std::map<int, double> channels_;
     std::string last_message_;
     bool last_ok_ = true;
 };

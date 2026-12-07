@@ -24,8 +24,13 @@ public:
 
     // Sends one frame for every universe the patch uses. Returns the number of
     // packets written, so callers can tell "sent" from "silently did nothing".
+    //
+    // `channels` are raw DMX channel levels applied on top of universe 1, outside
+    // the patch. They come from `Channel n At v`, which addresses the wire
+    // directly instead of a fixture, and must not be silently dropped.
     virtual std::size_t send_frame(const std::map<int, double>& values,
-                                   const PatchTable& patch) = 0;
+                                   const PatchTable& patch,
+                                   const std::map<int, double>& channels = {}) = 0;
 
     [[nodiscard]] virtual std::uint64_t frames_sent() const = 0;
 };

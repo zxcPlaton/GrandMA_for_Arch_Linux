@@ -54,4 +54,11 @@ private:
 [[nodiscard]] std::vector<std::uint8_t> percent_to_dmx_patched(
     const std::map<int, double>& values, const PatchTable& patch, std::uint16_t universe);
 
+// Overlays raw channel levels, 1-based channel number -> percent, onto a frame.
+// This is the channel layer: `Channel 10 At 50` drives wire channel 10 without
+// going through the patch. Channels past 512 are ignored rather than wrapping
+// into the next universe, which would light a different rig.
+void apply_raw_channels(std::vector<std::uint8_t>& frame,
+                        const std::map<int, double>& channels);
+
 } // namespace gma2port

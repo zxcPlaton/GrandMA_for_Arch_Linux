@@ -37,8 +37,9 @@ public:
     [[nodiscard]] const char* protocol() const override { return "art-net"; }
 
     std::size_t send_frame(const std::map<int, double>& values,
-                           const PatchTable& patch) override {
-      return sender_.send_all_universes(values, &patch);
+                           const PatchTable& patch,
+                           const std::map<int, double>& channels) override {
+      return sender_.send_all_universes(values, &patch, channels);
     }
 
     [[nodiscard]] std::uint64_t frames_sent() const override {
@@ -75,7 +76,8 @@ public:
     [[nodiscard]] const char* protocol() const override { return "sacn"; }
 
     std::size_t send_frame(const std::map<int, double>& values,
-                           const PatchTable& patch) override {
+                           const PatchTable& patch,
+                           const std::map<int, double>& channels) override {
       if (fd_ < 0)
         return 0;
 
@@ -94,8 +96,12 @@ public:
         // percent_to_dmx_patched already speaks 1-based universes, the same as
         // E1.31, so no offset conversion is needed here -- unlike Art-Net, where
         // the wire universe is 0-based.
-        const auto levels =
+        auto levels =
             patch.size() == 0 ? percent_to_dmx(values) : percent_to_dmx_patched(values, patch, u);
+        // Raw channel levels address the wire directly and belong to universe 1,
+        // the one a channel-layer user is looking at when no patch exists.
+        if (u == 1)
+          apply_raw_channels(levels, channels);
         const auto packet = build_sacn_packet(u, next_sequence_(), 100, "gma2-port", levels);
         const auto n = ::sendto(fd_, packet.data(), packet.size(), 0,
                                 reinterpret_cast<const sockaddr*>(&to), sizeof to);

@@ -376,6 +376,54 @@ void test_end_to_end_over_sacn() {
   std::cout << "ok: the same cue plays over sACN and slot 1 reaches 255\n";
 }
 
+// `Channel n At v` must reach the wire at that channel, bypassing the patch, and
+// must not be lost when no fixture is patched at all.
+void test_channel_layer_reaches_udp() {
+  constexpr std::uint16_t kPort = 64564;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sink = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
+  assert(sink->ok());
+  gma2port::Console console(sink);
+  gma2port::Programmer prog;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(prog.apply(cmd));
+    static_cast<void>(console.apply(cmd, prog));
+  };
+
+  // No patch at all: the channel layer must still emit.
+  run("Channel 10 At 100");
+  console.tick(0.0, true);
+
+  std::vector<std::uint8_t> buf(1024);
+  const ssize_t got = ::recv(rx, buf.data(), buf.size(), 0);
+  assert(got > 18);
+  // ArtDmx carries 512 slots starting at 18; channel 10 is 0-based slot 9.
+  assert(buf[18 + 9] == 255);
+  assert(buf[18 + 0] == 0);
+
+  // And the fixture at the same number is a different namespace: patching it to
+  // channel 1 must not move the channel-10 level.
+  run("Patch Fixture 1 At Universe 1 Address 1");
+  run("Fixture 1 At 50");
+  console.tick(1.0, true);
+  const ssize_t got2 = ::recv(rx, buf.data(), buf.size(), 0);
+  assert(got2 > 18);
+  assert(buf[18 + 9] == 255); // channel 10 still full
+  assert(buf[18 + 0] == 128); // fixture 1 now at 50% on channel 1
+  ::close(rx);
+  std::cout << "ok: the channel layer reaches the wire and stays separate from fixtures\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -392,6 +440,7 @@ int main() {
   test_label_cue();
   test_patch_command();
   test_end_to_end_over_sacn();
+  test_channel_layer_reaches_udp();
   std::cout << "all console tests passed\n";
   return 0;
 }
