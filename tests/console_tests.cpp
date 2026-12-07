@@ -424,6 +424,55 @@ void test_channel_layer_reaches_udp() {
   std::cout << "ok: the channel layer reaches the wire and stays separate from fixtures\n";
 }
 
+// Update merges into an existing cue and keeps that cue's timing. Store would
+// replace the cue and take the pending timing instead -- the difference is what
+// makes Update safe for fixing one fixture in a live cue.
+void test_update_merges_and_keeps_timing() {
+  Harness h;
+  h.run("Fade 2.5");
+  h.run("Fixture 1 At 20");
+  h.run("Fixture 2 At 80");
+  h.run("Store Cue 1");
+  assert(h.console.cues().size() == 1);
+  assert(h.console.cues()[0].values.at(1) == 20.0);
+  assert(h.console.cues()[0].values.at(2) == 80.0);
+  assert(h.console.cues()[0].timing.fade && *h.console.cues()[0].timing.fade == 2.5);
+
+  // Change one fixture only, and set a different pending timing that Update must
+  // NOT apply: the cue keeps its own 2.5s.
+  h.run("Clear");
+  h.run("Fade 9");
+  h.run("Fixture 1 At 60");
+  const auto r = h.console.apply(gma2port::parse_command("Update Cue 1"), h.programmer);
+  assert(r.ok);
+  assert(h.console.cues().size() == 1);
+  // Fixture 1 changed, fixture 2 kept its stored value instead of being dropped.
+  assert(h.console.cues()[0].values.at(1) == 60.0);
+  assert(h.console.cues()[0].values.at(2) == 80.0);
+  assert(h.console.cues()[0].timing.fade && *h.console.cues()[0].timing.fade == 2.5);
+  std::cout << "ok: Update merges into the cue and keeps its timing\n";
+}
+
+// Update must never invent a cue: that would put a cue where the user expected to
+// edit an existing one.
+void test_update_refuses_missing_cue() {
+  Harness h;
+  h.run("Fixture 1 At 50");
+  const auto r = h.console.apply(gma2port::parse_command("Update Cue 7"), h.programmer);
+  assert(!r.ok);
+  assert(h.console.cues().empty());
+
+  // An empty programmer must also fail loudly rather than report a change.
+  Harness h2;
+  h2.run("Fixture 1 At 50");
+  h2.run("Store Cue 1");
+  h2.run("Clear");
+  const auto empty = h2.console.apply(gma2port::parse_command("Update Cue 1"), h2.programmer);
+  assert(!empty.ok);
+  assert(h2.console.cues()[0].values.at(1) == 50.0);
+  std::cout << "ok: Update refuses a missing cue and an empty programmer\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -441,6 +490,8 @@ int main() {
   test_patch_command();
   test_end_to_end_over_sacn();
   test_channel_layer_reaches_udp();
+  test_update_merges_and_keeps_timing();
+  test_update_refuses_missing_cue();
   std::cout << "all console tests passed\n";
   return 0;
 }

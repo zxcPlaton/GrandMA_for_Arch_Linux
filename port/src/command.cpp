@@ -547,13 +547,14 @@ Command parse_command_inner(const std::string& line) {
     cmd.label = toks[i].text;
     return cmd;
   }
-  if (head == "store") {
-    cmd.kind = CommandKind::Store;
+  if (head == "store" || head == "update") {
+    cmd.kind = head == "store" ? CommandKind::Store : CommandKind::Update;
+    const std::string verb = head == "store" ? "Store" : "Update";
     ++i;
     if (i >= toks.size()) {
-      // Hyper-literal reading of the console: Store with nothing named is not
-      // supported here, so say so instead of inventing a destination.
-      cmd.error = "Store needs a destination, e.g. Store Cue 1";
+      // Hyper-literal reading of the console: Store/Update with nothing named is
+      // not supported here, so say so instead of inventing a destination.
+      cmd.error = verb + " needs a destination, e.g. " + verb + " Cue 1";
       return cmd;
     }
     const ObjectKind k0 = kind_from_word(lower(toks[i].text));

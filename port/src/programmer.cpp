@@ -169,7 +169,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::Help:
     r = {true,
          "Fixture n [Thru m] [At v] | Channel n [Thru m] [At v] | Off [Fixture n] | Clear | "
-         "Fade s | Delay s | Store Cue n | Go [Cue n] | Goto Cue n | "
+         "Fade s | Delay s | Store Cue n | Update Cue n | Go [Cue n] | Goto Cue n | "
          "Delete Cue n | Copy Cue a At Cue b | Move Cue a At Cue b | "
          "Label Cue n \"name\" | Patch Fixture n At Universe u Address a [Footprint f] | "
          "Save <file> | Load <file>"};
@@ -182,6 +182,11 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     break;
   case CommandKind::Delete:
     r = {false, "Delete needs the console: run it through Console"};
+    break;
+  case CommandKind::Update:
+    // Update merges into an existing cue, which only the console's cue store can
+    // do. Saying "ok" here would claim a cue changed when nothing did.
+    r = {false, "Update needs the console: run it through Console"};
     break;
   case CommandKind::Label:
     r = {false, "Label needs the console: run it through Console"};

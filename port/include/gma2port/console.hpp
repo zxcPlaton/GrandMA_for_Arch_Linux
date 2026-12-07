@@ -95,6 +95,9 @@ public:
 
 private:
     Result store(const Command& cmd, const Programmer& programmer);
+    // Merges the programmer into an existing cue instead of replacing it, keeping
+    // that cue's own timing. Rejecting nothing here would let Update invent a cue.
+    Result update(const Command& cmd, const Programmer& programmer);
     Result go(int cue_number, double now);
     const StoredCue* find_cue(int number) const;
 

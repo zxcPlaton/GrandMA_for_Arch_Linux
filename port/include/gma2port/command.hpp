@@ -44,6 +44,9 @@ enum class CommandKind {
     SetAt,    // <selector> At 50
     Timing,   // <selector> Fade 2.5 / <selector> Delay 1
     Store,    // Store Cue 1 / Store Sequence 1 Cue 2
+    // Update merges the programmer into an existing cue and keeps that cue's
+    // timing, unlike Store which replaces the cue wholesale.
+    Update, // Update Cue 1
     Go,       // Go Sequence 1 / Go
     Goto,     // Goto Cue 5
     Delete,   // Delete Cue 1

@@ -128,6 +128,76 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   return {true, last_message_};
 }
 
+// Update merges the programmer into cues that already exist. This is the
+// difference that matters on a console: Store replaces a cue and takes the
+// pending timing, while Update keeps the cue's own timing and only touches the
+// fixtures the programmer actually holds.
+Console::Result Console::update(const Command& cmd, const Programmer& programmer) {
+  ObjectKind cue_kind = cmd.container.kind;
+  std::vector<NumberRange> cue_ranges = cmd.container.ranges;
+  int sequence = 1;
+
+  if (!cmd.target.empty()) {
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Update: only cues can be updated"};
+    cue_kind = ObjectKind::Cue;
+    cue_ranges = cmd.target.ranges;
+    if (cmd.container.kind != ObjectKind::Sequence)
+      return {false, "Update: the outer object must be a sequence"};
+    sequence = cmd.container.ranges.front().from;
+  }
+  if (cue_kind != ObjectKind::Cue)
+    return {false, "Update: only cues can be updated"};
+
+  if (cue_ranges.empty())
+    return {false, "Update: no cue number"};
+  Selector s;
+  s.kind = ObjectKind::Cue;
+  s.ranges = cue_ranges;
+  const auto numbers = s.numbers();
+  if (numbers.empty())
+    return {false, "Update: no cue number"};
+
+  // Updating with nothing staged would be a no-op that reports success, which is
+  // worse than an error: the user would believe the cue changed.
+  if (programmer.empty()) {
+    if (!programmer.raw_channels().empty())
+      return {false, "Update: only fixtures are merged into a cue, not raw channels"};
+    return {false, "Update: programmer is empty, nothing to merge"};
+  }
+  if (!programmer.raw_channels().empty())
+    return {false, "Update: only fixtures are merged into a cue, not raw channels"};
+
+  int updated = 0;
+  int missing = 0;
+  for (const int n : numbers) {
+    const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+      return c.number == n && c.sequence == sequence;
+    });
+    if (it == cues_.end()) {
+      // Update never creates a cue. Creating one here would silently put a cue
+      // where the user expected to change an existing one.
+      ++missing;
+      continue;
+    }
+    for (const auto& [fixture, percent] : programmer.raw_values())
+      it->values[fixture] = percent;
+    // Timing deliberately untouched: that is what the cue already owns.
+    ++updated;
+  }
+
+  if (updated == 0) {
+    return {false, "Update: no such cue" +
+                       (missing > 0 ? " (" + std::to_string(missing) + " missing)"
+                                    : std::string())};
+  }
+  dirty_ = true;
+  last_message_ = "Updated " + std::to_string(updated) + " cue(s)";
+  if (missing > 0)
+    last_message_ += ", " + std::to_string(missing) + " missing";
+  return {true, last_message_};
+}
+
 Console::Result Console::go(int cue_number, double now) {
   const StoredCue* cue = find_cue(cue_number);
   if (cue == nullptr)
@@ -162,6 +232,8 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
   }
   case CommandKind::Store:
     return store(cmd, programmer);
+  case CommandKind::Update:
+    return update(cmd, programmer);
   case CommandKind::Go:
   case CommandKind::Goto: {
     // Go with no number advances to the next cue after the playhead.
