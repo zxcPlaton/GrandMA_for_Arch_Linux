@@ -88,7 +88,8 @@ bool ArtNetSender::send(const std::map<int, double>& values) {
 
 bool ArtNetSender::send_patched(const std::map<int, double>& values,
                                 const PatchTable* patch,
-                                const std::map<int, double>& channels) {
+                                const std::map<int, double>& channels,
+                                const AttributeLevels& attributes) {
   if (fd_ < 0)
     return false;
 
@@ -104,7 +105,7 @@ bool ArtNetSender::send_patched(const std::map<int, double>& values,
   // the wire directly, and it is the configured universe the user is looking at.
   auto levels =
       use_patch
-          ? percent_to_dmx_patched(values, *patch, static_cast<std::uint16_t>(universe_ + 1))
+          ? percent_to_dmx_patched(values, *patch, static_cast<std::uint16_t>(universe_ + 1), attributes)
           : percent_to_dmx(values);
   apply_raw_channels(levels, channels);
   const auto packet = build_art_dmx(universe_, sequence_, levels);
@@ -131,7 +132,8 @@ bool ArtNetSender::send_patched(const std::map<int, double>& values,
 
 std::size_t ArtNetSender::send_all_universes(const std::map<int, double>& values,
                                              const PatchTable* patch,
-                                             const std::map<int, double>& channels) {
+                                             const std::map<int, double>& channels,
+                                             const AttributeLevels& attributes) {
   if (fd_ < 0)
     return 0;
   // Nothing patched: a single frame on the configured universe is the only thing
@@ -139,7 +141,7 @@ std::size_t ArtNetSender::send_all_universes(const std::map<int, double>& values
   // Raw channels still apply here, otherwise `Channel 10 At 50` would be silently
   // dropped whenever no fixture happened to be patched.
   if (patch == nullptr || patch->size() == 0)
-    return send_patched(values, patch, channels) ? 1 : 0;
+    return send_patched(values, patch, channels, attributes) ? 1 : 0;
 
   sockaddr_in to{};
   to.sin_family = AF_INET;
@@ -151,7 +153,7 @@ std::size_t ArtNetSender::send_all_universes(const std::map<int, double>& values
   // actually used. An unpatched universe in the middle still sends (all zeros),
   // because a receiver holding the previous frame would otherwise stay lit.
   for (std::uint16_t u = 1; u <= patch->max_universe(); ++u) {
-    auto levels = percent_to_dmx_patched(values, *patch, u);
+    auto levels = percent_to_dmx_patched(values, *patch, u, attributes);
     // Raw channels address the wire directly, so they land in the configured
     // universe (universe_ + 1 in the user's numbering), not at the patch address.
     if (u == static_cast<std::uint16_t>(universe_ + 1))

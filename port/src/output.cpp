@@ -38,8 +38,9 @@ public:
 
     std::size_t send_frame(const std::map<int, double>& values,
                            const PatchTable& patch,
-                           const std::map<int, double>& channels) override {
-      return sender_.send_all_universes(values, &patch, channels);
+                           const std::map<int, double>& channels,
+                           const AttributeLevels& attributes) override {
+      return sender_.send_all_universes(values, &patch, channels, attributes);
     }
 
     [[nodiscard]] std::uint64_t frames_sent() const override {
@@ -77,7 +78,8 @@ public:
 
     std::size_t send_frame(const std::map<int, double>& values,
                            const PatchTable& patch,
-                           const std::map<int, double>& channels) override {
+                           const std::map<int, double>& channels,
+                           const AttributeLevels& attributes) override {
       if (fd_ < 0)
         return 0;
 
@@ -97,7 +99,7 @@ public:
         // E1.31, so no offset conversion is needed here -- unlike Art-Net, where
         // the wire universe is 0-based.
         auto levels =
-            patch.size() == 0 ? percent_to_dmx(values) : percent_to_dmx_patched(values, patch, u);
+            patch.size() == 0 ? percent_to_dmx(values) : percent_to_dmx_patched(values, patch, u, attributes);
         // Raw channel levels address the wire directly and belong to universe 1,
         // the one a channel-layer user is looking at when no patch exists.
         if (u == 1)

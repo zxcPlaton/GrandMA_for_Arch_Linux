@@ -384,12 +384,29 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     // The fixture's real size. A default of 1 for every fixture would let the next
     // patch overlap this one, which a real console prevents.
     e.footprint = cmd.patch_footprint;
+    // A named type decides the channel layout and therefore the footprint. Taking
+    // the footprint from the type rather than from the command means the two can
+    // never disagree, and an unknown type is refused instead of stored.
+    std::string patch_type;
+    if (!cmd.patch_type.empty()) {
+      const FixtureProfile* p = find_profile(cmd.patch_type);
+      if (p == nullptr)
+        return {false, "Patch: unknown fixture type " + cmd.patch_type +
+                           " (known: DIMMER, RGB, RGBW, WASH, SPOT)"};
+      patch_type = p->name;
+      e.footprint = p->footprint();
+    }
     if (!patch_.set(e))
       return {false, patch_.error()};
+    // The type lives in the table, keyed by fixture, so it survives re-patching and
+    // is cleared with the rest of the patch.
+    patch_.set_type(e.fixture, patch_type);
     dirty_ = true;
     last_message_ = "Patched fixture " + std::to_string(e.fixture) + " to universe " +
                     std::to_string(e.universe) + " address " + std::to_string(e.address) +
                     " footprint " + std::to_string(e.footprint);
+    if (!patch_type.empty())
+      last_message_ += " type " + patch_type;
     return {true, last_message_};
   }
   case CommandKind::Effect: {
@@ -494,8 +511,12 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     // Raw channels bypass the patch and go straight to the wire, so they are
     // carried separately from the fixture map.
     channels_ = programmer.raw_channels();
+    attributes_ = programmer.attributes();
     dirty_ = true;
-    return {false, {}};
+    // These cases are handled here, so the result must say so. Returning false made
+    // every `Fixture 1 At 50` report an error to the user even though the value was
+    // staged and sent.
+    return {true, {}};
   default:
     // Everything else is handled by the programmer, or refused there. Saying so
     // here as well would double-report.
@@ -549,7 +570,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
       // several universes would otherwise lose all its other fixtures. The sink
       // decides the wire format, so this path serves Art-Net and sACN alike.
       // Raw channel levels are passed separately because they bypass the patch.
-      output_->send_frame(scaled, patch_, channels_);
+      output_->send_frame(scaled, patch_, channels_, attributes_);
     else
       ++frames_computed_;
   }

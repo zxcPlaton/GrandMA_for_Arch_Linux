@@ -1,4 +1,4 @@
-#pragma once
+    #pragma once
 #include "gma2port/output.hpp"
 #include "gma2port/command.hpp"
 #include "gma2port/effect.hpp"
@@ -138,6 +138,8 @@ private:
     // Raw channel levels from `Channel n At v`, kept apart from fixtures because
     // they address the wire directly instead of going through the patch.
     std::map<int, double> channels_;
+    // Per-attribute levels staged by the programmer, forwarded to the sink.
+    AttributeLevels attributes_;
     std::shared_ptr<OutputSink> output_;
     // One fade engine per sequence, so two sequences can play at once. Keyed by
     // sequence number; created on first use.

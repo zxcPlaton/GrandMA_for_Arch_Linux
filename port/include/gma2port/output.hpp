@@ -30,7 +30,8 @@ public:
     // directly instead of a fixture, and must not be silently dropped.
     virtual std::size_t send_frame(const std::map<int, double>& values,
                                    const PatchTable& patch,
-                                   const std::map<int, double>& channels = {}) = 0;
+                                   const std::map<int, double>& channels = {},
+                                   const AttributeLevels& attributes = {}) = 0;
 
     [[nodiscard]] virtual std::uint64_t frames_sent() const = 0;
 };

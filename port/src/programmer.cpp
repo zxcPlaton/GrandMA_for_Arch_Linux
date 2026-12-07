@@ -79,6 +79,41 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   if (nums.empty())
     return {false, "no objects to set"};
 
+  // An attribute command is not a dimmer level: `Fixture 1 At Red Full` must set
+  // red and leave the dimmer alone. Storing it in values_ would silently
+  // overwrite the dimmer, which is exactly the failure this split prevents.
+  if (!cmd.attribute.empty() && cmd.attribute != "dim") {
+    if (cmd.target.kind != ObjectKind::Fixture)
+      return {false, "attributes are only implemented for fixtures, not " +
+                         std::string(object_kind_name(cmd.target.kind))};
+    for (const int n : nums) {
+      double v = 0.0;
+      switch (cmd.at.mode) {
+      case AtMode::Full:
+        v = 100.0;
+        break;
+      case AtMode::Zero:
+        v = 0.0;
+        break;
+      case AtMode::Absolute:
+        v = cmd.at.percent;
+        break;
+      case AtMode::RelativeAdd:
+      case AtMode::RelativeSub: {
+        const auto it = attributes_.find({n, cmd.attribute});
+        const double base = it == attributes_.end() ? 0.0 : it->second;
+        v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
+                                               : base - cmd.at.percent;
+        v = std::clamp(v, 0.0, 100.0);
+        break;
+      }
+      }
+      attributes_[{n, cmd.attribute}] = v;
+    }
+    selection_ = nums;
+    return {true, "set " + std::to_string(nums.size()) + " fixture(s) " + cmd.attribute};
+  }
+
   // Fixtures and channels are distinct namespaces. Writing both into values_
   // meant `Fixture 10 At 50` then `Channel 10 At 90` left one entry at 90.
   auto& dst = edit_map(cmd.target.kind);

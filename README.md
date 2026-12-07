@@ -33,6 +33,8 @@ MA Lighting, без Qt/GTK/SDL. Своё окно, свой рендерер, т
 | **Сохранение и загрузка шоу** | работает | 6 тестов, свой формат |
 | Пресеты и фикстуры в пулах | работает | 82 пресета, 12 фикстур из шоу |
 | **Таблица патча** | работает | `Patch Fixture 1 At Universe 1 Address 10 [Footprint 4]`, 10 тестов + живой UDP |
+| **Типы приборов** | работает | `Type RGBW/RGB/WASH/SPOT/DIMMER`, тип задаёт раскладку каналов; неизвестный тип отклоняется |
+| **Атрибуты (цвет)** | работает | `Fixture 1 At Red Full`, `At Green 50` — реально разные каналы DMX, проверено живым окном |
 | **Патч переживает Save / Load** | работает | живой прогон: Save → Load → Go бьёт в прежний адрес |
 | **Патч-панель в окне** | работает | пиксельная проверка + `patchpanel:` в offscreen |
 | **sACN (E1.31)** | работает | `--sacn`, 7 тестов раскладки + живой приём 638 байт |
@@ -126,6 +128,10 @@ Copy Cue 1 At Cue 2          скопировать
 Move Cue 1 At Cue 2          переместить
 Label Cue 1 "opener"         задать имя
 Patch Fixture 1 At Universe 1 Address 10 Footprint 4
+Patch Fixture 2 At Universe 1 Address 20 Type RGBW
+Fixture 2 At Red Full
+Fixture 2 At Green 50
+Fixture 2 At Blue 25
                              запатчить фикстуру (footprint необязателен)
 Effect 1 Period 2 Base 50 Width 40 Fixture 1 Thru 3
                              создать/заменить эффект

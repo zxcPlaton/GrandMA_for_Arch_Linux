@@ -157,6 +157,15 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
   return true;
 }
 
+// Attribute names the command line accepts after a selector. Deliberately a fixed
+// list rather than "any word": a typo like `At 50 Colur` must be refused, not
+// silently stored under a name nothing ever outputs.
+bool is_attribute_name(const std::string& word) {
+  return word == "dim" || word == "red" || word == "green" || word == "blue" ||
+         word == "white" || word == "colour" || word == "color" ||
+         word == "pan" || word == "tilt";
+}
+
 // Parses an At value: `50`, `Full`, `Zero`, `+10`, `-10`, `50%`.
 bool parse_at_value(const std::vector<Token>& toks, std::size_t& i, AtValue& at,
                     std::string& error) {
@@ -526,6 +535,17 @@ Command parse_command_inner(const std::string& line) {
       cmd.patch_footprint = static_cast<std::uint16_t>(toks[i].number);
       ++i;
     }
+    // Optional type: names the fixture's channel layout so attributes land on real
+    // channels. Without it a multi-channel fixture can only light channel 1.
+    if (i < toks.size() && lower(toks[i].text) == "type") {
+      ++i;
+      if (i >= toks.size()) {
+        cmd.error = "Patch: expected a fixture type after Type";
+        return cmd;
+      }
+      cmd.patch_type = toks[i].text;
+      ++i;
+    }
     if (i < toks.size()) {
       cmd.error = "Patch: unexpected trailing " + toks[i].text;
       return cmd;
@@ -704,9 +724,28 @@ Command parse_command_inner(const std::string& line) {
       const std::string w = lower(toks[i].text);
       if (w == "at") {
         ++i;
+        // The attribute may come before or after the value: `At Red Full` and
+        // `At 50 Red` are both things a user types. The attribute is consumed first
+        // when it leads, because `Red` is not a number and parsing it as a value
+        // would reject the whole command.
+        if (i < toks.size() && !toks[i].is_number &&
+            is_attribute_name(lower(toks[i].text))) {
+          cmd.attribute = lower(toks[i].text);
+          ++i;
+        }
         if (!parse_at_value(toks, i, cmd.at, cmd.error))
           return cmd;
         cmd.kind = CommandKind::SetAt;
+        // `At 50 Red`: the attribute trails the dimmer level.
+        if (cmd.attribute.empty() && i < toks.size() && !toks[i].is_number &&
+            is_attribute_name(lower(toks[i].text))) {
+          cmd.attribute = lower(toks[i].text);
+          ++i;
+          if (i < toks.size()) {
+            if (!parse_at_value(toks, i, cmd.at, cmd.error))
+              return cmd;
+          }
+        }
         if (i < toks.size()) {
           cmd.error = "unexpected trailing " + toks[i].text;
           return cmd;

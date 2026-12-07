@@ -61,6 +61,18 @@ const PatchEntry* PatchTable::find(int fixture) const {
   return it == entries_.end() ? nullptr : &*it;
 }
 
+void PatchTable::set_type(int fixture, std::string type) {
+  if (type.empty())
+    types_.erase(fixture);
+  else
+    types_[fixture] = std::move(type);
+}
+
+std::string PatchTable::type_of(int fixture) const {
+  const auto it = types_.find(fixture);
+  return it == types_.end() ? std::string() : it->second;
+}
+
 std::uint16_t PatchTable::max_universe() const {
   std::uint16_t u = 0;
   for (const auto& e : entries_)
@@ -70,22 +82,71 @@ std::uint16_t PatchTable::max_universe() const {
 
 std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& values,
                                                 const PatchTable& patch,
-                                                std::uint16_t universe) {
+                                                std::uint16_t universe,
+                                                const AttributeLevels& attributes) {
   std::vector<std::uint8_t> frame(512, 0);
+  auto write = [&frame](std::size_t idx, double percent) {
+    if (idx >= frame.size())
+      return;
+    frame[idx] = static_cast<std::uint8_t>(
+        std::lround(std::clamp(percent, 0.0, 100.0) * 255.0 / 100.0));
+  };
+
   for (const auto& [fixture, percent] : values) {
     const PatchEntry* e = patch.find(fixture);
     // Unpatched fixtures are skipped. Placing them at a guessed address would
     // silently drive real hardware someone did not aim at.
     if (e == nullptr || e->universe != universe)
       continue;
-    const double clamped = std::clamp(percent, 0.0, 100.0);
-    const auto level = static_cast<std::uint8_t>(std::lround(clamped * 255.0 / 100.0));
-    // Only the first channel of the footprint carries the dimmer level; the rest
-    // stay at zero until attribute-level output is recovered, which is stated in
-    // the docs rather than filled with invented values.
-    const std::size_t idx = static_cast<std::size_t>(e->address) - 1;
-    if (idx < frame.size())
-      frame[idx] = level;
+    const std::size_t base = static_cast<std::size_t>(e->address) - 1;
+    // A typed fixture keeps its dimmer at that type's "dim" channel. A type with
+    // no dim attribute (RGB, RGBW) has no dimmer channel at all: there the level is
+    // a master that scales the colour channels instead. Writing it to offset 0
+    // would clobber red, so `Fixture 1 At 50` would recolour the fixture rather
+    // than dim it.
+    int dim_off = 0;
+    const std::string ftype = patch.type_of(fixture);
+    if (!ftype.empty()) {
+      if (const FixtureProfile* profile = find_profile(ftype)) {
+        const int d = profile->offset_of("dim");
+        if (d < 0 && profile->slots.size() > 1) {
+          continue; // handled as a master in the attribute loop below
+        }
+        dim_off = d < 0 ? 0 : d;
+      }
+    }
+    write(base + static_cast<std::size_t>(dim_off), percent);
+  }
+
+  // Attribute levels land on their own offsets. This is the part that was
+  // missing: without it a 4-channel RGBW fixture could only ever light its first
+  // channel, so every colour command produced the same single-channel result.
+  for (const auto& [key, percent] : attributes) {
+    const auto& [fixture, attribute] = key;
+    const PatchEntry* e = patch.find(fixture);
+    if (e == nullptr || e->universe != universe)
+      continue;
+    const std::string ftype = patch.type_of(fixture);
+    if (ftype.empty())
+      continue;
+    const FixtureProfile* profile = find_profile(ftype);
+    if (profile == nullptr)
+      continue;
+    const int off = profile->offset_of(attribute);
+    // An attribute this fixture type does not have is ignored here; the console
+    // refuses it at command time instead, so it never reaches this loop.
+    if (off < 0)
+      continue;
+    double level = percent;
+    // A colour-only fixture's dimmer is a master over its colour channels, which is
+    // what the real console does. A dimmer of 0 therefore leaves the fixture dark
+    // even though red is staged at 100.
+    if (profile->offset_of("dim") < 0) {
+      const auto v = values.find(fixture);
+      const double master = v == values.end() ? 100.0 : v->second;
+      level = percent * std::clamp(master, 0.0, 100.0) / 100.0;
+    }
+    write(static_cast<std::size_t>(e->address) - 1 + static_cast<std::size_t>(off), level);
   }
   return frame;
 }

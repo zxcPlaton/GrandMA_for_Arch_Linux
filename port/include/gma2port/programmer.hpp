@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/command.hpp"
+#include "gma2port/patch.hpp"
 
 #include <cstddef>
 #include <map>
@@ -53,6 +54,11 @@ public:
     // is what a channel layer does on the console.
     [[nodiscard]] const std::map<int, double>& raw_channels() const { return channels_; }
 
+    // Per-attribute levels, keyed by (fixture, attribute). Kept apart from the
+    // dimmer map because setting red must not overwrite the dimmer: one map for
+    // both would make `At 50` and `At Red Full` fight over one slot.
+    [[nodiscard]] const AttributeLevels& attributes() const { return attributes_; }
+
 private:
     Result select(const Command& cmd);
     Result set_at(const Command& cmd);
@@ -67,6 +73,8 @@ private:
     std::map<int, double> values_;
     // Raw channel levels, a separate namespace from fixtures.
     std::map<int, double> channels_;
+    // Attribute levels, (fixture, attribute) -> percent.
+    AttributeLevels attributes_;
     std::string last_message_;
     bool last_ok_ = true;
 };

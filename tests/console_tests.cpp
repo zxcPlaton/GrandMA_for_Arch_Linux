@@ -768,6 +768,52 @@ void test_two_sequences_play_at_once() {
   std::cout << "ok: two sequences play at once, with independent masters\n";
 }
 
+// The user-facing claim this proves: a red command and a green command must
+// produce two different DMX channels. Before fixture types, every attribute went
+// to channel 1, so red, green and blue were indistinguishable on the wire.
+void test_colour_reaches_distinct_wire_channels() {
+  constexpr std::uint16_t kPort = 64571;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sink = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
+  gma2port::Console console(sink);
+  gma2port::Programmer prog;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    // The programmer refuses Patch by design (it is the console's job), so only the
+    // console's answer is asserted for the patch line.
+    static_cast<void>(prog.apply(cmd));
+    const auto cr = console.apply(cmd, prog);
+    assert(cr.ok);
+  };
+  run("Patch Fixture 1 At Universe 1 Address 11 Type RGBW");
+  run("Fixture 1 At Full");
+  run("Fixture 1 At Red Full");
+  run("Fixture 1 At Green 50");
+  run("Fixture 1 At Blue 25");
+
+  std::vector<std::uint8_t> buf(1024);
+  console.tick(0.0, true);
+  assert(::recv(rx, buf.data(), buf.size(), 0) > 18);
+  // ArtDMX: 18-byte header, then 1-based channel N at buf[18 + (N - 1)].
+  assert(buf[18 + 10] == 255); // red at address 11
+  assert(buf[18 + 11] == 128); // green 50%
+  assert(buf[18 + 12] == 64);  // blue 25%
+  // The three colours differ, which is the whole point; one shared channel would
+  // have made all of them equal.
+  assert(!(buf[18 + 10] == buf[18 + 11] && buf[18 + 11] == buf[18 + 12]));
+  ::close(rx);
+  std::cout << "ok: colour commands reach distinct wire channels\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -791,6 +837,7 @@ int main() {
   test_effect_command_authors_and_replaces();
   test_effect_rejects_incomplete_commands();
   test_authored_effect_moves_udp();
+  test_colour_reaches_distinct_wire_channels();
   test_master_scales_sent_frame();
   test_go_is_sequence_aware();
   test_two_sequences_play_at_once();

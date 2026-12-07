@@ -73,6 +73,13 @@ struct Command {
     double timing_seconds = 0.0;
 
     std::string label;  // for Label
+    // Attribute name for `<selector> At <v> Colour ...` style programming, plus
+    // the attribute's own level. Empty name means the command targets the dimmer,
+    // which is the old behaviour and stays the default.
+    std::string attribute;
+    // Fixture type named on a Patch command, e.g. `Patch Fixture 1 ... Type RGBW`.
+    // Empty keeps the single-channel dimmer.
+    std::string patch_type;
     // Patch destination, set by a Patch command. Kept in its own fields so a patch
     // target can never be confused with a selection or an At level.
     std::uint16_t patch_universe = 0; // 1-based, as typed

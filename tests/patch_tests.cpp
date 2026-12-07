@@ -141,6 +141,68 @@ void test_footprint_is_reserved() {
   std::cout << "ok: a fixture reserves its whole footprint\n";
 }
 
+// The whole point of fixture types: four attributes of one fixture must reach
+// four different wire channels. Before this, every colour command wrote channel 1
+// and channels 2..4 stayed dark, so red, green and blue all looked identical.
+void test_rgbw_attributes_land_on_their_own_channels() {
+  gma2port::PatchTable patch;
+  PatchEntry e;
+  e.fixture = 1;
+  e.universe = 1;
+  e.address = 11;
+  e.footprint = 4;
+  assert(patch.set(e));
+  patch.set_type(1, "RGBW");
+
+  std::map<int, double> values{{1, 100.0}};
+  gma2port::AttributeLevels attrs{
+      {{1, "red"}, 100.0}, {{1, "green"}, 50.0}, {{1, "blue"}, 25.0}, {{1, "white"}, 0.0}};
+  const auto frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
+  // RGBW has no dim attribute, so the fixture level is a master over the colour
+  // channels: red 100% stays 255, green 50% -> 128, blue 25% -> 64, white 0 -> 0.
+  assert(frame[10] == 255); // red
+  assert(frame[11] == 128); // green 50%
+  assert(frame[12] == 64);  // blue 25%
+  assert(frame[13] == 0);   // white 0%
+
+  // And the level really is a master: at 50% every colour halves, so channels do
+  // not stay pinned at their staged values.
+  const auto half = gma2port::percent_to_dmx_patched({{1, 50.0}}, patch, 1, attrs);
+  assert(half[10] == 128);
+  assert(half[11] == 64);
+  assert(half[12] == 32);
+  std::cout << "ok: RGBW attributes reach four distinct channels\n";
+}
+
+// An untyped fixture has no attribute map, so an attribute level must not land on
+// some guessed channel.
+void test_attribute_on_untyped_fixture_is_ignored() {
+  gma2port::PatchTable patch;
+  PatchEntry e;
+  e.fixture = 1;
+  e.universe = 1;
+  e.address = 1;
+  assert(patch.set(e));
+  gma2port::AttributeLevels attrs{{ {1, "red"}, 100.0}};
+  const auto frame = gma2port::percent_to_dmx_patched({}, patch, 1, attrs);
+  for (int i = 0; i < 8; ++i)
+    assert(frame[static_cast<std::size_t>(i)] == 0);
+  std::cout << "ok: an attribute on an untyped fixture writes nothing\n";
+}
+
+// A named type the port does not implement must be refused, not silently stored.
+void test_unknown_type_is_refused() {
+  assert(gma2port::find_profile("RGBW") != nullptr);
+  assert(gma2port::find_profile("rgbw") != nullptr);
+  assert(gma2port::find_profile("NOPE") == nullptr);
+  assert(gma2port::find_profile("RGBW")->footprint() == 4);
+  assert(gma2port::find_profile("WASH")->offset_of("dim") == 0);
+  assert(gma2port::find_profile("RGB")->offset_of("blue") == 2);
+  // "colour" is an alias for the red control, as a user would expect.
+  assert(gma2port::find_profile("RGB")->offset_of("colour") == 0);
+  std::cout << "ok: unknown fixture types are refused\n";
+}
+
 int main() {
   test_set_and_find();
   test_refuses_past_512();
@@ -152,6 +214,9 @@ int main() {
   test_percent_scaling_and_clamp();
   test_overlap_is_refused();
   test_footprint_is_reserved();
+  test_rgbw_attributes_land_on_their_own_channels();
+  test_attribute_on_untyped_fixture_is_ignored();
+  test_unknown_type_is_refused();
   std::cout << "all patch tests passed\n";
   return 0;
 }
