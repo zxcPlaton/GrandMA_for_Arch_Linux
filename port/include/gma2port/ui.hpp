@@ -98,6 +98,12 @@ private:
     // it does not print fade/trigger values, whose property names are only
     // filled at runtime in the original binary.
     void cue_detail(Surface& s, int x, int y, int w, const Browser& browser) const;
+    // DMX monitor: the real bytes the sink would send for one universe, drawn as a
+    // channel grid. grandMA has this and an operator needs it -- without it there is
+    // no way to see whether a level reached the wire, only whether the programmer
+    // thinks it did.
+    void dmx_monitor(Surface& s, int x, int y, int w, int h,
+                     const SessionState& session) const;
     void command_bar(Surface& s, int width, int height, const SessionState& session) const;
     void programmer_panel(Surface& s, int x, int y, int w, int h,
                           const SessionState& session) const;

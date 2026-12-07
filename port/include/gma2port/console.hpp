@@ -64,6 +64,11 @@ public:
     [[nodiscard]] const std::map<int, double>& output_values() const {
         return last_output_;
     }
+    // The DMX bytes the sink would send for universe `universe`, computed through the
+    // same percent_to_dmx_patched the sinks use. A DMX monitor that re-derived
+    // levels from percentages would show values that could disagree with the wire,
+    // which defeats the point of a monitor.
+    [[nodiscard]] std::vector<std::uint8_t> dmx_frame(std::uint16_t universe) const;
     [[nodiscard]] const std::vector<StoredCue>& cues() const { return cues_; }
     [[nodiscard]] int current_cue() const { return playhead_; }
     // Sequence the playhead is in. Needed so an executor knows which sequence it is

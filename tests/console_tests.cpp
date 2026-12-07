@@ -878,6 +878,44 @@ void test_colour_reaches_distinct_wire_channels() {
   std::cout << "ok: colour commands reach distinct wire channels\n";
 }
 
+// The DMX monitor must show the bytes the rig receives, not a re-derived guess.
+// `dmx_frame` therefore goes through the same patched conversion the sinks use;
+// a monitor that disagrees with the wire is worse than none.
+void test_dmx_monitor_frame_matches_the_wire() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    const auto r = console.apply(cmd, p);
+    assert(r.ok);
+    return r;
+  };
+  run("Patch Fixture 1 At Universe 1 Address 1 Type RGBW");
+  run("Patch Fixture 2 At Universe 1 Address 11 Type DIMMER");
+  run("Fixture 1 At Red Full");
+  run("Fixture 1 At Green 50");
+  run("Fixture 2 At 75");
+  static_cast<void>(console.tick(0.0, false));
+
+  const auto frame = console.dmx_frame(1);
+  assert(frame.size() >= 512);
+  // RGBW without a dim slot: red/green/blue on the first three channels.
+  assert(frame[0] == 255);
+  assert(frame[1] == 128);
+  assert(frame[2] == 0);
+  // The dimmer is patched at 11, so 75% lands on channel index 10.
+  assert(frame[10] == 191); // 75% of 255 rounds to 191
+
+  // A universe with nothing patched still answers with a full frame, so the
+  // monitor has something to draw instead of indexing past the end.
+  const auto other = console.dmx_frame(9);
+  assert(other.size() >= 512);
+  for (std::size_t i = 0; i < 512; ++i)
+    assert(other[i] == 0);
+  std::cout << "ok: dmx monitor frame matches the patched wire values\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -908,6 +946,7 @@ int main() {
   test_two_sequences_play_at_once();
   test_flash_reaches_wire_and_restores();
   test_update_refuses_missing_cue();
+  test_dmx_monitor_frame_matches_the_wire();
   std::cout << "all console tests passed\n";
   return 0;
 }

@@ -1,4 +1,5 @@
 #include "gma2port/console.hpp"
+#include "gma2port/artnet.hpp"
 #include "gma2port/show_save.hpp"
 
 #include <algorithm>
@@ -542,6 +543,16 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     // here as well would double-report.
     return {false, {}};
   }
+}
+
+std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
+  // Same function the sinks call, so the monitor shows what the wire carries. With
+  // no patch the identity mapping still applies, which is what a bare universe
+  // means.
+  auto levels = patch_.size() == 0
+                    ? percent_to_dmx(last_output_)
+                    : percent_to_dmx_patched(last_output_, patch_, universe, attributes_);
+  return levels;
 }
 
 std::map<int, double> Console::tick(double now, bool emit) {

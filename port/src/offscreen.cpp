@@ -209,6 +209,11 @@ int main(int argc, char** argv) {
                   cr.message.c_str());
     }
   }
+  // One tick so the DMX monitor has a frame to show. A monitor that renders only
+  // after a redraw triggered by something else would stay blank in this harness,
+  // which would make the panel impossible to verify.
+  static_cast<void>(console.tick(0.0, false));
+
   // Text proof that colour is listed in the programmer panel, not only drawn.
   for (const auto& v : programmer.values())
     std::printf("prog: fixture=%d attr=%s pct=%.0f\n", v.number,

@@ -204,6 +204,53 @@ void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
   }
 }
 
+// The monitor draws DMX bytes, not percentages. Format: 8 channels per row, each
+// shown as a 3-digit value with a small bar, so a level that is off is visibly off
+// rather than merely a small number.
+void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
+                     const SessionState& session) const {
+  if (session.console == nullptr)
+    return;
+  // Universe 1 is what the operator watches while patching; multi-universe output
+  // still goes to every universe, this is a view of one.
+  const auto frame = session.console->dmx_frame(1);
+
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, "DMX OUTPUT  UNIVERSE 1", t_.well, 1);
+
+  constexpr int kPerRow = 8;
+  constexpr int kCellW = 42;
+  int row_y = y + 20;
+  for (int base = 0; base < 512; base += kPerRow) {
+    if (row_y + 12 > y + h)
+      break;
+    int cx = x + 5;
+    bool any = false;
+    for (int i = 0; i < kPerRow; ++i) {
+      const std::size_t ch = static_cast<std::size_t>(base + i);
+      const int value = ch < frame.size() ? static_cast<int>(frame[ch]) : 0;
+      if (value != 0)
+        any = true;
+      // Skip whole rows that are dark: 512 channels of zeros is noise, and a
+      // monitor that shows everything is no better than one that shows nothing.
+      if (value != 0) {
+        std::string label = std::to_string(base + i + 1) + ":" + std::to_string(value);
+        s.text(cx, row_y, label, t_.accent, 1);
+        const int bar_h = value * 6 / 255;
+        if (bar_h > 0)
+          s.fill_rect(cx, row_y + 8, 30, bar_h, t_.accent);
+      }
+      cx += kCellW;
+    }
+    if (any)
+      row_y += 16;
+  }
+  if (row_y == y + 20)
+    s.text(x + 5, row_y, "all channels at zero", t_.text_dim, 1);
+}
+
 void Ui::command_bar(Surface& s, int width, int height, const SessionState& session) const {
   const auto cmd = command_line(width, height);
   s.fill_rect(cmd.x, cmd.y, cmd.w, cmd.h, t_.panel);
@@ -330,6 +377,10 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   s.frame_rect(viewport_x, top, viewport_w, bottom - top, t_.panel);
 
   cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
+  // Monitor sits under the cue detail strip, in the viewport, where the console
+  // shows its channel view.
+  dmx_monitor(s, viewport_x + 8, bottom - kCueDetailHeight - 92, viewport_w - 16, 84,
+              session);
   cue_detail(s, viewport_x + 8, bottom - kCueDetailHeight - 8, viewport_w - 16, browser);
 
   // Right column: executors when the window has a bank, otherwise the sequence
