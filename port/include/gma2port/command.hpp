@@ -72,6 +72,9 @@ struct Command {
     // target can never be confused with a selection or an At level.
     std::uint16_t patch_universe = 0; // 1-based, as typed
     std::uint16_t patch_address = 0;  // 1-based, as typed
+    // Channels the fixture occupies. Defaults to 1 (the old behaviour), but a real
+    // fixture needs its real size so the next patch cannot land inside it.
+    std::uint16_t patch_footprint = 1;
     // Path for Save/Load. Kept separate from label so a file path is never
     // confused with an object name.
     std::string path;

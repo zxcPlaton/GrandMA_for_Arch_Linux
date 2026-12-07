@@ -234,12 +234,15 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     // silently subtracts one twice.
     e.universe = cmd.patch_universe;
     e.address = cmd.patch_address;
-    e.footprint = 1;
+    // The fixture's real size. A default of 1 for every fixture would let the next
+    // patch overlap this one, which a real console prevents.
+    e.footprint = cmd.patch_footprint;
     if (!patch_.set(e))
       return {false, patch_.error()};
     dirty_ = true;
     last_message_ = "Patched fixture " + std::to_string(e.fixture) + " to universe " +
-                    std::to_string(e.universe) + " address " + std::to_string(e.address);
+                    std::to_string(e.universe) + " address " + std::to_string(e.address) +
+                    " footprint " + std::to_string(e.footprint);
     return {true, last_message_};
   }
   case CommandKind::Save:

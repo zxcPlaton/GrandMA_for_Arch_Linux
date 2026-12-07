@@ -22,6 +22,24 @@ bool PatchTable::set(const PatchEntry& entry) {
     return false;
   }
 
+  // Reject an overlap with another fixture in the same universe. A real console
+  // refuses this, and allowing it would mean two fixtures fighting over one
+  // channel with the result depending on iteration order.
+  const int first = static_cast<int>(entry.address);
+  for (const auto& other : entries_) {
+    if (other.fixture == entry.fixture || other.universe != entry.universe)
+      continue;
+    const int o_first = static_cast<int>(other.address);
+    const int o_last = o_first + static_cast<int>(other.footprint) - 1;
+    if (first <= o_last && o_first <= last) {
+      error_ = "patch: fixture " + std::to_string(entry.fixture) + " at " +
+               std::to_string(first) + "-" + std::to_string(last) + " overlaps fixture " +
+               std::to_string(other.fixture) + " at " + std::to_string(o_first) + "-" +
+               std::to_string(o_last) + " in universe " + std::to_string(entry.universe);
+      return false;
+    }
+  }
+
   // Replace the existing entry rather than adding a second one for the same
   // fixture: two patches for one fixture would make the output depend on order.
   const auto it = std::find_if(entries_.begin(), entries_.end(),

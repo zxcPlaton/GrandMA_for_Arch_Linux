@@ -484,6 +484,21 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.patch_address = static_cast<std::uint16_t>(toks[i].number);
     ++i;
+    // Optional footprint: a real fixture occupies several channels, and assuming
+    // one would let the next fixture be patched into the middle of it.
+    if (i < toks.size() && lower(toks[i].text) == "footprint") {
+      ++i;
+      if (i >= toks.size() || !toks[i].is_number) {
+        cmd.error = "Patch: expected a footprint";
+        return cmd;
+      }
+      if (toks[i].number < 1 || toks[i].number > 512) {
+        cmd.error = "Patch: footprint must be 1..512";
+        return cmd;
+      }
+      cmd.patch_footprint = static_cast<std::uint16_t>(toks[i].number);
+      ++i;
+    }
     if (i < toks.size()) {
       cmd.error = "Patch: unexpected trailing " + toks[i].text;
       return cmd;

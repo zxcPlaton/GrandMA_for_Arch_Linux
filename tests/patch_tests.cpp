@@ -105,6 +105,42 @@ void test_percent_scaling_and_clamp() {
   std::cout << "ok: percentages scale and clamp\n";
 }
 
+// Two fixtures must not share a channel. Allowing the overlap makes the result
+// depend on iteration order, and a real console refuses it.
+void test_overlap_is_refused() {
+  PatchTable p;
+  assert(p.set(PatchEntry{1, 1, 10, 4})); // occupies 10..13
+
+  // Fixture 2 starting inside fixture 1's footprint must be refused.
+  assert(!p.set(PatchEntry{2, 1, 12, 1}));
+  assert(p.error().find("overlap") != std::string::npos);
+  // Straddling from below as well.
+  assert(!p.set(PatchEntry{3, 1, 8, 4})); // 8..11 overlaps 10..13
+  // 14 is free: exactly one past the end.
+  assert(p.set(PatchEntry{4, 1, 14, 1}));
+  // The same channels in a different universe are independent.
+  assert(p.set(PatchEntry{5, 2, 10, 4}));
+  // Re-patching a fixture onto its own range is not a self-overlap.
+  assert(p.set(PatchEntry{1, 1, 10, 4}));
+  std::cout << "ok: overlapping patches are refused, adjacent and other-universe are fine\n";
+}
+
+// A multi-channel fixture must reserve its whole footprint, so the next fixture
+// cannot be patched into the middle of it.
+void test_footprint_is_reserved() {
+  PatchTable p;
+  assert(p.set(PatchEntry{1, 1, 10, 6})); // 10..15
+  assert(!p.set(PatchEntry{2, 1, 15, 1})); // last channel of fixture 1
+  assert(p.set(PatchEntry{2, 1, 16, 1}));
+  // Only the first channel carries the level; the rest stay dark until attribute
+  // output exists, which is stated in the docs rather than filled with guesses.
+  const auto frame = percent_to_dmx_patched({{1, 100.0}}, p, 1);
+  assert(frame[9] == 255);
+  assert(frame[10] == 0);
+  assert(frame[15] == 0);
+  std::cout << "ok: a fixture reserves its whole footprint\n";
+}
+
 int main() {
   test_set_and_find();
   test_refuses_past_512();
@@ -114,6 +150,8 @@ int main() {
   test_unpatched_is_skipped();
   test_universe_isolation();
   test_percent_scaling_and_clamp();
+  test_overlap_is_refused();
+  test_footprint_is_reserved();
   std::cout << "all patch tests passed\n";
   return 0;
 }
