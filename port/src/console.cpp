@@ -268,6 +268,9 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
         se.phase = e.phase;
         saved.effects.push_back(se);
       }
+      // The patch belongs to the show; leaving it out meant every save lost it.
+      for (const auto& p : patch_.entries())
+        saved.patches.push_back(p);
       if (!save_show(cmd.path, saved, error))
         return {false, "Save: " + error};
       last_message_ = "Saved " + std::to_string(saved.cues.size()) + " cue(s) to " + cmd.path;
@@ -297,7 +300,19 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
       e.curve = default_lfo_curve();
       effects_.add(e);
     }
-    last_message_ = "Loaded " + std::to_string(saved.cues.size()) + " cue(s) from " + cmd.path;
+    // Replace the patch rather than merging it: a leftover entry from the previous
+    // show would drive channels the loaded show never patched.
+    patch_.clear();
+    for (const auto& p : saved.patches) {
+      if (!patch_.set(p))
+        return {false, "Load: patch rejected: " + patch_.error()};
+    }
+    dirty_ = true;
+    last_message_ = "Loaded " + std::to_string(saved.cues.size()) + " cue(s) from " +
+                    cmd.path +
+                    (saved.patches.empty()
+                         ? std::string()
+                         : " with " + std::to_string(saved.patches.size()) + " patch entr(y/ies)");
     return {true, last_message_};
   }
   case CommandKind::Select:

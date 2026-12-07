@@ -63,6 +63,13 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     f << "executor " << x.number << " " << (x.label.empty() ? "-" : x.label)
       << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0) << "\n";
   }
+  // Patch, one line per fixture. Writing nothing when there is no patch is correct:
+  // an absent patch means the identity mapping, and a reader can tell that apart
+  // from a truncated file because the header and version are checked first.
+  for (const auto& p : show.patches) {
+    f << "patch " << p.fixture << " universe=" << p.universe << " address=" << p.address
+      << " footprint=" << p.footprint << "\n";
+  }
   f.flush();
   if (!f) {
     error = "write failed";
@@ -194,6 +201,37 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       result.executors.push_back(x);
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if (kind == "patch") {
+      PatchEntry p;
+      std::string tok;
+      if (!(is >> p.fixture))
+        return (error = "line " + std::to_string(line_no) + ": bad patch"), false;
+      bool have_u = false, have_a = false;
+      while (is >> tok) {
+        const auto eq = tok.find('=');
+        if (eq == std::string::npos)
+          continue;
+        const std::string key = tok.substr(0, eq);
+        const std::string val = tok.substr(eq + 1);
+        if (key == "universe") {
+          p.universe = static_cast<std::uint16_t>(std::stoul(val));
+          have_u = true;
+        } else if (key == "address") {
+          p.address = static_cast<std::uint16_t>(std::stoul(val));
+          have_a = true;
+        } else if (key == "footprint") {
+          p.footprint = static_cast<std::uint16_t>(std::stoul(val));
+        }
+      }
+      // A patch line missing its universe or address is a corrupt record, not a
+      // default: guessing here would put a fixture on channels nobody chose.
+      if (!have_u || !have_a) {
+        error = "line " + std::to_string(line_no) + ": patch needs universe and address";
+        return false;
+      }
+      result.patches.push_back(p);
+      cur_cue = nullptr;
+      cur_effect = nullptr;
     } else {
       error = "line " + std::to_string(line_no) + ": unknown record " + kind;
       return false;
@@ -233,10 +271,25 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sx.button_on = x.button_on;
     s.executors.push_back(sx);
   }
+  // The patch is part of the show, not a session setting: without it a reloaded
+  // show lights the wrong channels.
+  for (const auto& p : console.patch().entries())
+    s.patches.push_back(p);
   return s;
 }
 
 void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
+  // Replace, do not merge: a stale leftover patch would silently seize channels
+  // the saved show never mentioned.
+  console.patch().clear();
+  for (const auto& p : show.patches) {
+    if (!console.patch().set(p)) {
+      // A patch that cannot be honoured (past channel 512) is reported rather than
+      // dropped, so the user can see why the rig does not match the file.
+      std::fprintf(stderr, "warning: saved patch rejected: %s\n",
+                   console.patch().error().c_str());
+    }
+  }
   // Executor labels come from the bank's own assignment; only the levels are
   // restored, because the sequence list is a property of the loaded show file.
   for (const auto& sx : show.executors) {

@@ -156,6 +156,67 @@ void test_console_snapshot_round_trip() {
   std::cout << "ok: the console bridge restores and re-snapshots a cue\n";
 }
 
+// The patch is part of the show. Before this test existed every save silently
+// dropped it, and a reloaded show lit fixture N on channel N instead.
+void test_patch_survives_save_and_load() {
+  const std::string path = "/tmp/gma2port_patch.show";
+  gma2port::SavedShow s;
+  s.patches.push_back(gma2port::PatchEntry{1, 2, 10, 4});
+  s.patches.push_back(gma2port::PatchEntry{7, 1, 500, 2});
+  std::string err;
+  assert(gma2port::save_show(path, s, err));
+
+  gma2port::SavedShow back;
+  assert(gma2port::load_show(path, back, err));
+  std::remove(path.c_str());
+  assert(back.patches.size() == 2);
+  assert(back.patches[0].fixture == 1);
+  assert(back.patches[0].universe == 2);
+  assert(back.patches[0].address == 10);
+  assert(back.patches[0].footprint == 4);
+  assert(back.patches[1].address == 500);
+  std::cout << "ok: the patch survives a save/load round trip\n";
+}
+
+// Loading replaces the patch rather than merging it: a stale entry would seize
+// channels the loaded show never mentioned.
+void test_load_replaces_console_patch() {
+  gma2port::Console console;
+  gma2port::ExecutorBank bank;
+  assert(console.patch().set(gma2port::PatchEntry{9, 1, 100, 1}));
+
+  gma2port::SavedShow s;
+  s.patches.push_back(gma2port::PatchEntry{1, 3, 20, 1});
+  gma2port::restore(s, console, bank);
+
+  assert(console.patch().size() == 1);
+  assert(console.patch().find(9) == nullptr);
+  const auto* e = console.patch().find(1);
+  assert(e != nullptr && e->universe == 3 && e->address == 20);
+
+  const auto snap = gma2port::snapshot(console, bank);
+  assert(snap.patches.size() == 1);
+  assert(snap.patches[0].address == 20);
+  std::cout << "ok: loading replaces the patch and the snapshot keeps it\n";
+}
+
+// A patch line without universe or address must be refused, not defaulted: the
+// default would be a real channel somebody did not choose.
+void test_patch_line_needs_universe_and_address() {
+  const std::string path = "/tmp/gma2port_badpatch.show";
+  FILE* f = std::fopen(path.c_str(), "w");
+  assert(f != nullptr);
+  std::fputs("gma2port-show 1\npatch 1 address=10\n", f);
+  std::fclose(f);
+
+  gma2port::SavedShow out;
+  std::string err;
+  assert(!gma2port::load_show(path, out, err));
+  std::remove(path.c_str());
+  assert(err.find("universe") != std::string::npos);
+  std::cout << "ok: a patch line missing its universe is rejected\n";
+}
+
 } // namespace
 
 int main() {
@@ -165,6 +226,9 @@ int main() {
   test_malformed_rejected();
   test_out_of_range_value_rejected();
   test_console_snapshot_round_trip();
+  test_patch_survives_save_and_load();
+  test_load_replaces_console_patch();
+  test_patch_line_needs_universe_and_address();
   std::cout << "all show-save tests passed\n";
   return 0;
 }

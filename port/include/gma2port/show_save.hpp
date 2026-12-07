@@ -1,6 +1,6 @@
 #pragma once
 #include "gma2port/console.hpp"
-#include "gma2port/effect.hpp"
+#include "gma2port/patch.hpp"
 #include "gma2port/executor.hpp"
 
 #include <string>
@@ -56,6 +56,9 @@ struct SavedShow {
     std::vector<SavedCue> cues;
     std::vector<SavedEffect> effects;
     std::vector<SavedExecutor> executors;
+    // Patch entries. Without these the patch is lost on every save, and a reloaded
+    // show would light fixture N on channel N instead of its real address.
+    std::vector<PatchEntry> patches;
 };
 
 // Writes the show. Returns false and sets `error` on failure instead of throwing,
