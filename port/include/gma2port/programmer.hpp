@@ -63,6 +63,15 @@ public:
     // both would make `At 50` and `At Red Full` fight over one slot.
     [[nodiscard]] const AttributeLevels& attributes() const { return attributes_; }
 
+    // Saved fixture selections. On a real console an operator works with groups
+    // ("the back truss"), not with raw fixture numbers, so `Group 1` has to resolve
+    // to the fixtures it was stored with.
+    [[nodiscard]] const std::map<int, std::vector<int>>& groups() const { return groups_; }
+    // Stores the current selection as group `number`. Returns how many fixtures.
+    std::size_t store_group(int number);
+    // Fixtures of a group, or an empty vector when it does not exist.
+    [[nodiscard]] std::vector<int> group_fixtures(int number) const;
+
 private:
     Result select(const Command& cmd);
     Result set_at(const Command& cmd);
@@ -79,6 +88,8 @@ private:
     std::map<int, double> channels_;
     // Attribute levels, (fixture, attribute) -> percent.
     AttributeLevels attributes_;
+    // Group number -> fixture numbers, captured from the selection at Store time.
+    std::map<int, std::vector<int>> groups_;
     std::string last_message_;
     bool last_ok_ = true;
 };

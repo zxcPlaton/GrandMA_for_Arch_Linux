@@ -303,6 +303,10 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     return {true, last_message_};
   }
   case CommandKind::Store:
+    // `Store Group n` is handled by the programmer, which owns groups; the
+    // console only deals with cues.
+    if (cmd.container.kind == ObjectKind::Group)
+      return {false, {}};
     return store(cmd, programmer);
   case CommandKind::Update:
     return update(cmd, programmer);

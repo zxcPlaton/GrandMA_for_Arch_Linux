@@ -69,7 +69,36 @@ const std::map<int, double>& Programmer::edit_map(ObjectKind kind) const {
   return kind == ObjectKind::Channel ? channels_ : values_;
 }
 
+std::size_t Programmer::store_group(int number) {
+  // A group is a fixture selection, so it is captured from the current selection.
+  // Storing an empty group would be a handle onto nothing, which the console
+  // refuses too, so the caller checks the count.
+  groups_[number] = selection_;
+  return selection_.size();
+}
+
+std::vector<int> Programmer::group_fixtures(int number) const {
+  const auto it = groups_.find(number);
+  return it == groups_.end() ? std::vector<int>() : it->second;
+}
+
 Programmer::Result Programmer::select(const Command& cmd) {
+  // A group expands to the fixtures it was stored with. Without this, `Group 1`
+  // parsed fine but could never select anything, which is the whole point of a
+  // group on a console.
+  if (cmd.target.kind == ObjectKind::Group) {
+    if (cmd.target.ranges.empty())
+      return {false, "Group: needs a number"};
+    std::vector<int> fixtures;
+    for (const int n : cmd.target.numbers()) {
+      const auto members = group_fixtures(n);
+      if (members.empty())
+        return {false, "Group " + std::to_string(n) + " does not exist"};
+      fixtures.insert(fixtures.end(), members.begin(), members.end());
+    }
+    selection_ = fixtures;
+    return {true, "group -> " + join_numbers(selection_, 8)};
+  }
   if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel) {
     return {false, std::string("cannot select a ") + object_kind_name(cmd.target.kind) +
                        " in the programmer"};
@@ -80,11 +109,31 @@ Programmer::Result Programmer::select(const Command& cmd) {
 }
 
 Programmer::Result Programmer::set_at(const Command& cmd) {
-  if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel) {
+  // `Group 1 At 50` sets every member. A group is a fixture selection, so it has
+  // to behave exactly like naming those fixtures.
+  Command resolved = cmd;
+  if (cmd.target.kind == ObjectKind::Group) {
+    std::vector<int> fixtures;
+    for (const int n : cmd.target.numbers()) {
+      const auto members = group_fixtures(n);
+      if (members.empty())
+        return {false, "Group " + std::to_string(n) + " does not exist"};
+      fixtures.insert(fixtures.end(), members.begin(), members.end());
+    }
+    resolved.target.kind = ObjectKind::Fixture;
+    resolved.target.ranges.clear();
+    for (const int f : fixtures) {
+      NumberRange r;
+      r.from = f;
+      r.to = f;
+      resolved.target.ranges.push_back(r);
+    }
+  }
+  if (resolved.target.kind != ObjectKind::Fixture && resolved.target.kind != ObjectKind::Channel) {
     return {false, std::string("At is only implemented for Fixture/Channel, not ") +
                        object_kind_name(cmd.target.kind)};
   }
-  const auto nums = cmd.target.numbers();
+  const auto nums = resolved.target.numbers();
   if (nums.empty())
     return {false, "no objects to set"};
 
@@ -236,9 +285,28 @@ Programmer::Result Programmer::apply(const Command& cmd) {
          "Save <file> | Load <file>"};
     break;
   case CommandKind::Store:
-    // Handled by Console: it owns the cue store. Reaching here means the
-    // command ran without a console attached, which is a real limitation, not
-    // a silent success.
+    // `Store Group n` saves the current fixture selection as a group. Groups belong
+    // to the programmer because it owns the selection, and they must survive Clear
+    // (that is the point of a group), which is why they are not cleared with it.
+    if (cmd.container.kind == ObjectKind::Group) {
+      if (selection_.empty()) {
+        r = {false, "Store Group: selection is empty, nothing to store"};
+        break;
+      }
+      std::string msg;
+      for (const int n : cmd.container.numbers()) {
+        groups_[n] = selection_;
+        if (!msg.empty())
+          msg += ", ";
+        msg += "Group " + std::to_string(n) + " (" + std::to_string(selection_.size()) +
+               " fixtures)";
+      }
+      r = {true, "Stored " + msg};
+      break;
+    }
+    // Everything else is the cue store, owned by Console. Reaching here means the
+    // command ran without a console attached, which is a real limitation, not a
+    // silent success.
     r = {false, "Store needs the cue engine: run it through Console"};
     break;
   case CommandKind::Delete:

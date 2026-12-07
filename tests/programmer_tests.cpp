@@ -233,6 +233,45 @@ void test_attributes_are_listed_and_cleared() {
   std::cout << "ok: attributes appear in the programmer listing and Off clears them\n";
 }
 
+// A group is how an operator works: "the back truss", not fixtures 3,7,11. The
+// enum existed but nothing implemented it, so `Group 1` parsed and did nothing.
+void test_group_stores_selection_and_resolves() {
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto r = p.apply(gma2port::parse_command(line));
+    assert(r.ok);
+    return r;
+  };
+  run("Fixture 3 Thru 5");
+  const auto stored = run("Store Group 1");
+  assert(stored.ok);
+  assert(p.group_fixtures(1).size() == 3);
+
+  // Clear drops the selection but must NOT drop the group: a group that vanished
+  // on Clear would be useless.
+  run("Clear");
+  assert(p.selection().empty());
+  assert(p.group_fixtures(1).size() == 3);
+
+  // Selecting the group restores its fixtures (stored before Clear).
+  run("Group 1");
+  assert(p.selection() == std::vector<int>({3, 4, 5}));
+
+  // And At on a group sets exactly its members, no more.
+  run("Group 1 At 70");
+  const auto vals = p.values();
+  assert(vals.size() == 3);
+  for (const auto& v : vals) {
+    assert(v.number >= 3 && v.number <= 5);
+    assert(v.percent == 70.0);
+  }
+
+  // A group that was never stored must be refused, not silently empty.
+  const auto missing = p.apply(gma2port::parse_command("Group 9"));
+  assert(!missing.ok);
+  std::cout << "ok: groups store a selection, survive Clear, and expand\n";
+}
+
 int main() {
   test_at_absolute_sets_values();
   test_at_full_and_zero();
@@ -248,6 +287,7 @@ int main() {
   test_values_are_listed_in_number_order();
   test_channel_is_a_separate_namespace();
   test_attributes_are_listed_and_cleared();
+  test_group_stores_selection_and_resolves();
   test_channel_relative_and_clear();
   test_values_report_namespace();
 
