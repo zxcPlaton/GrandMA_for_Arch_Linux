@@ -2,6 +2,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
+#include "gma2port/input.hpp"
 #include "gma2port/ui.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -91,7 +92,9 @@ void usage() {
               "  gma2-port <show file>              open a show in the window\n"
               "  gma2-port --check <show>           print what would be shown, no window\n"
               "  gma2-port --artnet host[:port[:universe]] <show>\n"
-              "                                    emit Art-Net while playing cues\n\n"
+              "                                    emit Art-Net while playing cues\n"
+              "  gma2-port --dmx-in [artnet|sacn][:port] <show>\n"
+              "                                    receive DMX and show it in the status bar\n\n"
               "The window is drawn with Xlib only: no toolkit, no Wine, no GPU.\n"
               "Without --artnet the console is silent and sends no DMX.\n");
 }
@@ -110,11 +113,37 @@ int main(int argc, char** argv) {
   std::uint16_t artnet_universe = 0;
   bool artnet_on = false;
   bool sacn_on = false;
+  // Incoming DMX. Separate from the output options: a console can listen, talk, or
+  // both, and conflating them would make `--dmx-in` accidentally start output.
+  bool dmx_in_on = false;
+  bool dmx_in_sacn = false;
+  std::uint16_t dmx_in_port = 6454;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--help" || a == "-h") {
       usage();
       return 0;
+    } else if (a == "--dmx-in") {
+      // --dmx-in [artnet|sacn][:port]. Art-Net on 6454 and sACN on 5568 are the
+      // defaults because those are the ports a sender will use.
+      dmx_in_on = true;
+      std::string spec = (i + 1 < argc && argv[i + 1][0] != '-') ? argv[++i] : "artnet";
+      const auto colon = spec.find(':');
+      std::string proto = colon == std::string::npos ? spec : spec.substr(0, colon);
+      if (proto == "sacn") {
+        dmx_in_sacn = true;
+        dmx_in_port = 5568;
+      } else if (proto == "artnet") {
+        dmx_in_port = 6454;
+      } else {
+        std::fprintf(stderr, "dmx-in: unknown protocol '%s'\n", proto.c_str());
+        return 2;
+      }
+      if (colon != std::string::npos) {
+        const std::string p = spec.substr(colon + 1);
+        if (!p.empty())
+          dmx_in_port = static_cast<std::uint16_t>(std::stoi(p));
+      }
     } else if (a == "--check") {
       check_only = true;
     } else if (a == "--sacn" && i + 1 < argc) {
@@ -232,6 +261,23 @@ int main(int argc, char** argv) {
   // The protocol name comes from the sink itself, so the status bar cannot claim
   // Art-Net while the sACN sink is the one sending.
   session.protocol = output ? output->protocol() : nullptr;
+  // Received DMX. Declared before the window loop so the loop can drain it; owned
+  // here rather than globally so its socket closes with the app.
+  std::unique_ptr<gma2port::DmxInput> dmx_in;
+  if (dmx_in_on) {
+    if (dmx_in_sacn) {
+      auto rx = std::make_unique<gma2port::SacnReceiver>(dmx_in_port);
+      if (!rx->ok())
+        std::fprintf(stderr, "dmx-in: %s\n", rx->error().c_str());
+      dmx_in = std::move(rx);
+    } else {
+      auto rx = std::make_unique<gma2port::ArtNetReceiver>(dmx_in_port);
+      if (!rx->ok())
+        std::fprintf(stderr, "dmx-in: %s\n", rx->error().c_str());
+      dmx_in = std::move(rx);
+    }
+    session.input = dmx_in.get();
+  }
   // Universe the Setup view works in. Mutable so the header buttons can move it;
   // it is the same number the DMX grid draws and patch clicks use.
   session.universe = 1;
@@ -286,6 +332,21 @@ int main(int argc, char** argv) {
                    console.fade_running() ? 1 : 0, console.fade_progress(now_seconds()),
                    values.size());
       redraw();
+    }
+    // Drain received DMX each pass. poll() is non-blocking, so an idle rig costs one
+    // failed recv() and nothing else. Only redraw when a frame actually arrived:
+    // repainting every 25 ms for an unchanged counter is pure window flicker.
+    if (dmx_in != nullptr) {
+      const std::size_t got = dmx_in->poll();
+      if (got > 0) {
+        // Logged so reception is observable from outside the window: a status-bar
+        // counter alone cannot be read from a headless run, and "the socket opened"
+        // is not evidence that a frame was ever accepted.
+        std::fprintf(stderr, "dmx-in: accepted=%zu total=%llu rejected=%llu\n", got,
+                     static_cast<unsigned long long>(dmx_in->frames_received()),
+                     static_cast<unsigned long long>(dmx_in->frames_rejected()));
+        redraw();
+      }
     }
 
     if (ready <= 0)

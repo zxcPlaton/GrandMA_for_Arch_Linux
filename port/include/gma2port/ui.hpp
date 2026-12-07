@@ -2,6 +2,7 @@
 #include "gma2port/browser.hpp"
 #include "gma2port/command_line.hpp"
 #include "gma2port/executor.hpp"
+#include "gma2port/input.hpp"
 #include "gma2port/programmer.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
@@ -52,6 +53,10 @@ struct SessionState {
     // Name of the active output protocol, e.g. "art-net" or "sacn". Null when the
     // console is silent; the status bar must not claim a protocol it is not using.
     const char* protocol = nullptr;
+    // Received DMX, when the window listens. Null means the console only sends.
+    // The status bar shows the frame count so a user can tell "no rig connected"
+    // from "rig talking but nothing patched to it".
+    const DmxInput* input = nullptr;
     // Universe the Setup view is working in. Patched cells and DMX-monitor clicks
     // use this instead of a hardcoded universe 1, which made multi-universe rigs
     // unpatchable by mouse.

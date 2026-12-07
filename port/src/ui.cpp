@@ -112,6 +112,14 @@ void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
   }
   if (!browser.filter().empty())
     stats += "  [" + browser.filter() + "]";
+  // Received frames are a fact a user checks when a rig looks dead: "IN 0" means no
+  // source is talking, "IN 812" means something is talking and the problem is
+  // elsewhere. Counting only accepted frames keeps garbage from looking like input.
+  if (session.input != nullptr) {
+    stats += "  IN " + std::to_string(session.input->frames_received());
+    if (session.input->frames_rejected() > 0)
+      stats += " (" + std::to_string(session.input->frames_rejected()) + " BAD)";
+  }
   s.text(width - Surface::text_width(stats, 1) - 8, y + (t_.status_bar - 7) / 2, stats,
          t_.text_dim, 1);
 }
