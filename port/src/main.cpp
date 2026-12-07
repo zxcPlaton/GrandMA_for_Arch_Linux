@@ -230,6 +230,9 @@ int main(int argc, char** argv) {
   // Art-Net while the sACN sink is the one sending.
   session.protocol = output ? output->protocol() : nullptr;
   int dragging_executor = -1;
+  // Executor currently held with Shift (Flash). -1 when nothing is held, so a
+  // stray ButtonRelease cannot restore the wrong executor.
+  int flashing_executor = -1;
 
   // Redraws the whole frame. Every state change funnels through here so the
   // window can never show rows that disagree with the browser's selection.
@@ -407,7 +410,8 @@ int main(int argc, char** argv) {
           // The fader must actually scale output. Before this the bank level was
           // drawn and logged while the frame sent stayed at the unscaled cue
           // output, so a fader at 0 still lit the rig.
-          console.set_sequence_master(static_cast<int>(idx) + 1, bank.fader(idx));
+          console.set_sequence_master(
+              idx < bank.size() ? bank.executors()[idx].sequence : 1, bank.fader(idx));
           dragging_executor = static_cast<int>(idx);
           std::fprintf(stderr, "fader: exec=%zu level=%.2f\n", idx, bank.fader(idx));
         } else {
@@ -416,12 +420,22 @@ int main(int argc, char** argv) {
           // click on executor 5 started the wrong sequence.
           auto& e = const_cast<gma2port::Executor&>(bank.executors()[idx]);
           e.button_on = true;
-          const auto r = console.apply(
-              gma2port::parse_command("Go Sequence " + std::to_string(e.sequence) +
-                                      " Cue 1"),
-              programmer);
-          std::fprintf(stderr, "go: exec=%zu seq=%d ok=%d %s\n", idx, e.sequence,
-                       r.ok ? 1 : 0, r.message.c_str());
+          // Shift-click is the console's Flash: temporary full while held. Without
+          // a modifier there was no way to reach Flash at all, even though the
+          // bank implements it.
+          if ((ev.xbutton.state & ShiftMask) != 0) {
+            bank.set_flash(idx, true);
+            flashing_executor = static_cast<int>(idx);
+            console.set_sequence_master(e.sequence, bank.fader(idx));
+            std::fprintf(stderr, "flash: exec=%zu seq=%d level=1.00\n", idx, e.sequence);
+          } else {
+            const auto r = console.apply(
+                gma2port::parse_command("Go Sequence " + std::to_string(e.sequence) +
+                                        " Cue 1"),
+                programmer);
+            std::fprintf(stderr, "go: exec=%zu seq=%d ok=%d %s\n", idx, e.sequence,
+                         r.ok ? 1 : 0, r.message.c_str());
+          }
         }
         redraw();
         break;
@@ -448,6 +462,20 @@ int main(int argc, char** argv) {
     }
     case ButtonRelease:
       dragging_executor = -1;
+      // Releasing a held Flash restores the fader the user had and re-applies it
+      // to that sequence. A button that stayed "on" would leave the executor
+      // latched at full, which is the opposite of what Flash means.
+      if (flashing_executor >= 0) {
+        const auto idx = static_cast<std::size_t>(flashing_executor);
+        bank.set_flash(idx, false);
+        if (idx < bank.size()) {
+          const int seq = bank.executors()[idx].sequence;
+          console.set_sequence_master(seq, bank.fader(idx));
+        }
+        std::fprintf(stderr, "flash-off: exec=%zu level=%.2f\n", idx, bank.fader(idx));
+        flashing_executor = -1;
+        redraw();
+      }
       break;
     case MotionNotify:
       // Dragging a fader updates its level continuously, which is how a real
@@ -462,8 +490,8 @@ int main(int argc, char** argv) {
           const double rel = static_cast<double>(track_y + track_h - ev.xmotion.y) /
                              static_cast<double>(track_h);
           bank.set_fader(idx, rel);
-          // Same as the click path: a dragged fader must change what is sent.
-          console.set_sequence_master(static_cast<int>(idx) + 1, bank.fader(idx));
+          console.set_sequence_master(
+              idx < bank.size() ? bank.executors()[idx].sequence : 1, bank.fader(idx));
           redraw();
         }
       }

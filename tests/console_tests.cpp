@@ -1,6 +1,7 @@
 #include "gma2port/artnet.hpp"
 #include "gma2port/sacn.hpp"
 #include "gma2port/console.hpp"
+#include "gma2port/executor.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -675,7 +676,60 @@ void test_update_refuses_missing_cue() {
   std::cout << "ok: Update refuses a missing cue and an empty programmer\n";
 }
 
-// Two sequences must be able to play at the same time. A single shared fade
+// Flash is only real if it changes the frame and then puts it back. The window
+// maps Shift-click onto this pair, so this is the part that must hold.
+void test_flash_reaches_wire_and_restores() {
+  constexpr std::uint16_t kPort = 64570;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sink = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
+  gma2port::Console console(sink);
+  gma2port::Programmer prog;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(prog.apply(cmd));
+    static_cast<void>(console.apply(cmd, prog));
+  };
+  run("Fixture 1 At 100");
+  run("Store Cue 1");
+  run("Go Cue 1");
+
+  gma2port::ExecutorBank bank;
+  bank.assign_sequences({"MAIN"});
+  // The user sets the executor to 40%.
+  bank.set_fader(0, 0.4);
+  console.set_sequence_master(bank.executors()[0].sequence, bank.fader(0));
+
+  std::vector<std::uint8_t> buf(1024);
+  console.tick(0.0, true);
+  assert(::recv(rx, buf.data(), buf.size(), 0) > 18);
+  const auto dim = buf[18];
+  assert(dim == 102); // 40% of 255
+
+  // Flash held: full while pressed.
+  bank.set_flash(0, true);
+  console.set_sequence_master(bank.executors()[0].sequence, bank.fader(0));
+  console.tick(0.1, true);
+  assert(::recv(rx, buf.data(), buf.size(), 0) > 18);
+  assert(buf[18] == 255);
+
+  // Released: back to the user's 40%, not black.
+  bank.set_flash(0, false);
+  console.set_sequence_master(bank.executors()[0].sequence, bank.fader(0));
+  console.tick(0.2, true);
+  assert(::recv(rx, buf.data(), buf.size(), 0) > 18);
+  assert(buf[18] == 102);
+  ::close(rx);
+  std::cout << "ok: flash goes to full on the wire and back to the user level\n";
+}
 // engine meant the second Go replaced the first sequence's fade, so executor
 // buttons across sequences were decorative -- only one could ever be live.
 void test_two_sequences_play_at_once() {
@@ -740,6 +794,7 @@ int main() {
   test_master_scales_sent_frame();
   test_go_is_sequence_aware();
   test_two_sequences_play_at_once();
+  test_flash_reaches_wire_and_restores();
   test_update_refuses_missing_cue();
   std::cout << "all console tests passed\n";
   return 0;
