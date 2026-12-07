@@ -190,10 +190,60 @@ the bytes instead of trusting the model:
 A third, earlier error is recorded in the previous note: unaligned 8-byte double
 sweeps made "offset 0..12 plausible in 515/515 bodies", which was an artefact.
 
+## The id -> (fixture, channel) map is SOLVED
+
+Ids are the **DFS position of the `DB_CHANNEL` (class 47) record** under its fixture.
+Three independent measurements agree across all three shows:
+
+```text
+for_my_deepseek  channels=508  id range  82..507  within=YES  strictly_increasing=YES
+theatre_demo     channels=386  id range  52..385  within=YES  strictly_increasing=YES
+mean girls       channels=516  id range  65..515  within=YES  strictly_increasing=YES
+```
+
+And the channel record carries its own index, so the ordering assumption is checked
+rather than assumed:
+
+```text
+channel self-index (+28) matches DFS position: 386/386
+```
+
+Each `DB_CHANNEL` record also holds the DMX address at `+36`: fixture 1 gets
+addresses 0,1,2,3..., fixture 2 continues at 7, and so on. The full chain is:
+
+```text
+cue record --id--> DB_CHANNEL[DFS position] --+36--> address
+                                            \--parent--> fixture
+```
+
+End-to-end check on `theatre_demo_show`: a cue record with id 52 and level 70.00
+resolves to fixture 14, address 45, value 70.00 percent. Addresses per fixture are
+contiguous and multi-channel (`fixture 1: 7 channels 0..6`, `fixture 6: 25 channels`),
+which is what a real patch looks like.
+
+One trap worth recording: a single record in one show has flags `0x00312001` and an
+id of `0x2e0031` (3014705). It is 1 record in 57676 and it is **not** a channel
+reference. Excluding flags value `0x00312001` leaves every id inside the channel
+count; without that filter `max_id` comes out as 3014705 and the range test fails,
+which nearly rejected the whole map.
+
+## Remaining gap: WHICH attribute of the channel
+
+An id names a *channel*, not an attribute. A channel record presumably encodes its
+attribute (dimmer / red / pan / tilt), and the level records additionally carry the
+percent-or-degree flag. Establishing the attribute requires decoding the channel
+record's field at `+20` (`0x08000000` for the first channels, `0x08000002`,
+`0x08000004` for others), which is not decoded yet.
+
+So the port can now map a level to a **DMX address** and a fixture, but not reliably
+to an **attribute**. Writing the right number onto the wrong attribute of the right
+fixture is still a wrong picture, so the loader stays unchanged until that field is
+read.
+
 ## Consequence for the port
 
 `evidence/native-cue-attribute-values-gap.md` remains the accurate description of
 what the LOADER does today: it loads cues with timing and an empty picture, and the
-tests enforce that no cue claims levels. That stays true until the record parser
-lands. What changes is the reason: not "the encoding cannot be found" but
-"the encoding is located and its per-record framing is not finished".
+tests enforce that no cue claims levels. That stays true until the channel's
+attribute field is decoded. What changes is the reason: not "the encoding cannot be
+found" but "the address map is solved and one field of the channel record is left".
