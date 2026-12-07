@@ -165,6 +165,19 @@ public:
     void set_executors(ExecutorBank* bank) { executors_ = bank; }
     [[nodiscard]] ExecutorBank* executors() const { return executors_; }
 
+    // Macros: named sequences of commands, stored as the text the user typed and
+    // re-parsed when run. Re-parsing is deliberate: one representation cannot drift
+    // from what the command line accepts.
+    [[nodiscard]] const std::map<int, std::vector<std::string>>& macros() const {
+        return macros_;
+    }
+    // Appends one command to macro `number`.
+    void append_macro(int number, const std::string& command);
+    // Runs macro `number`. Returns the number of commands that succeeded, and false
+    // when the macro does not exist or hit a failure. Refuses to recurse into itself:
+    // a macro that calls itself would otherwise loop until the process dies.
+    [[nodiscard]] Result run_macro(int number, Programmer& programmer);
+
 private:
     Result store(const Command& cmd, const Programmer& programmer);
     // Merges the programmer into an existing cue instead of replacing it, keeping
@@ -203,6 +216,12 @@ private:
     // Optional executor bank, used only by Assign. Null when the front end shows no
     // executors.
     ExecutorBank* executors_ = nullptr;
+    // Macros, keyed by number. Commands are kept as text.
+    std::map<int, std::vector<std::string>> macros_;
+    // Macros currently running, so a self-call is caught instead of recursing. A
+    // depth counter would also work but would allow a whole chain of loops; naming
+    // the running macro makes the refusal say which one.
+    std::vector<int> running_macros_;
     FadeTiming pending_timing_;
     int playhead_ = 0;
     int playhead_sequence_ = 1;

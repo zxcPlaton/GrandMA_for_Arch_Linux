@@ -1178,6 +1178,54 @@ void test_cues_track_what_they_do_not_mention() {
   std::cout << "ok: cues track values they do not mention\n";
 }
 
+// Macros store command text and replay it. Commands are kept as typed and re-parsed
+// at run time, so there is one representation that cannot drift from what the
+// command line accepts.
+void test_macros_store_and_replay_commands() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  // Storing appends, and the count is reported so the operator can see it grew.
+  assert(run("Macro 1 \"Fixture 1 At Full\"").ok);
+  assert(run("Macro 1 \"Fixture 2 At 50\"").ok);
+  assert(console.macros().at(1).size() == 2);
+
+  // Running it replays both commands through the normal path, so the programmer
+  // ends up holding exactly what typing them by hand would produce.
+  assert(run("Clear").ok);
+  assert(run("Macro 1").ok);
+  assert(p.raw_values().count(1) == 1);
+  assert(p.raw_values().at(1) == 100.0);
+  assert(p.raw_values().at(2) == 50.0);
+
+  // A macro that does not exist is refused, not silently a no-op.
+  const auto missing = run("Macro 9");
+  assert(!missing.ok);
+
+  // A macro naming itself must be caught, not recurse until the process dies. This
+  // is the failure that would take the whole console down mid-show.
+  assert(run("Macro 5 \"Macro 5\"").ok);
+  const auto loop = run("Macro 5");
+  assert(!loop.ok);
+  assert(loop.message.find("calls itself") != std::string::npos);
+
+  // A failure inside a macro stops it and names the command, so a half-run routine
+  // is visible instead of looking like success.
+  assert(run("Macro 7 \"Go Cue 99\"").ok);
+  const auto bad = run("Macro 7");
+  assert(!bad.ok);
+  assert(bad.message.find("stopped at") != std::string::npos);
+  // The quoted form is required: storing unquoted text would let one command's
+  // arguments silently become another command.
+  assert(gma2port::parse_command("Macro 2 Fixture").kind == gma2port::CommandKind::Invalid);
+  std::cout << "ok: macros store and replay commands\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1214,6 +1262,7 @@ int main() {
   test_executor_assignment_survives_save_and_load();
   test_speed_master_changes_the_effect_rate();
   test_cues_track_what_they_do_not_mention();
+  test_macros_store_and_replay_commands();
   std::cout << "all console tests passed\n";
   return 0;
 }

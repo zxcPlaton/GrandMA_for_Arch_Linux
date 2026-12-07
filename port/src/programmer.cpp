@@ -458,6 +458,11 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // Discovery binds a socket and waits, which only the console does.
     r = {false, "Nodes needs the console: run it through Console"};
     break;
+  case CommandKind::Macro:
+    // Macros re-enter the command layer and can contain anything, so they belong to
+    // the console, which owns both the store and the programmer it drives.
+    r = {false, "Macro needs the console: run it through Console"};
+    break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};
     break;

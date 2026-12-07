@@ -237,6 +237,55 @@ const std::map<int, double>& Console::tracked_values(int sequence) const {
   return it == tracked_.end() ? kEmpty : it->second;
 }
 
+void Console::append_macro(int number, const std::string& command) {
+  macros_[number].push_back(command);
+}
+
+Console::Result Console::run_macro(int number, Programmer& programmer) {
+  const auto it = macros_.find(number);
+  if (it == macros_.end() || it->second.empty())
+    return {false, "Macro " + std::to_string(number) + " does not exist"};
+  // A macro that calls itself would recurse until the process dies. Naming the
+  // running macro makes the refusal say which one, which a depth counter would not.
+  if (std::find(running_macros_.begin(), running_macros_.end(), number) !=
+      running_macros_.end()) {
+    return {false, "Macro " + std::to_string(number) + " calls itself"};
+  }
+  running_macros_.push_back(number);
+  std::size_t ok_count = 0;
+  std::string failure;
+  // Copy the command list: a macro that stores another command would reallocate the
+  // vector being iterated, which is a real crash and not a theoretical one.
+  const auto commands = it->second;
+  for (const auto& line : commands) {
+    const auto parsed = parse_command(line);
+    const auto prog_r = programmer.apply(parsed);
+    const auto con_r = apply(parsed, programmer);
+    // Whichever layer spoke owns the verdict: the console takes precedence because it
+    // is the one that can actually store and play. Falling back to the programmer is
+    // what lets `Fixture 1 At Full` succeed inside a macro.
+    const bool ok = con_r.message.empty() ? prog_r.ok : con_r.ok;
+    if (!ok) {
+      failure = line;
+      if (!con_r.message.empty())
+        failure += " (" + con_r.message + ")";
+      else if (!prog_r.message.empty())
+        failure += " (" + prog_r.message + ")";
+      break;
+    }
+    ++ok_count;
+  }
+  running_macros_.pop_back();
+  if (!failure.empty()) {
+    last_message_ = "Macro " + std::to_string(number) + " stopped at \"" + failure +
+                    "\" after " + std::to_string(ok_count) + " command(s)";
+    return {false, last_message_};
+  }
+  last_message_ = "Macro " + std::to_string(number) + " ran " +
+                  std::to_string(ok_count) + " command(s)";
+  return {true, last_message_};
+}
+
 Console::Result Console::go(int sequence, int cue_number, double now) {
   const StoredCue* cue = find_cue(sequence, cue_number);
   if (cue == nullptr) {
@@ -492,6 +541,21 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     set_effect_speed(cmd.speed_factor);
     last_message_ = "Speed " + std::to_string(effect_speed_);
     return {true, last_message_};
+  }
+  case CommandKind::Macro: {
+    const auto numbers = cmd.target.numbers();
+    if (numbers.empty())
+      return {false, "Macro: needs a number"};
+    const int number = numbers.front();
+    // A quoted command means "store"; no command means "run". That distinction is
+    // the whole interface, so it is made explicit rather than guessed.
+    if (!cmd.label.empty()) {
+      append_macro(number, cmd.label);
+      last_message_ = "Macro " + std::to_string(number) + " now has " +
+                      std::to_string(macros_[number].size()) + " command(s)";
+      return {true, last_message_};
+    }
+    return run_macro(number, programmer);
   }
   case CommandKind::Nodes: {
     // Bounded wait, then report exactly what answered. An empty result is stated as

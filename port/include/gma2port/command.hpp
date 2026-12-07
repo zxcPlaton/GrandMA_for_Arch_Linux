@@ -17,7 +17,7 @@ struct NumberRange {
 
 // What kind of object a selector addresses. Only kinds the port can actually act
 // on are listed: adding names here without behaviour would be a lie.
-enum class ObjectKind { None, Fixture, Channel, Cue, Sequence, Executor, Group, Preset };
+enum class ObjectKind { None, Fixture, Channel, Cue, Sequence, Executor, Group, Preset, Macro };
 
 struct Selector {
     ObjectKind kind = ObjectKind::None;
@@ -68,6 +68,9 @@ enum class CommandKind {
     // Nodes: Art-Net discovery. An operator action, not a background poll, so it is a
     // command rather than something the frame loop does on its own.
     Nodes,
+    // Macro: `Macro n "cmd"` appends a command to macro n; `Macro n` runs it. Stored
+    // sequences of commands are how an operator replays a repeated routine.
+    Macro,
     Help,
 };
 
