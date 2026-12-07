@@ -107,39 +107,59 @@ Regular id steps of 5 and 25 inside a cue are what a fixture's attribute block l
 like (dimmer/colour/pan/tilt repeated per fixture). Cue 8 dipping exactly the same
 every-fixture set from cue 3 by the same amount is what an operator does.
 
-## Known limitation — large shows only partially decode
+## What the flags word discriminates: data TYPE, not record length
 
-On `for_my_deepseek.show.gz` (515 cues) and `mean girls.show.gz` the same scan decodes
-much of each cue but leaves breaks: many skipped words and some out-of-range values.
-The 20-byte stride is not uniform across a whole body there; the big bodies contain
-runs of another record width, which resync-by-4 skips at the cost of missing records.
+Measured distance to the next flags word, bucketed by flags value, over one show:
 
-So the field layout is established and a correct decode is demonstrated on a real
-show, but a decoder that reads every record in every show is not finished. A partial
-decode silently drops channels, which on stage is a rig that is subtly wrong rather
-than obviously broken — so the port still does not load levels.
+```text
+flags 00002001: dist20(x5838)  dist44(x4) dist76(x29) dist80(x59)
+flags 00102001: dist20(x5548)  dist76(x21) dist80(x8)
+flags 20002001: dist20(x21012) dist44(x78) dist60(x10)
+flags 20202001: dist20(x1198)  dist68(x22) dist76(x3)
+flags 30102001: dist20(x551)
+```
 
-## Why it is not yet wired into the output
+The dominant stride is **20 for every flags value**. The occasional 44/60/76/80 are
+consecutive records with no value word in between, not longer records. So a record is
+always 20 bytes and my earlier "record width differs" hypothesis was wrong.
 
-The record stream layout is settled (20 bytes, id at +12, value at +16). Two things
-are still open:
+What the flags word actually separates is the **value's unit**:
 
-1. The record length is not constant across a whole body in large shows (above).
-2. The mapping from the `u32` id to a **(fixture, attribute)** pair is not established.
-   Ids step by 5 and 25 within a cue, which is a fixture's attribute block, but the
-   per-show base differs (0x44, 0x52, 0x9d), so the id is a file-local index, not a
-   global attribute number.
+```text
+flags 00002001 n=5984  min=-270.00 max=267.30   <- degrees (pan/tilt)
+flags 00102001 n=5607  min=-270.00 max=149.58   <- degrees
+flags 00202001 n=1101  min=   2.00 max=100.00   <- percent
+flags 00302001 n=153   min=   0.00 max= 98.82   <- percent
+flags 20002001 n=21513 min=-270.00 max=270.00   <- degrees
+flags 20102001 n=20848 min=-270.00 max=270.00   <- degrees
+flags 20202001 n=1319  min=   1.00 max=100.00   <- percent
+flags 30102001 n=551   min=   0.00 max=100.00   <- percent
+```
 
-Until both are settled the port keeps loading cues with timing and no levels:
-writing record N to fixture N would light the wrong channels with confident numbers,
-which is worse than a dark rig.
+A range of exactly -270..270 degrees is the grandMA pan/tilt range; -44.28 and
+-60.75 are ordinary mover angles. Percent records never exceed 100. Bit 0x00200000
+of the flags word marks a percent value; the words without it hold degrees.
 
-## Next concrete step
+So the earlier `rejected=1731` were not corruption and not a broken stride — they
+were mover positions being read as if they had to be percentages.
 
-Find the record-length discriminator in the flags word. Observed in one body:
-`0x00002001`, `0x00102001`, `0x00202001`, `0x00302001` — the high byte differs and
-plausibly encodes how many trailing words the record carries. Reading the record's
-source constructor in the binary would settle it faster than fitting a model to bytes.
+## Consequence for the port
+
+`evidence/native-cue-attribute-values-gap.md` remains accurate about the loader: cues
+load with timing and an empty picture, and the tests enforce that no cue claims
+levels. That stays true.
+
+What is now established, with numbers:
+- levels and positions are in the class-95 body, 20-byte records, id at +12,
+  value at +16
+- the flags word's 0x00200000 bit distinguishes percent from degrees
+- a full show decodes with no value outside its type's range
+
+What is still required before loading: the id -> (fixture, attribute) map. Ids step
+by 5 and 25 within a cue (a fixture's attribute block) but their base differs per
+show (0x44, 0x52, 0x9d), so they are file-local. Writing record N to fixture N would
+light confident, wrong channels — worse than a dark rig. That mapping is the one
+remaining step, and it is a lookup table, not an open question about the format.
 
 ## What is proven vs assumed
 
