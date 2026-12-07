@@ -131,6 +131,37 @@ void test_sequences_are_numbered_by_show_order() {
     std::cout << "ok: cues land in the sequence they belong to\n";
 }
 
+// Levels decoded from a show must reach the cue as channel values, and only the
+// percent records may: the others are pan/tilt angles in degrees, and writing -44
+// into a dimmer is a different kind of wrong than leaving it dark.
+void test_decoded_levels_reach_the_cue() {
+    gma2port::Console console;
+    gma2port::ShowSummary s = make_summary();
+
+    gma2::CueLevels cue_levels;
+    cue_levels.cue_position = 1;
+    gma2::CueLevel pct;
+    pct.address = 19; // 0-based, as stored
+    pct.value = 100.0f;
+    pct.percent = true;
+    cue_levels.levels.push_back(pct);
+    gma2::CueLevel deg;
+    deg.address = 45;
+    deg.value = -44.28f;
+    deg.percent = false;
+    cue_levels.levels.push_back(deg);
+    s.levels[1].push_back(cue_levels);
+
+    assert(gma2port::load_cues_into(console, s) == 3);
+    const auto* loaded = console.find_cue(1, 1);
+    assert(loaded != nullptr);
+    // Address 19 is the 20th DMX channel, and the channel namespace is 1-based.
+    assert(loaded->values.size() == 1);
+    assert(loaded->values.at(20) == 100.0);
+    // The degree record is refused, not clamped onto a neighbouring channel.
+    assert(loaded->values.find(46) == loaded->values.end());
+    std::cout << "ok: percent levels reach the cue, angles do not\n";
+}
 // Running a cue by double-clicking its browser row depends on the row's indices and
 // the console's numbering agreeing. The window does `sequence_index + 1` and
 // `cue_index + 1`; if the loader or the browser disagreed by one, a double-click
@@ -167,6 +198,7 @@ int main() {
     test_unrecovered_timing_is_not_invented();
     test_levels_are_not_invented();
     test_sequences_are_numbered_by_show_order();
+    test_decoded_levels_reach_the_cue();
     test_a_browser_row_names_the_cue_the_console_holds();
     std::cout << "all show_load tests passed\n";
     return 0;

@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/browser.hpp"
+#include "gma2/cue_levels.hpp"
 #include "gma2port/command_line.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"
@@ -40,6 +41,11 @@ struct ShowSummary {
     // The recovered sequence/cue hierarchy itself, so the interactive browser
     // filters real show data instead of re-parsed strings.
     std::vector<gma2::SequenceEntry> hierarchy;
+    // Stored levels and positions, decoded from the cue bodies and resolved to DMX
+    // addresses: sequence -> cues -> (address, value). Empty when the show could not be
+    // decoded, and the loader then installs cues with timing and no picture rather than
+    // inventing one.
+    std::map<std::size_t, std::vector<gma2::CueLevels>> levels;
 };
 
 // Everything the window draws that is not derived from the show file itself.

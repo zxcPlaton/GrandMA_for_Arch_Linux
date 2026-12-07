@@ -53,6 +53,9 @@ ShowSummary load_summary(const std::string& path) {
     }
   }
   out.hierarchy = sequences;
+  // Levels and positions, resolved to DMX addresses. A show whose cue bodies could not
+  // be decoded simply yields an empty map; nothing downstream invents values.
+  out.levels = gma2::decode_cue_levels(container, roots);
 
   // Real pool contents. Classes 45 (presets) and 57 (fixtures) carry readable
   // names in this show, so the pools show actual objects instead of placeholders.
