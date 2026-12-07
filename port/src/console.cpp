@@ -64,9 +64,12 @@ bool Console::label_cue(int sequence, int number, const std::string& label) {
   return true;
 }
 
-const StoredCue* Console::find_cue(int number) const {
+// Sequence-aware lookup. A cue number is only unique inside its sequence, so the
+// previous number-only lookup returned the first cue 1 it found and made
+// `Go Sequence 2 Cue 1` play sequence 1's cue instead.
+const StoredCue* Console::find_cue(int sequence, int number) const {
   for (const auto& c : cues_) {
-    if (c.number == number)
+    if (c.number == number && c.sequence == sequence)
       return &c;
   }
   return nullptr;
@@ -199,15 +202,30 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
 }
 
 Console::Result Console::go(int cue_number, double now) {
-  const StoredCue* cue = find_cue(cue_number);
-  if (cue == nullptr)
-    return {false, "Go: cue " + std::to_string(cue_number) + " does not exist"};
+  return go(1, cue_number, now);
+}
+
+void Console::set_master(double level) {
+  // Clamped rather than rejected: a fader is a physical control and its range is
+  // 0..1 by construction, so a value outside it is a caller bug, not user input.
+  master_ = std::clamp(level, 0.0, 1.0);
+  // A master move changes what should be on the wire even when no fade runs.
+  dirty_ = true;
+}
+
+Console::Result Console::go(int sequence, int cue_number, double now) {
+  const StoredCue* cue = find_cue(sequence, cue_number);
+  if (cue == nullptr) {
+    return {false, "Go: cue " + std::to_string(cue_number) + " in sequence " +
+                       std::to_string(sequence) + " does not exist"};
+  }
 
   FadeTarget target;
   target.timing = cue->timing;
   target.target = cue->values;
   fade_.start(target, now);
   playhead_ = cue_number;
+  playhead_sequence_ = sequence;
   // A snap cue finishes its fade immediately, so the UI's "fade is running" test
   // would never emit a frame for it. Marking the state dirty is what makes a snap
   // cue actually reach the rig.
@@ -216,7 +234,6 @@ Console::Result Console::go(int cue_number, double now) {
   last_message_ = "Go cue " + std::to_string(cue_number);
   return {true, last_message_};
 }
-
 Console::Result Console::apply(const Command& cmd, const Programmer& programmer) {
   switch (cmd.kind) {
   case CommandKind::Timing: {
@@ -275,22 +292,34 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     return update(cmd, programmer);
   case CommandKind::Go:
   case CommandKind::Goto: {
+    // `Go Sequence 2 Cue 1` names both. `Go Sequence 3` names only the sequence
+    // and means "next cue of sequence 3", so a bare Sequence target is treated as
+    // that sequence with no cue number. A bare `Go Cue 1` defaults to sequence 1.
+    int seq = 1;
+    if (cmd.container.kind == ObjectKind::Sequence && !cmd.container.ranges.empty())
+      seq = cmd.container.ranges.front().from;
+    else if (cmd.target.kind == ObjectKind::Sequence && !cmd.target.ranges.empty())
+      seq = cmd.target.ranges.front().from;
+    const bool sequence_only = cmd.target.kind == ObjectKind::Sequence;
     // Go with no number advances to the next cue after the playhead.
-    if (cmd.target.empty()) {
+    if (cmd.target.empty() || sequence_only) {
       int next = 0;
       for (const auto& c : cues_) {
+        if (c.sequence != seq)
+          continue;
         if (c.number > playhead_) {
           next = c.number;
           break;
         }
       }
       if (next == 0)
-        return {false, "Go: no cue after " + std::to_string(playhead_)};
-      return go(next, last_now_);
+        return {false, "Go: no cue after " + std::to_string(playhead_) + " in sequence " +
+                           std::to_string(seq)};
+      return go(seq, next, last_now_);
     }
     if (cmd.target.kind != ObjectKind::Cue)
       return {false, "Go: only cues can be triggered"};
-    return go(cmd.target.ranges.front().from, last_now_);
+    return go(seq, cmd.target.ranges.front().from, last_now_);
   }
   case CommandKind::Empty:
     return {true, {}};
@@ -480,6 +509,16 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // running effect reaches the rig on the same frames as the fade.
   const auto merged =
       effects_.size() == 0 ? values : effects_.apply(values, now);
+  // A fader scales the cue output. Applying it here, before the sink, is what
+  // makes a fader at 0 actually dark: previously the fader was drawn and its
+  // level reported, but the frame sent was the unscaled cue output.
+  std::map<int, double> scaled = merged;
+  if (master_ < 1.0) {
+    for (auto& [fixture, percent] : scaled) {
+      static_cast<void>(fixture);
+      percent = std::clamp(percent * master_, 0.0, 100.0);
+    }
+  }
   if (emit) {
     if (output_)
       // The patch table is always supplied; an empty table falls back to the
@@ -488,13 +527,13 @@ std::map<int, double> Console::tick(double now, bool emit) {
       // several universes would otherwise lose all its other fixtures. The sink
       // decides the wire format, so this path serves Art-Net and sACN alike.
       // Raw channel levels are passed separately because they bypass the patch.
-      output_->send_frame(merged, patch_, channels_);
+      output_->send_frame(scaled, patch_, channels_);
     else
       ++frames_computed_;
   }
   // The frame just sent reflects the current state, so nothing is pending.
   dirty_ = false;
-  return merged;
+  return scaled;
 }
 
 } // namespace gma2port

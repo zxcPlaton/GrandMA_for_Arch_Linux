@@ -352,6 +352,33 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = std::string(is_goto ? "Goto" : "Go") + " needs a number";
       return cmd;
     }
+    // `Go Sequence 2 Cue 1` names both. `Go Sequence 3` on its own is also valid
+    // on the console and means "next cue of sequence 3", so a missing Cue is kept
+    // as a sequence target rather than rejected.
+    if (cmd.target.kind == ObjectKind::Sequence && i < toks.size()) {
+      const ObjectKind k1 = kind_from_word(lower(toks[i].text));
+      if (k1 != ObjectKind::Cue) {
+        cmd.error = std::string(is_goto ? "Goto" : "Go") +
+                    " Sequence must be followed by Cue, not " + toks[i].text;
+        return cmd;
+      }
+      ++i;
+      cmd.container.kind = ObjectKind::Sequence;
+      cmd.container.ranges = cmd.target.ranges;
+      cmd.target = Selector{};
+      cmd.target.kind = ObjectKind::Cue;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = std::string(is_goto ? "Goto" : "Go") + " Sequence needs a Cue number";
+        return cmd;
+      }
+    }
+    if (i < toks.size()) {
+      cmd.error = std::string(is_goto ? "Goto" : "Go") + ": unexpected trailing " +
+                  toks[i].text;
+      return cmd;
+    }
     return cmd;
   }
   // Copy/Move use the console's `Copy Cue 1 At Cue 2` form: source first, then

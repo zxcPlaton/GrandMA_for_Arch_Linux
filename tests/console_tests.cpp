@@ -550,6 +550,82 @@ void test_authored_effect_moves_udp() {
   std::cout << "ok: an authored effect drives the wire over time\n";
 }
 
+// A fader master must actually scale the frame. Before this, the bank level was
+// drawn and logged while the sent frame stayed at the unscaled cue output, so a
+// fader at 0 still lit the rig.
+void test_master_scales_sent_frame() {
+  constexpr std::uint16_t kPort = 64568;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sink = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
+  gma2port::Console console(sink);
+  gma2port::Programmer prog;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(prog.apply(cmd));
+    static_cast<void>(console.apply(cmd, prog));
+  };
+  run("Fixture 1 At 100");
+  console.tick(0.0, true);
+
+  std::vector<std::uint8_t> buf(1024);
+  assert(::recv(rx, buf.data(), buf.size(), 0) > 18);
+  assert(buf[18] == 255);
+
+  // Half master must halve the frame.
+  console.set_master(0.5);
+  assert(console.needs_frame());
+  console.tick(0.1, true);
+  assert(::recv(rx, buf.data(), buf.size(), 0) > 18);
+  assert(buf[18] == 128);
+
+  // Zero master must be darkness, not a drawn bar.
+  console.set_master(0.0);
+  console.tick(0.2, true);
+  assert(::recv(rx, buf.data(), buf.size(), 0) > 18);
+  assert(buf[18] == 0);
+  ::close(rx);
+  std::cout << "ok: the master scales the frame that is actually sent\n";
+}
+
+// `Go Sequence 2 Cue 1` must play sequence 2's cue, not sequence 1's. Before
+// this, find_cue ignored the sequence and every executor played the first cue 1.
+void test_go_is_sequence_aware() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  const auto s1 = h.console.apply(gma2port::parse_command("Store Sequence 1 Cue 1"),
+                                 h.programmer);
+  assert(s1.ok);
+  h.run("Clear");
+  h.run("Fixture 1 At 20");
+  const auto s2 = h.console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"),
+                                 h.programmer);
+  assert(s2.ok);
+  assert(h.console.cues().size() == 2);
+
+  const auto r = h.console.apply(gma2port::parse_command("Go Sequence 2 Cue 1"), h.programmer);
+  assert(r.ok);
+  assert(h.console.current_sequence() == 2);
+  // The fade target is sequence 2's 20%, not sequence 1's 100%.
+  const auto vals = h.console.tick(0.0, false);
+  assert(vals.at(1) == 20.0);
+
+  const auto r2 = h.console.apply(gma2port::parse_command("Go Sequence 1 Cue 1"), h.programmer);
+  assert(r2.ok);
+  assert(h.console.current_sequence() == 1);
+  const auto vals2 = h.console.tick(1.0, false);
+  assert(vals2.at(1) == 100.0);
+  std::cout << "ok: Go is sequence aware and picks the right cue\n";
+}
+
 // Update merges into an existing cue and keeps that cue's timing. Store would
 // replace the cue and take the pending timing instead -- the difference is what
 // makes Update safe for fixing one fixture in a live cue.
@@ -622,6 +698,8 @@ int main() {
   test_effect_command_authors_and_replaces();
   test_effect_rejects_incomplete_commands();
   test_authored_effect_moves_udp();
+  test_master_scales_sent_frame();
+  test_go_is_sequence_aware();
   test_update_refuses_missing_cue();
   std::cout << "all console tests passed\n";
   return 0;

@@ -404,14 +404,22 @@ int main(int argc, char** argv) {
           const double rel = static_cast<double>(track_y + track_h - ev.xbutton.y) /
                              static_cast<double>(track_h);
           bank.set_fader(idx, rel);
+          // The fader must actually scale output. Before this the bank level was
+          // drawn and logged while the frame sent stayed at the unscaled cue
+          // output, so a fader at 0 still lit the rig.
+          console.set_master(bank.fader(idx));
           dragging_executor = static_cast<int>(idx);
           std::fprintf(stderr, "fader: exec=%zu level=%.2f\n", idx, bank.fader(idx));
         } else {
-          // In the button area: Go that executor's sequence.
+          // In the button area: Go that executor's sequence. The hard-coded
+          // "Go Cue 1" meant every executor went to cue 1 of sequence 1, so a
+          // click on executor 5 started the wrong sequence.
           auto& e = const_cast<gma2port::Executor&>(bank.executors()[idx]);
           e.button_on = true;
-          const auto r = console.apply(gma2port::parse_command(
-                                           "Go Cue 1"), programmer);
+          const auto r = console.apply(
+              gma2port::parse_command("Go Sequence " + std::to_string(e.sequence) +
+                                      " Cue 1"),
+              programmer);
           std::fprintf(stderr, "go: exec=%zu seq=%d ok=%d %s\n", idx, e.sequence,
                        r.ok ? 1 : 0, r.message.c_str());
         }
@@ -454,6 +462,8 @@ int main(int argc, char** argv) {
           const double rel = static_cast<double>(track_y + track_h - ev.xmotion.y) /
                              static_cast<double>(track_h);
           bank.set_fader(idx, rel);
+          // Same as the click path: a dragged fader must change what is sent.
+          console.set_master(bank.fader(idx));
           redraw();
         }
       }

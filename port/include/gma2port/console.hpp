@@ -56,6 +56,17 @@ public:
     [[nodiscard]] const std::map<int, double>& output_values() const { return fade_.values(); }
     [[nodiscard]] const std::vector<StoredCue>& cues() const { return cues_; }
     [[nodiscard]] int current_cue() const { return playhead_; }
+    // Sequence the playhead is in. Needed so an executor knows which sequence it is
+    // playing: without it every executor button fired `Go Cue 1` regardless of the
+    // sequence it was assigned to.
+    [[nodiscard]] int current_sequence() const { return playhead_sequence_; }
+
+    // Master level applied to the cue output, 0..1, as an executor fader does.
+    // 1.0 means "no scaling". The fader scales what the fade engine computes
+    // before it reaches the sink, so a fader at 0 really is darkness and not just
+    // a drawn bar.
+    void set_master(double level);
+    [[nodiscard]] double master() const { return master_; }
     [[nodiscard]] bool fade_running() const { return fade_.running(); }
     [[nodiscard]] double fade_progress(double now) const { return fade_.progress(now); }
     [[nodiscard]] std::uint64_t frames_sent() const {
@@ -99,7 +110,9 @@ private:
     // that cue's own timing. Rejecting nothing here would let Update invent a cue.
     Result update(const Command& cmd, const Programmer& programmer);
     Result go(int cue_number, double now);
-    const StoredCue* find_cue(int number) const;
+    // Sequence-aware Go: a cue number is only unique inside its sequence.
+    Result go(int sequence, int cue_number, double now);
+    const StoredCue* find_cue(int sequence, int number) const;
 
     std::vector<StoredCue> cues_;
     PatchTable patch_;
@@ -111,6 +124,9 @@ private:
     EffectEngine effects_;
     FadeTiming pending_timing_;
     int playhead_ = 0;
+    int playhead_sequence_ = 1;
+    // Executor master, 0..1. Scales cue output before it reaches the sink.
+    double master_ = 1.0;
     std::uint64_t frames_computed_ = 0;
     // Set when an edit or a Go changed what should be on the wire. A snap cue
     // finishes its fade immediately, so without this flag nothing would ever be
