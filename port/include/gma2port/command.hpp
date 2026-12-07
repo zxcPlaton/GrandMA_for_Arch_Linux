@@ -126,6 +126,11 @@ struct Command {
     // block cue starts a new tracking chain, so the flag belongs to the command and
     // not to a global mode that would silently affect later stores.
     bool block = false;
+    // Align: `At 0 Thru 100` spreads values evenly across the selection instead of
+    // setting one level. A separate flag from `at` because the two mean different
+    // things and a command cannot be both a single level and a range.
+    bool align = false;
+    double align_to = 100.0;
     std::string error;  // set when kind == Invalid
     std::string raw;    // the original line, for echoing back
 };

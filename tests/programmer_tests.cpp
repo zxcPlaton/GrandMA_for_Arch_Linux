@@ -360,6 +360,44 @@ void test_preset_stores_and_reapplies_a_look() {
   std::cout << "ok: presets store a look and reapply it to any selection\n";
 }
 
+// Align is the counterpart to Block at the value level: instead of setting one
+// level, it spreads levels evenly across the selection.
+void test_align_spreads_values_across_the_selection() {
+  gma2port::Programmer p;
+  CHECK(run(p, "Fixture 1 Thru 5 At 0 Thru 100").ok);
+  const auto& v = p.raw_values();
+  CHECK(v.size() == 5);
+  // Even spread: 0, 25, 50, 75, 100.
+  CHECK(v.at(1) == 0.0);
+  CHECK(v.at(2) == 25.0);
+  CHECK(v.at(3) == 50.0);
+  CHECK(v.at(4) == 75.0);
+  CHECK(v.at(5) == 100.0);
+
+  // Descending endpoints work: the high value may be lower than the low one.
+  CHECK(run(p, "Clear").ok);
+  CHECK(run(p, "Fixture 1 Thru 3 At 80 Thru 20").ok);
+  CHECK(p.raw_values().at(1) == 80.0);
+  CHECK(p.raw_values().at(2) == 50.0);
+  CHECK(p.raw_values().at(3) == 20.0);
+
+  // One fixture has no spread to make; it takes the low value rather than an
+  // invented midpoint, which would be a different command.
+  CHECK(run(p, "Clear").ok);
+  CHECK(run(p, "Fixture 7 At 30 Thru 90").ok);
+  CHECK(p.raw_values().size() == 1);
+  CHECK(p.raw_values().at(7) == 30.0);
+
+  // The upper value must be a plain number: a relative or Full upper bound has no
+  // meaning as the end of a spread, so it is refused at parse time.
+  CHECK(gma2port::parse_command("Fixture 1 Thru 2 At 0 Thru +10").kind ==
+        gma2port::CommandKind::Invalid);
+  CHECK(gma2port::parse_command("Fixture 1 Thru 2 At 0 Thru Full").kind ==
+        gma2port::CommandKind::Invalid);
+  // A plain At is still a plain At, and does not become an align.
+  CHECK(!gma2port::parse_command("Fixture 1 Thru 3 At 50").align);
+}
+
 int main() {
   test_at_absolute_sets_values();
   test_at_full_and_zero();
@@ -379,6 +417,7 @@ int main() {
   test_preset_stores_and_reapplies_a_look();
   test_channel_relative_and_clear();
   test_values_report_namespace();
+  test_align_spreads_values_across_the_selection();
 
   if (failures == 0)
     std::printf("programmer tests: all checks passed\n");

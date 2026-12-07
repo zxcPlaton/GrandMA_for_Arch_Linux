@@ -884,6 +884,21 @@ Command parse_command_inner(const std::string& line) {
         if (!parse_at_value(toks, i, cmd.at, cmd.error))
           return cmd;
         cmd.kind = CommandKind::SetAt;
+        // `At 0 Thru 100`: align values across the selection. The `Thru` form is
+        // distinct from a fixture range because it follows the value, and treating it
+        // as a selector would silently change what is selected.
+        if (i < toks.size() && lower(toks[i].text) == "thru") {
+          ++i;
+          AtValue hi;
+          if (!parse_at_value(toks, i, hi, cmd.error))
+            return cmd;
+          if (hi.mode != AtMode::Absolute) {
+            cmd.error = "Align: the upper value must be a plain number";
+            return cmd;
+          }
+          cmd.align = true;
+          cmd.align_to = hi.percent;
+        }
         // `At 50 Red`: the attribute trails the dimmer level.
         if (cmd.attribute.empty() && i < toks.size() && !toks[i].is_number &&
             is_attribute_name(lower(toks[i].text))) {

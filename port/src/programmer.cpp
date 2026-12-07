@@ -254,6 +254,25 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   auto& dst = edit_map(cmd.target.kind);
   const char* noun = cmd.target.kind == ObjectKind::Channel ? "channel" : "fixture";
 
+  // Align: spread levels evenly from the low value to the high one across the
+  // selection in number order. One fixture gets the low value: there is no spread to
+  // make, and inventing the midpoint would be a different command.
+  if (cmd.align) {
+    const double lo = cmd.at.mode == AtMode::Full ? 100.0 : cmd.at.percent;
+    const double hi = cmd.align_to;
+    for (std::size_t k = 0; k < nums.size(); ++k) {
+      const double t = nums.size() == 1
+                           ? 0.0
+                           : static_cast<double>(k) /
+                                 static_cast<double>(nums.size() - 1);
+      dst[nums[k]] = std::clamp(lo + (hi - lo) * t, 0.0, 100.0);
+    }
+    selection_ = nums;
+    return {true, "Aligned " + std::to_string(nums.size()) + " " + noun +
+                      (nums.size() == 1 ? "" : "s") + " " + percent_text(lo) +
+                      " Thru " + percent_text(hi)};
+  }
+
   for (const int n : nums) {
     double v = 0.0;
     switch (cmd.at.mode) {
