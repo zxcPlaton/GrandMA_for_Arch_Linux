@@ -1,4 +1,5 @@
 #include "gma2port/patch.hpp"
+#include "gma2port/fixture_profile.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -96,6 +97,13 @@ bool PatchTable::pan_inverted(int fixture) const {
 bool PatchTable::tilt_inverted(int fixture) const {
   const auto it = inverted_.find(fixture);
   return it != inverted_.end() && (it->second & 2) != 0;
+}
+
+// Packed form, used by the show file. Kept here so the bit meanings are defined in
+// exactly one place: a file reader that re-derives them is how the writer and the
+// reader end up disagreeing about which bit is which axis.
+void PatchTable::set_inverted_bits(int fixture, unsigned char bits) {
+  set_inverted(fixture, (bits & 1) != 0, (bits & 2) != 0);
 }
 
 std::uint16_t PatchTable::max_universe() const {

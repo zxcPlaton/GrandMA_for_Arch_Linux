@@ -1,6 +1,7 @@
 #include "gma2port/ui.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/console.hpp"
+#include "gma2port/fixture_profile.hpp"
 #include <cstdio>
 #include <string>
 #include <algorithm>

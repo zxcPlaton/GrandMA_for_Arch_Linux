@@ -1383,6 +1383,99 @@ void test_highlight_shows_only_the_selection() {
   std::cout << "ok: highlight shows only the selection\n";
 }
 
+// A Time trigger makes a sequence run itself: cue 2 fires `t` seconds after cue 1
+// started, without anyone pressing Go. The point of the test is that the wire follows
+// on its own, not that a field was stored.
+void test_time_trigger_advances_the_sequence() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  assert(run("Fixture 1 At Full").ok);
+  assert(run("Store Cue 1").ok);
+  assert(run("Clear").ok);
+  assert(run("Fixture 1 At 0").ok);
+  assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
+
+  // Parsing: the interval is required for Time and Follow, and a trigger on a bare
+  // selection is refused because there is no cue to attach it to.
+  assert(gma2port::parse_command("Cue 2 Trigger Time 5").kind ==
+         gma2port::CommandKind::Trigger);
+  assert(gma2port::parse_command("Cue 2 Trigger Time").kind ==
+         gma2port::CommandKind::Invalid);
+  assert(gma2port::parse_command("Cue 2 Trigger Sometimes 5").kind ==
+         gma2port::CommandKind::Invalid);
+  assert(gma2port::parse_command("Fixture 1 Trigger Time 5").kind ==
+         gma2port::CommandKind::Invalid);
+
+  assert(run("Cue 2 Trigger Time 2").ok);
+  const auto c2 = std::find_if(console.cues().begin(), console.cues().end(),
+                               [](const auto& c) { return c.number == 2; });
+  assert(c2 != console.cues().end());
+  assert(c2->timing.trigger == gma2port::CueTrigger::Time);
+  assert(c2->timing.trigger_time.value_or(-1.0) == 2.0);
+
+  assert(run("Go Cue 1").ok);
+  static_cast<void>(console.tick(0.0, false));
+  assert(console.current_cue() == 1);
+  assert(console.output_values().at(1) == 100.0);
+
+  // Before the interval elapses, cue 1 is still the playhead.
+  static_cast<void>(console.tick(1.9, false));
+  assert(console.current_cue() == 1);
+
+  // After it, the sequence has advanced on its own and cue 2 is on the wire.
+  static_cast<void>(console.tick(2.1, false));
+  assert(console.current_cue() == 2);
+  assert(console.output_values().at(1) == 0.0);
+
+  // A Go trigger does not self-advance: the same show with cue 2 left on Go stays put.
+  gma2port::Console manual;
+  gma2port::Programmer mp;
+  auto mrun = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(mp.apply(cmd));
+    return manual.apply(cmd, mp);
+  };
+  assert(mrun("Fixture 1 At Full").ok);
+  assert(mrun("Store Cue 1").ok);
+  assert(mrun("Clear").ok);
+  assert(mrun("Fixture 1 At 0").ok);
+  assert(mrun("Store Cue 2").ok);
+  assert(mrun("Clear").ok);
+  assert(mrun("Go Cue 1").ok);
+  static_cast<void>(manual.tick(0.0, false));
+  static_cast<void>(manual.tick(100.0, false));
+  assert(manual.current_cue() == 1);
+  assert(manual.output_values().at(1) == 100.0);
+
+  // The trigger is show data. Saving and loading must keep it, or a reloaded show
+  // turns every self-running sequence back into one that needs a button press.
+  const std::string path = "/tmp/gma2port-trigger-show.show";
+  assert(run("Save " + path).ok);
+  gma2port::Console loaded;
+  gma2port::Programmer lp;
+  assert(loaded.apply(gma2port::parse_command("Load " + path), lp).ok);
+  const auto lc2 = std::find_if(loaded.cues().begin(), loaded.cues().end(),
+                                [](const auto& c) { return c.number == 2; });
+  assert(lc2 != loaded.cues().end());
+  assert(lc2->timing.trigger == gma2port::CueTrigger::Time);
+  assert(lc2->timing.trigger_time.value_or(-1.0) == 2.0);
+  // And cue 1 is still a manual Go cue, so loading did not smear the trigger across
+  // every cue in the sequence.
+  const auto lc1 = std::find_if(loaded.cues().begin(), loaded.cues().end(),
+                                [](const auto& c) { return c.number == 1; });
+  assert(lc1 != loaded.cues().end());
+  assert(lc1->timing.trigger == gma2port::CueTrigger::Go);
+
+  std::cout << "ok: a Time trigger advances the sequence by itself\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1422,6 +1515,7 @@ int main() {
   test_macros_store_and_replay_commands();
   test_block_cue_captures_the_whole_picture();
   test_highlight_shows_only_the_selection();
+  test_time_trigger_advances_the_sequence();
   std::cout << "all console tests passed\n";
   return 0;
 }

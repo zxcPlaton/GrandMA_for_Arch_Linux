@@ -49,7 +49,18 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   f << "gma2port-show 1\n";
   for (const auto& c : show.cues) {
     f << "cue " << c.sequence << " " << c.number << " fade=" << fmt_opt(c.timing.fade)
-      << " delay=" << fmt_opt(c.timing.delay) << (c.block ? " block=1" : "") << "\n";
+      << " delay=" << fmt_opt(c.timing.delay);
+    // Trigger, written only when it is not the default Go. A show that uses no
+    // triggers keeps exactly the file it had before this existed.
+    if (c.timing.trigger == CueTrigger::Time)
+      f << " trigger=time";
+    else if (c.timing.trigger == CueTrigger::Follow)
+      f << " trigger=follow";
+    if (c.timing.trigger_time.has_value())
+      f << " trigger_time=" << *c.timing.trigger_time;
+    if (c.block)
+      f << " block=1";
+    f << "\n";
     for (const auto& [fx, pct] : c.values)
       f << "v " << fx << " " << pct << "\n";
     // Attribute lines use their own record so a colour level can never be mistaken
@@ -172,13 +183,28 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         error = "line " + std::to_string(line_no) + ": bad timing value";
         return false;
       }
-      // Optional trailing block=1. Read rather than required so older files, written
-      // before block cues existed, still load as normal delta cues.
+      // Optional trailing fields. Read in a loop rather than one token so the order a
+      // writer chose does not matter, and unknown words are refused instead of being
+      // silently ignored -- a trigger typo must not load as a plain Go cue.
       std::string rest;
-      if (is >> rest) {
-        if (rest == "block=1")
+      while (is >> rest) {
+        if (rest == "block=1") {
           c.block = true;
-        else {
+        } else if (rest == "trigger=time") {
+          c.timing.trigger = CueTrigger::Time;
+        } else if (rest == "trigger=follow") {
+          c.timing.trigger = CueTrigger::Follow;
+        } else if (rest.rfind("trigger_time=", 0) == 0) {
+          double t = 0.0;
+          const std::string v = rest.substr(13);
+          char* end = nullptr;
+          t = std::strtod(v.c_str(), &end);
+          if (end == nullptr || *end != '\0' || t < 0.0) {
+            error = "line " + std::to_string(line_no) + ": bad trigger_time";
+            return false;
+          }
+          c.timing.trigger_time = t;
+        } else {
           error = "line " + std::to_string(line_no) + ": unexpected cue field " + rest;
           return false;
         }
@@ -448,10 +474,8 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     // inverted mover the wrong way, which looks like a failed patch rather than a
     // lost flag.
     const auto inv = show.patch_inverted.find(p.fixture);
-    if (inv != show.patch_inverted.end()) {
-      const unsigned char bits = inv->second;
-      console.patch().set_inverted(p.fixture, (bits & 1) != 0, (bits & 2) != 0);
-    }
+    if (inv != show.patch_inverted.end())
+      console.patch().set_inverted_bits(p.fixture, inv->second);
   }
   // Restore each executor's sequence and level. The sequence was previously skipped
   // as "a property of the loaded show file", but nothing else set it at load time

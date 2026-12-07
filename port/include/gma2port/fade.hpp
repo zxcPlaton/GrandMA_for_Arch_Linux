@@ -6,11 +6,29 @@
 
 namespace gma2port {
 
+// What makes a cue run. Go is manual. Time fires `trigger_time` seconds after the
+// previous cue in the sequence started, Follow `trigger_time` seconds after the
+// previous cue finished fading. The distinction matters: a Follow chain stays
+// synchronised to the actual fades, a Time chain to the cue starts.
+enum class CueTrigger { Go, Time, Follow };
+
 // One cue's timing, in seconds. Empty means "not set" — which the console
 // treats as an immediate snap, not as zero seconds of fancy easing.
 struct FadeTiming {
     std::optional<double> fade;
     std::optional<double> delay;
+    // How the cue starts. Go is the default and the only trigger a user can act on
+    // by hand; Time and Follow let a sequence drive itself, which is how a real show
+    // runs without someone pressing a button for every cue.
+    //
+    // Kept inside the timing rather than beside it because a Time/Follow interval is
+    // the same kind of quantity as a delay, and keeping the trigger with its time is
+    // what stops the two being set separately and disagreeing.
+    CueTrigger trigger = CueTrigger::Go;
+    // Seconds for Time/Follow. Unset means "fire as soon as the condition holds",
+    // which behaves like zero but is kept unset so a saved show never claims a time
+    // nobody entered.
+    std::optional<double> trigger_time;
 };
 
 // A cue transition: where values are going, and how long it should take.

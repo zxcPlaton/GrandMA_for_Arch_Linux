@@ -480,6 +480,10 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // Inversion is a patch property, and the patch belongs to the console.
     r = {false, "Invert needs the console: run it through Console"};
     break;
+  case CommandKind::Trigger:
+    // A cue's trigger lives on the stored cue, which the console owns.
+    r = {false, "Trigger needs the console: run it through Console"};
+    break;
   case CommandKind::Speed:
     // The speed master drives the console's effect clock, which the programmer does
     // not own; claiming ok here would report a rate change that never happened.

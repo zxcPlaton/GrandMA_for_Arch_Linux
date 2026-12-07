@@ -1010,6 +1010,53 @@ Command parse_command_inner(const std::string& line) {
         }
         return cmd;
       }
+      // `Cue 3 Trigger Time 5` sets how the cue starts. Only for a cue selector: a
+      // trigger on a bare selection would be a setting with nothing to attach to.
+      if (w == "trigger") {
+        if (cmd.target.kind != ObjectKind::Cue) {
+          cmd.error = "Trigger needs a cue, e.g. Cue 3 Trigger Time 5";
+          return cmd;
+        }
+        ++i;
+        if (i >= toks.size()) {
+          cmd.error = "Trigger takes Go, Time or Follow";
+          return cmd;
+        }
+        const std::string mode = lower(toks[i].text);
+        if (mode == "go")
+          cmd.trigger = CueTrigger::Go;
+        else if (mode == "time")
+          cmd.trigger = CueTrigger::Time;
+        else if (mode == "follow")
+          cmd.trigger = CueTrigger::Follow;
+        else {
+          cmd.error = "Trigger takes Go, Time or Follow, not " + toks[i].text;
+          return cmd;
+        }
+        ++i;
+        // Go needs no interval; Time and Follow do, and a missing one is refused
+        // rather than treated as zero, because a silent zero makes a chain fire all
+        // at once -- which looks like every cue being skipped.
+        if (cmd.trigger != CueTrigger::Go) {
+          if (i >= toks.size() || !toks[i].is_number) {
+            cmd.error = "Trigger " + toks[i - 1].text + " needs seconds";
+            return cmd;
+          }
+          if (toks[i].real < 0.0) {
+            cmd.error = "Trigger time cannot be negative";
+            return cmd;
+          }
+          cmd.trigger_time = toks[i].real;
+          ++i;
+        }
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        cmd.kind = CommandKind::Trigger;
+        cmd.set_trigger = true;
+        return cmd;
+      }
       cmd.error = "unexpected " + toks[i].text;
       return cmd;
     }

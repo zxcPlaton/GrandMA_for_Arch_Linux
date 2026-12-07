@@ -1,6 +1,9 @@
 #pragma once
+#include "gma2port/fade.hpp"
+
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +46,9 @@ enum class CommandKind {
     Select,   // Fixture 1 Thru 5
     SetAt,    // <selector> At 50
     Timing,   // <selector> Fade 2.5 / <selector> Delay 1
+    // Trigger: `Cue n Trigger Go|Time|Follow [seconds]`. How a cue starts, which is
+    // what lets a sequence run itself instead of needing a button press per cue.
+    Trigger,
     Store,    // Store Cue 1 / Store Sequence 1 Cue 2
     // Update merges the programmer into an existing cue and keeps that cue's
     // timing, unlike Store which replaces the cue wholesale.
@@ -150,6 +156,12 @@ struct Command {
     // axis that was already right.
     bool invert_pan = false;
     bool invert_tilt = false;
+    // Cue trigger for `Cue n Trigger Go|Time|Follow [t]`. Kept as a command field
+    // because it is parsed from text and then applied to a stored cue, the same way
+    // timing is; sharing FadeTiming directly would let a parse failure half-apply.
+    bool set_trigger = false;
+    CueTrigger trigger = CueTrigger::Go;
+    std::optional<double> trigger_time;
     std::string error;  // set when kind == Invalid
     std::string raw;    // the original line, for echoing back
 };

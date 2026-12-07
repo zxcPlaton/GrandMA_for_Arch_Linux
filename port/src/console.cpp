@@ -1,6 +1,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/artnet.hpp"
 #include "gma2port/show_save.hpp"
+#include "gma2port/fixture_profile.hpp"
 #include "gma2port/discovery.hpp"
 
 #include <algorithm>
@@ -332,6 +333,16 @@ Console::Result Console::go(int sequence, int cue_number, double now) {
   attr_seats_[sequence].start(attr_target, now);
   playhead_ = cue_number;
   playhead_sequence_ = sequence;
+  // Remember when this cue started and when its fade will be done, so a Time or
+  // Follow trigger on the next cue has a reference. Both are needed: a Time chain is
+  // measured from the start, a Follow chain from the finish, and using one for the
+  // other would make a Follow chain drift by exactly its fade time.
+  cue_started_[sequence] = now;
+  {
+    const double fade = cue->timing.fade.value_or(0.0);
+    const double delay = cue->timing.delay.value_or(0.0);
+    cue_finished_[sequence] = now + delay + fade;
+  }
   // A snap cue finishes its fade immediately, so the UI's "fade is running" test
   // would never emit a frame for it. Marking the state dirty is what makes a snap
   // cue actually reach the rig.
@@ -390,6 +401,40 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     else
       return {false, "Timing: unknown kind"};
     last_message_ = cmd.label + " " + std::to_string(cmd.timing_seconds) + "s set for next Store";
+    return {true, last_message_};
+  }
+  case CommandKind::Trigger: {
+    // How each cue starts. A trigger with no interval fires as soon as its condition
+    // holds; with an interval it waits that long. Go clears any interval, because a
+    // left-over number would look like a Time that is not being used.
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Trigger: needs a cue"};
+    Selector s;
+    s.kind = ObjectKind::Cue;
+    s.ranges = cmd.target.ranges;
+    const auto numbers = s.numbers();
+    if (numbers.empty())
+      return {false, "Trigger: no cue number"};
+    int changed = 0;
+    for (const int n : numbers) {
+      const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+        return c.number == n;
+      });
+      if (it == cues_.end())
+        continue;
+      it->timing.trigger = cmd.trigger;
+      it->timing.trigger_time = cmd.trigger == CueTrigger::Go ? std::nullopt
+                                                              : cmd.trigger_time;
+      ++changed;
+    }
+    if (changed == 0)
+      return {false, "Trigger: no such cue"};
+    dirty_ = true;
+    const char* name = cmd.trigger == CueTrigger::Go     ? "Go"
+                       : cmd.trigger == CueTrigger::Time ? "Time"
+                                                          : "Follow";
+    last_message_ = std::string("Trigger ") + name + " on " + std::to_string(changed) +
+                    " cue(s)";
     return {true, last_message_};
   }
   case CommandKind::Store:
@@ -862,6 +907,39 @@ std::map<int, double> Console::tick(double now, bool emit) {
   if (now > last_now_)
     effect_clock_ += (now - last_now_) * effect_speed_;
   last_now_ = std::max(last_now_, now);
+
+  // Time and Follow triggers. Walk each sequence's playhead forward while the next
+  // cue's trigger condition holds. A `while` rather than an `if` because a chain of
+  // zero-interval Follow cues has to collapse in one tick; an `if` would advance one
+  // cue per frame and stretch a 10-cue chain over 10 frames, which at 30fps is a
+  // third of a second of unintended slowness.
+  for (const auto& [seq, started] : cue_started_) {
+    static_cast<void>(started);
+    // Bound the walk: a malformed show could otherwise chain forever inside one tick
+    // and hang the window.
+    for (int guard = 0; guard < 512; ++guard) {
+      const auto* cur = find_cue(seq, playhead_);
+      if (cur == nullptr)
+        break;
+      const auto* next = find_cue(seq, cur->number + 1);
+      if (next == nullptr)
+        break;
+      if (next->timing.trigger == CueTrigger::Go)
+        break;
+      const double span = next->timing.trigger_time.value_or(0.0);
+      const double base = next->timing.trigger == CueTrigger::Time
+                              ? cue_started_[seq]
+                              : cue_finished_[seq];
+      if (now < base + span)
+        break;
+      const auto r = go(seq, next->number, now);
+      if (!r.ok)
+        break;
+      dirty_ = true;
+      // Going a cue rewrites cue_started_/cue_finished_, so loop again with the new
+      // reference rather than trusting a stale `base`.
+    }
+  }
 
   // Every sequence runs its own fade engine. A single shared engine meant only one
   // sequence could play at a time, which made the executor buttons look like they

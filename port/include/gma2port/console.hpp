@@ -243,6 +243,11 @@ private:
     // make the highlighted set wander as the operator edits.
     bool highlight_on_ = false;
     std::vector<int> highlight_selection_;
+    // When each sequence's current cue started and finished fading, for the Time and
+    // Follow triggers. Without these a trigger would be a stored setting nothing acts
+    // on -- the cue list would claim a cue follows and the desk would sit there.
+    std::map<int, double> cue_started_;
+    std::map<int, double> cue_finished_;
     std::uint64_t frames_computed_ = 0;
     // Set when an edit or a Go changed what should be on the wire. A snap cue
     // finishes its fade immediately, so without this flag nothing would ever be
