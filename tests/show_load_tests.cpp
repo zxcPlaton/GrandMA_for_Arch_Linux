@@ -6,6 +6,7 @@
 // recorded light levels.
 #include "gma2port/show_load.hpp"
 #include "gma2port/console.hpp"
+#include "gma2port/browser.hpp"
 #include <cassert>
 #include <iostream>
 
@@ -130,6 +131,33 @@ void test_sequences_are_numbered_by_show_order() {
     std::cout << "ok: cues land in the sequence they belong to\n";
 }
 
+// Running a cue by double-clicking its browser row depends on the row's indices and
+// the console's numbering agreeing. The window does `sequence_index + 1` and
+// `cue_index + 1`; if the loader or the browser disagreed by one, a double-click
+// would silently run the wrong cue -- worse than running nothing.
+void test_a_browser_row_names_the_cue_the_console_holds() {
+    gma2port::Console console;
+    gma2port::ShowSummary s = make_summary();
+    assert(gma2port::load_cues_into(console, s) == 3);
+
+    gma2port::Browser browser;
+    browser.load(s.hierarchy);
+
+    int checked = 0;
+    for (std::size_t i = 0; i < browser.rows().size(); ++i) {
+        const auto& row = browser.rows()[i];
+        if (row.is_sequence)
+            continue;
+        const int seq = static_cast<int>(row.sequence_index) + 1;
+        const int cue = static_cast<int>(row.cue_index) + 1;
+        // Exactly the expression the window uses to build its Go command.
+        assert(console.find_cue(seq, cue) != nullptr);
+        ++checked;
+    }
+    assert(checked == 3);
+    std::cout << "ok: every browser row addresses a cue the console holds\n";
+}
+
 } // namespace
 
 int main() {
@@ -139,6 +167,7 @@ int main() {
     test_unrecovered_timing_is_not_invented();
     test_levels_are_not_invented();
     test_sequences_are_numbered_by_show_order();
+    test_a_browser_row_names_the_cue_the_console_holds();
     std::cout << "all show_load tests passed\n";
     return 0;
 }

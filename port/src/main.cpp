@@ -216,6 +216,13 @@ int main(int argc, char** argv) {
   gma2port::Surface surface(width, height);
   gma2port::Browser browser;
   browser.load(summary.hierarchy);
+  // Double-click detection for the cue browser. A real console runs a cue on a tap,
+  // and a single click here only selects; without this the browser was a list you
+  // could browse and not play. Time is taken from the event, not from a clock call,
+  // so a slow frame cannot turn two separate clicks into a run.
+  Time last_browser_click = 0;
+  std::size_t last_browser_row = static_cast<std::size_t>(-1);
+  constexpr unsigned long kDoubleClickMs = 400;
   gma2port::CommandLine line;
   gma2port::Programmer programmer;
 
@@ -712,6 +719,33 @@ int main(int argc, char** argv) {
             const auto idx = browser.scroll() + static_cast<std::size_t>(row);
             if (idx < browser.rows().size()) {
               browser.set_selection(idx);
+              // Two clicks on the same row inside the window = run that cue. A real
+              // console plays on a tap; here a single click still only selects, so
+              // browsing never starts something by accident. A sequence header is
+              // not a cue, so it is skipped rather than starting cue 1 silently.
+              const bool same_row = (idx == last_browser_row);
+              const bool in_time =
+                  (ev.xbutton.time - last_browser_click) <= kDoubleClickMs;
+              const auto& rr = browser.rows()[idx];
+              if (same_row && in_time && !rr.is_sequence) {
+                // The show's own position numbers, converted to the console's
+                // 1-based sequence numbering by +1: the same mapping the executor
+                // bank and the loader use, so all three agree.
+                const int seq = static_cast<int>(rr.sequence_index) + 1;
+                const int cue = static_cast<int>(rr.cue_index) + 1;
+                const auto res = console.apply(
+                    gma2port::parse_command("Go Sequence " + std::to_string(seq) +
+                                            " Cue " + std::to_string(cue)),
+                    programmer);
+                session.response = res.message.c_str();
+                session.response_ok = res.ok;
+                std::fprintf(stderr, "cue-run: seq=%d cue=%d ok=%d %s\n", seq, cue,
+                             res.ok ? 1 : 0, res.message.c_str());
+                last_browser_click = 0; // a third click starts a fresh pair
+              } else {
+                last_browser_click = ev.xbutton.time;
+              }
+              last_browser_row = idx;
               redraw();
             }
           }
