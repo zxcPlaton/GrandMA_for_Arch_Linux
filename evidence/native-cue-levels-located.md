@@ -280,3 +280,46 @@ the later record wins.
 This is a real limitation, recorded rather than hidden. It is also why the live
 proof showed two channels for a cue that decoded three: address 7 appeared three
 times in that cue and the last record carried value 0.
+
+## SOLVED: the DMX address is in DB_CHANNEL_SET, not DB_CHANNEL
+
+Every earlier attempt looked for the address inside `DB_CHANNEL` (class 47). That
+was the mistake. Class 47 holds the **attribute description** -- a template
+repeated per attribute (dimmer, red, pan, tilt) and shared across fixtures, which
+is exactly why 386 channel records produced only 52 distinct `+36` values and why
+no field of class 47 is injective over the referenced ids.
+
+The real DMX channel is `DB_CHANNEL_SET` (class 46), which sits one level deeper:
+
+```text
+class 46 body:  ... 144  1      <- +28 = 144 marks a real DMX channel
+                ... 144  2      <- +32 = the DMX address
+                ... 144  18
+                ... 144  19
+```
+
+Measured across four shows, address = word at `+32` where `+28 == 144`:
+
+```text
+theatre_demo    marker=43  usable=37   unset=6   range   1..69   unique=YES
+for_my_deepseek marker=11  usable=11   unset=0   range   6..46   unique=YES
+mean girls      marker=112 usable=112  unset=0   range   3..177  unique=YES
+surpriz         marker=11  usable=11   unset=0   range   6..46   unique=YES
+```
+
+Addresses are 1-based and unique in every show. The `0xffffffff` values in the
+theatre show are channels whose address was never set; they are skipped rather
+than treated as address 4294967295.
+
+### How this was missed for so long
+
+The count that should have given it away: the number of class-46 records with
+the 144 marker in the theatre show is 43, and the number of distinct `+36`
+values in class 47 was 52. Close, but not equal, so the coincidence was not
+pursued; the two numbers measure different things (channels vs. fixture
+attributes that happen to be patched).
+
+Three wrong conclusions are recorded above this section and were each published
+before being corrected. The lesson is consistent: a field that is *almost*
+injective is not an address, and "almost" has to be measured on the ids that are
+actually referenced, not on every record in the file.
