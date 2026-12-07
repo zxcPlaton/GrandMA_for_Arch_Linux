@@ -62,6 +62,26 @@ void EffectEngine::add(Effect e) {
   effects_.push_back(std::move(e));
 }
 
+void EffectEngine::put(Effect e) {
+  if (e.curve.empty())
+    e.curve = default_lfo_curve();
+  for (auto& existing : effects_) {
+    if (existing.number == e.number) {
+      existing = std::move(e);
+      return;
+    }
+  }
+  effects_.push_back(std::move(e));
+}
+
+const Effect* EffectEngine::find(int number) const {
+  for (const auto& e : effects_) {
+    if (e.number == number)
+      return &e;
+  }
+  return nullptr;
+}
+
 double EffectEngine::sample(const Effect& e, double now) {
   const double period = e.period > 0.0 ? e.period : 1.0;
   const double phase = (now / period) + e.phase;

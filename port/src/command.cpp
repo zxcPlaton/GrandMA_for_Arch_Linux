@@ -505,6 +505,75 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  if (head == "effect") {
+    cmd.kind = CommandKind::Effect;
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Effect needs a number, e.g. Effect 1 Period 2 Fixture 1 Thru 4";
+      return cmd;
+    }
+    cmd.effect_number = static_cast<int>(toks[i].number);
+    ++i;
+    bool have_period = false, have_fixtures = false;
+    while (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "period" || w == "width" || w == "base" || w == "phase") {
+        const std::string key = w;
+        ++i;
+        if (i >= toks.size() || !toks[i].is_number) {
+          cmd.error = "Effect " + key + " needs a number";
+          return cmd;
+        }
+        const double v = toks[i].real;
+        ++i;
+        if (key == "period") {
+          // A zero or negative period has no meaning and would make the sampler
+          // divide by zero, so it is rejected instead of clamped silently.
+          if (v <= 0.0) {
+            cmd.error = "Effect Period must be greater than 0";
+            return cmd;
+          }
+          cmd.effect_period = v;
+          have_period = true;
+        } else if (key == "width") {
+          cmd.effect_width = v;
+        } else if (key == "base") {
+          cmd.effect_base = v;
+        } else {
+          cmd.effect_phase = v;
+        }
+        continue;
+      }
+      if (w == "fixture" || w == "fixtures") {
+        ++i;
+        std::vector<NumberRange> ranges;
+        if (!parse_number_list(toks, i, ranges, cmd.error))
+          return cmd;
+        if (ranges.empty()) {
+          cmd.error = "Effect Fixture needs a number";
+          return cmd;
+        }
+        Selector s;
+        s.kind = ObjectKind::Fixture;
+        s.ranges = ranges;
+        for (int n : s.numbers())
+          cmd.effect_fixtures.push_back(n);
+        have_fixtures = true;
+        continue;
+      }
+      cmd.error = "Effect: unexpected " + toks[i].text;
+      return cmd;
+    }
+    // An effect with no fixtures would have nothing to move and would still
+    // appear in the effect list, which looks like it works.
+    if (!have_fixtures) {
+      cmd.error = "Effect needs at least one Fixture";
+      return cmd;
+    }
+    if (!have_period)
+      cmd.effect_period = 1.0; // a stated default, not a hidden one
+    return cmd;
+  }
   if (head == "save" || head == "load") {
     ++i;
     if (i >= toks.size()) {

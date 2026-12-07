@@ -356,6 +356,25 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
                     " footprint " + std::to_string(e.footprint);
     return {true, last_message_};
   }
+  case CommandKind::Effect: {
+    Effect e;
+    e.number = cmd.effect_number;
+    e.fixtures = cmd.effect_fixtures;
+    e.base = cmd.effect_base;
+    e.width = cmd.effect_width;
+    e.period = cmd.effect_period;
+    e.phase = cmd.effect_phase;
+    e.curve = default_lfo_curve();
+    // put(), not add(): re-authoring Effect 1 must replace it. Two effects with
+    // the same number would double the swing and look like a different effect
+    // than the one asked for.
+    effects_.put(e);
+    dirty_ = true;
+    last_message_ = "Effect " + std::to_string(e.number) + " period " +
+                    std::to_string(e.period) + "s on " +
+                    std::to_string(e.fixtures.size()) + " fixture(s)";
+    return {true, last_message_};
+  }
   case CommandKind::Save:
   case CommandKind::Load: {
     SavedShow saved;

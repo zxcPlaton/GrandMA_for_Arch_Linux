@@ -172,6 +172,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
          "Fade s | Delay s | Store Cue n | Update Cue n | Go [Cue n] | Goto Cue n | "
          "Delete Cue n | Copy Cue a At Cue b | Move Cue a At Cue b | "
          "Label Cue n \"name\" | Patch Fixture n At Universe u Address a [Footprint f] | "
+         "Effect n Period s [Base b] [Width w] [Phase ph] Fixture f [Thru g] | "
          "Save <file> | Load <file>"};
     break;
   case CommandKind::Store:
@@ -207,6 +208,11 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     break;
   case CommandKind::Patch:
     r = {false, "Patch needs the console: run it through Console"};
+    break;
+  case CommandKind::Effect:
+    // Effects belong to the console's effect engine, which the programmer does not
+    // own. Reporting ok here would claim motion that is not running.
+    r = {false, "Effect needs the console: run it through Console"};
     break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};

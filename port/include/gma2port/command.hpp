@@ -56,6 +56,8 @@ enum class CommandKind {
     Save,     // Save <path>
     Load,     // Load <path>
     Patch,    // Patch Fixture 1 At Universe 1 Address 10
+    // Effect N Period p [Width w] [Base b] [Phase ph] Fixture f Thru g ...
+    Effect,
     Help,
 };
 
@@ -78,6 +80,15 @@ struct Command {
     // Channels the fixture occupies. Defaults to 1 (the old behaviour), but a real
     // fixture needs its real size so the next patch cannot land inside it.
     std::uint16_t patch_footprint = 1;
+
+    // Effect authoring. Kept in their own fields so an effect's numbers can never
+    // be confused with a selector or an At level; they mean different things.
+    int effect_number = 0;
+    double effect_period = 1.0;
+    double effect_width = 100.0;
+    double effect_base = 0.0;
+    double effect_phase = 0.0;
+    std::vector<int> effect_fixtures;
     // Path for Save/Load. Kept separate from label so a file path is never
     // confused with an object name.
     std::string path;

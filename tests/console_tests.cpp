@@ -460,6 +460,97 @@ void test_bare_timing_still_sets_pending() {
   assert(h.console.cues()[0].timing.fade && *h.console.cues()[0].timing.fade == 4.0);
   std::cout << "ok: bare Fade still sets the timing the next Store records\n";
 }
+
+// Effects existed only inside saved files: nothing could author one. `Effect`
+// must create a running effect, and re-authoring the same number must replace it,
+// not stack a second one that doubles the swing.
+void test_effect_command_authors_and_replaces() {
+  Harness h;
+  const auto r = h.console.apply(
+      gma2port::parse_command("Effect 1 Period 2 Base 50 Width 40 Fixture 1 Thru 3"),
+      h.programmer);
+  assert(r.ok);
+  assert(h.console.effects().size() == 1);
+  const auto* e = h.console.effects().find(1);
+  assert(e != nullptr);
+  assert(e->period == 2.0);
+  assert(e->base == 50.0);
+  assert(e->width == 40.0);
+  assert(e->fixtures.size() == 3);
+
+  const auto r2 = h.console.apply(
+      gma2port::parse_command("Effect 1 Period 4 Base 20 Width 10 Fixture 5"), h.programmer);
+  assert(r2.ok);
+  assert(h.console.effects().size() == 1);
+  const auto* e2 = h.console.effects().find(1);
+  assert(e2 != nullptr);
+  assert(e2->period == 4.0);
+  assert(e2->fixtures.size() == 1 && e2->fixtures[0] == 5);
+
+  const auto r3 =
+      h.console.apply(gma2port::parse_command("Effect 2 Period 1 Fixture 7"), h.programmer);
+  assert(r3.ok);
+  assert(h.console.effects().size() == 2);
+  std::cout << "ok: Effect authors, replaces by number, and adds a distinct one\n";
+}
+
+// An effect with no fixtures or a zero period would look like it works while
+// producing nothing or dividing by zero.
+void test_effect_rejects_incomplete_commands() {
+  Harness h;
+  assert(!h.console.apply(gma2port::parse_command("Effect 1 Period 2"), h.programmer).ok);
+  assert(!h.console
+              .apply(gma2port::parse_command("Effect 1 Fixture 1 Period 0"), h.programmer)
+              .ok);
+  assert(h.console.effects().size() == 0);
+  std::cout << "ok: Effect refuses no fixtures and a zero period, and adds nothing\n";
+}
+
+// The authored effect must actually reach the wire. An effect that exists in the
+// list but never moves output is exactly what "looks implemented" means.
+void test_authored_effect_moves_udp() {
+  constexpr std::uint16_t kPort = 64566;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sink = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
+  assert(sink->ok());
+  gma2port::Console console(sink);
+  gma2port::Programmer prog;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(prog.apply(cmd));
+    static_cast<void>(console.apply(cmd, prog));
+  };
+
+  run("Fixture 1 At 50");
+  run("Effect 1 Period 1 Base 50 Width 100 Fixture 1");
+
+  std::vector<std::uint8_t> buf(1024);
+  // Sample three points of the cycle; the recovered curve is not flat, so at
+  // least one of them must differ from the 50% a missing effect would leave.
+  std::vector<unsigned> seen;
+  for (const double t : {0.0, 0.25, 0.5, 0.75}) {
+    console.tick(t, true);
+    const ssize_t got = ::recv(rx, buf.data(), buf.size(), 0);
+    assert(got > 18);
+    seen.push_back(buf[18]);
+  }
+  ::close(rx);
+  const bool moved = seen[0] != seen[1] || seen[1] != seen[2] || seen[2] != seen[3];
+  assert(moved);
+  std::printf("  slots: %u %u %u %u\n", seen[0], seen[1], seen[2], seen[3]);
+  std::cout << "ok: an authored effect drives the wire over time\n";
+}
+
+// Update merges into an existing cue and keeps that cue's timing. Store would
 // replace the cue and take the pending timing instead -- the difference is what
 // makes Update safe for fixing one fixture in a live cue.
 void test_update_merges_and_keeps_timing() {
@@ -528,6 +619,9 @@ int main() {
   test_update_merges_and_keeps_timing();
   test_cue_timing_edits_the_cue();
   test_bare_timing_still_sets_pending();
+  test_effect_command_authors_and_replaces();
+  test_effect_rejects_incomplete_commands();
+  test_authored_effect_moves_udp();
   test_update_refuses_missing_cue();
   std::cout << "all console tests passed\n";
   return 0;

@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <map>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +35,11 @@ struct Effect {
 class EffectEngine {
 public:
     void add(Effect e);
+    // Replaces the effect with the same number, or appends when none matches.
+    // Re-authoring `Effect 1 ...` must not leave two effect 1s running, which
+    // would double the swing and look like a different effect than was asked for.
+    void put(Effect e);
+    [[nodiscard]] const Effect* find(int number) const;
     [[nodiscard]] const std::vector<Effect>& effects() const { return effects_; }
     [[nodiscard]] std::size_t size() const { return effects_.size(); }
     void clear() { effects_.clear(); }
