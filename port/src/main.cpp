@@ -396,6 +396,20 @@ int main(int argc, char** argv) {
 
       if (ks == XK_Escape) {
         running = false;
+      } else if (ks == XK_h && line.text().empty()) {
+        // H is the console's Highlight key. Restricted to an empty command line so
+        // typing a word containing h is never swallowed by a shortcut.
+        const auto parsed = gma2port::parse_command("Highlight");
+        auto applied = programmer.apply(parsed);
+        const auto console_result = console.apply(parsed, programmer);
+        if (!console_result.message.empty()) {
+          applied.ok = console_result.ok;
+          applied.message = console_result.message;
+        }
+        response_text = applied.message;
+        session.response = response_text.c_str();
+        session.response_ok = applied.ok;
+        redraw();
       } else if (ks == XK_Return || ks == XK_KP_Enter) {
         const std::string submitted = line.text();
         line.submit(submitted);

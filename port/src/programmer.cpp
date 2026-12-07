@@ -395,7 +395,9 @@ Programmer::Result Programmer::apply(const Command& cmd) {
          "Delete Cue n | Copy Cue a At Cue b | Move Cue a At Cue b | "
          "Label Cue n \"name\" | Patch Fixture n At Universe u Address a [Footprint f] | "
          "Effect n Period s [Base b] [Width w] [Phase ph] Fixture f [Thru g] | "
-         "Save <file> | Load <file> | Assign Executor n Sequence m | Speed x | Nodes [broadcast] [ms] "};
+         "Save <file> | Load <file> | Assign Executor n Sequence m | Speed x | Nodes [broadcast] [ms] | "
+         "Macro n \"cmd\" | Macro n | Store Cue n Block | At a Thru b (align) | "
+         "Highlight [On|Off] | Help"};
     break;
   case CommandKind::Store:
     // `Store Group n` saves the current fixture selection as a group. Groups belong
