@@ -896,6 +896,25 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
   return levels;
 }
 
+// The frame loop asks this before deciding to stop. A sequence waiting on a Time or
+// Follow trigger is doing work that only happens inside tick(), so a loop that stops
+// ticking because nothing is fading freezes the sequence forever -- the exact failure
+// the effect layer had before it was added to needs_frame().
+bool Console::trigger_pending() const {
+  for (const auto& [seq, started] : cue_started_) {
+    static_cast<void>(started);
+    const auto* cur = find_cue(seq, playhead_);
+    if (cur == nullptr)
+      continue;
+    const auto* next = find_cue(seq, cur->number + 1);
+    if (next == nullptr)
+      continue;
+    if (next->timing.trigger != CueTrigger::Go)
+      return true;
+  }
+  return false;
+}
+
 std::map<int, double> Console::tick(double now, bool emit) {
   if (!has_clock_) {
     has_clock_ = true;

@@ -136,6 +136,11 @@ public:
     // still. It previously set neither a fade nor a dirty flag, so an effect only
     // advanced when some other command forced a frame -- on a rig it looked frozen.
     [[nodiscard]] bool effects_active() const { return effects_.size() != 0; }
+    // True while a cue in this sequence is waiting on a Time or Follow trigger. The
+    // frame loop must keep running or the trigger can never fire: the advance happens
+    // in tick(), and a loop that stops ticking because nothing is fading leaves the
+    // sequence frozen forever. This is the same failure the effect layer had.
+    [[nodiscard]] bool trigger_pending() const;
     [[nodiscard]] const std::string& last_message() const { return last_message_; }
 
     // Timing the next Store will record, as set by Fade/Delay.
