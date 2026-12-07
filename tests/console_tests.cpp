@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <iostream>
@@ -170,6 +171,55 @@ void test_end_to_end_to_udp() {
   std::cout << "\n";
 }
 
+// An effect must reach the wire: the values captured off the socket have to move
+// over time even when no cue is fading.
+void test_effect_reaches_udp() {
+  constexpr std::uint16_t kPort = 64561;
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  auto sender = std::make_shared<gma2port::ArtNetSender>("127.0.0.1", kPort, 0);
+  assert(sender->ok());
+  gma2port::Console console(sender);
+
+  gma2port::Effect e;
+  e.number = 1;
+  e.fixtures = {1};
+  e.base = 50.0;
+  e.width = 100.0;
+  e.period = 1.0;
+  e.curve = gma2port::default_lfo_curve();
+  console.effects().add(e);
+
+  std::vector<int> levels;
+  for (double t = 0.0; t <= 1.0; t += 0.25) {
+    console.tick(t, true);
+    std::vector<std::uint8_t> buf(1024);
+    const ssize_t got = ::recv(rx, buf.data(), buf.size(), 0);
+    assert(got == static_cast<ssize_t>(gma2port::kArtDmxPacketSize));
+    levels.push_back(buf[gma2port::kArtDmxDataOffset]);
+  }
+  ::close(rx);
+
+  assert(levels.size() == 5);
+  // The level must actually change across frames; a frozen value would mean the
+  // effect never reached the sender.
+  const int min = *std::min_element(levels.begin(), levels.end());
+  const int max = *std::max_element(levels.begin(), levels.end());
+  assert(max - min > 50);
+  std::cout << "ok: effect reaches the wire:";
+  for (int v : levels)
+    std::cout << " " << v;
+  std::cout << "\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -177,6 +227,7 @@ int main() {
   test_delay_is_honoured();
   test_go_unknown_cue_fails_loudly();
   test_end_to_end_to_udp();
+  test_effect_reaches_udp();
   std::cout << "all console tests passed\n";
   return 0;
 }

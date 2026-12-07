@@ -1,6 +1,7 @@
 #pragma once
 #include "gma2port/artnet.hpp"
 #include "gma2port/command.hpp"
+#include "gma2port/effect.hpp"
 #include "gma2port/fade.hpp"
 #include "gma2port/programmer.hpp"
 
@@ -59,6 +60,11 @@ public:
     // Timing the next Store will record, as set by Fade/Delay.
     [[nodiscard]] const FadeTiming& pending_timing() const { return pending_timing_; }
 
+    // Effects are layered on top of the cue output each frame. Exposed so the
+    // command line and tests can add one without a second engine instance.
+    [[nodiscard]] EffectEngine& effects() { return effects_; }
+    [[nodiscard]] const EffectEngine& effects() const { return effects_; }
+
 private:
     Result store(const Command& cmd, const Programmer& programmer);
     Result go(int cue_number, double now);
@@ -67,6 +73,7 @@ private:
     std::vector<StoredCue> cues_;
     std::shared_ptr<ArtNetSender> output_;
     FadeEngine fade_;
+    EffectEngine effects_;
     FadeTiming pending_timing_;
     int playhead_ = 0;
     std::uint64_t frames_computed_ = 0;

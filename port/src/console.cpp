@@ -144,13 +144,17 @@ std::map<int, double> Console::tick(double now, bool emit) {
   last_now_ = std::max(last_now_, now);
 
   const auto values = fade_.tick(now);
+  // Effects are layered on the cue output before it leaves the console, so a
+  // running effect reaches the rig on the same frames as the fade.
+  const auto merged =
+      effects_.size() == 0 ? values : effects_.apply(values, now);
   if (emit) {
     if (output_)
-      output_->send(values);
+      output_->send(merged);
     else
       ++frames_computed_;
   }
-  return values;
+  return merged;
 }
 
 } // namespace gma2port
