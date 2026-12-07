@@ -1,4 +1,6 @@
 #pragma once
+#include "gma2port/patch.hpp"
+
 #include <cstdint>
 #include <map>
 #include <string>
@@ -55,6 +57,12 @@ public:
     // Sends one frame. Returns false if the socket is unusable or the send
     // failed; callers must not assume silence means delivery.
     bool send(const std::map<int, double>& values);
+
+    // Sends using a patch table, so fixtures land on their real addresses rather
+    // than on fixture-N-is-channel-N. A null table keeps the unpatched behaviour.
+    bool send_patched(const std::map<int, double>& values, const PatchTable* patch);
+
+    [[nodiscard]] std::uint16_t universe() const { return universe_; }
 
     [[nodiscard]] std::uint64_t frames_sent() const { return frames_sent_; }
 

@@ -83,10 +83,26 @@ ArtNetSender::~ArtNetSender() {
 }
 
 bool ArtNetSender::send(const std::map<int, double>& values) {
+  return send_patched(values, nullptr);
+}
+
+bool ArtNetSender::send_patched(const std::map<int, double>& values,
+                                const PatchTable* patch) {
   if (fd_ < 0)
     return false;
 
-  const auto packet = build_art_dmx(universe_, sequence_, percent_to_dmx(values));
+  // A null table, or an empty one, means nothing has been patched, so the port
+  // falls back to fixture-N-is-channel-N. That keeps a freshly loaded show and the
+  // packet tests working; once a fixture is patched, addresses become strict and
+  // unpatched fixtures are skipped.
+  const bool use_patch = patch != nullptr && patch->size() > 0;
+  // `universe_` is the 0-based Art-Net universe on the wire; patch entries are
+  // 1-based because that is what a user types. This is the single conversion.
+  const auto levels =
+      use_patch
+          ? percent_to_dmx_patched(values, *patch, static_cast<std::uint16_t>(universe_ + 1))
+          : percent_to_dmx(values);
+  const auto packet = build_art_dmx(universe_, sequence_, levels);
 
   sockaddr_in to{};
   to.sin_family = AF_INET;

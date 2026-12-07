@@ -299,6 +299,26 @@ void test_label_cue() {
   std::cout << "ok: Label names a cue and refuses a missing one\n";
 }
 
+// `Patch Fixture 1 At Universe 1 Address 10` must reach the console's table.
+void test_patch_command() {
+  Harness h;
+  const auto r = h.console.apply(
+      gma2port::parse_command("Patch Fixture 1 At Universe 1 Address 10"), h.programmer);
+  assert(r.ok);
+  assert(h.console.patch().size() == 1);
+  const auto* e = h.console.patch().find(1);
+  assert(e != nullptr);
+  assert(e->universe == 1);
+  assert(e->address == 10);
+
+  // A patch that would run past channel 512 must be refused here too, not only
+  // in the table's own test.
+  const auto bad = h.console.apply(
+      gma2port::parse_command("Patch Fixture 2 At Universe 1 Address 600"), h.programmer);
+  assert(!bad.ok);
+  std::cout << "ok: Patch reaches the table and refuses a bad address\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -312,6 +332,7 @@ int main() {
   test_move_cue();
   test_copy_requires_at();
   test_label_cue();
+  test_patch_command();
   std::cout << "all console tests passed\n";
   return 0;
 }

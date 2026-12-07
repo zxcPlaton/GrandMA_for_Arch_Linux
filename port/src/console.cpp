@@ -219,6 +219,23 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
                     std::to_string(from) + " -> " + std::to_string(to);
     return {true, last_message_};
   }
+  case CommandKind::Patch: {
+    if (cmd.target.kind != ObjectKind::Fixture || cmd.target.ranges.empty())
+      return {false, "Patch: needs a fixture number"};
+    PatchEntry e;
+    e.fixture = cmd.target.ranges.front().from;
+    // The typed universe is 1-based, as a user says "Universe 1". The sender adds
+    // the Art-Net offset, so both sides stay in the user's numbering and neither
+    // silently subtracts one twice.
+    e.universe = cmd.patch_universe;
+    e.address = cmd.patch_address;
+    e.footprint = 1;
+    if (!patch_.set(e))
+      return {false, patch_.error()};
+    last_message_ = "Patched fixture " + std::to_string(e.fixture) + " to universe " +
+                    std::to_string(e.universe) + " address " + std::to_string(e.address);
+    return {true, last_message_};
+  }
   case CommandKind::Save:
   case CommandKind::Load: {
     SavedShow saved;
@@ -307,7 +324,9 @@ std::map<int, double> Console::tick(double now, bool emit) {
       effects_.size() == 0 ? values : effects_.apply(values, now);
   if (emit) {
     if (output_)
-      output_->send(merged);
+      // The patch table is always supplied; an empty table lights nothing, which
+      // is honest for a show where nothing has been patched yet.
+      output_->send_patched(merged, &patch_);
     else
       ++frames_computed_;
   }

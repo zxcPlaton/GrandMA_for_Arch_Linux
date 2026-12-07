@@ -3,6 +3,7 @@
 #include "gma2port/command.hpp"
 #include "gma2port/effect.hpp"
 #include "gma2port/fade.hpp"
+#include "gma2port/patch.hpp"
 #include "gma2port/programmer.hpp"
 
 #include <cstdint>
@@ -30,8 +31,8 @@ struct StoredCue {
 // show viewer: it stores what the programmer holds, advances on Go, moves values
 // over the cue's fade time, and pushes frames out as Art-Net.
 //
-// What it is not: there is no patch table (fixture N -> channel N, stated in the
-// docs), no effects, no executor faders, no show saving.
+// What it is not: no effects beyond a single LFO layer, no show saving in the
+// grandMA format, no MA-Net/sACN/timecode.
 class Console {
 public:
     // `output` may be null, in which case frames are computed and counted but not
@@ -80,12 +81,19 @@ public:
     [[nodiscard]] std::size_t copy_cue(int sequence, int from, int to, bool move);
     [[nodiscard]] bool label_cue(int sequence, int number, const std::string& label);
 
+    // Patch table. Fixtures are patched to real universe/address pairs so output
+    // addresses the right channels instead of assuming fixture N is channel N,
+    // which is wrong for every real show.
+    [[nodiscard]] PatchTable& patch() { return patch_; }
+    [[nodiscard]] const PatchTable& patch() const { return patch_; }
+
 private:
     Result store(const Command& cmd, const Programmer& programmer);
     Result go(int cue_number, double now);
     const StoredCue* find_cue(int number) const;
 
     std::vector<StoredCue> cues_;
+    PatchTable patch_;
     std::shared_ptr<ArtNetSender> output_;
     FadeEngine fade_;
     EffectEngine effects_;

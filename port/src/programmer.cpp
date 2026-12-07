@@ -170,6 +170,9 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::Move:
     r = {false, "Copy/Move need the console: run it through Console"};
     break;
+  case CommandKind::Patch:
+    r = {false, "Patch needs the console: run it through Console"};
+    break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};
     break;

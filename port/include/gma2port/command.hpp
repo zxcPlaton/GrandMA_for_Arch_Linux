@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,7 @@ enum class CommandKind {
     Label,    // Label Cue 1 "name"
     Save,     // Save <path>
     Load,     // Load <path>
+    Patch,    // Patch Fixture 1 At Universe 1 Address 10
     Help,
 };
 
@@ -66,6 +68,10 @@ struct Command {
     double timing_seconds = 0.0;
 
     std::string label;  // for Label
+    // Patch destination, set by a Patch command. Kept in its own fields so a patch
+    // target can never be confused with a selection or an At level.
+    std::uint16_t patch_universe = 0; // 1-based, as typed
+    std::uint16_t patch_address = 0;  // 1-based, as typed
     // Path for Save/Load. Kept separate from label so a file path is never
     // confused with an object name.
     std::string path;

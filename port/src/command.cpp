@@ -424,6 +424,72 @@ Command parse_command_inner(const std::string& line) {
   }
   // Save / Load take a path. Quoted or bare both work, because a console user
   // types a path without ceremony and a path may contain no spaces.
+  // `Patch Fixture 1 At Universe 2 Address 10`. Every part is required: a patch
+  // needs a fixture, a universe and an address, and guessing any of them would put
+  // a fixture on channels nobody asked for.
+  if (head == "patch") {
+    cmd.kind = CommandKind::Patch;
+    ++i;
+    const ObjectKind k =
+        (i < toks.size()) ? kind_from_word(lower(toks[i].text)) : ObjectKind::None;
+    if (k != ObjectKind::Fixture) {
+      cmd.error = "Patch: expected 'Patch Fixture <n> At Universe <u> Address <a>'";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Patch: expected a fixture number";
+      return cmd;
+    }
+    if (toks[i].number < 1) {
+      cmd.error = "Patch: fixture numbers start at 1";
+      return cmd;
+    }
+    cmd.target.kind = ObjectKind::Fixture;
+    cmd.target.ranges.push_back(
+        NumberRange{static_cast<int>(toks[i].number), static_cast<int>(toks[i].number)});
+    ++i;
+    if (i >= toks.size() || lower(toks[i].text) != "at") {
+      cmd.error = "Patch: expected 'At Universe <u> Address <a>'";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || lower(toks[i].text) != "universe") {
+      cmd.error = "Patch: expected 'Universe' after At";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Patch: expected a universe number";
+      return cmd;
+    }
+    if (toks[i].number < 1 || toks[i].number > 65535) {
+      cmd.error = "Patch: universe must be 1..65535";
+      return cmd;
+    }
+    cmd.patch_universe = static_cast<std::uint16_t>(toks[i].number);
+    ++i;
+    if (i >= toks.size() || lower(toks[i].text) != "address") {
+      cmd.error = "Patch: expected 'Address <a>' after the universe";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Patch: expected an address";
+      return cmd;
+    }
+    if (toks[i].number < 1 || toks[i].number > 512) {
+      cmd.error = "Patch: address must be 1..512";
+      return cmd;
+    }
+    cmd.patch_address = static_cast<std::uint16_t>(toks[i].number);
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "Patch: unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
   if (head == "save" || head == "load") {
     ++i;
     if (i >= toks.size()) {
