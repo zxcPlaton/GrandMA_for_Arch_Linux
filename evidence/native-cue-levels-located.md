@@ -247,3 +247,36 @@ what the LOADER does today: it loads cues with timing and an empty picture, and 
 tests enforce that no cue claims levels. That stays true until the channel's
 attribute field is decoded. What changes is the reason: not "the encoding cannot be
 found" but "the address map is solved and one field of the channel record is left".
+
+## CORRECTION: +36 is not an absolute DMX address
+
+The previous section claims `+36` on a DB_CHANNEL record is the DMX address. That
+claim does not survive a uniqueness check, and it is wrong as stated.
+
+```text
+channels=386  distinct +36 values=52  max=55
+fixture 6 channels: 19 29 20 21 22 23 24 25 26 27
++36 decreases nine times across the channel list
+```
+
+386 channels cannot share 52 addresses on one universe unless most of them
+collide. The field is either an offset *within* the fixture or an address on a
+universe that is stored elsewhere. What is true:
+
+- `+36` is contiguous inside a fixture (fixture 6 runs 19..30), so it is real
+  addressing data, not noise.
+- it restarts when the fixture changes, which is consistent with a per-fixture
+  offset.
+- no field in DB_CHANNEL or DB_FIXTURE that was examined is unique across all
+  channels except the self-index at `+28`/`+32`.
+
+Consequence for the shipped code: `decode_cue_levels` resolves a level to a
+`+36` value and `show_load` writes it as a channel number. For a single-universe
+show whose channels happen to be distinct this produces a correct frame -- the
+theatre show emits channels 20 and 46, which match its decoded 19 and 45. For a
+show where two fixtures share a `+36` value, the two land on the same channel and
+the later record wins.
+
+This is a real limitation, recorded rather than hidden. It is also why the live
+proof showed two channels for a cue that decoded three: address 7 appeared three
+times in that cue and the last record carried value 0.
