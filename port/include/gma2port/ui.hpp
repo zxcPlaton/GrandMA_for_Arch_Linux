@@ -1,6 +1,7 @@
 #pragma once
 #include "gma2port/browser.hpp"
 #include "gma2port/command_line.hpp"
+#include "gma2port/executor.hpp"
 #include "gma2port/programmer.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
@@ -9,9 +10,8 @@
 
 namespace gma2port {
 
-// Forward-declared to avoid a cycle: executor.hpp needs PoolItem from this
-// header, so this header cannot include executor.hpp in return.
-class ExecutorBank;
+// ExecutorBank is included, not forward-declared: the renderer calls its members,
+// and a forward declaration only compiled because a cast hid the incomplete type.
 class Console;
 
 // One entry in the show / pool listings shown by the port.

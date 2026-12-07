@@ -5,10 +5,10 @@
 
 namespace {
 
-std::vector<gma2port::PoolItem> seqs(int n) {
-  std::vector<gma2port::PoolItem> v;
+std::vector<std::string> seqs(int n) {
+  std::vector<std::string> v;
   for (int i = 1; i <= n; ++i)
-    v.push_back({"", "SEQ " + std::to_string(i), false});
+    v.push_back("SEQ " + std::to_string(i));
   return v;
 }
 

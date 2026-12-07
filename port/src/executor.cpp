@@ -4,15 +4,15 @@
 
 namespace gma2port {
 
-void ExecutorBank::assign_sequences(const std::vector<PoolItem>& sequences) {
+void ExecutorBank::assign_sequences(const std::vector<std::string>& labels) {
   executors_.clear();
   saved_fader_.clear();
   int n = 1;
-  for (const auto& s : sequences) {
+  for (const auto& name : labels) {
     Executor e;
     e.number = n;
     e.sequence = n;
-    e.label = s.name.empty() ? ("SEQ " + std::to_string(n)) : s.name;
+    e.label = name.empty() ? ("SEQ " + std::to_string(n)) : name;
     executors_.push_back(e);
     saved_fader_.push_back(1.0);
     ++n;

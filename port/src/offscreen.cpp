@@ -192,7 +192,13 @@ int main(int argc, char** argv) {
   // Draw the executor column too, so the offscreen frame matches the window and
   // the faders can be verified without a display. Same bank the window builds.
   gma2port::ExecutorBank bank;
-  bank.assign_sequences(summary.sequences);
+  {
+    std::vector<std::string> labels;
+    labels.reserve(summary.sequences.size());
+    for (const auto& it : summary.sequences)
+      labels.push_back(it.name);
+    bank.assign_sequences(labels);
+  }
   if (bank.size() > 0) {
     // A non-full fader makes the drawn fill proportional, so the image proves the
     // level is rendered rather than the bar merely being present.

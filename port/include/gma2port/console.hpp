@@ -19,6 +19,9 @@ struct StoredCue {
     int number = 1;
     std::map<int, double> values;
     FadeTiming timing;
+    // Name set by `Label`. Empty means the cue has no stored label, which the
+    // console shows as a bare cue number.
+    std::string label;
 };
 
 // The running console: cues, a playhead, a fade, and an output.
@@ -69,6 +72,13 @@ public:
     // Store command path goes through the programmer, which has no values yet at
     // load time. An existing cue with the same sequence and number is replaced.
     void put_cue(const StoredCue& cue);
+
+    // Editing operations. They return the number of cues affected so the caller
+    // can report a real count instead of a cheerful acknowledgement. Each refuses
+    // to act on a cue that does not exist.
+    [[nodiscard]] std::size_t delete_cue(int sequence, int number);
+    [[nodiscard]] std::size_t copy_cue(int sequence, int from, int to, bool move);
+    [[nodiscard]] bool label_cue(int sequence, int number, const std::string& label);
 
 private:
     Result store(const Command& cmd, const Programmer& programmer);

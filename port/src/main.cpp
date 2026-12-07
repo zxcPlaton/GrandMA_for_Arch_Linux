@@ -209,7 +209,13 @@ int main(int argc, char** argv) {
   // One executor per sequence, as the console assigns by default, so a loaded
   // show is immediately playable from the right-hand column.
   gma2port::ExecutorBank bank;
-  bank.assign_sequences(summary.sequences);
+  {
+    std::vector<std::string> labels;
+    labels.reserve(summary.sequences.size());
+    for (const auto& it : summary.sequences)
+      labels.push_back(it.name);
+    bank.assign_sequences(labels);
+  }
   session.executors = &bank;
   session.console = &console;
   int dragging_executor = -1;

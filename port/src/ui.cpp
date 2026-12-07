@@ -346,9 +346,9 @@ void Ui::executor_column(Surface& s, int x, int y, int w, int h,
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
   s.text(x + 5, y + 5, "EXECUTORS", t_.well, 1);
 
-  // executor_column is only called when the bank exists, so this cast is safe
-  // and the header keeps its forward declaration.
-  const auto* bank = static_cast<const ExecutorBank*>(session.executors);
+  // The bank is a complete type here; the cast is gone because the header now
+  // includes its definition instead of hiding an incomplete type behind it.
+  const ExecutorBank* bank = session.executors;
   for (std::size_t i = 0; i < bank->size(); ++i) {
     const auto r = executor_rect(s.width(), s.height(), i);
     if (r.w == 0)

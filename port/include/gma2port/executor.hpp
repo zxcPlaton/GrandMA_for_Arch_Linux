@@ -1,5 +1,4 @@
 #pragma once
-#include "gma2port/ui.hpp"
 
 #include <cstddef>
 #include <map>
@@ -30,8 +29,10 @@ struct Executor {
 class ExecutorBank {
 public:
     // One executor per sequence, which is the console's default assignment, so a
-    // loaded show is immediately playable without setup.
-    void assign_sequences(const std::vector<PoolItem>& sequences);
+    // loaded show is immediately playable without setup. Takes labels rather than
+    // PoolItem so this header does not depend on the UI: the previous include was
+    // a cycle, which forced a cast on an incomplete type and hid the dependency.
+    void assign_sequences(const std::vector<std::string>& labels);
 
     [[nodiscard]] const std::vector<Executor>& executors() const { return executors_; }
     [[nodiscard]] std::size_t size() const { return executors_.size(); }
