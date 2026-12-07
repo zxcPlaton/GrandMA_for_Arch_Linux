@@ -87,6 +87,12 @@ public:
     // True when the point is inside the fader part (lower area) rather than the
     // button part (upper). The window uses this to decide drag vs Go.
     [[nodiscard]] bool point_in_fader(int width, int height, int px, int py) const;
+    // Index of the patch-table row at this point, or -1. The patch panel is drawn
+    // from a position that depends on what the show contains, so the hit test takes
+    // the same ShowSummary the renderer took. Deriving the position twice is how a
+    // click ends up on a row that was never drawn.
+    [[nodiscard]] int patch_row_at(int width, int height, int px, int py,
+                                   const ShowSummary& show, std::size_t row_count) const;
 
 private:
     void title_bar(Surface& s, const ShowSummary& show) const;
@@ -104,6 +110,8 @@ private:
     // thinks it did.
     void dmx_monitor(Surface& s, int x, int y, int w, int h,
                      const SessionState& session) const;
+    [[nodiscard]] Rect patch_panel_rect(int width, int height, const ShowSummary& show,
+                                        std::size_t row_count) const;
     void command_bar(Surface& s, int width, int height, const SessionState& session) const;
     void programmer_panel(Surface& s, int x, int y, int w, int h,
                           const SessionState& session) const;

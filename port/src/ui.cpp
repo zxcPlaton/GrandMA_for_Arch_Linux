@@ -49,6 +49,21 @@ std::vector<PoolItem> patch_pool_items(const SessionState& session) {
 }
 } // namespace
 
+Ui::Rect Ui::patch_panel_rect(int width, int height, const ShowSummary& show,
+                              std::size_t row_count) const {
+  static_cast<void>(height);
+  const int top = t_.title_bar + t_.gap;
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int show_pool_h = 90;
+  int y = top + show_pool_h + t_.gap;
+  if (!show.presets.empty() || !show.fixtures.empty())
+    y += kPoolBlockH + t_.gap;
+  if (row_count == 0)
+    return {};
+  const int h = std::min(kPoolBlockH, 18 + static_cast<int>(row_count) * 15 + 2);
+  return {t_.gap, y, left_w - t_.gap, h};
+}
+
 Ui::Rect Ui::command_line(int width, int height) const {
   const int h = t_.command_bar;
   return {0, height - t_.status_bar - h, width, h};
@@ -361,10 +376,11 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   // this the patch existed only inside a command response and vanished from view
   // the moment the next command scrolled it away.
   if (!patch_items.empty()) {
-    const int h = std::min(kPoolBlockH, 18 + static_cast<int>(patch_items.size()) * 15 + 2);
-    pool(s, t_.gap, programmer_top, left_w - t_.gap, h,
+    // Same geometry the hit test uses; drawing and clicking cannot drift apart.
+    const auto pr = patch_panel_rect(w, h, show, patch_items.size());
+    pool(s, pr.x, pr.y, pr.w, pr.h,
          "PATCH " + std::to_string(patch_items.size()), patch_items);
-    programmer_top += h + t_.gap;
+    programmer_top = pr.y + pr.h + t_.gap;
   }
   programmer_panel(s, t_.gap, programmer_top, left_w - t_.gap,
                    bottom - programmer_top, session);
@@ -425,6 +441,21 @@ int Ui::executor_at(int width, int height, int px, int py) const {
       return static_cast<int>(i);
   }
   return -1;
+}
+
+// Row within the patch panel: header is 15px, then 15px per row. Mirrors
+// pool()s layout so a click maps to the row under the cursor.
+int Ui::patch_row_at(int width, int height, int px, int py,
+                     const ShowSummary& show, std::size_t row_count) const {
+  // The real row count, because it decides the panel height: passing 1 would cap
+  // the box at 35px and rows below that could never be clicked.
+  const auto r = patch_panel_rect(width, height, show, row_count);
+  if (r.w == 0 || !r.contains(px, py))
+    return -1;
+  const int rel = py - (r.y + 18);
+  if (rel < 0)
+    return -1; // the title strip
+  return rel / 15;
 }
 
 bool Ui::point_in_fader(int width, int height, int px, int py) const {

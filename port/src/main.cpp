@@ -441,6 +441,26 @@ int main(int argc, char** argv) {
         break;
       }
 
+      // Clicking a patch row selects that fixture: the Setup grid is how a console is
+      // patched, and a patch table nobody can click is a picture. Selection goes
+      // through the command layer so the click and a typed `Fixture n` agree.
+      {
+        const std::size_t patch_rows = console.patch().entries().size();
+        const int prow =
+            ui.patch_row_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y, summary,
+                            patch_rows);
+        if (prow >= 0 && static_cast<std::size_t>(prow) < patch_rows) {
+          const auto& entry = console.patch().entries()[static_cast<std::size_t>(prow)];
+          const auto sel = console.apply(
+              gma2port::parse_command("Fixture " + std::to_string(entry.fixture)),
+              programmer);
+          std::fprintf(stderr, "patch-click: fixture=%d ok=%d\n", entry.fixture,
+                       sel.ok ? 1 : 0);
+          redraw();
+          break;
+        }
+      }
+
       // Clicking a row selects it. The row is derived from the same geometry
       // the renderer used, so a click cannot select a row that is not drawn.
       const int vis = ui.browser_rows(win.width, win.height);
