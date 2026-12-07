@@ -320,6 +320,23 @@ Ui::Rect Ui::universe_button_rect(int width, int height, int delta) const {
   return {bx, p.y + 1, bw, 14};
 }
 
+Ui::Rect Ui::executor_page_button_rect(int width, int height, int delta,
+                                       const SessionState& session) const {
+  // The arrows live in the 15 px header strip of the executor column, right-aligned,
+  // mirroring the universe selector in the DMX header so the two read as one design.
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int top = t_.title_bar + t_.gap;
+  const int x = width - right_w;
+  const int bw = 14;
+  const std::size_t pages = executor_page_count(width, height, session);
+  const bool available = delta < 0 ? session.executor_page > 0
+                                   : session.executor_page + 1 < pages;
+  if (!available)
+    return {};
+  const int bx = delta < 0 ? x + right_w - 2 * bw - 4 : x + right_w - bw - 2;
+  return {bx, top + 1, bw, 14};
+}
+
 int Ui::universe_button_at(int width, int height, int px, int py) const {
   if (universe_button_rect(width, height, -1).contains(px, py))
     return -1;
@@ -586,6 +603,40 @@ Ui::Rect Ui::executor_rect(int width, int height, std::size_t index) const {
   return {x + col * cell_w, y, cell_w, kCellH};
 }
 
+// Cells that fit: whole rows of kExecutorColumns inside the shortened column. Derived
+// from executor_rect's own numbers rather than recomputed, so a page size can never
+// disagree with what is drawn -- the failure that made a click on a cue row hit an
+// executor earlier in this project.
+std::size_t Ui::executor_cells_per_page(int width, int height) const {
+  // Width does not enter the row count -- cells stack vertically and the column width
+  // is fixed by kRightPoolFraction. The parameter stays because every caller has the
+  // window size in hand and the geometry may grow columns later; marking it used is
+  // honest, silently deleting it would just move the surprise elsewhere.
+  static_cast<void>(width);
+  const int top = t_.title_bar + t_.gap;
+  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int list_h = 120;
+  const int col_h = bottom - top - list_h - t_.gap;
+  constexpr int kCellH = 96;
+  const int rows = col_h <= 0 ? 0 : col_h / kCellH;
+  return static_cast<std::size_t>(rows) * SessionState::kExecutorColumns;
+}
+
+std::size_t Ui::executor_page_count(int width, int height,
+                                    const SessionState& session) const {
+  const std::size_t per = executor_cells_per_page(width, height);
+  const std::size_t total =
+      session.executors == nullptr ? 0 : session.executors->size();
+  if (per == 0 || total == 0)
+    return 1; // an empty page still says 1/1 rather than 0/0
+  return (total + per - 1) / per;
+}
+
+std::size_t Ui::executor_absolute(std::size_t local, int width, int height,
+                                  const SessionState& session) const {
+  return local + session.executor_page * executor_cells_per_page(width, height);
+}
+
 int Ui::executor_at(int width, int height, int px, int py) const {
   for (std::size_t i = 0; i < 64; ++i) {
     const auto r = executor_rect(width, height, i);
@@ -626,15 +677,39 @@ void Ui::executor_column(Surface& s, int x, int y, int w, int h,
   s.fill_rect(x, y, w, h, t_.panel_dark);
   s.frame_rect(x, y, w, h, t_.panel);
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
-  s.text(x + 5, y + 5, "EXECUTORS", t_.well, 1);
+  // Page label: with a 243-sequence show and 12 cells, "EXECUTORS" alone says nothing
+  // about which twelve are on screen. The number is the only way to know that the
+  // executor you want exists somewhere.
+  {
+    char hdr[48];
+    const std::size_t pages = executor_page_count(s.width(), s.height(), session);
+    const std::size_t page = session.executor_page + 1;
+    std::snprintf(hdr, sizeof hdr, "EXECUTORS  %zu/%zu", page, pages);
+    s.text(x + 5, y + 5, hdr, t_.well, 1);
+    // Arrows are drawn only where they are hit-testable: a dimmed arrow over a page
+    // that does not exist is how a user learns to distrust the UI.
+    for (const int d : {-1, 1}) {
+      const auto r = executor_page_button_rect(s.width(), s.height(), d, session);
+      if (r.w == 0)
+        continue;
+      s.fill_rect(r.x, r.y, r.w, r.h, t_.panel);
+      s.frame_rect(r.x, r.y, r.w, r.h, t_.accent_dim);
+      s.text(r.x + 4, r.y + 3, d < 0 ? "<" : ">", t_.well, 1);
+    }
+  }
 
   // The bank is a complete type here; the cast is gone because the header now
   // includes its definition instead of hiding an incomplete type behind it.
   const ExecutorBank* bank = session.executors;
-  for (std::size_t i = 0; i < bank->size(); ++i) {
-    const auto r = executor_rect(s.width(), s.height(), i);
+  const std::size_t per = executor_cells_per_page(s.width(), s.height());
+  const std::size_t first = session.executor_page * per;
+  for (std::size_t local = 0; local < per; ++local) {
+    const std::size_t i = first + local;
+    const auto r = executor_rect(s.width(), s.height(), local);
     if (r.w == 0)
       break;
+    if (i >= bank->size())
+      continue; // an empty cell on the last page, not a wrapped-around executor
     const auto& e = bank->executors()[i];
 
     // Button: the top third, lit when the executor is running.

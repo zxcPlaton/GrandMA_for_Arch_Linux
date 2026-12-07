@@ -67,6 +67,13 @@ struct SessionState {
     // "needs the console" refusal -- a success displayed as a failure.
     const char* response = nullptr;
     bool response_ok = true;
+    // First executor shown in the right column. A real show has 243 sequences; with
+    // 12 cells visible, 231 executors existed and could not be reached by mouse at
+    // all. Paging is how the console solves the same problem.
+    std::size_t executor_page = 0;
+    // Cells per executor page: two columns, and rows that fit are derived from the
+    // column height. Declared here so the window and the renderer agree.
+    static constexpr std::size_t kExecutorColumns = 2;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -98,8 +105,28 @@ public:
     // click cannot hit a fader that was not drawn. Returns the rect of executor
     // `index`, or an empty rect when the column does not exist.
     [[nodiscard]] Rect executor_rect(int width, int height, std::size_t index) const;
+    // Executor cells that fit on one page at this window size. Derived from the same
+    // geometry executor_rect uses, so a page can never be a different size from what
+    // is drawn. A real show has 243 sequences and this window shows 12 cells, so
+    // without a page size the other 231 executors are unreachable.
+    [[nodiscard]] std::size_t executor_cells_per_page(int width, int height) const;
+    // How many pages the bank needs, minimum 1 so the label reads "1/1" rather than
+    // "0/0" for an empty bank. Takes the session because the bank size lives there.
+    [[nodiscard]] std::size_t executor_page_count(int width, int height,
+                                                  const SessionState& session) const;
+    // Converts a page-local cell index (what executor_rect and executor_at speak) into
+    // an absolute index into the bank. Kept explicit because the two spaces differ by
+    // exactly the page offset, and mixing them is how a click drives the wrong
+    // executor. Needs width/height because the page size depends on the window.
+    [[nodiscard]] std::size_t executor_absolute(std::size_t local, int width, int height,
+                                                const SessionState& session) const;
     // Which executor's fader/button is at this point. -1 when none.
     [[nodiscard]] int executor_at(int width, int height, int px, int py) const;
+    // Page arrows in the executor column header: -1 is the previous page, +1 the next.
+    // Returns an empty rect when that direction is unavailable, so the caller cannot
+    // step past the ends of the bank.
+    [[nodiscard]] Rect executor_page_button_rect(int width, int height, int delta,
+                                                 const SessionState& session) const;
     // True when the point is inside the fader part (lower area) rather than the
     // button part (upper). The window uses this to decide drag vs Go.
     [[nodiscard]] bool point_in_fader(int width, int height, int px, int py) const;

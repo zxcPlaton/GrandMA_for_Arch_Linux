@@ -191,6 +191,83 @@ void test_cue_list_and_executors_do_not_overlap() {
   std::cout << "ok: cue list and executor grid do not overlap\n";
 }
 
+// A real show holds 243 sequences, so 243 executors. Before paging, the column drew
+// and hit-tested only the first 12: the other 231 existed in the bank and had no pixel
+// anywhere, which meant most of a show could not be started with the mouse. This test
+// walks every page and proves each executor is reachable exactly once.
+void test_every_executor_is_reachable_through_the_pages() {
+  gma2port::Ui ui;
+  const int w = 1280, h = 800;
+
+  gma2port::ExecutorBank bank;
+  std::vector<std::string> labels;
+  for (int i = 1; i <= 243; ++i)
+    labels.push_back("Seq " + std::to_string(i));
+  bank.assign_sequences(labels);
+
+  gma2port::SessionState session;
+  session.executors = &bank;
+
+  const std::size_t per = ui.executor_cells_per_page(w, h);
+  const std::size_t pages = ui.executor_page_count(w, h, session);
+  assert(per > 0);
+  assert(pages == (bank.size() + per - 1) / per);
+
+  std::vector<int> hits(bank.size(), 0);
+  for (std::size_t page = 0; page < pages; ++page) {
+    session.executor_page = page;
+    for (std::size_t local = 0; local < per; ++local) {
+      const auto r = ui.executor_rect(w, h, local);
+      if (r.w == 0)
+        break;
+      // The hit test inside the cell must name the same cell the drawing used.
+      assert(ui.executor_at(w, h, r.x + r.w / 2, r.y + r.h / 2) ==
+             static_cast<int>(local));
+      const std::size_t abs = ui.executor_absolute(local, w, h, session);
+      if (abs < bank.size())
+        ++hits[abs];
+    }
+  }
+  for (std::size_t i = 0; i < hits.size(); ++i) {
+    assert(hits[i] == 1); // reachable once, never twice, never zero
+  }
+  std::cout << "ok: all " << bank.size() << " executors reachable over " << pages
+            << " pages\n";
+}
+
+// Arrows must not exist where they would do nothing: a `>` on the last page is a
+// button that lies about being pressable.
+void test_page_arrows_stop_at_the_ends() {
+  gma2port::Ui ui;
+  const int w = 1280, h = 800;
+  gma2port::ExecutorBank bank;
+  std::vector<std::string> labels;
+  for (int i = 1; i <= 25; ++i)
+    labels.push_back("Seq " + std::to_string(i));
+  bank.assign_sequences(labels);
+
+  gma2port::SessionState session;
+  session.executors = &bank;
+  const std::size_t pages = ui.executor_page_count(w, h, session);
+  assert(pages >= 3);
+
+  session.executor_page = 0;
+  assert(ui.executor_page_button_rect(w, h, -1, session).w == 0);
+  assert(ui.executor_page_button_rect(w, h, 1, session).w > 0);
+
+  session.executor_page = pages - 1;
+  assert(ui.executor_page_button_rect(w, h, -1, session).w > 0);
+  assert(ui.executor_page_button_rect(w, h, 1, session).w == 0);
+
+  // The last page holds the remainder, not a wrapped-around first page.
+  const std::size_t per = ui.executor_cells_per_page(w, h);
+  const std::size_t first = (pages - 1) * per;
+  assert(first < bank.size());
+  const std::size_t shown = std::min(per, bank.size() - first);
+  assert(shown > 0 && shown <= per);
+  std::cout << "ok: page arrows stop at both ends\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -200,6 +277,8 @@ int main() {
   test_every_type_row_is_reachable();
   test_universe_buttons_are_hit_testable();
   test_cue_list_and_executors_do_not_overlap();
+  test_every_executor_is_reachable_through_the_pages();
+  test_page_arrows_stop_at_the_ends();
   std::cout << "all surface tests passed\n";
   return 0;
 }

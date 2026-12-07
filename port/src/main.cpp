@@ -486,13 +486,48 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
-      // Executor column first: a click there must not also select a browser row.
+      // Page arrows first: they sit in the executor header, which overlaps the first
+      // cell's rect. Checking executors before the arrows meant pressing ">" ran the
+      // executor underneath instead of turning the page.
+      {
+        bool paged = false;
+        for (const int d : {-1, 1}) {
+          const auto r = ui.executor_page_button_rect(win.width, win.height, d, session);
+          if (r.w == 0 || !r.contains(ev.xbutton.x, ev.xbutton.y))
+            continue;
+          const std::size_t pages =
+              ui.executor_page_count(win.width, win.height, session);
+          if (d < 0 && session.executor_page > 0)
+            --session.executor_page;
+          else if (d > 0 && session.executor_page + 1 < pages)
+            ++session.executor_page;
+          std::fprintf(stderr, "executor-page: %zu/%zu\n", session.executor_page + 1,
+                       pages);
+          paged = true;
+          break;
+        }
+        if (paged) {
+          redraw();
+          break;
+        }
+      }
+      // Executor column next: a click there must not also select a browser row.
       const int ex = ui.executor_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
       if (ex >= 0) {
-        const auto idx = static_cast<std::size_t>(ex);
+        // `ex` is page-local: it names a CELL on screen, not an entry in the bank.
+        // Everything below must use the absolute index or a click on page 7 drives
+        // executive 1 again. This conversion is the whole point of keeping the two
+        // spaces explicitly named.
+        const std::size_t local = static_cast<std::size_t>(ex);
+        const std::size_t idx = ui.executor_absolute(
+            local, win.width, win.height, session);
+        if (idx >= bank.size()) {
+          redraw();
+          break;
+        }
         if (ui.point_in_fader(win.width, win.height, ev.xbutton.x, ev.xbutton.y)) {
           // In the fader track: the click sets the level from the track geometry.
-          const auto r = ui.executor_rect(win.width, win.height, idx);
+          const auto r = ui.executor_rect(win.width, win.height, local);
           const int btn_h = r.h / 3;
           const int track_y = r.y + btn_h + 4;
           const int track_h = r.h - btn_h - 10;
