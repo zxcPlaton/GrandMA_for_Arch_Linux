@@ -916,6 +916,43 @@ void test_dmx_monitor_frame_matches_the_wire() {
   std::cout << "ok: dmx monitor frame matches the patched wire values\n";
 }
 
+// Moving a fixture to a new address must not silently discard its type. It did:
+// `Patch Fixture 1 At Address 50` with no Type dropped RGBW and rebuilt the entry
+// as a 1-channel dimmer, so the fixture kept working while losing 3 channels. That
+// is precisely the path a click on a new DMX cell takes, so the bug was one click
+// away from any Setup session.
+void test_repatch_keeps_the_fixture_type() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  assert(run("Patch Fixture 1 At Universe 1 Address 5 Type RGBW").ok);
+  assert(console.patch().type_of(1) == "RGBW");
+  assert(console.patch().find(1)->footprint == 4);
+
+  // Re-patch with no type: the type and footprint must survive the move.
+  assert(run("Patch Fixture 1 At Universe 1 Address 50").ok);
+  assert(console.patch().find(1)->address == 50);
+  assert(console.patch().type_of(1) == "RGBW");
+  assert(console.patch().find(1)->footprint == 4);
+
+  // An explicit type still wins, so a real change of type is possible.
+  assert(run("Patch Fixture 1 At Universe 1 Address 50 Type SPOT").ok);
+  assert(console.patch().type_of(1) == "SPOT");
+  assert(console.patch().find(1)->footprint == 8);
+
+  // A fixture that was never typed stays untyped (footprint 1), so inheritance
+  // does not invent a profile out of nothing.
+  assert(run("Patch Fixture 2 At Universe 1 Address 60").ok);
+  assert(console.patch().type_of(2).empty());
+  assert(console.patch().find(2)->footprint == 1);
+  std::cout << "ok: re-patching keeps the fixture type and footprint\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -947,6 +984,7 @@ int main() {
   test_flash_reaches_wire_and_restores();
   test_update_refuses_missing_cue();
   test_dmx_monitor_frame_matches_the_wire();
+  test_repatch_keeps_the_fixture_type();
   std::cout << "all console tests passed\n";
   return 0;
 }

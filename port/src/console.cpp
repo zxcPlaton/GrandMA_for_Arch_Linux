@@ -410,6 +410,18 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
                            " (known: DIMMER, RGB, RGBW, WASH, SPOT)"};
       patch_type = p->name;
       e.footprint = p->footprint();
+    } else {
+      // A re-patch that names no type keeps the type the fixture already had.
+      // Dropping it turned an RGBW into a 1-channel dimmer whenever the address
+      // changed -- which is exactly what clicking a new DMX cell does. The fixture
+      // kept working, so nothing looked broken, but it silently lost 3 channels.
+      patch_type = patch_.type_of(e.fixture);
+    }
+    // The footprint follows the type whether it was typed or inherited.
+    if (!patch_type.empty()) {
+      const FixtureProfile* kept = find_profile(patch_type);
+      if (kept != nullptr)
+        e.footprint = kept->footprint();
     }
     if (!patch_.set(e))
       return {false, patch_.error()};
