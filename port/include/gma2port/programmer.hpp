@@ -15,6 +15,10 @@ struct ProgrammerValue {
     double percent = 0.0;
     bool is_zero = false;    // meaningful for Zero vs absolute 0
     bool is_fixture = true;  // false means this is a raw DMX channel
+    // Empty for a dimmer level, otherwise the attribute name. Without it the
+    // programmer panel showed nothing after `At Red Full`, so a colour command
+    // looked like it had done nothing even though the wire changed.
+    std::string attribute;
 };
 
 // The programmer: values staged for output.

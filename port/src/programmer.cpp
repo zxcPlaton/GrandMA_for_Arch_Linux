@@ -29,7 +29,7 @@ std::string join_numbers(const std::vector<int>& nums, std::size_t limit) {
 
 std::vector<ProgrammerValue> Programmer::values() const {
   std::vector<ProgrammerValue> out;
-  out.reserve(values_.size() + channels_.size());
+  out.reserve(values_.size() + channels_.size() + attributes_.size());
   for (const auto& [number, percent] : values_) {
     ProgrammerValue v;
     v.number = number;
@@ -44,6 +44,15 @@ std::vector<ProgrammerValue> Programmer::values() const {
     v.percent = percent;
     v.is_zero = percent <= 0.0;
     v.is_fixture = false;
+    out.push_back(v);
+  }
+  for (const auto& [key, percent] : attributes_) {
+    ProgrammerValue v;
+    v.number = key.first;
+    v.attribute = key.second;
+    v.percent = percent;
+    v.is_zero = percent <= 0.0;
+    v.is_fixture = true;
     out.push_back(v);
   }
   return out;

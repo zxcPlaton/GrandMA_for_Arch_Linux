@@ -255,7 +255,12 @@ void Ui::programmer_panel(Surface& s, int x, int y, int w, int h,
   for (const auto& v : session.programmer->values()) {
     if (row_y + 12 > y + h)
       break;
-    std::snprintf(buf, sizeof buf, "%d  %.1f%%", v.number, v.percent);
+    // A dimmer reads as a bare level; an attribute is named, so `Red 100.0%` is
+    // distinguishable from the intensity of the same fixture.
+    if (v.attribute.empty())
+      std::snprintf(buf, sizeof buf, "%d  %.1f%%", v.number, v.percent);
+    else
+      std::snprintf(buf, sizeof buf, "%d %s %.0f%%", v.number, v.attribute.c_str(), v.percent);
     s.text(x + 5, row_y, buf, t_.accent, 1);
     row_y += 12;
   }

@@ -172,33 +172,47 @@ int main(int argc, char** argv) {
   gma2port::Surface surface(1280, 800);
   browser.ensure_visible(ui.browser_rows(surface.width(), surface.height()));
 
-  // Optional command line state for verifying typing without a display:
-  // the next argument is typed into the command line, then submitted.
+  // Optional command line state for verifying typing without a display: each
+  // remaining argument is one command, submitted in order. Accepting several is
+  // what makes a multi-step state (patch, then colour, then dimmer) renderable; a
+  // single command could never show the combined programmer panel.
   gma2port::CommandLine line;
   gma2port::Programmer programmer;
-  // Kept here because CommandLine::submit() clears its text: reading line.text()
-  // after submit returns an empty string, which silently skipped the console.
-  std::string submitted;
-  if (argc > argi + 1) {
-    for (const char* p = argv[argi + 1]; *p; ++p)
-      line.insert(*p);
-    if (argc > argi + 2) {
-      submitted = line.text();
-      line.submit(submitted);
-      const auto applied = programmer.apply(gma2port::parse_command(submitted));
-      std::printf("command=%s ok=%d msg=%s\n", submitted.c_str(), applied.ok ? 1 : 0,
-                  applied.message.c_str());
-    }
+  std::vector<std::string> commands;
+  for (int a = argi + 1; a < argc; ++a) {
+    if (std::strcmp(argv[a], "submit") == 0)
+      continue;
+    commands.emplace_back(argv[a]);
+  }
+  for (const auto& c : commands) {
+    for (char ch : c)
+      line.insert(ch);
+    // CommandLine::submit() clears its text, so the command is captured before it.
+    const std::string submitted = line.text();
+    line.submit(submitted);
+    const auto applied = programmer.apply(gma2port::parse_command(submitted));
+    std::printf("command=%s ok=%d msg=%s\n", submitted.c_str(), applied.ok ? 1 : 0,
+                applied.message.c_str());
   }
   // The console exists so the frame can show setup state (the patch panel) that
   // only lives in the console. Without it, offscreen frames could never prove the
   // panel draws, which would leave the panel unverified.
   gma2port::Console console;
-  if (!submitted.empty()) {
-    const auto console_result = console.apply(gma2port::parse_command(submitted), programmer);
-    std::printf("console=%s ok=%d msg=%s\n", submitted.c_str(),
-                console_result.ok ? 1 : 0, console_result.message.c_str());
+  {
+    // Replay through the console so the rendered frame and the console agree.
+    gma2port::Programmer replay;
+    for (const auto& c : commands) {
+      const auto cmd = gma2port::parse_command(c);
+      static_cast<void>(replay.apply(cmd));
+      const auto cr = console.apply(cmd, replay);
+      std::printf("console=%s ok=%d msg=%s\n", c.c_str(), cr.ok ? 1 : 0,
+                  cr.message.c_str());
+    }
   }
+  // Text proof that colour is listed in the programmer panel, not only drawn.
+  for (const auto& v : programmer.values())
+    std::printf("prog: fixture=%d attr=%s pct=%.0f\n", v.number,
+                v.attribute.empty() ? "(dim)" : v.attribute.c_str(), v.percent);
   gma2port::SessionState session;
   session.command = &line;
   session.programmer = &programmer;

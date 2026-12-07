@@ -7,6 +7,8 @@
 #include "gma2port/programmer.hpp"
 
 #include <cstdio>
+#include <cassert>
+#include <iostream>
 #include <string>
 
 namespace {
@@ -195,6 +197,42 @@ void test_values_are_listed_in_number_order() {
 
 } // namespace
 
+// The programmer panel is built from values(). Attribute levels used to be absent
+// from it, so typing `At Red Full` changed the wire but showed nothing in the
+// window -- the operator could not see their own colour programming.
+void test_attributes_are_listed_and_cleared() {
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto r = p.apply(gma2port::parse_command(line));
+    assert(r.ok);
+  };
+  run("Fixture 1 At 80");
+  run("Fixture 1 At Red Full");
+
+  const auto vals = p.values();
+  // Two rows: the dimmer and the red level, both for fixture 1.
+  assert(vals.size() == 2);
+  bool saw_dim = false, saw_red = false;
+  for (const auto& v : vals) {
+    if (v.number != 1)
+      continue;
+    if (v.attribute.empty()) {
+      saw_dim = true;
+      assert(v.percent == 80.0);
+    } else if (v.attribute == "red") {
+      saw_red = true;
+      assert(v.percent == 100.0);
+    }
+  }
+  assert(saw_dim && saw_red);
+
+  // Off Fixture 1 drops both, so nothing is left lit or coloured.
+  run("Off Fixture 1");
+  assert(p.values().empty());
+  assert(p.attributes().empty());
+  std::cout << "ok: attributes appear in the programmer listing and Off clears them\n";
+}
+
 int main() {
   test_at_absolute_sets_values();
   test_at_full_and_zero();
@@ -209,6 +247,7 @@ int main() {
   test_selection_is_reported();
   test_values_are_listed_in_number_order();
   test_channel_is_a_separate_namespace();
+  test_attributes_are_listed_and_cleared();
   test_channel_relative_and_clear();
   test_values_report_namespace();
 
