@@ -1,8 +1,5 @@
-# Large local-only inputs and toolchains; never vendor-derived bytes in history.
-downloads/
-arch-wsl/
-toolchain/
-ghidra/
-vendor/
-evidence/*.png
-evidence/*.jpg
+build/
+*.o
+*.a
+*.show
+*.show.unpacked

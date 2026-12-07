@@ -137,3 +137,11 @@ add_executable(show-save-tests tests/show_save_tests.cpp)
 target_link_libraries(show-save-tests PRIVATE gma2port_ui)
 target_compile_options(show-save-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME show-save-unit COMMAND show-save-tests)
+
+# Installation: the port plus its show-inspection tool. The offscreen renderer and
+# the test binaries are development artifacts and are not installed.
+include(GNUInstallDirs)
+install(TARGETS gma2-port RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS gma2-show RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES packaging/gma2port.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
