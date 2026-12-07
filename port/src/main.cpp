@@ -486,6 +486,41 @@ int main(int argc, char** argv) {
         }
       }
 
+      // Clicking a fixture type assigns it to the selected fixture. Typing `Type
+      // RGBW` requires knowing the name exists; a list makes the implemented types
+      // discoverable instead of folklore. Assignment goes through the command layer
+      // so a click and a typed Patch agree, including the footprint check.
+      {
+        const int trow = ui.type_row_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (trow >= 0) {
+          const auto& profiles = gma2port::all_profiles();
+          if (static_cast<std::size_t>(trow) < profiles.size()) {
+            const std::string& type = profiles[static_cast<std::size_t>(trow)].name;
+            const auto& sel = programmer.selection();
+            if (sel.empty()) {
+              std::fprintf(stderr, "type-click: %s no fixture selected\n", type.c_str());
+            } else {
+              const int fixture = sel.front();
+              // Keep the existing address: changing the type must not silently
+              // move the fixture, only re-shape what it occupies from there.
+              const auto* entry = console.patch().find(fixture);
+              const std::string at =
+                  entry != nullptr ? " At Universe " + std::to_string(entry->universe) +
+                                         " Address " + std::to_string(entry->address)
+                                   : std::string();
+              const auto r = console.apply(
+                  gma2port::parse_command("Patch Fixture " + std::to_string(fixture) +
+                                          at + " Type " + type),
+                  programmer);
+              std::fprintf(stderr, "type-click: type=%s fixture=%d ok=%d %s\n", type.c_str(),
+                           fixture, r.ok ? 1 : 0, r.message.c_str());
+            }
+          }
+          redraw();
+          break;
+        }
+      }
+
       // Clicking a row selects it. The row is derived from the same geometry
       // the renderer used, so a click cannot select a row that is not drawn.
       const int vis = ui.browser_rows(win.width, win.height);

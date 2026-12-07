@@ -275,26 +275,82 @@ Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const {
   return {cx, cy, kCellW, kCellH};
 }
 
-int Ui::dmx_channel_at(int width, int height, int px, int py) const {
-  // Same geometry the renderer used for the monitor. Derived here, not stored, so
-  // a resize cannot leave the two out of step.
+// The setup strip geometry: DMX grid on the left, fixture type list on the right.
+// Drawing and both hit tests call this, because deriving it three times is how the
+// grid ends up a different width from the cells the mouse tests against.
+Ui::Rect Ui::dmx_panel_rect(int width, int height) const {
   const int left_w = static_cast<int>(width * kLeftPoolFraction);
   const int right_w = static_cast<int>(width * kRightPoolFraction);
   const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
   const int viewport_x = left_w + t_.gap;
   const int viewport_w = width - left_w - right_w - 2 * t_.gap;
-  const int mx = viewport_x + 8;
-  const int my = bottom - kCueDetailHeight - 92;
-  const int mw = viewport_w - 16;
-  const int mh = 84;
+  const int dmx_w = viewport_w * 2 / 3 - 12;
+  return {viewport_x + 8, bottom - kCueDetailHeight - 92, dmx_w, 84};
+}
+
+Ui::Rect Ui::type_panel_rect(int width, int height) const {
+  const auto d = dmx_panel_rect(width, height);
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int viewport_w = width - left_w - right_w - 2 * t_.gap;
+  const int x = d.x + d.w + 4;
+  return {x, d.y, viewport_w - (d.w + 4) - 12, d.h};
+}
+
+int Ui::dmx_channel_at(int width, int height, int px, int py) const {
+  const auto m = dmx_panel_rect(width, height);
   for (int ch = 1; ch <= 512; ++ch) {
-    const auto r = dmx_cell_rect(mx, my, mw, mh, ch);
+    const auto r = dmx_cell_rect(m.x, m.y, m.w, m.h, ch);
     if (r.w == 0)
       return 0;
     if (r.contains(px, py))
       return ch;
   }
   return 0;
+}
+
+void Ui::type_library(Surface& s, int x, int y, int w, int h) const {
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, "FIXTURE TYPES", t_.well, 1);
+
+  const auto& profiles = all_profiles();
+  for (std::size_t i = 0; i < profiles.size(); ++i) {
+    const auto r = type_row_rect(x, y, w, h, i);
+    if (r.h == 0)
+      break;
+    s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.panel_dark : t_.background);
+    // Name and channel count: the count is what tells a user which type fits the
+    // fixture in their hand, and it comes from the profile, not from a comment.
+    s.text(r.x + 5, r.y + 3,
+           profiles[i].name + "  " + std::to_string(profiles[i].footprint()) + "ch",
+           t_.text_dim, 1);
+  }
+}
+
+Ui::Rect Ui::type_row_rect(int x, int y, int w, int h, std::size_t index) const {
+  // Pitch chosen so all five implemented types fit inside the 84px strip. At 14px
+  // the fifth row started at 74 and ended at 88 -- past the panel -- so SPOT was
+  // drawn by type_library and unreachable by type_row_at.
+  const int row_h = 12;
+  const int top = y + 16 + static_cast<int>(index) * row_h;
+  if (top + row_h > y + h)
+    return {};
+  return {x + 1, top, w - 2, row_h};
+}
+
+int Ui::type_row_at(int width, int height, int px, int py) const {
+  const auto p = type_panel_rect(width, height);
+  const auto& profiles = all_profiles();
+  for (std::size_t i = 0; i < profiles.size(); ++i) {
+    const auto r = type_row_rect(p.x, p.y, p.w, p.h, i);
+    if (r.h == 0)
+      return -1;
+    if (r.contains(px, py))
+      return static_cast<int>(i);
+  }
+  return -1;
 }
 
 void Ui::command_bar(Surface& s, int width, int height, const SessionState& session) const {
@@ -424,10 +480,13 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   s.frame_rect(viewport_x, top, viewport_w, bottom - top, t_.panel);
 
   cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
-  // Monitor sits under the cue detail strip, in the viewport, where the console
-  // shows its channel view.
-  dmx_monitor(s, viewport_x + 8, bottom - kCueDetailHeight - 92, viewport_w - 16, 84,
-              session);
+  // Setup strip: the DMX grid on the left, the fixture type library on the right.
+  // Both are Setup tools and both are clicked, so they share one row and one
+  // height; the type list exists so a type can be picked instead of remembered.
+  const auto dmx_panel = dmx_panel_rect(w, h);
+  const auto type_panel = type_panel_rect(w, h);
+  dmx_monitor(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
+  type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h);
   cue_detail(s, viewport_x + 8, bottom - kCueDetailHeight - 8, viewport_w - 16, browser);
 
   // Right column: executors when the window has a bank, otherwise the sequence

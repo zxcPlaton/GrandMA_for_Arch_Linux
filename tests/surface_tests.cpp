@@ -87,12 +87,40 @@ void test_dmx_grid_geometry_is_stable() {
   std::cout << "ok: the DMX grid is stable and hit-testable\n";
 }
 
+// A type list that draws an entry the hit test cannot reach lies to the user:
+// SPOT was the fifth row and its cell fell past the bottom of an 84px strip, so it
+// was drawn and unclickable. Every implemented profile must be hit-testable.
+void test_every_type_row_is_reachable() {
+  gma2port::Ui ui;
+  const auto& profiles = gma2port::all_profiles();
+  assert(profiles.size() == 5);
+
+  const int w = 1280, h = 800;
+  const auto panel = ui.type_panel_rect(w, h);
+  assert(panel.w > 0 && panel.h > 0);
+
+  for (std::size_t i = 0; i < profiles.size(); ++i) {
+    const auto r = ui.type_row_rect(panel.x, panel.y, panel.w, panel.h, i);
+    assert(r.h > 0);                        // drawn
+    assert(r.y + r.h <= panel.y + panel.h); // fully inside the panel
+    const int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    assert(ui.type_row_at(w, h, cx, cy) == static_cast<int>(i));
+  }
+
+  // A row past the last profile does not exist and must not be clickable.
+  assert(ui.type_row_rect(panel.x, panel.y, panel.w, panel.h, profiles.size()).h == 0);
+  // A point outside the panel is not a type row.
+  assert(ui.type_row_at(w, h, 0, 0) == -1);
+  std::cout << "ok: every fixture type row is drawn and clickable\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
   test_partial_still_draws();
   test_long_text_off_edge();
   test_dmx_grid_geometry_is_stable();
+  test_every_type_row_is_reachable();
   std::cout << "all surface tests passed\n";
   return 0;
 }

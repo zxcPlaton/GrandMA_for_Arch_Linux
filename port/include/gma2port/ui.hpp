@@ -102,6 +102,15 @@ public:
     // click ends up on a row that was never drawn.
     [[nodiscard]] int patch_row_at(int width, int height, int px, int py,
                                    const ShowSummary& show, std::size_t row_count) const;
+    // Index of the fixture-type row at this point, or -1. Public like the other
+    // hit tests: the window handler is what turns a click into a command.
+    [[nodiscard]] int type_row_at(int width, int height, int px, int py) const;
+    // Setup strip geometry, shared by the renderer and both hit tests. Public for
+    // the same reason executor_rect is: the tests assert that every drawn entry is
+    // reachable, which requires naming the geometry rather than guessing it.
+    [[nodiscard]] Rect dmx_panel_rect(int width, int height) const;
+    [[nodiscard]] Rect type_panel_rect(int width, int height) const;
+    [[nodiscard]] Rect type_row_rect(int x, int y, int w, int h, std::size_t index) const;
 
 private:
     void title_bar(Surface& s, const ShowSummary& show) const;
@@ -119,6 +128,9 @@ private:
     // thinks it did.
     void dmx_monitor(Surface& s, int x, int y, int w, int h,
                      const SessionState& session) const;
+    // The implemented fixture types as a clickable list. A profile you can only
+    // reach by remembering `Type RGBW` is a type most users will never find.
+    void type_library(Surface& s, int x, int y, int w, int h) const;
     [[nodiscard]] Rect patch_panel_rect(int width, int height, const ShowSummary& show,
                                         std::size_t row_count) const;
     void command_bar(Surface& s, int width, int height, const SessionState& session) const;
