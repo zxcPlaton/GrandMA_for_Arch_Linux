@@ -31,6 +31,19 @@ double ExecutorBank::fader(std::size_t index) const {
   return executors_[index].fader;
 }
 
+bool ExecutorBank::assign_sequence(std::size_t index, int sequence) {
+  if (index >= executors_.size() || sequence <= 0)
+    return false;
+  executors_[index].sequence = sequence;
+  return true;
+}
+
+int ExecutorBank::sequence_of(std::size_t index) const {
+  if (index >= executors_.size())
+    return 0;
+  return executors_[index].sequence;
+}
+
 void ExecutorBank::set_flash(std::size_t index, bool on) {
   if (index >= executors_.size())
     return;

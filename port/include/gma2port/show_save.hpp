@@ -41,6 +41,9 @@ struct SavedCue {
 
 struct SavedExecutor {
     int number = 1;
+    // Sequence this executor drives. Without it a reloaded show reset every executor
+    // to sequence N and the operator's assignment vanished.
+    int sequence = 1;
     std::string label;
     double fader = 1.0;
     bool button_on = false;

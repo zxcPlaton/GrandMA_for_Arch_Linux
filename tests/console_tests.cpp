@@ -1006,6 +1006,57 @@ void test_groups_and_presets_survive_save_and_load() {
   std::cout << "ok: groups and presets survive save and load\n";
 }
 
+// An executor's sequence link was generated 1:1 at startup and could not be changed,
+// and the saved record had no sequence field at all -- so a show that put two
+// executors on one sequence lost that layout on every reload.
+void test_executor_assignment_survives_save_and_load() {
+  const std::string path = "/tmp/gma2port-executor-assign.show";
+  gma2port::Console console;
+  gma2port::Programmer p;
+  gma2port::ExecutorBank bank;
+  bank.assign_sequences({"A", "B", "C"});
+  console.set_executors(&bank);
+
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  // Default assignment is 1:1, which is what makes a loaded show playable at once.
+  assert(bank.sequence_of(0) == 1);
+  assert(bank.sequence_of(2) == 3);
+
+  // Point executor 1 at sequence 3, i.e. the same sequence as executor 3.
+  assert(run("Assign Executor 1 Sequence 3").ok);
+  assert(bank.sequence_of(0) == 3);
+  bank.set_fader(0, 0.25);
+
+  assert(run("Save " + path).ok);
+
+  // A fresh bank defaults to 1:1 again; loading must restore the saved layout.
+  gma2port::Console loaded;
+  gma2port::Programmer lp;
+  gma2port::ExecutorBank lb;
+  lb.assign_sequences({"A", "B", "C"});
+  loaded.set_executors(&lb);
+  assert(lb.sequence_of(0) == 1);
+  assert(loaded.apply(gma2port::parse_command("Load " + path), lp).ok);
+  assert(lb.sequence_of(0) == 3);
+  assert(lb.fader(0) == 0.25);
+
+  // A command naming something that does not exist must refuse instead of quietly
+  // succeeding; a cheerful acknowledgement would hide a broken assignment.
+  const auto missing = console.apply(gma2port::parse_command("Assign Executor 9 Sequence 1"), p);
+  assert(!missing.ok);
+  const auto parsed_bad = gma2port::parse_command("Assign Executor 1 Cue 2");
+  assert(parsed_bad.kind == gma2port::CommandKind::Invalid);
+  // The bank refuses a non-positive sequence rather than storing a link to nothing.
+  assert(!bank.assign_sequence(0, 0));
+  assert(bank.sequence_of(0) == 3);
+  std::cout << "ok: executor assignment survives save and load\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1039,6 +1090,7 @@ int main() {
   test_dmx_monitor_frame_matches_the_wire();
   test_repatch_keeps_the_fixture_type();
   test_groups_and_presets_survive_save_and_load();
+  test_executor_assignment_survives_save_and_load();
   std::cout << "all console tests passed\n";
   return 0;
 }

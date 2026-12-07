@@ -656,6 +656,45 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = (head == "save") ? CommandKind::Save : CommandKind::Load;
     return cmd;
   }
+  // Assign Executor N Sequence M. Both numbers are required: an assignment without
+  // a target sequence has no meaning, and guessing one would move an executor the
+  // operator did not ask about.
+  if (head == "assign") {
+    cmd.kind = CommandKind::Assign;
+    ++i;
+    const ObjectKind k = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
+                                          : ObjectKind::None;
+    if (k != ObjectKind::Executor) {
+      cmd.error = "Assign: expected Executor, e.g. Assign Executor 1 Sequence 2";
+      return cmd;
+    }
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "Assign: Executor needs a number";
+      return cmd;
+    }
+    cmd.target.kind = ObjectKind::Executor;
+    const ObjectKind k2 = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
+                                            : ObjectKind::None;
+    if (k2 != ObjectKind::Sequence) {
+      cmd.error = "Assign: Executor must be followed by Sequence";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Assign: Sequence needs a number";
+      return cmd;
+    }
+    cmd.assign_sequence = static_cast<int>(toks[i].number);
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "Assign: unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
   if (head == "label") {
     cmd.kind = CommandKind::Label;
     ++i;

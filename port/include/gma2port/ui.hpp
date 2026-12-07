@@ -56,6 +56,12 @@ struct SessionState {
     // use this instead of a hardcoded universe 1, which made multi-universe rigs
     // unpatchable by mouse.
     std::uint16_t universe = 1;
+    // Result of the last command, as the window resolved it from the programmer and
+    // the console. The panel used to print the programmer's message alone, so an
+    // `Assign` that the console had just accepted still showed the programmer's
+    // "needs the console" refusal -- a success displayed as a failure.
+    const char* response = nullptr;
+    bool response_ok = true;
 };
 
 // Layout of the console window, measured from a real onPC capture:

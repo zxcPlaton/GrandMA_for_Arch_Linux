@@ -461,6 +461,25 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                     std::to_string(e.fixtures.size()) + " fixture(s)";
     return {true, last_message_};
   }
+  case CommandKind::Assign: {
+    const auto numbers = cmd.target.numbers();
+    if (numbers.empty() || cmd.assign_sequence <= 0)
+      return {false, "Assign: needs an executor and a sequence"};
+    if (executors_ == nullptr)
+      return {false, "Assign: no executor bank in this view"};
+    int moved = 0;
+    for (const int n : numbers) {
+      const auto idx = static_cast<std::size_t>(n - 1);
+      if (executors_->assign_sequence(idx, cmd.assign_sequence))
+        ++moved;
+    }
+    if (moved == 0)
+      return {false, "Assign: no executor " + std::to_string(numbers.front())};
+    dirty_ = true;
+    last_message_ = "Executor " + std::to_string(numbers.front()) + " -> Sequence " +
+                    std::to_string(cmd.assign_sequence);
+    return {true, last_message_};
+  }
   case CommandKind::Save:
   case CommandKind::Load: {
     SavedShow saved;
@@ -490,6 +509,19 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // The patch belongs to the show; leaving it out meant every save lost it.
       for (const auto& p : patch_.entries())
         saved.patches.push_back(p);
+      // Which sequence each executor drives is show data: without it a reloaded show
+      // put every executor back on sequence N and the operator's layout was gone.
+      if (executors_ != nullptr) {
+        for (std::size_t i = 0; i < executors_->size(); ++i) {
+          SavedExecutor sx;
+          sx.number = static_cast<int>(i) + 1;
+          sx.sequence = executors_->sequence_of(i);
+          sx.label = executors_->executors()[i].label;
+          sx.fader = executors_->fader(i);
+          sx.button_on = executors_->executors()[i].button_on;
+          saved.executors.push_back(sx);
+        }
+      }
       // Groups and presets live in the programmer, but they are show data and were
       // being dropped on every save: a reloaded show answered `Group 1 does not
       // exist` and lost every recorded look.
@@ -548,6 +580,18 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         presets[number] = std::move(preset);
       }
       programmer.set_presets(std::move(presets));
+    }
+    // Executor assignments are show data: without this a reloaded show put every
+    // executor back on sequence N and the operator's layout was gone.
+    if (executors_ != nullptr) {
+      for (const auto& sx : saved.executors) {
+        const auto idx = static_cast<std::size_t>(sx.number - 1);
+        if (idx >= executors_->size())
+          continue;
+        if (sx.sequence > 0)
+          static_cast<void>(executors_->assign_sequence(idx, sx.sequence));
+        executors_->set_fader(idx, sx.fader);
+      }
     }
     dirty_ = true;
     last_message_ = "Loaded " + std::to_string(saved.cues.size()) + " cue(s) from " +

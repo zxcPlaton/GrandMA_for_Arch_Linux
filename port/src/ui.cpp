@@ -387,7 +387,11 @@ void Ui::command_bar(Surface& s, int width, int height, const SessionState& sess
   // Response line: the console prints the last command's result just above the
   // input, and turns it red on failure. Keeping that colour rule means a
   // rejected command cannot be mistaken for a successful one.
-  if (session.programmer != nullptr) {
+  if (session.response != nullptr && session.response[0] != '\0') {
+    const int y = cmd.y - 13;
+    s.fill_rect(0, y - 1, width, 12, t_.panel_dark);
+    s.text(52, y, session.response, session.response_ok ? t_.text_dim : t_.warn, 1);
+  } else if (session.programmer != nullptr) {
     const auto& msg = session.programmer->last_message();
     if (!msg.empty()) {
       const int y = cmd.y - 13;

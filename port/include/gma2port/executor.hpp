@@ -42,6 +42,14 @@ public:
     void set_fader(std::size_t index, double level);
     [[nodiscard]] double fader(std::size_t index) const;
 
+    // Points executor `index` at sequence `sequence`. The default assignment is one
+    // executor per sequence, but a real show puts several executors on one sequence
+    // or leaves numbers unused, so the link has to be settable. Returns false for an
+    // out-of-range index or a non-positive sequence rather than doing nothing quietly.
+    [[nodiscard]] bool assign_sequence(std::size_t index, int sequence);
+    // Sequence executor `index` drives, or 0 when the index does not exist.
+    [[nodiscard]] int sequence_of(std::size_t index) const;
+
     // Press/release the flash button. While held the executor goes to full and
     // the previous level is restored on release.
     void set_flash(std::size_t index, bool on);

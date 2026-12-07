@@ -226,12 +226,19 @@ int main(int argc, char** argv) {
   }
   session.executors = &bank;
   session.console = &console;
+  // Hand the same bank to the console so `Assign` and Save/Load act on the executors
+  // the window draws, not on a second copy.
+  console.set_executors(&bank);
   // The protocol name comes from the sink itself, so the status bar cannot claim
   // Art-Net while the sACN sink is the one sending.
   session.protocol = output ? output->protocol() : nullptr;
   // Universe the Setup view works in. Mutable so the header buttons can move it;
   // it is the same number the DMX grid draws and patch clicks use.
   session.universe = 1;
+  // Resolved response of the last command, kept here so the response line shows what
+  // actually happened. Printing only the programmer's message displayed a refusal
+  // for commands the console had just accepted.
+  std::string response_text;
   int dragging_executor = -1;
   // Executor currently held with Shift (Flash). -1 when nothing is held, so a
   // stray ButtonRelease cannot restore the wrong executor.
@@ -342,6 +349,9 @@ int main(int argc, char** argv) {
         }
         std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
                      applied.ok ? 1 : 0, applied.message.c_str());
+        response_text = applied.message;
+        session.response = response_text.c_str();
+        session.response_ok = applied.ok;
         redraw();
       } else if (ks == XK_BackSpace) {
         line.backspace();

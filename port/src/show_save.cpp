@@ -65,7 +65,8 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   }
   for (const auto& x : show.executors) {
     f << "executor " << x.number << " " << (x.label.empty() ? "-" : x.label)
-      << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0) << "\n";
+      << " seq=" << x.sequence << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0)
+      << "\n";
   }
   // Patch, one line per fixture. Writing nothing when there is no patch is correct:
   // an absent patch means the identity mapping, and a reader can tell that apart
@@ -245,6 +246,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         const std::string val = tok.substr(eq + 1);
         if (key == "fader")
           x.fader = std::stod(val);
+        else if (key == "seq")
+          x.sequence = std::stoi(val);
         else if (key == "on")
           x.button_on = (val == "1");
       }
@@ -403,12 +406,16 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     if (t != show.patch_types.end())
       console.patch().set_type(p.fixture, t->second);
   }
-  // Executor labels come from the bank's own assignment; only the levels are
-  // restored, because the sequence list is a property of the loaded show file.
+  // Restore each executor's sequence and level. The sequence was previously skipped
+  // as "a property of the loaded show file", but nothing else set it at load time
+  // either, so every executor came back on sequence N.
   for (const auto& sx : show.executors) {
     const auto idx = static_cast<std::size_t>(sx.number - 1);
-    if (idx < bank.size())
-      bank.set_fader(idx, sx.fader);
+    if (idx >= bank.size())
+      continue;
+    if (sx.sequence > 0)
+      static_cast<void>(bank.assign_sequence(idx, sx.sequence));
+    bank.set_fader(idx, sx.fader);
   }
   for (const auto& se : show.effects) {
     Effect e;

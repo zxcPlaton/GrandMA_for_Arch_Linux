@@ -445,6 +445,10 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // own. Reporting ok here would claim motion that is not running.
     r = {false, "Effect needs the console: run it through Console"};
     break;
+  case CommandKind::Assign:
+    // Executors live in the bank the console was given, not in the programmer.
+    r = {false, "Assign needs the console: run it through Console"};
+    break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};
     break;

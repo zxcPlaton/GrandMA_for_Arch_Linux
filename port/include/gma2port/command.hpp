@@ -58,6 +58,10 @@ enum class CommandKind {
     Patch,    // Patch Fixture 1 At Universe 1 Address 10
     // Effect N Period p [Width w] [Base b] [Phase ph] Fixture f Thru g ...
     Effect,
+    // Assign Executor N Sequence M: which sequence an executor's fader and button
+    // drive. Without it every executor was hardwired to sequence N, so a show could
+    // not point two executors at one sequence or skip a number.
+    Assign,
     Help,
 };
 
@@ -101,6 +105,10 @@ struct Command {
     // Path for Save/Load. Kept separate from label so a file path is never
     // confused with an object name.
     std::string path;
+    // Sequence an executor is assigned to, for `Assign Executor N Sequence M`.
+    // A new field rather than reusing container: container already means "the
+    // sequence a cue lives in", and overloading it would make a typo silent.
+    int assign_sequence = 0;
     std::string error;  // set when kind == Invalid
     std::string raw;    // the original line, for echoing back
 };

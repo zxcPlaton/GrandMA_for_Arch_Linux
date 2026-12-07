@@ -2,6 +2,7 @@
 #include "gma2port/output.hpp"
 #include "gma2port/command.hpp"
 #include "gma2port/effect.hpp"
+#include "gma2port/executor.hpp"
 #include "gma2port/fade.hpp"
 #include "gma2port/patch.hpp"
 #include "gma2port/programmer.hpp"
@@ -143,6 +144,12 @@ public:
     [[nodiscard]] PatchTable& patch() { return patch_; }
     [[nodiscard]] const PatchTable& patch() const { return patch_; }
 
+    // Executor bank the `Assign` command edits. Optional: a front end that shows no
+    // executors (the offscreen renderer, most tests) leaves it null and Assign then
+    // reports that honestly instead of pretending to have moved something.
+    void set_executors(ExecutorBank* bank) { executors_ = bank; }
+    [[nodiscard]] ExecutorBank* executors() const { return executors_; }
+
 private:
     Result store(const Command& cmd, const Programmer& programmer);
     // Merges the programmer into an existing cue instead of replacing it, keeping
@@ -172,6 +179,9 @@ private:
     // Last frame handed to the caller, for output_values().
     std::map<int, double> last_output_;
     EffectEngine effects_;
+    // Optional executor bank, used only by Assign. Null when the front end shows no
+    // executors.
+    ExecutorBank* executors_ = nullptr;
     FadeTiming pending_timing_;
     int playhead_ = 0;
     int playhead_sequence_ = 1;
