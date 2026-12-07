@@ -110,6 +110,14 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       f << " " << fx;
     f << "\n";
   }
+  // Names are written as their own record so the `group` line keeps its existing
+  // shape: an older reader that splits the fixture list must not trip over a name
+  // with spaces in it.
+  for (const auto& [number, label] : show.group_labels) {
+    if (label.empty())
+      continue;
+    f << "glabel " << number << " " << label << "\n";
+  }
   for (const auto& [number, preset] : show.presets) {
     if (preset.values.empty() && preset.attributes.empty())
       continue; // an empty preset is not a look; do not write a handle onto nothing
@@ -341,6 +349,24 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         return false;
       }
       result.patches.push_back(p);
+      cur_cue = nullptr;
+      cur_effect = nullptr;
+    } else if (kind == "glabel") {
+      int number = 0;
+      if (!(is >> number)) {
+        error = "line " + std::to_string(line_no) + ": bad group label";
+        return false;
+      }
+      std::string label;
+      std::getline(is, label);
+      // The label is written raw, so a leading space from the writer is expected;
+      // trimming it is the difference between "back truss" and " back truss".
+      while (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
+        label.erase(label.begin());
+      while (!label.empty() && (label.back() == ' ' || label.back() == '\r'))
+        label.pop_back();
+      if (!label.empty())
+        result.group_labels[number] = label;
       cur_cue = nullptr;
       cur_effect = nullptr;
     } else if (kind == "group") {

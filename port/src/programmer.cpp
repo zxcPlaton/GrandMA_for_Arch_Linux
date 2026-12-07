@@ -155,6 +155,24 @@ void Programmer::set_groups(std::map<int, std::vector<int>> groups) {
   groups_ = std::move(groups);
 }
 
+void Programmer::label_group(int number, const std::string& label) {
+  // An empty label means "no name", which is not the same as a name of "". Keeping an
+  // empty string would leave group_label unable to tell the two apart.
+  if (label.empty())
+    group_labels_.erase(number);
+  else
+    group_labels_[number] = label;
+}
+
+std::string Programmer::group_label(int number) const {
+  const auto it = group_labels_.find(number);
+  return it == group_labels_.end() ? std::string() : it->second;
+}
+
+void Programmer::set_group_labels(std::map<int, std::string> labels) {
+  group_labels_ = std::move(labels);
+}
+
 void Programmer::set_presets(std::map<int, Preset> presets) {
   presets_ = std::move(presets);
 }

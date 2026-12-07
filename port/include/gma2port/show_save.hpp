@@ -89,6 +89,9 @@ struct SavedShow {
     // programmer, and leaving them out of the file meant every save silently lost
     // them -- a reloaded show answered `Group 1 does not exist`.
     std::map<int, std::vector<int>> groups;
+    // Group names. Kept beside the fixture lists rather than inside them, so an
+    // unnamed group stays absent instead of carrying a fake empty name.
+    std::map<int, std::string> group_labels;
     // Presets: stored looks, keyed by preset number. A preset is show data, not
     // transient programmer state, so losing one costs the whole recorded look.
     std::map<int, SavedPreset> presets;

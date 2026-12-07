@@ -77,6 +77,18 @@ public:
     // Fixtures of a group, or an empty vector when it does not exist.
     [[nodiscard]] std::vector<int> group_fixtures(int number) const;
 
+    // Group names. On a real console a group is called "back truss", not "3", and the
+    // operator reads that name in the pool. Names travel with Save/Load for the same
+    // reason the fixtures do: a reloaded show that forgot them is a different show
+    // to work with.
+    void label_group(int number, const std::string& label);
+    [[nodiscard]] std::string group_label(int number) const;
+    [[nodiscard]] const std::map<int, std::string>& group_labels() const {
+        return group_labels_;
+    }
+    // Replaces the names wholesale at Load time, like the other collections.
+    void set_group_labels(std::map<int, std::string> labels);
+
     // A stored look: the levels captured from the programmer. Declared before the
     // accessors so they can name it.
     struct Preset {
@@ -115,6 +127,10 @@ private:
     AttributeLevels attributes_;
     // Group number -> fixture numbers, captured from the selection at Store time.
     std::map<int, std::vector<int>> groups_;
+    // Group number -> operator-facing name. Kept apart from groups_ so a group can be
+    // named without its fixture list being copied around, and so an unnamed group is
+    // simply absent here instead of holding a fake empty name.
+    std::map<int, std::string> group_labels_;
     // Preset number -> stored look.
     std::map<int, Preset> presets_;
     std::string last_message_;

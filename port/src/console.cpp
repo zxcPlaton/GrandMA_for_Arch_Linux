@@ -496,8 +496,22 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Label: {
+    // `Label Group N "name"`. Groups are named in almost every real show ("back
+    // truss", "floor"), so refusing here meant the operator could store a selection
+    // and never recognise it again. The label lives in the programmer because that
+    // is where the groups are.
+    if (cmd.target.kind == ObjectKind::Group) {
+      if (cmd.target.ranges.empty())
+        return {false, "Label: no group number"};
+      const int number = cmd.target.ranges.front().from;
+      if (programmer.group_fixtures(number).empty())
+        return {false, "Label: group " + std::to_string(number) + " does not exist"};
+      programmer.label_group(number, cmd.label);
+      last_message_ = "Labelled group " + std::to_string(number);
+      return {true, last_message_};
+    }
     if (cmd.target.kind != ObjectKind::Cue)
-      return {false, "Label: only cues can be labelled"};
+      return {false, "Label: only cues and groups can be labelled"};
     if (cmd.target.ranges.empty())
       return {false, "Label: no cue number"};
     if (!label_cue(1, cmd.target.ranges.front().from, cmd.label))
@@ -779,6 +793,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // being dropped on every save: a reloaded show answered `Group 1 does not
       // exist` and lost every recorded look.
       saved.groups = programmer.groups();
+      saved.group_labels = programmer.group_labels();
       for (const auto& [number, preset] : programmer.presets()) {
         SavedPreset sp;
         sp.values = preset.values;
@@ -826,6 +841,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // Groups and presets are replaced, not merged: a leftover group from the previous
     // show would resolve to fixtures the loaded show never had.
     programmer.set_groups(saved.groups);
+    programmer.set_group_labels(saved.group_labels);
     {
       std::map<int, Programmer::Preset> presets;
       for (const auto& [number, sp] : saved.presets) {

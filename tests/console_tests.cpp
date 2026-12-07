@@ -969,6 +969,7 @@ void test_groups_and_presets_survive_save_and_load() {
   // Record a group and a look, then save.
   assert(run("Fixture 3 Thru 5").ok);
   assert(p.apply(gma2port::parse_command("Store Group 1")).ok);
+  assert(run("Label Group 1 \"back truss\"").ok);
   assert(run("Clear").ok);
   assert(run("Fixture 1 At Full").ok);
   assert(run("Fixture 1 At Red Full").ok);
@@ -986,6 +987,8 @@ void test_groups_and_presets_survive_save_and_load() {
   // The group must be back, and must still resolve to its fixtures.
   assert(lp.groups().count(1) == 1);
   assert(lp.group_fixtures(1) == std::vector<int>({3, 4, 5}));
+  // A group is worked with by name ("back truss"), so the name has to survive too.
+  assert(lp.group_label(1) == "back truss");
   const auto sel = lp.apply(gma2port::parse_command("Group 1"));
   assert(sel.ok);
   assert(lp.selection() == std::vector<int>({3, 4, 5}));
