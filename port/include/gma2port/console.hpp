@@ -156,6 +156,12 @@ public:
     // load time. An existing cue with the same sequence and number is replaced.
     void put_cue(const StoredCue& cue);
 
+    // Looks up one cue by sequence and number, or null. Public because loading a show
+    // and testing the result both need to ask "did this cue actually arrive, with the
+    // timing the file carried" -- and checking that through the cue list means
+    // re-implementing the same search outside the class.
+    [[nodiscard]] const StoredCue* find_cue(int sequence, int number) const;
+
     // Editing operations. They return the number of cues affected so the caller
     // can report a real count instead of a cheerful acknowledgement. Each refuses
     // to act on a cue that does not exist.
@@ -196,7 +202,6 @@ private:
     Result go(int cue_number, double now);
     // Sequence-aware Go: a cue number is only unique inside its sequence.
     Result go(int sequence, int cue_number, double now);
-    const StoredCue* find_cue(int sequence, int number) const;
 
     std::vector<StoredCue> cues_;
     PatchTable patch_;

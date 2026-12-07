@@ -2,6 +2,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
+#include "gma2port/show_load.hpp"
 #include "gma2port/input.hpp"
 #include "gma2port/ui.hpp"
 #include <X11/Xlib.h>
@@ -253,6 +254,15 @@ int main(int argc, char** argv) {
       labels.push_back(it.name);
     bank.assign_sequences(labels);
   }
+  // Cues from the show file go into the console before any executor is pressed.
+  // Without this every Go on a loaded show answered "cue 1 does not exist": the
+  // executor pointed at a sequence the console had never heard of, so a real show
+  // loaded and displayed perfectly and could not be started. Levels are not
+  // recovered from the file (that encoding was never found), so a loaded cue
+  // carries its timing and an empty picture rather than invented values.
+  const std::size_t loaded_cues = gma2port::load_cues_into(console, summary);
+  if (loaded_cues > 0)
+    std::fprintf(stderr, "cues-loaded: %zu\n", loaded_cues);
   session.executors = &bank;
   session.console = &console;
   // Hand the same bank to the console so `Assign` and Save/Load act on the executors

@@ -1,0 +1,144 @@
+// Cues from a show file must reach the running console.
+//
+// Before this, a real show loaded and displayed perfectly and every Go answered
+// "cue 1 does not exist": the executors pointed at sequences the console had never
+// heard of. These tests pin the transfer, including the part that is still missing:
+// recorded light levels.
+#include "gma2port/show_load.hpp"
+#include "gma2port/console.hpp"
+#include <cassert>
+#include <iostream>
+
+namespace {
+
+gma2port::ShowSummary make_summary() {
+    gma2port::ShowSummary s;
+    // Two sequences, three cues. Sequence 1 holds cue position 1 and 2; sequence 2
+    // holds cue position 1. Positions are what the reader recovers, so they are also
+    // what the console must be addressable by.
+    gma2::SequenceEntry a;
+    a.position = 1;
+    a.name = std::string("Main");
+    gma2::CueEntry a1;
+    a1.position = 1;
+    a1.name = std::string("intro");
+    a1.timing.recovered = true;
+    a1.timing.in_fade = 2.5;
+    a1.timing.in_delay = 1.0;
+    gma2::CueEntry a2;
+    a2.position = 2;
+    a2.timing.recovered = true;
+    a2.timing.in_fade = 0.5;
+    a.cues.push_back(a1);
+    a.cues.push_back(a2);
+
+    gma2::SequenceEntry b;
+    b.position = 2;
+    b.name = std::string("Second");
+    gma2::CueEntry b1;
+    b1.position = 1;
+    b.cues.push_back(b1);
+
+    s.hierarchy.push_back(a);
+    s.hierarchy.push_back(b);
+    return s;
+}
+
+void test_cues_reach_the_console() {
+    gma2port::Console console;
+    gma2port::ShowSummary s = make_summary();
+    const std::size_t n = gma2port::load_cues_into(console, s);
+    assert(n == 3);
+    assert(console.cues().size() == 3);
+    std::cout << "ok: every cue from the file reached the console\n";
+}
+
+void test_a_loaded_cue_can_be_go_ne() {
+    gma2port::Console console;
+    gma2port::Programmer p;
+    gma2port::ShowSummary s = make_summary();
+    assert(gma2port::load_cues_into(console, s) == 3);
+
+    // Sequence 1 cue 1 exists after loading. This is the exact call an executor
+    // makes, and it used to fail on every loaded show.
+    const auto r = console.apply(gma2port::parse_command("Go Sequence 1 Cue 1"), p);
+    assert(r.ok);
+    // A cue that was never in the file is still refused, so loading did not make
+    // every number valid.
+    const auto bad = console.apply(gma2port::parse_command("Go Sequence 1 Cue 9"), p);
+    assert(!bad.ok);
+    std::cout << "ok: a loaded cue is playable, an absent one is not\n";
+}
+
+void test_timing_travels_with_the_cue() {
+    gma2port::Console console;
+    gma2port::ShowSummary s = make_summary();
+    assert(gma2port::load_cues_into(console, s) == 3);
+    const auto* cue = console.find_cue(1, 1);
+    assert(cue != nullptr);
+    assert(cue->timing.fade.has_value());
+    assert(*cue->timing.fade == 2.5);
+    assert(cue->timing.delay.has_value());
+    assert(*cue->timing.delay == 1.0);
+    assert(cue->label == "intro");
+    std::cout << "ok: fade, delay and name survive the transfer\n";
+}
+
+// The honest half: a cue whose part body was not canonical must NOT get a timing
+// read from offsets that mean something else. theatre_demo_show has 198..228-byte
+// parts holding garbage floats at 0x2c, so a reader that trusted them would invent
+// 1000000000000-second fades.
+void test_unrecovered_timing_is_not_invented() {
+    gma2port::Console console;
+    gma2port::ShowSummary s;
+    gma2::SequenceEntry seq;
+    seq.position = 1;
+    gma2::CueEntry cue;
+    cue.position = 1;
+    cue.timing.recovered = false;
+    cue.timing.in_fade = 12345.0; // deliberately absurd: must be ignored
+    seq.cues.push_back(cue);
+    s.hierarchy.push_back(seq);
+
+    assert(gma2port::load_cues_into(console, s) == 1);
+    const auto* loaded = console.find_cue(1, 1);
+    assert(loaded != nullptr);
+    assert(!loaded->timing.fade.has_value());
+    std::cout << "ok: an unproven part body yields no timing\n";
+}
+
+// Levels are not recovered from the file at all, and the loader must not pretend.
+// A loaded cue with timing and an empty picture is the truthful result.
+void test_levels_are_not_invented() {
+    gma2port::Console console;
+    gma2port::ShowSummary s = make_summary();
+    assert(gma2port::load_cues_into(console, s) == 3);
+    for (const auto& cue : console.cues()) {
+        assert(cue.values.empty());
+        assert(cue.attributes.empty());
+    }
+    std::cout << "ok: no cue claims levels the file never provided\n";
+}
+
+void test_sequences_are_numbered_by_show_order() {
+    gma2port::Console console;
+    gma2port::ShowSummary s = make_summary();
+    assert(gma2port::load_cues_into(console, s) == 3);
+    // Sequence 2's first cue lives at sequence 2, not appended to sequence 1.
+    assert(console.find_cue(2, 1) != nullptr);
+    assert(console.find_cue(1, 1) != nullptr);
+    std::cout << "ok: cues land in the sequence they belong to\n";
+}
+
+} // namespace
+
+int main() {
+    test_cues_reach_the_console();
+    test_a_loaded_cue_can_be_go_ne();
+    test_timing_travels_with_the_cue();
+    test_unrecovered_timing_is_not_invented();
+    test_levels_are_not_invented();
+    test_sequences_are_numbered_by_show_order();
+    std::cout << "all show_load tests passed\n";
+    return 0;
+}
