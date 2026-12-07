@@ -1,5 +1,6 @@
 #include "gma2/cue.hpp"
 #include <cassert>
+#include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -187,10 +188,55 @@ void test_sequence_cue_hierarchy(const std::string& path) {
   }
 }
 
+// Cue timings must match what was stored in a show. The reference file is a
+// purpose-built show whose sequence 242 cue 1 carries fade 2.5 and delay 1.0,
+// so the expectation comes from outside the reader.
+void test_cue_timing_values(const std::string& path) {
+  const auto container = gma2::read_container(path);
+  const auto sequences = gma2::read_sequences(container);
+  assert(!sequences.empty());
+
+  std::size_t recovered = 0;
+  std::size_t with_values = 0;
+  bool saw_two_five = false;
+  bool saw_pair = false;
+
+  for (const auto& s : sequences) {
+    for (const auto& cue : s.cues) {
+      const auto& t = cue.timing;
+      if (!t.recovered)
+        continue;
+      ++recovered;
+      if (t.in_fade || t.out_fade || t.in_delay || t.out_delay)
+        ++with_values;
+      // Garbage must never surface as a time.
+      if (t.in_fade) {
+        assert(*t.in_fade >= 0.0 && *t.in_fade <= 3600.0);
+        if (*t.in_fade == 2.5)
+          saw_two_five = true;
+      }
+      if (t.in_delay)
+        assert(*t.in_delay >= 0.0 && *t.in_delay <= 3600.0);
+      if (t.in_fade && *t.in_fade == 2.5 && t.in_delay && *t.in_delay == 1.0)
+        saw_pair = true;
+    }
+  }
+
+  std::cout << "ok: timing recovered on " << recovered << " cue(s), " << with_values
+            << " with set values\n";
+  assert(recovered > 0);
+  assert(with_values > 0);
+  assert(saw_two_five);
+  assert(saw_pair);
+  std::cout << "ok: found the stored fade 2.5 / delay 1.0\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
   test_bad_bytes_rejected();
+  if (const char* timing_show = std::getenv("GMA2_TIMING_SHOW"))
+    test_cue_timing_values(timing_show);
   for (int i = 1; i < argc; ++i) {
     test_sequence_name(argv[i]);
     test_cue_name(argv[i]);

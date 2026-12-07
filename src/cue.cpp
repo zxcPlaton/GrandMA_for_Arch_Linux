@@ -1,5 +1,6 @@
 #include "gma2/cue.hpp"
 #include "gma2/tree.hpp"
+#include <cstring>
 #include <exception>
 #include <span>
 #include <utility>
@@ -133,6 +134,57 @@ constexpr std::uint32_t kSequenceClass = 93; // DB_SEQUENCE
 constexpr std::uint32_t kCueClass = 95;      // DB_CUE
 constexpr std::uint32_t kCuePartClass = 96;  // DB_CUE_PART
 
+// Timing slots inside a DB_CUE_PART body, proven on a purpose-built show whose
+// cue carries fade 2.5 and delay 1.0: those exact values appear here.
+constexpr std::size_t kPartInFade = 0x2c;
+constexpr std::size_t kPartOutFade = 0x30;
+constexpr std::size_t kPartInDelay = 0x34;
+constexpr std::size_t kPartOutDelay = 0x38;
+// The slots are only valid for the canonical part shape. In one 515-part show,
+// 35 bodies were longer and held unrelated data at 0x2c, so they must not be
+// read. 196 is the shape every cue part had in every show measured.
+constexpr std::size_t kCanonicalPartBody = 196;
+constexpr float kUnset = -1.0f;
+
+std::optional<double> read_slot(const Container& container, const RootRecord& rec,
+                                std::size_t offset) {
+  const std::size_t pos = rec.payload_offset + offset;
+  if (pos + 4 > rec.end_offset || pos + 4 > container.bytes.size())
+    return std::nullopt;
+  std::uint32_t bits = 0;
+  for (int i = 0; i < 4; ++i) {
+    const unsigned char byte = static_cast<unsigned char>(container.bytes[pos + i]);
+    bits |= static_cast<std::uint32_t>(byte) << (8 * i);
+  }
+  float value = 0.0f;
+  std::memcpy(&value, &bits, sizeof value);
+  if (value == kUnset)
+    return std::nullopt; // "not set" sentinel written only for values >= 0.0
+  if (!(value >= 0.0f) || value > 3600.0f)
+    return std::nullopt; // never report garbage as a time
+  return static_cast<double>(value);
+}
+
+CueTiming read_timing(const Container& container, const TreeNode& cue) {
+  CueTiming out;
+  for (const auto& c : cue.children) {
+    if (c.record.class_id != kCuePartClass)
+      continue;
+    const std::size_t body = c.record.end_offset > c.record.payload_offset
+                                 ? c.record.end_offset - c.record.payload_offset
+                                 : 0;
+    if (body != kCanonicalPartBody)
+      continue; // different shape: offsets 0x2c..0x38 mean something else
+    out.in_fade = read_slot(container, c.record, kPartInFade);
+    out.out_fade = read_slot(container, c.record, kPartOutFade);
+    out.in_delay = read_slot(container, c.record, kPartInDelay);
+    out.out_delay = read_slot(container, c.record, kPartOutDelay);
+    out.recovered = true;
+    break; // timings of the first part describe the cue
+  }
+  return out;
+}
+
 void collect_cues(const Container& container, const TreeNode& n, std::vector<CueEntry>& out) {
   if (n.record.class_id == kCueClass) {
     CueEntry entry;
@@ -150,6 +202,7 @@ void collect_cues(const Container& container, const TreeNode& n, std::vector<Cue
       if (c.record.class_id == kCuePartClass)
         ++entry.part_count;
     }
+    entry.timing = read_timing(container, n);
     out.push_back(std::move(entry));
   }
   for (const auto& c : n.children)

@@ -228,6 +228,21 @@ int main(int argc, char** argv) {
     std::printf("detail: name=%s body=%zu parts=%zu children=%zu decoded=%d\n",
                 sel->name ? sel->name->c_str() : "<none>", sel->body_size,
                 sel->part_count, sel->child_count, sel->children_decoded ? 1 : 0);
+    // Timings must be checkable as text, not only in the image.
+    if (sel->timing.recovered) {
+      auto f = [](const std::optional<double>& v) {
+        if (!v)
+          return std::string("--");
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "%.2fs", *v);
+        return std::string(buf);
+      };
+      std::printf("timing: fade=%s delay=%s out_fade=%s out_delay=%s\n",
+                  f(sel->timing.in_fade).c_str(), f(sel->timing.in_delay).c_str(),
+                  f(sel->timing.out_fade).c_str(), f(sel->timing.out_delay).c_str());
+    } else {
+      std::printf("timing: part layout not recognised for this cue\n");
+    }
   } else {
     std::printf("detail: no cue selected (sequence header)\n");
   }

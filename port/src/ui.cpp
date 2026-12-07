@@ -14,8 +14,17 @@ constexpr double kRightPoolFraction = 0.20;
 // Row pitch of the cue browser. browser_rows() derives the page size from this
 // same value, so Page Up / Page Down always move by one visible screen.
 constexpr int kBrowserRowHeight = 13;
-// Detail strip is three text lines plus padding.
+// Detail strip: three text lines plus padding.
 constexpr int kCueDetailHeight = 56;
+
+// Formats a timing value, or "--" when the field is not set.
+std::string fmt_time(const std::optional<double>& v) {
+  if (!v)
+    return "--";
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%.2fs", *v);
+  return buf;
+}
 } // namespace
 
 Ui::Rect Ui::command_line(int width, int height) const {
@@ -116,18 +125,26 @@ void Ui::cue_detail(Surface& s, int x, int y, int w, const Browser& browser) con
   s.text(x + 6 + Surface::text_width("CUE ", 1) + 6, ty, name, t_.text, 1);
   ty += 14;
 
-  // Structural facts only. Body size and part count come from record
-  // boundaries and proven child decoding, so they are stated as facts.
+  // Structural facts come from record boundaries and proven child decoding.
   char facts[160];
   std::snprintf(facts, sizeof facts, "body %zu B   parts %zu   children %zu",
                 cue->body_size, cue->part_count, cue->child_count);
   s.text(x + 6, ty, facts, t_.text_dim, 1);
   ty += 14;
 
-  // Say out loud what is NOT shown, so a missing fade line reads as a known
-  // gap rather than as a cue with no fade.
-  s.text(x + 6, ty, "fade/delay/trigger: not recovered (property names load at runtime)",
-         t_.text_muted, 1);
+  // Timings, read from the cue part at offsets proven against a show whose cue
+  // carries fade 2.5 / delay 1.0. "--" means not set (the -1.0 sentinel),
+  // which is different from a stored zero.
+  if (cue->timing.recovered) {
+    const std::string line = "fade " + fmt_time(cue->timing.in_fade) + "   delay " +
+                             fmt_time(cue->timing.in_delay);
+    s.text(x + 6, ty, line, t_.text, 1);
+  } else {
+    // A part of a different shape cannot be read at these offsets, so say so
+    // rather than printing numbers taken from the wrong bytes.
+    s.text(x + 6, ty, "timings: part layout not recognised for this cue",
+           t_.text_muted, 1);
+  }
 }
 
 

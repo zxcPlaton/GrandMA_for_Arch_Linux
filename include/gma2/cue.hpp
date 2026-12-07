@@ -52,12 +52,30 @@ struct NamedObject {
 [[nodiscard]] std::vector<NamedObject> collect_named(const Container& container,
                                                      std::uint32_t class_id);
 
+// Cue timing values, read from the cue's first DB_CUE_PART.
+//
+// Proven against a purpose-built show (`for_my_deepseek`) whose cue carries
+// fade 2.5 and delay 1.0: those exact values appear at part body offsets 0x2c
+// and 0x34, and every other set value in that show is a sensible time
+// (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 15.0).
+//
+// A field is empty when its slot holds the -1.0 "not set" sentinel.
+struct CueTiming {
+    std::optional<double> in_fade;   // part body +0x2c
+    std::optional<double> out_fade;  // part body +0x30
+    std::optional<double> in_delay;  // part body +0x34
+    std::optional<double> out_delay; // part body +0x38
+    // The offsets are only valid for the canonical part shape (196-byte body).
+    // Longer bodies place other data over 0x2c (measured: 35 of 515 parts in
+    // one show), so those are refused rather than misread.
+    bool recovered = false;
+};
+
 // One cue as it sits inside a sequence.
 //
 // `body_size`, `part_count` and `child_count` are structural facts taken from
-// the recovered tree, not interpreted properties. Fade/trigger/delay values are
-// deliberately absent: their property names are filled at runtime in the
-// original binary, so a number labelled "fade" here would be invented.
+// the recovered tree. Timings are read from the first part and are only valid
+// when `timing.recovered` is true.
 struct CueEntry {
     std::size_t position = 0; // order inside the sequence, 1-based
     std::size_t header_offset = 0;
@@ -66,6 +84,7 @@ struct CueEntry {
     std::size_t part_count = 0;  // DB_CUE_PART children
     std::size_t child_count = 0; // all decoded children
     bool children_decoded = false;
+    CueTiming timing{};
 };
 
 // One DB_SEQUENCE with the cues found under it.
