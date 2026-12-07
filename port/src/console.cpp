@@ -231,6 +231,12 @@ void Console::set_effect_speed(double factor) {
   dirty_ = true;
 }
 
+const std::map<int, double>& Console::tracked_values(int sequence) const {
+  static const std::map<int, double> kEmpty;
+  const auto it = tracked_.find(sequence);
+  return it == tracked_.end() ? kEmpty : it->second;
+}
+
 Console::Result Console::go(int sequence, int cue_number, double now) {
   const StoredCue* cue = find_cue(sequence, cue_number);
   if (cue == nullptr) {
@@ -238,17 +244,29 @@ Console::Result Console::go(int sequence, int cue_number, double now) {
                        std::to_string(sequence) + " does not exist"};
   }
 
+  // Tracking: the cue holds only what it changes, so the picture after this Go is
+  // the previous tracked state with the cue's own values written over it. Starting
+  // the fade from `cue->values` alone would fade every fixture the cue does not
+  // mention to zero -- the classic non-tracking mistake, where cue 2 blacks out
+  // everything cue 1 lit.
+  auto& tracked = tracked_[sequence];
+  for (const auto& [fixture, percent] : cue->values)
+    tracked[fixture] = percent;
+
   FadeTarget target;
   target.timing = cue->timing;
-  target.target = cue->values;
+  target.target = tracked;
   // The sequence's own engine starts, so another sequence already playing keeps
   // fading instead of being replaced by this Go.
   seats_[sequence].start(target, now);
   // Colour and position fade on the same timing as the dimmer, which is what a
   // cue means: one transition, not a snap plus a fade.
+  auto& tracked_attr = tracked_attrs_[sequence];
+  for (const auto& [key, percent] : cue->attributes)
+    tracked_attr[key] = percent;
   AttributeFadeTarget attr_target;
   attr_target.timing = cue->timing;
-  attr_target.target = cue->attributes;
+  attr_target.target = tracked_attr;
   attr_seats_[sequence].start(attr_target, now);
   playhead_ = cue_number;
   playhead_sequence_ = sequence;
@@ -636,6 +654,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       }
       programmer.set_presets(std::move(presets));
     }
+    // Tracked state belongs to the show that produced it. Keeping it across a Load
+    // would make the first Go in the new show fade from the old show's picture,
+    // lighting fixtures the loaded show never mentions.
+    tracked_.clear();
+    tracked_attrs_.clear();
+    seats_.clear();
+    attr_seats_.clear();
     // Executor assignments are show data: without this a reloaded show put every
     // executor back on sequence N and the operator's layout was gone.
     if (executors_ != nullptr) {

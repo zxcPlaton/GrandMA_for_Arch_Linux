@@ -80,6 +80,12 @@ public:
     // sequence it was assigned to.
     [[nodiscard]] int current_sequence() const { return playhead_sequence_; }
 
+    // The state a sequence is currently holding, after tracking: every fixture any
+    // cue in that sequence has touched, at its latest value. Exposed because tracking
+    // is invisible otherwise, and "why is that fixture lit" is the question an
+    // operator actually asks when it goes wrong.
+    [[nodiscard]] const std::map<int, double>& tracked_values(int sequence) const;
+
     // Master level applied to the cue output, 0..1, as an executor fader does.
     // 1.0 means "no scaling". The fader scales what the fade engine computes
     // before it reaches the sink, so a fader at 0 really is darkness and not just
@@ -180,6 +186,12 @@ private:
     // One fade engine per sequence, so two sequences can play at once. Keyed by
     // sequence number; created on first use.
     std::map<int, FadeEngine> seats_;
+    // Tracked state per sequence: the accumulated picture after the last Go. A cue
+    // stores only what it changes, so playing cue 2 must keep cue 1's untouched
+    // fixtures alive. Replacing the state with just the cue's own values is what
+    // makes every cue a blackout of everything it does not mention.
+    std::map<int, std::map<int, double>> tracked_;
+    std::map<int, AttributeLevels> tracked_attrs_;
     // Attribute fades, one per sequence, so colour moves over the cue's fade time
     // instead of snapping at the start while the dimmer creeps.
     std::map<int, AttributeFadeEngine> attr_seats_;

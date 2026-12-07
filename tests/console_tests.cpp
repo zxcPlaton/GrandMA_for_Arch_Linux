@@ -1112,6 +1112,72 @@ void test_speed_master_changes_the_effect_rate() {
   std::cout << "ok: speed master scales effect time without jumping the phase\n";
 }
 
+// Tracking. A cue stores only what it changes, so cue 2 must leave everything
+// cue 1 lit still lit. The non-tracking mistake is subtle and serious: every cue
+// silently becomes a blackout of every fixture it does not mention.
+void test_cues_track_what_they_do_not_mention() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  // Cue 1 lights fixture 1.
+  assert(run("Fixture 1 At Full").ok);
+  assert(run("Store Cue 1").ok);
+  assert(run("Clear").ok);
+
+  // Cue 2 only moves fixture 2's dimmer. It says nothing about fixture 1.
+  assert(run("Fixture 2 At 50").ok);
+  assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
+
+  // Cue 2 stored exactly one value: it is a change, not a full picture.
+  const auto& cues = console.cues();
+  const auto c2 = std::find_if(cues.begin(), cues.end(),
+                               [](const auto& c) { return c.number == 2; });
+  assert(c2 != cues.end());
+  assert(c2->values.size() == 1);
+  assert(c2->values.count(2) == 1);
+
+  // Go cue 1: fixture 1 at full.
+  assert(console.apply(gma2port::parse_command("Go Cue 1"), p).ok);
+  static_cast<void>(console.tick(0.0, false));
+  static_cast<void>(console.tick(0.1, false));
+  assert(console.output_values().at(1) == 100.0);
+
+  // Go cue 2: fixture 1 must STILL be at full, and fixture 2 at 50. Fading the
+  // cue's own values alone would black out fixture 1 here, which is the bug this
+  // test exists to catch.
+  assert(console.apply(gma2port::parse_command("Go Cue 2"), p).ok);
+  static_cast<void>(console.tick(0.2, false));
+  static_cast<void>(console.tick(0.3, false));
+  const auto& out = console.output_values();
+  assert(out.count(1) == 1);
+  assert(out.at(1) == 100.0);
+  assert(out.at(2) == 50.0);
+
+  // The tracked state is the merged picture, which is what an operator inspects
+  // when asking "why is that fixture lit".
+  assert(console.tracked_values(1).count(1) == 1);
+  assert(console.tracked_values(1).at(1) == 100.0);
+  assert(console.tracked_values(1).at(2) == 50.0);
+
+  // Two sequences track independently: sequence 2 playing must not pick up a
+  // fixture that only sequence 1 ever touched.
+  assert(run("Fixture 3 At 25").ok);
+  assert(console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"), p).ok);
+  assert(run("Clear").ok);
+  assert(console.apply(gma2port::parse_command("Go Sequence 2 Cue 1"), p).ok);
+  static_cast<void>(console.tick(0.4, false));
+  assert(console.tracked_values(2).count(3) == 1);
+  assert(console.tracked_values(2).count(1) == 0);
+
+  std::cout << "ok: cues track values they do not mention\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1147,6 +1213,7 @@ int main() {
   test_groups_and_presets_survive_save_and_load();
   test_executor_assignment_survives_save_and_load();
   test_speed_master_changes_the_effect_rate();
+  test_cues_track_what_they_do_not_mention();
   std::cout << "all console tests passed\n";
   return 0;
 }
