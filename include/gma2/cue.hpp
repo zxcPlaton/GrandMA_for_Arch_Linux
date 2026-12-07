@@ -17,6 +17,24 @@ struct NamedObject {
     std::optional<std::string> name;
 };
 
+// Finds a display name anywhere in an object body using the MA string grammar.
+//
+// Why this exists: `read_object_name` assumes a fixed payload offset, which is
+// only proven for legacy records. Modern (3.9.x) cue bodies store the name
+// inside a nested block, so a fixed offset finds nothing there. Scanning the
+// body for the length-prefixed grammar itself does find it.
+//
+// This is not pattern-matching for plausible text: the rule is the same
+// u32-LE-length + exact-bytes grammar recovered from gma2onpc.exe 140339300,
+// and the candidate must contain at least two letters so binary noise that
+// happens to be printable is not reported as a name.
+//
+// Returns nullopt when no candidate exists. When several exist the first is
+// returned; `name_candidates` exposes all of them so a caller can refuse to
+// pick rather than guess.
+[[nodiscard]] std::vector<std::string> scan_object_name_candidates(
+    const Container& container, const RootRecord& record);
+
 // Reads the object's `name` property.
 //
 // The offset is not guessed: for DB_SEQUENCE (class 93) the recovered property

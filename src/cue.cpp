@@ -22,10 +22,71 @@ bool legacy_version(const Container& c) {
 
 } // namespace
 
+namespace {
+// Walks one object body for every MA-server string (u32 LE length + exact bytes).
+// Requires >= 2 letters so binary noise is rejected, and rejects control bytes.
+std::vector<std::string> scan_body(const Container& container, const RootRecord& record) {
+  std::vector<std::string> out;
+  const std::size_t begin = record.payload_offset;
+  const std::size_t end = record.end_offset;
+  if (end <= begin || end > container.bytes.size())
+    return out;
+
+  for (std::size_t i = begin; i + 4 <= end; ++i) {
+    std::uint32_t len = 0;
+    for (int b = 0; b < 4; ++b) {
+      const unsigned char bi = static_cast<unsigned char>(container.bytes[i + b]);
+      len |= static_cast<std::uint32_t>(bi) << (8 * b);
+    }
+    if (len < 3 || len > 200)
+      continue;
+    if (i + 4 + len > end)
+      continue;
+
+    std::string text;
+    text.reserve(len);
+    bool printable = true;
+    for (std::size_t k = 0; k < len; ++k) {
+      const unsigned char ch = static_cast<unsigned char>(container.bytes[i + 4 + k]);
+      if (ch < 0x20 || ch >= 0x7F) {
+        printable = false;
+        break;
+      }
+      text.push_back(static_cast<char>(ch));
+    }
+    if (!printable)
+      continue;
+
+    int letters = 0;
+    for (const unsigned char ch : text)
+      if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))
+        ++letters;
+    if (letters >= 2)
+      out.push_back(std::move(text));
+  }
+  return out;
+}
+} // namespace
+
+std::vector<std::string> scan_object_name_candidates(const Container& container,
+                                                    const RootRecord& record) {
+  return scan_body(container, record);
+}
+
 std::optional<std::string> read_object_name(const Container& container,
                                             const RootRecord& record) {
-  if (!legacy_version(container))
-    return std::nullopt; // modern layout not proven for this field yet
+  if (!legacy_version(container)) {
+    // Modern bodies keep the name inside a nested block, so the fixed legacy
+    // offset cannot reach it. Scan for the proven MA string grammar instead.
+    //
+    // Only a unique candidate is accepted: when a body yields several
+    // length-prefixed strings there is no evidence which one is `name`, and
+    // returning the first would be a guess dressed as data.
+    const auto candidates = scan_body(container, record);
+    if (candidates.size() == 1)
+      return candidates.front();
+    return std::nullopt;
+  }
   const std::size_t pos = record.payload_offset + kNameOffsetLegacy;
   if (record.end_offset <= pos || record.end_offset > container.bytes.size())
     return std::nullopt;

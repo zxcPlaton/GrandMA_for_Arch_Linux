@@ -6,6 +6,7 @@
 // interactive layout is checked in CI-less environments.
 
 #include "gma2port/browser.hpp"
+#include "gma2port/show_summary.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/ui.hpp"
 
@@ -119,26 +120,37 @@ gma2::SequenceEntry seq(std::size_t position, std::string name, std::size_t cues
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::printf("usage: gma2-port-offscreen <out.png> [filter]\n");
+    std::printf("usage: gma2-port-offscreen <out.png> [show.gz] [filter] [text] [submit]\n");
     return 2;
   }
 
   gma2port::ShowSummary summary;
-  summary.file = "demo show";
-  summary.version = "3.9.63.11";
-  summary.show_name = "OFFSCREEN";
-  summary.objects = 45;
-  summary.text_fields = 16370;
-  summary.tree_nodes = 13395;
-  summary.tree_depth = 7;
-  summary.stations = {gma2port::PoolItem{"", "2_Light", false},
-                      gma2port::PoolItem{"", "2_Ultra", false}};
-  summary.hierarchy = {seq(1, "OPENERS", 4), seq(2, "BALLADS", 3), seq(3, "FINALE", 2)};
+  // Draw the same data the window draws. A second copy of this logic here once
+  // produced screenshots that did not correspond to what the live port showed.
+  //
+  // argv[2] may be a show path or a filter; everything after it shifts by one
+  // when a show is given, so the indices are computed once instead of guessed.
+  int argi = 2;
+  if (argc >= 3 && std::strstr(argv[2], ".gz") != nullptr) {
+    summary = gma2port::load_summary(argv[2]);
+    argi = 3;
+  } else {
+    summary.file = "demo show";
+    summary.version = "3.9.63.11";
+    summary.show_name = "OFFSCREEN";
+    summary.objects = 45;
+    summary.text_fields = 16370;
+    summary.tree_nodes = 13395;
+    summary.tree_depth = 7;
+    summary.stations = {gma2port::PoolItem{"", "2_Light", false},
+                        gma2port::PoolItem{"", "2_Ultra", false}};
+    summary.hierarchy = {seq(1, "OPENERS", 4), seq(2, "BALLADS", 3), seq(3, "FINALE", 2)};
+  }
 
   gma2port::Browser browser;
   browser.load(summary.hierarchy);
-  if (argc >= 3)
-    browser.set_filter(argv[2]);
+  if (argc > argi)
+    browser.set_filter(argv[argi]);
   browser.set_selection(2);
 
   gma2port::Ui ui;
@@ -146,13 +158,13 @@ int main(int argc, char** argv) {
   browser.ensure_visible(ui.browser_rows(surface.width(), surface.height()));
 
   // Optional command line state for verifying typing without a display:
-  // argv[3] is typed into the command line, then submitted.
+  // the next argument is typed into the command line, then submitted.
   gma2port::CommandLine line;
   gma2port::Programmer programmer;
-  if (argc >= 4) {
-    for (const char* p = argv[3]; *p; ++p)
+  if (argc > argi + 1) {
+    for (const char* p = argv[argi + 1]; *p; ++p)
       line.insert(*p);
-    if (argc >= 5) {
+    if (argc > argi + 2) {
       const std::string submitted = line.text();
       line.submit(submitted);
       const auto applied = programmer.apply(gma2port::parse_command(submitted));
@@ -175,5 +187,26 @@ int main(int argc, char** argv) {
   std::printf("rows=%zu selection=%zu scroll=%zu visible_rows=%d\n", browser.rows().size(),
               browser.selection(), browser.scroll(),
               ui.browser_rows(surface.width(), surface.height()));
+  // Print what the list actually contains, so the frame can be checked by text
+  // and not only by looking at pixels.
+  const auto& drawn = browser.rows();
+  for (std::size_t i = 0; i < drawn.size() && i < 12; ++i)
+    std::printf("row %zu: %s%s\n", i, std::string(drawn[i].indent * 2, ' ').c_str(),
+                drawn[i].label.c_str());
+
+  // How many rows carry a recovered name rather than a placeholder such as
+  // "CUE 3". This is the measurable outcome of the name scanner, and it does
+  // not depend on how many rows are printed above.
+  std::size_t named_cues = 0;
+  std::size_t cue_rows = 0;
+  for (const auto& r : drawn) {
+    if (r.is_sequence)
+      continue;
+    ++cue_rows;
+    const bool placeholder = r.label.rfind("CUE ", 0) == 0;
+    if (!placeholder)
+      ++named_cues;
+  }
+  std::printf("cue_rows=%zu named_cues=%zu\n", cue_rows, named_cues);
   return 0;
 }

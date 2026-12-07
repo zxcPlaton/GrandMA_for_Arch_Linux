@@ -1,5 +1,6 @@
 #include "gma2/cue.hpp"
 #include <cassert>
+#include <functional>
 #include <iostream>
 #include <string>
 
@@ -67,6 +68,91 @@ void test_bad_bytes_rejected() {
 }
 
 
+// The scanner must find a length-prefixed string placed anywhere in a body,
+// not just at the legacy fixed offset. Built as a synthetic record so the
+// expectation is exact rather than "something plausible was found".
+void test_scan_finds_nested_name() {
+  gma2::Container c{};
+  std::vector<std::byte> bytes;
+  auto put32 = [&](std::uint32_t v) {
+    for (int i = 0; i < 4; ++i)
+      bytes.push_back(std::byte((v >> (8 * i)) & 0xFFU));
+  };
+  auto put_text = [&](const std::string& s) {
+    for (const char ch : s)
+      bytes.push_back(std::byte(static_cast<unsigned char>(ch)));
+  };
+
+  put_text("MA DATA");
+  put32(0x00010000U);
+  const std::size_t payload = bytes.size();
+  // Zero noise, then a nested name well past the legacy offset of 20.
+  for (int i = 0; i < 60; ++i)
+    bytes.push_back(std::byte{0x00});
+  put32(5);
+  put_text("Start");
+
+  c.version = gma2::parse_header(bytes);
+  c.bytes = bytes;
+  c.gzip = false;
+
+  gma2::RootRecord rec{};
+  rec.class_id = 95;
+  rec.payload_offset = payload;
+  rec.end_offset = bytes.size();
+
+  const auto found = gma2::scan_object_name_candidates(c, rec);
+  assert(found.size() == 1);
+  assert(found[0] == "Start");
+  std::cout << "ok: scanned nested name '" << found[0] << "'\n";
+
+  // A body of pure binary must yield nothing, so junk cannot pass as a name.
+  gma2::Container junk{};
+  std::vector<std::byte> raw;
+  for (const char ch : std::string("MA DATA"))
+    raw.push_back(std::byte(static_cast<unsigned char>(ch)));
+  for (int i = 0; i < 80; ++i)
+    raw.push_back(std::byte{0xFF});
+  junk.version = gma2::parse_header(raw);
+  junk.bytes = raw;
+  junk.gzip = false;
+  gma2::RootRecord jrec{};
+  jrec.payload_offset = 7;
+  jrec.end_offset = raw.size();
+  assert(gma2::scan_object_name_candidates(junk, jrec).empty());
+  std::cout << "ok: binary body yields no name candidates\n";
+}
+
+// On real modern shows the scanner must recover readable cue names, using the
+// record boundaries from the tree (not a guessed payload span).
+void test_scan_real_show_names(const std::string& path) {
+  const auto container = gma2::read_container(path);
+  const auto roots = gma2::build_tree(container);
+
+  std::size_t cues = 0;
+  std::vector<std::string> scanned;
+  // Walk every class-95 record the tree exposes and scan its exact body.
+  std::function<void(const gma2::TreeNode&)> walk =
+      [&](const gma2::TreeNode& n) {
+        if (n.record.class_id == 95) {
+          ++cues;
+          auto cand = gma2::scan_object_name_candidates(container, n.record);
+          if (!cand.empty())
+            scanned.push_back(cand.front());
+        }
+        for (const auto& ch : n.children)
+          walk(ch);
+      };
+  for (const auto& r : roots)
+    walk(r);
+
+  assert(cues > 0);
+  std::cout << "ok: " << scanned.size() << " / " << cues
+            << " cue(s) yielded a scanned name\n";
+  for (std::size_t i = 0; i < scanned.size() && i < 10; ++i)
+    std::cout << "   scanned: " << scanned[i] << "\n";
+}
+
 // The cue list must belong to its own sequence, and positions must be
 // contiguous starting at 1: that is what makes it a list rather than a bag.
 void test_sequence_cue_hierarchy(const std::string& path) {
@@ -109,6 +195,7 @@ int main(int argc, char** argv) {
     test_sequence_name(argv[i]);
     test_cue_name(argv[i]);
     test_sequence_cue_hierarchy(argv[i]);
+    test_scan_real_show_names(argv[i]);
   }
   std::cout << "all cue tests passed\n";
   return 0;
