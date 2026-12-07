@@ -1,4 +1,5 @@
 #include "gma2port/ui.hpp"
+#include "gma2port/executor.hpp"
 #include <cstdio>
 #include <string>
 
@@ -285,11 +286,99 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
   cue_detail(s, viewport_x + 8, bottom - kCueDetailHeight - 8, viewport_w - 16, browser);
 
-  pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
-       show.sequences);
+  // Right column: executors when the window has a bank, otherwise the sequence
+  // pool. Drawing both would overlap, and the executor bank already lists the
+  // sequences, so the pool is only a fallback for the read-only view.
+  if (session.executors != nullptr)
+    executor_column(s, w - right_w, top, right_w - t_.gap, bottom - top, session);
+  else
+    pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
+         show.sequences);
 
   command_bar(s, w, h, session);
   status_bar(s, w, h, show, browser, session);
+}
+
+// executor_rect / executor_at / point_in_fader are declared in the header so the
+// renderer and the mouse handler share one geometry definition.
+Ui::Rect Ui::executor_rect(int width, int height, std::size_t index) const {
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int top = t_.title_bar + t_.gap;
+  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int x = width - right_w;
+  const int col_h = bottom - top;
+  // Two executors side by side, as on a 2-wide executor page.
+  constexpr int kCols = 2;
+  const int cell_w = (right_w - t_.gap) / kCols;
+  const int row = static_cast<int>(index) / kCols;
+  const int col = static_cast<int>(index) % kCols;
+  constexpr int kCellH = 96;
+  const int y = top + row * kCellH;
+  if (y + kCellH > top + col_h)
+    return {};
+  return {x + col * cell_w, y, cell_w, kCellH};
+}
+
+int Ui::executor_at(int width, int height, int px, int py) const {
+  for (std::size_t i = 0; i < 64; ++i) {
+    const auto r = executor_rect(width, height, i);
+    if (r.w == 0)
+      return -1; // ran past the bottom: no more cells
+    if (r.contains(px, py))
+      return static_cast<int>(i);
+  }
+  return -1;
+}
+
+bool Ui::point_in_fader(int width, int height, int px, int py) const {
+  const int idx = executor_at(width, height, px, py);
+  if (idx < 0)
+    return false;
+  const auto r = executor_rect(width, height, static_cast<std::size_t>(idx));
+  // The button occupies the top third; the fader track the rest.
+  return py >= r.y + r.h / 3;
+}
+
+void Ui::executor_column(Surface& s, int x, int y, int w, int h,
+                         const SessionState& session) const {
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, "EXECUTORS", t_.well, 1);
+
+  // executor_column is only called when the bank exists, so this cast is safe
+  // and the header keeps its forward declaration.
+  const auto* bank = static_cast<const ExecutorBank*>(session.executors);
+  for (std::size_t i = 0; i < bank->size(); ++i) {
+    const auto r = executor_rect(s.width(), s.height(), i);
+    if (r.w == 0)
+      break;
+    const auto& e = bank->executors()[i];
+
+    // Button: the top third, lit when the executor is running.
+    const int btn_h = r.h / 3;
+    s.fill_rect(r.x + 2, r.y + 18, r.w - 4, btn_h - 20,
+                e.button_on ? t_.accent : t_.panel);
+    s.frame_rect(r.x + 2, r.y + 18, r.w - 4, btn_h - 20, t_.accent_dark);
+    s.text(r.x + 6, r.y + 22, std::to_string(e.number) + " " + e.label, t_.text, 1);
+    s.text(r.x + 6, r.y + 34, e.button_on ? "ON" : "OFF",
+           e.button_on ? t_.well : t_.text_dim, 1);
+
+    // Fader: a vertical track whose filled part is proportional to the level.
+    const int track_x = r.x + 8;
+    const int track_y = r.y + btn_h + 4;
+    const int track_w = 14;
+    const int track_h = r.h - btn_h - 10;
+    s.fill_rect(track_x, track_y, track_w, track_h, t_.background);
+    s.frame_rect(track_x, track_y, track_w, track_h, t_.panel);
+    const int filled = static_cast<int>(static_cast<double>(track_h) * e.fader);
+    s.fill_rect(track_x + 1, track_y + track_h - filled, track_w - 2, filled,
+                t_.accent);
+
+    char pct[16];
+    std::snprintf(pct, sizeof pct, "%d%%", static_cast<int>(e.fader * 100.0 + 0.5));
+    s.text(track_x + track_w + 6, track_y + track_h / 2, pct, t_.text_dim, 1);
+  }
 }
 
 } // namespace gma2port

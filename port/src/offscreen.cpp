@@ -6,6 +6,7 @@
 // interactive layout is checked in CI-less environments.
 
 #include "gma2port/browser.hpp"
+#include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/ui.hpp"
@@ -188,8 +189,19 @@ int main(int argc, char** argv) {
   gma2port::SessionState session;
   session.command = &line;
   session.programmer = &programmer;
-
+  // Draw the executor column too, so the offscreen frame matches the window and
+  // the faders can be verified without a display. Same bank the window builds.
+  gma2port::ExecutorBank bank;
+  bank.assign_sequences(summary.sequences);
+  if (bank.size() > 0) {
+    // A non-full fader makes the drawn fill proportional, so the image proves the
+    // level is rendered rather than the bar merely being present.
+    bank.set_fader(0, 0.4);
+  }
+  session.executors = &bank;
   ui.render(surface, summary, browser, session);
+  std::printf("executors=%zu fader0=%.2f\n", bank.size(),
+              bank.size() > 0 ? bank.fader(0) : 0.0);
 
   if (!write_png(argv[1], surface)) {
     std::fprintf(stderr, "cannot write %s\n", argv[1]);

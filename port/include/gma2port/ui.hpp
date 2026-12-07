@@ -9,6 +9,11 @@
 
 namespace gma2port {
 
+// Forward-declared to avoid a cycle: executor.hpp needs PoolItem from this
+// header, so this header cannot include executor.hpp in return.
+class ExecutorBank;
+class Console;
+
 // One entry in the show / pool listings shown by the port.
 struct PoolItem {
     std::string number;
@@ -39,6 +44,10 @@ struct ShowSummary {
 struct SessionState {
     const CommandLine* command = nullptr;
     const Programmer* programmer = nullptr;
+    // Executor bank and console, when the window has them. Null keeps the
+    // previous layout, so offscreen screenshots of show data alone are unaffected.
+    const ExecutorBank* executors = nullptr;
+    const Console* console = nullptr;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -66,6 +75,16 @@ public:
     };
     Rect command_line(int width, int height) const;
 
+    // Executor column geometry, shared by the renderer and the mouse handler so a
+    // click cannot hit a fader that was not drawn. Returns the rect of executor
+    // `index`, or an empty rect when the column does not exist.
+    [[nodiscard]] Rect executor_rect(int width, int height, std::size_t index) const;
+    // Which executor's fader/button is at this point. -1 when none.
+    [[nodiscard]] int executor_at(int width, int height, int px, int py) const;
+    // True when the point is inside the fader part (lower area) rather than the
+    // button part (upper). The window uses this to decide drag vs Go.
+    [[nodiscard]] bool point_in_fader(int width, int height, int px, int py) const;
+
 private:
     void title_bar(Surface& s, const ShowSummary& show) const;
     void status_bar(Surface& s, int width, int height, const ShowSummary& show,
@@ -81,6 +100,8 @@ private:
                           const SessionState& session) const;
     void pool(Surface& s, int x, int y, int w, int h, const std::string& title,
               const std::vector<PoolItem>& items) const;
+    void executor_column(Surface& s, int x, int y, int w, int h,
+                         const SessionState& session) const;
 
     Theme t_;
 };

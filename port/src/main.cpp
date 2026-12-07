@@ -1,5 +1,6 @@
 #include "gma2port/artnet.hpp"
 #include "gma2port/console.hpp"
+#include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
 #include "gma2port/ui.hpp"
 #include <X11/Xlib.h>
@@ -39,7 +40,7 @@ bool create(AppWindow& w, int width, int height) {
                               BlackPixel(w.dpy, screen), BlackPixel(w.dpy, screen));
   XStoreName(w.dpy, w.win, "grandMA2 onPC (native port)");
   XSelectInput(w.dpy, w.win, ExposureMask | KeyPressMask | StructureNotifyMask |
-                                 ButtonPressMask | PointerMotionMask);
+               ButtonPressMask | ButtonReleaseMask | PointerMotionMask);
   w.gc = XCreateGC(w.dpy, w.win, 0, nullptr);
 
   // A 32-bit image in the server's native byte order lets us blit the same
@@ -205,6 +206,14 @@ int main(int argc, char** argv) {
   session.command = &line;
   session.programmer = &programmer;
 
+  // One executor per sequence, as the console assigns by default, so a loaded
+  // show is immediately playable from the right-hand column.
+  gma2port::ExecutorBank bank;
+  bank.assign_sequences(summary.sequences);
+  session.executors = &bank;
+  session.console = &console;
+  int dragging_executor = -1;
+
   // Redraws the whole frame. Every state change funnels through here so the
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
@@ -364,6 +373,34 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
+      // Executor column first: a click there must not also select a browser row.
+      const int ex = ui.executor_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+      if (ex >= 0) {
+        const auto idx = static_cast<std::size_t>(ex);
+        if (ui.point_in_fader(win.width, win.height, ev.xbutton.x, ev.xbutton.y)) {
+          // In the fader track: the click sets the level from the track geometry.
+          const auto r = ui.executor_rect(win.width, win.height, idx);
+          const int btn_h = r.h / 3;
+          const int track_y = r.y + btn_h + 4;
+          const int track_h = r.h - btn_h - 10;
+          const double rel = static_cast<double>(track_y + track_h - ev.xbutton.y) /
+                             static_cast<double>(track_h);
+          bank.set_fader(idx, rel);
+          dragging_executor = static_cast<int>(idx);
+          std::fprintf(stderr, "fader: exec=%zu level=%.2f\n", idx, bank.fader(idx));
+        } else {
+          // In the button area: Go that executor's sequence.
+          auto& e = const_cast<gma2port::Executor&>(bank.executors()[idx]);
+          e.button_on = true;
+          const auto r = console.apply(gma2port::parse_command(
+                                           "Go Cue 1"), programmer);
+          std::fprintf(stderr, "go: exec=%zu seq=%d ok=%d %s\n", idx, e.sequence,
+                       r.ok ? 1 : 0, r.message.c_str());
+        }
+        redraw();
+        break;
+      }
+
       // Clicking a row selects it. The row is derived from the same geometry
       // the renderer used, so a click cannot select a row that is not drawn.
       const int vis = ui.browser_rows(win.width, win.height);
@@ -383,6 +420,26 @@ int main(int argc, char** argv) {
       }
       break;
     }
+    case ButtonRelease:
+      dragging_executor = -1;
+      break;
+    case MotionNotify:
+      // Dragging a fader updates its level continuously, which is how a real
+      // fader is used; a single click alone would be unusable.
+      if (dragging_executor >= 0) {
+        const auto idx = static_cast<std::size_t>(dragging_executor);
+        const auto r = ui.executor_rect(win.width, win.height, idx);
+        if (r.w != 0) {
+          const int btn_h = r.h / 3;
+          const int track_y = r.y + btn_h + 4;
+          const int track_h = r.h - btn_h - 10;
+          const double rel = static_cast<double>(track_y + track_h - ev.xmotion.y) /
+                             static_cast<double>(track_h);
+          bank.set_fader(idx, rel);
+          redraw();
+        }
+      }
+      break;
     default:
       break;
       }
