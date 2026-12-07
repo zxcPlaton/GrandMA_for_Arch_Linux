@@ -71,6 +71,10 @@ enum class CommandKind {
     // Macro: `Macro n "cmd"` appends a command to macro n; `Macro n` runs it. Stored
     // sequences of commands are how an operator replays a repeated routine.
     Macro,
+    // Highlight [on|off]: the classic grandMA visual. The selection stays lit at full
+    // while everything else drops to zero, so an operator can see what they are
+    // about to touch without changing any stored value.
+    Highlight,
     Help,
 };
 
@@ -131,6 +135,11 @@ struct Command {
     // things and a command cannot be both a single level and a range.
     bool align = false;
     double align_to = 100.0;
+    // Highlight. `highlight_on` is the target state; `highlight_explicit` says whether
+    // the user asked for it (`Highlight On`/`Off`) or just pressed the key (`Highlight`),
+    // which toggles. Without the flag a bare Highlight could only ever turn on.
+    bool highlight_on = true;
+    bool highlight_explicit = false;
     std::string error;  // set when kind == Invalid
     std::string raw;    // the original line, for echoing back
 };

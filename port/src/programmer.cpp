@@ -357,6 +357,12 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::Clear:
     r = clear_all();
     break;
+  case CommandKind::Highlight:
+    // Highlight is a view of the rig, so it belongs to the console and not to the
+    // programmer. Accepting it here as a no-op keeps the programmer from reporting a
+    // failure for a command the console handles correctly.
+    r = {true, ""};
+    break;
   case CommandKind::Off:
     r = off(cmd);
     break;

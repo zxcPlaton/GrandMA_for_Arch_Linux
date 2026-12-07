@@ -108,6 +108,7 @@ public:
     // delta, not by wall-clock time.
     [[nodiscard]] double effect_clock() const { return effect_clock_; }
     [[nodiscard]] double master() const { return master_; }
+    [[nodiscard]] bool highlight_on() const { return highlight_on_; }
     [[nodiscard]] bool fade_running() const {
         for (const auto& [seq, f] : seats_) {
             static_cast<void>(seq);
@@ -236,6 +237,12 @@ private:
     // mid-run must not teleport the phase, which is what scaling wall-clock does.
     double effect_speed_ = 1.0;
     double effect_clock_ = 0.0;
+    // Highlight. `highlight_selection_` is captured when the key is pressed rather
+    // than read live from the programmer each frame, because the programmer's
+    // selection keeps changing while the highlight stays on -- reading it live would
+    // make the highlighted set wander as the operator edits.
+    bool highlight_on_ = false;
+    std::vector<int> highlight_selection_;
     std::uint64_t frames_computed_ = 0;
     // Set when an edit or a Go changed what should be on the wire. A snap cue
     // finishes its fade immediately, so without this flag nothing would ever be

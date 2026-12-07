@@ -373,6 +373,33 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  if (head == "highlight") {
+    // `Highlight` toggles; `Highlight On` / `Highlight Off` are explicit. A bare
+    // toggle is what the console's Highlight key does, so it must not require an
+    // argument.
+    ++i;
+    cmd.kind = CommandKind::Highlight;
+    cmd.highlight_on = true;
+    if (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "on") {
+        cmd.highlight_on = true;
+        cmd.highlight_explicit = true;
+      } else if (w == "off") {
+        cmd.highlight_on = false;
+        cmd.highlight_explicit = true;
+      } else {
+        cmd.error = "Highlight takes On or Off, not " + toks[i].text;
+        return cmd;
+      }
+      ++i;
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
   if (head == "speed") {
     ++i;
     if (i >= toks.size() || !toks[i].is_number) {

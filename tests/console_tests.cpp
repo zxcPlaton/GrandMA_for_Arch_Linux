@@ -1313,6 +1313,76 @@ void test_block_cue_captures_the_whole_picture() {
   std::cout << "ok: a block cue captures the whole picture\n";
 }
 
+// Highlight is a view, not an edit: the selection goes to full, everything else to
+// zero, and no stored value changes. Turning it off must restore the previous
+// picture exactly -- that is the property that makes it safe to press.
+void test_highlight_shows_only_the_selection() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  assert(run("Fixture 1 At Full").ok);
+  assert(run("Fixture 2 At 75").ok);
+  assert(run("Fixture 3 At 40").ok);
+  static_cast<void>(console.tick(0.0, false));
+  assert(console.output_values().at(1) == 100.0);
+  assert(console.output_values().at(2) == 75.0);
+  assert(console.output_values().at(3) == 40.0);
+
+  // Select only fixture 2 and highlight.
+  assert(run("Fixture 2").ok);
+  assert(run("Highlight").ok);
+  static_cast<void>(console.tick(1.0, false));
+  assert(console.output_values().at(1) == 0.0);
+  assert(console.output_values().at(2) == 100.0);
+  assert(console.output_values().at(3) == 0.0);
+
+  // The programmer still holds the real values; highlight changed no data.
+  assert(p.raw_values().at(1) == 100.0);
+  assert(p.raw_values().at(2) == 75.0);
+
+  // Turning it off restores the picture exactly.
+  assert(run("Highlight Off").ok);
+  static_cast<void>(console.tick(2.0, false));
+  assert(console.output_values().at(1) == 100.0);
+  assert(console.output_values().at(2) == 75.0);
+  assert(console.output_values().at(3) == 40.0);
+
+  // A bare Highlight toggles: on, then off again.
+  assert(run("Highlight").ok);
+  static_cast<void>(console.tick(3.0, false));
+  assert(console.output_values().at(2) == 100.0);
+  assert(console.output_values().at(1) == 0.0);
+  assert(run("Highlight").ok);
+  static_cast<void>(console.tick(4.0, false));
+  assert(console.output_values().at(1) == 100.0);
+
+  // Highlighting an empty selection must not black the rig out. Clear wipes the
+  // programmer, so there is nothing on output either -- the point is that the
+  // refusal adds no darkness and reports why.
+  assert(run("Clear").ok);
+  static_cast<void>(console.tick(5.0, false));
+  const auto before = console.output_values();
+  const auto r = run("Highlight On");
+  assert(!r.ok);
+  assert(r.message.find("nothing selected") != std::string::npos);
+  static_cast<void>(console.tick(5.1, false));
+  assert(console.output_values() == before);
+  assert(!console.highlight_on());
+
+  // Parsing: only On/Off are accepted, anything else is refused.
+  assert(gma2port::parse_command("Highlight On").highlight_explicit);
+  assert(!gma2port::parse_command("Highlight On").highlight_on == false);
+  assert(!gma2port::parse_command("Highlight Off").highlight_on);
+  assert(gma2port::parse_command("Highlight Sometimes").kind ==
+         gma2port::CommandKind::Invalid);
+  std::cout << "ok: highlight shows only the selection\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1351,6 +1421,7 @@ int main() {
   test_cues_track_what_they_do_not_mention();
   test_macros_store_and_replay_commands();
   test_block_cue_captures_the_whole_picture();
+  test_highlight_shows_only_the_selection();
   std::cout << "all console tests passed\n";
   return 0;
 }

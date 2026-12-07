@@ -550,6 +550,24 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                     std::to_string(e.fixtures.size()) + " fixture(s)";
     return {true, last_message_};
   }
+  case CommandKind::Highlight: {
+    // A bare `Highlight` toggles, a qualified one sets. The selection is captured
+    // now, because that is what the operator was looking at when they pressed it.
+    const bool target = cmd.highlight_explicit ? cmd.highlight_on : !highlight_on_;
+    highlight_on_ = target;
+    if (target) {
+      highlight_selection_ = programmer.selection();
+      if (highlight_selection_.empty()) {
+        // Highlighting nothing would black the rig out, which looks like a fault.
+        // Refuse and say why rather than dropping the desk into darkness.
+        highlight_on_ = false;
+        return {false, "Highlight: nothing selected"};
+      }
+    }
+    dirty_ = true;
+    last_message_ = std::string("Highlight ") + (target ? "on" : "off");
+    return {true, last_message_};
+  }
   case CommandKind::Speed: {
     set_effect_speed(cmd.speed_factor);
     last_message_ = "Speed " + std::to_string(effect_speed_);
@@ -834,6 +852,20 @@ std::map<int, double> Console::tick(double now, bool emit) {
   const auto merged =
       effects_.size() == 0 ? values : effects_.apply(values, effect_clock_);
 
+  // Highlight is applied after the merge and before the master, because it is a view
+  // of the rig, not a change to any stored value. The selection goes to full, the rest
+  // to zero: that is what the key does on the console, and it is why an operator can
+  // press it without any risk of writing to a cue.
+  std::map<int, double> merged_view = merged;
+  if (highlight_on_) {
+    for (auto& [fixture, percent] : merged_view) {
+      const bool selected =
+          std::find(highlight_selection_.begin(), highlight_selection_.end(), fixture) !=
+          highlight_selection_.end();
+      percent = selected ? 100.0 : 0.0;
+    }
+  }
+
   // Attribute fades combine by the same HTP rule as the dimmer: the highest level
   // staged by any live sequence wins per (fixture, attribute). The sequence master
   // is applied once, here, and not again in the sink.
@@ -853,7 +885,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
   }
   // The grand master scales the whole rig. Applying it before the sink is what
   // makes a master at 0 actually dark rather than merely drawn.
-  std::map<int, double> scaled = merged;
+  std::map<int, double> scaled = merged_view;
   if (master_ < 1.0) {
     for (auto& [fixture, percent] : scaled) {
       static_cast<void>(fixture);
