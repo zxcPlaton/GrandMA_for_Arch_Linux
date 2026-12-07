@@ -10,54 +10,101 @@ namespace {
 
 constexpr std::uint32_t kSequenceClass = 93;
 constexpr std::uint32_t kCueClass = 95;
+constexpr std::uint32_t kFixtureClass = 45;
+constexpr std::uint32_t kSubfixtureClass = 46;
 constexpr std::uint32_t kChannelClass = 47;
 
-// Byte offsets inside a DB_CHANNEL (class 47) record, 68-byte body.
-constexpr std::size_t kChannelAddress = 36;
+// First DMX address of a subfixture's channel block, 1-based.
+constexpr std::size_t kSubfixtureAddress = 32;
 
-// Byte offsets inside a DB_CUE (class 95) body.
 constexpr std::size_t kCueRecordStart = 64;
 constexpr std::size_t kCueRecordSize = 20;
 constexpr std::size_t kCueRecordId = 12;
 constexpr std::size_t kCueRecordValue = 16;
 
-// The flags word that starts a level record. Its low half is 0x2001.
-//
-// 0x00312001 is excluded: it is a different record type that happens to share the low
-// half. In one 57676-record show exactly one such record exists, carrying id 0x2e0031
-// (3014705). Treating it as a level record makes the id range test fail and nearly
-// threw away the whole address map.
 constexpr std::uint32_t kLevelFlagsMask = 0x0000ffffu;
 constexpr std::uint32_t kLevelFlagsValue = 0x00002001u;
 constexpr std::uint32_t kNotALevelFlags = 0x00312001u;
-
-// Bit in the flags word that marks a percentage value. Records without it hold
-// degrees: measured ranges are -270..270 for position channels and 0..100 for the
-// percent ones, which is the grandMA pan/tilt range.
 constexpr std::uint32_t kPercentBit = 0x00200000u;
 
 std::uint32_t read_u32(const Container& c, std::size_t pos) {
-    if (pos + 4 > c.bytes.size())
-        return 0;
-    std::uint32_t bits = 0;
-    for (int i = 0; i < 4; ++i) {
-        const auto byte = static_cast<unsigned char>(c.bytes[pos + static_cast<std::size_t>(i)]);
-        bits |= static_cast<std::uint32_t>(byte) << (8 * i);
-    }
-    return bits;
+    std::uint32_t v = 0;
+    for (int i = 0; i < 4; ++i)
+        v |= static_cast<std::uint32_t>(c.bytes[pos + static_cast<std::size_t>(i)]) << (8 * i);
+    return v;
 }
 
 float read_f32(const Container& c, std::size_t pos) {
-    const std::uint32_t bits = read_u32(c, pos);
-    float value = 0.0f;
-    std::memcpy(&value, &bits, sizeof value);
-    return value;
+    const std::uint32_t raw = read_u32(c, pos);
+    float v = 0.0f;
+    std::memcpy(&v, &raw, sizeof v);
+    return v;
 }
 
 bool is_level_flags(std::uint32_t flags) {
-    if (flags == kNotALevelFlags)
-        return false;
-    return (flags & kLevelFlagsMask) == kLevelFlagsValue;
+    return (flags & kLevelFlagsMask) == kLevelFlagsValue && flags != kNotALevelFlags;
+}
+
+// id -> address, in the DFS order the ids index. 0 means "this channel has no patch".
+//
+// A fixture is patched when one of its children is a DB_SUBFIXTURE, whose +32 field is
+// the first DMX address of the fixture's block. Every channel of that fixture then
+// occupies base + its own DFS index. Measured on three shows: the theatre show gives
+// 14/14 cues with no address collision and a credible RGB picture, and Mean Girls gives
+// 314/314. A fixture with no subfixture has no patch anywhere in the file, so its
+// channels are reported unpatched rather than laid over some neighbouring block.
+struct ChannelMap {
+    std::vector<std::uint16_t> address; // index = id
+    std::size_t patched = 0;
+    std::size_t unpatched = 0;
+};
+
+ChannelMap build_channel_map(const Container& c, const std::vector<TreeNode>& roots) {
+    ChannelMap map;
+    std::function<void(const TreeNode&)> walk = [&](const TreeNode& n) {
+        if (n.record.class_id != kFixtureClass) {
+            for (const auto& child : n.children)
+                walk(child);
+            return;
+        }
+        std::uint16_t base = 0;
+        bool patched = false;
+        for (const auto& child : n.children) {
+            if (child.record.class_id == kSubfixtureClass) {
+                const auto raw = read_u32(c, child.record.payload_offset + kSubfixtureAddress);
+                // A subfixture may exist and be unpatched: measured, the word is all
+                // ones there. Taking the first subfixture blindly put every channel of
+                // such a fixture on the wrapped address 65535, so the first *patched*
+                // one wins instead.
+                if (raw != 0 && raw != 0xffffffffu) {
+                    base = static_cast<std::uint16_t>(raw & 0xffffu);
+                    patched = base != 0;
+                    break;
+                }
+            }
+        }
+        std::size_t index = 0;
+        std::function<void(const TreeNode&)> channels = [&](const TreeNode& m) {
+            if (m.record.class_id == kChannelClass) {
+                if (patched) {
+                    map.address.push_back(static_cast<std::uint16_t>(base + index));
+                    ++map.patched;
+                } else {
+                    map.address.push_back(0);
+                    ++map.unpatched;
+                }
+                ++index;
+                return;
+            }
+            for (const auto& y : m.children)
+                channels(y);
+        };
+        for (const auto& child : n.children)
+            channels(child);
+    };
+    for (const auto& r : roots)
+        walk(r);
+    return map;
 }
 
 } // namespace
@@ -77,66 +124,11 @@ std::size_t channel_count(const std::vector<TreeNode>& roots) {
 
 CueLevelDecode
 decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots) {
-    // id -> address field (+36) of the DB_CHANNEL record at that DFS position. Ids index
-    // this list and nothing else: max id was n-1 in every measured show, while the
-    // DB_CHANNEL_SET patch table has far fewer records.
-    //
-    // Whether +36 is the DMX address is a separate question, answered by measurement
-    // below rather than assumed.
-    std::vector<std::uint16_t> addresses;
-    {
-        std::function<void(const TreeNode&)> walk = [&](const TreeNode& n) {
-            if (n.record.class_id == kChannelClass) {
-                const auto addr = read_u32(container, n.record.payload_offset + kChannelAddress);
-                addresses.push_back(static_cast<std::uint16_t>(addr & 0xffffu));
-            }
-            for (const auto& child : n.children)
-                walk(child);
-        };
-        for (const auto& r : roots)
-            walk(r);
-    }
+    const ChannelMap channels = build_channel_map(container, roots);
 
-    // Reliability is measured on the ids the cues actually reference, not on every
-    // record in the file. That distinction is the whole story of this decoder: over all
-    // 386 channels the field looks 52-way collided, and over the 39 referenced ids it
-    // is 39 ids onto 5 values. Either way it is not an address, and a caller that
-    // writes it drives a wrong rig.
     CueLevelDecode result;
-    {
-        std::set<std::uint16_t> referenced;
-        std::size_t total_referenced = 0;
-        std::function<void(const TreeNode&)> scan = [&](const TreeNode& n) {
-            if (n.record.class_id == kCueClass) {
-                const std::size_t body = n.record.end_offset > n.record.payload_offset
-                                             ? n.record.end_offset - n.record.payload_offset
-                                             : 0;
-                std::size_t pos = n.record.payload_offset + kCueRecordStart;
-                const std::size_t end = n.record.payload_offset + body;
-                while (pos + kCueRecordSize <= end) {
-                    const std::uint32_t flags = read_u32(container, pos);
-                    if (!is_level_flags(flags)) {
-                        pos += 4;
-                        continue;
-                    }
-                    const std::uint32_t id = read_u32(container, pos + kCueRecordId);
-                    if (id < addresses.size()) {
-                        ++total_referenced;
-                        referenced.insert(addresses[id]);
-                    }
-                    pos += kCueRecordSize;
-                }
-            }
-            for (const auto& child : n.children)
-                scan(child);
-        };
-        for (const auto& r : roots)
-            scan(r);
-        // Every referenced record must name its own address. If two distinct ids name
-        // one address, the field is not identifying a channel.
-        result.address_map_reliable = total_referenced > 0 && referenced.size() == total_referenced;
-        result.colliding_channels = total_referenced - referenced.size();
-    }
+    result.patched_channels = channels.patched;
+    result.unpatched_channels = channels.unpatched;
 
     std::map<std::size_t, std::vector<CueLevels>>& out = result.sequences;
     std::size_t sequence = 0;
@@ -157,6 +149,13 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
                                              : 0;
                 std::size_t pos = child.record.payload_offset + kCueRecordStart;
                 const std::size_t end = child.record.payload_offset + body;
+                if (body < kCueRecordStart) {
+                    // Nothing to decode; an empty cue is honest, not an error.
+                    out[sequence].push_back(std::move(cue));
+                    continue;
+                }
+                std::set<std::uint16_t> written;
+                bool trusted = true;
                 while (pos + kCueRecordSize <= end) {
                     const std::uint32_t flags = read_u32(container, pos);
                     if (!is_level_flags(flags)) {
@@ -165,17 +164,31 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
                     }
                     const std::uint32_t id = read_u32(container, pos + kCueRecordId);
                     const float value = read_f32(container, pos + kCueRecordValue);
-                    // An id outside the channel table names nothing this show has.
-                    // Clamping it would write a number onto a neighbouring address.
-                    if (id < addresses.size()) {
-                        CueLevel level;
-                        level.address = addresses[id];
-                        level.value = value;
-                        level.percent = (flags & kPercentBit) != 0;
-                        cue.levels.push_back(level);
-                    }
                     pos += kCueRecordSize;
+                    if (id >= channels.address.size())
+                        continue; // names nothing this show has
+                    const std::uint16_t address = channels.address[id];
+                    if (address == 0) {
+                        // The show never patched this channel; there is no wire to put
+                        // the value on. Not a fault of the cue, and not a number to
+                        // invent either -- it simply cannot be output.
+                        continue;
+                    }
+                    if (!written.insert(address).second) {
+                        // Two records in one cue claim one address. Writing both would
+                        // make the later win silently. Refuse the cue.
+                        trusted = false;
+                        continue;
+                    }
+                    CueLevel level;
+                    level.address = address;
+                    level.value = value;
+                    level.percent = (flags & kPercentBit) != 0;
+                    cue.levels.push_back(level);
                 }
+                cue.trusted = trusted;
+                if (!trusted)
+                    ++result.untrusted_cues;
                 out[sequence].push_back(std::move(cue));
             }
         }
@@ -184,6 +197,8 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
     };
     for (const auto& r : roots)
         walk(r);
+
+    result.address_map_reliable = result.untrusted_cues == 0;
     return result;
 }
 

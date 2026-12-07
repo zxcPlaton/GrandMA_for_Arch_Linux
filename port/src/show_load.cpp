@@ -36,15 +36,14 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
     for (const auto& seq : summary.hierarchy) {
         ++sequence;
         // Decoded levels for this sequence. Two gates apply before anything reaches a
-        // cue, and both exist because the level encoding is only partly proven:
+        // cue:
         //
-        //   1. summary.levels_reliable must be true. The channel field the decoder uses
-        //      as an address is NOT an absolute DMX address: the theatre show has 386
-        //      channels resolving to 52 distinct values. Writing those would put several
-        //      channels on one output and let the last record win.
+        //   1. the individual cue must be trusted. The decoder marks a cue untrusted
+        //      when two of its records resolve to one address -- writing both would let
+        //      the later win silently. Trust is per cue, not per show, so one broken cue
+        //      no longer darkens 314 good ones.
         //   2. only percent records are taken. The others are pan/tilt angles in
         //      degrees, and -44.28 in a dimmer is a different kind of wrong than dark.
-        const bool use_levels = summary.levels_reliable;
         const auto seq_it = summary.levels.find(static_cast<std::size_t>(sequence));
         for (const auto& cue : seq.cues) {
             StoredCue stored;
@@ -54,20 +53,21 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
             if (cue.name)
                 stored.label = *cue.name;
 
-            if (use_levels && seq_it != summary.levels.end()) {
+            if (seq_it != summary.levels.end()) {
                 const std::size_t position = cue.position;
                 for (const auto& decoded : seq_it->second) {
                     if (decoded.cue_position != position)
                         continue;
+                    if (!decoded.trusted)
+                        break;
                     for (const auto& level : decoded.levels) {
                         if (!level.percent)
                             continue;
                         if (level.value < 0.0f || level.value > 100.0f)
                             continue;
-                        // Address 0 is the first DMX channel; the port's channel
-                        // namespace is 1-based like the wire, so this is the one place
-                        // that converts.
-                        stored.values[static_cast<int>(level.address) + 1] =
+                        // The decoder already reports a 1-based DMX address, which is
+                        // the port's channel namespace, so no conversion happens here.
+                        stored.values[static_cast<int>(level.address)] =
                             static_cast<double>(level.value);
                     }
                     break;

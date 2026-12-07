@@ -141,12 +141,12 @@ void test_decoded_levels_reach_the_cue() {
     gma2::CueLevels cue_levels;
     cue_levels.cue_position = 1;
     gma2::CueLevel pct;
-    pct.address = 19; // 0-based, as stored
+    pct.address = 20; // 1-based DMX address, as the decoder now reports it
     pct.value = 100.0f;
     pct.percent = true;
     cue_levels.levels.push_back(pct);
     gma2::CueLevel deg;
-    deg.address = 45;
+    deg.address = 46;
     deg.value = -44.28f;
     deg.percent = false;
     cue_levels.levels.push_back(deg);
@@ -156,12 +156,46 @@ void test_decoded_levels_reach_the_cue() {
     assert(gma2port::load_cues_into(console, s) == 3);
     const auto* loaded = console.find_cue(1, 1);
     assert(loaded != nullptr);
-    // Address 19 is the 20th DMX channel, and the channel namespace is 1-based.
+    // Address 20 is the 20th DMX channel; the decoder reports it 1-based.
     assert(loaded->values.size() == 1);
     assert(loaded->values.at(20) == 100.0);
     // The degree record is refused, not clamped onto a neighbouring channel.
     assert(loaded->values.find(46) == loaded->values.end());
     std::cout << "ok: percent levels reach the cue, angles do not\n";
+}
+
+// A cue whose own records collide on one address must be refused as a whole, while
+// its neighbours still load. Trust is per cue: one ambiguous cue is not a reason to
+// darken every other cue in the show.
+void test_one_untrusted_cue_does_not_darken_the_rest() {
+    gma2port::Console console;
+    gma2port::ShowSummary s = make_summary();
+
+    gma2::CueLevel level;
+    level.address = 7;
+    level.value = 55.0f;
+    level.percent = true;
+
+    gma2::CueLevels good;
+    good.cue_position = 1;
+    good.levels.push_back(level);
+    s.levels[1].push_back(good);
+
+    gma2::CueLevels broken;
+    broken.cue_position = 2;
+    broken.levels.push_back(level);
+    broken.trusted = false; // two records claim this address
+    s.levels[1].push_back(broken);
+
+    assert(gma2port::load_cues_into(console, s) == 3);
+    const auto* first = console.find_cue(1, 1);
+    assert(first != nullptr);
+    assert(first->values.find(7) != first->values.end());
+    const auto* second = console.find_cue(1, 2);
+    assert(second != nullptr);
+    // The untrusted cue keeps its timing and stays dark rather than guessing.
+    assert(second->values.empty());
+    std::cout << "ok: an untrusted cue stays dark without darkening its neighbours\n";
 }
 // Running a cue by double-clicking its browser row depends on the row's indices and
 // the console's numbering agreeing. The window does `sequence_index + 1` and
@@ -200,6 +234,7 @@ int main() {
     test_levels_are_not_invented();
     test_sequences_are_numbered_by_show_order();
     test_decoded_levels_reach_the_cue();
+    test_one_untrusted_cue_does_not_darken_the_rest();
     test_a_browser_row_names_the_cue_the_console_holds();
     std::cout << "all show_load tests passed\n";
     return 0;

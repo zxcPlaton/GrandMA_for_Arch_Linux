@@ -275,9 +275,9 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cues-loaded: %zu\n", loaded_cues);
   if (loaded_cues > 0 && !summary.levels_reliable)
     std::fprintf(stderr,
-                 "cues-levels: NOT loaded -- %zu sequences decoded, address map not "
-                 "provably injective over the referenced channels\n",
-                 summary.levels.size());
+                 "cues-levels: %zu of the decoded cues were refused (two records landing on "
+                 "one address); the trusted cues were loaded\n",
+                 summary.untrusted_cues);
   session.executors = &bank;
   session.console = &console;
   // Hand the same bank to the console so `Assign` and Save/Load act on the executors

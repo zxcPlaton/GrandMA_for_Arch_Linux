@@ -61,6 +61,7 @@ ShowSummary load_summary(const std::string& path) {
     const auto decoded = gma2::decode_cue_levels(container, roots);
     out.levels = decoded.sequences;
     out.levels_reliable = decoded.address_map_reliable;
+    out.untrusted_cues = decoded.untrusted_cues;
   }
 
   // Real pool contents. Classes 45 (presets) and 57 (fixtures) carry readable
