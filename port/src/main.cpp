@@ -264,12 +264,20 @@ int main(int argc, char** argv) {
   // Cues from the show file go into the console before any executor is pressed.
   // Without this every Go on a loaded show answered "cue 1 does not exist": the
   // executor pointed at a sequence the console had never heard of, so a real show
-  // loaded and displayed perfectly and could not be started. Levels are not
-  // recovered from the file (that encoding was never found), so a loaded cue
-  // carries its timing and an empty picture rather than invented values.
+  // loaded and displayed perfectly and could not be started.
+  //
+  // Levels: the record encoding is decoded, but the indirection from a cue record to
+  // the channel it changes is not established, so the decoder reports its address map
+  // unreliable and the loader writes nothing. The warning is deliberate -- a dark
+  // stage the operator knows about is workable, a silently wrong picture is not.
   const std::size_t loaded_cues = gma2port::load_cues_into(console, summary);
   if (loaded_cues > 0)
     std::fprintf(stderr, "cues-loaded: %zu\n", loaded_cues);
+  if (loaded_cues > 0 && !summary.levels_reliable)
+    std::fprintf(stderr,
+                 "cues-levels: NOT loaded -- %zu sequences decoded, address map not "
+                 "provably injective over the referenced channels\n",
+                 summary.levels.size());
   session.executors = &bank;
   session.console = &console;
   // Hand the same bank to the console so `Assign` and Save/Load act on the executors
