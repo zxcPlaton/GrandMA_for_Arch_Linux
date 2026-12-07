@@ -1476,6 +1476,65 @@ void test_time_trigger_advances_the_sequence() {
   std::cout << "ok: a Time trigger advances the sequence by itself\n";
 }
 
+// Follow is measured from the previous cue finishing, not starting. That difference
+// is the whole reason both exist: a 2s fade with `Follow 1` must fire at t=3, and if
+// the implementation used the start time it would fire at t=1 and cut the fade in
+// half -- silently, since the picture would still look plausible.
+void test_follow_trigger_waits_for_the_fade_to_finish() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  assert(run("Fixture 1 At Full").ok);
+  assert(run("Fade 2").ok);
+  assert(run("Store Cue 1").ok);
+  assert(run("Clear").ok);
+  assert(run("Fixture 1 At 0").ok);
+  assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
+  assert(run("Cue 2 Trigger Follow 1").ok);
+
+  const auto c2 = std::find_if(console.cues().begin(), console.cues().end(),
+                               [](const auto& c) { return c.number == 2; });
+  assert(c2 != console.cues().end());
+  assert(c2->timing.trigger == gma2port::CueTrigger::Follow);
+
+  assert(run("Go Cue 1").ok);
+
+  // The fade really runs: half way it is at 50, not snapped to 100.
+  static_cast<void>(console.tick(1.0, false));
+  assert(console.current_cue() == 1);
+  assert(console.output_values().at(1) == 50.0);
+
+  // At the end of the fade, still cue 1: the Follow interval has only just begun.
+  static_cast<void>(console.tick(2.0, false));
+  assert(console.current_cue() == 1);
+  assert(console.output_values().at(1) == 100.0);
+
+  // Past 2+1 it has advanced. The trigger fires on the first tick where the
+  // condition holds, and the new cue's fade starts at that tick -- so a test that
+  // jumps straight from 2.0 to 3.2 measures the fade at 0.0s of progress and sees a
+  // flat 100, not a fade. Tick through the boundary the way the frame loop does.
+  static_cast<void>(console.tick(3.0, false));
+  assert(console.current_cue() == 2);
+  // 0.2s into a 2s fade from 100 to 0 is about 90, not 0: it fades rather than snaps.
+  static_cast<void>(console.tick(3.2, false));
+  const double mid = console.output_values().at(1);
+  assert(mid > 85.0 && mid < 95.0);
+
+  // And it really finishes, rather than easing asymptotically forever.
+  static_cast<void>(console.tick(5.2, false));
+  assert(console.output_values().at(1) == 0.0);
+
+  // Had Follow used the start time it would have fired at t=1, during the fade.
+  // Prove that did not happen: at t=1.0 the playhead was still cue 1 (asserted above).
+  std::cout << "ok: a Follow trigger waits for the fade to finish\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1516,6 +1575,7 @@ int main() {
   test_block_cue_captures_the_whole_picture();
   test_highlight_shows_only_the_selection();
   test_time_trigger_advances_the_sequence();
+  test_follow_trigger_waits_for_the_fade_to_finish();
   std::cout << "all console tests passed\n";
   return 0;
 }
