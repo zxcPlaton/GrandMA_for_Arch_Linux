@@ -221,13 +221,52 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
   switch (cmd.kind) {
   case CommandKind::Timing: {
     // The command carries which timing it is in `label`.
+    //
+    // With a cue selector (`Cue 3 Fade 2`) the timing belongs to that cue. Before
+    // this was handled, the selector was parsed and then ignored, so the command
+    // silently re-set the pending timing for the *next* Store instead -- the cue
+    // the user named was never touched while the answer said it was set.
+    if (cmd.target.kind == ObjectKind::Cue) {
+      if (cmd.target.ranges.empty())
+        return {false, "Timing: no cue number"};
+      Selector s;
+      s.kind = ObjectKind::Cue;
+      s.ranges = cmd.target.ranges;
+      const auto numbers = s.numbers();
+      if (numbers.empty())
+        return {false, "Timing: no cue number"};
+      int changed = 0;
+      for (const int n : numbers) {
+        const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+          return c.number == n && c.sequence == 1;
+        });
+        if (it == cues_.end())
+          continue;
+        if (cmd.label == "fade")
+          it->timing.fade = cmd.timing_seconds;
+        else if (cmd.label == "delay")
+          it->timing.delay = cmd.timing_seconds;
+        else
+          return {false, "Timing: unknown kind"};
+        ++changed;
+      }
+      if (changed == 0)
+        return {false, "Timing: no such cue"};
+      dirty_ = true;
+      last_message_ = cmd.label + " " + std::to_string(cmd.timing_seconds) +
+                      "s on " + std::to_string(changed) + " cue(s)";
+      return {true, last_message_};
+    }
+    if (cmd.target.kind != ObjectKind::None)
+      return {false, "Timing: only cues or a bare Fade/Delay are supported"};
+
     if (cmd.label == "fade")
       pending_timing_.fade = cmd.timing_seconds;
     else if (cmd.label == "delay")
       pending_timing_.delay = cmd.timing_seconds;
     else
       return {false, "Timing: unknown kind"};
-    last_message_ = cmd.label + " " + std::to_string(cmd.timing_seconds) + "s set";
+    last_message_ = cmd.label + " " + std::to_string(cmd.timing_seconds) + "s set for next Store";
     return {true, last_message_};
   }
   case CommandKind::Store:

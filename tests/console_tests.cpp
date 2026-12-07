@@ -424,7 +424,42 @@ void test_channel_layer_reaches_udp() {
   std::cout << "ok: the channel layer reaches the wire and stays separate from fixtures\n";
 }
 
-// Update merges into an existing cue and keeps that cue's timing. Store would
+// `Cue 3 Fade 2` must change that cue's timing. It used to be parsed and then
+// ignored, silently re-setting the pending timing for the next Store instead.
+void test_cue_timing_edits_the_cue() {
+  Harness h;
+  h.run("Fixture 1 At 50");
+  h.run("Store Cue 1");
+  assert(!h.console.cues()[0].timing.fade.has_value());
+
+  const auto r = h.console.apply(gma2port::parse_command("Cue 1 Fade 3"), h.programmer);
+  assert(r.ok);
+  assert(h.console.cues()[0].timing.fade && *h.console.cues()[0].timing.fade == 3.0);
+
+  // The pending timing must NOT have been touched: that would change the next
+  // Store as a side effect of editing an existing cue.
+  assert(!h.console.pending_timing().fade.has_value());
+
+  const auto d = h.console.apply(gma2port::parse_command("Cue 1 Delay 1.5"), h.programmer);
+  assert(d.ok);
+  assert(h.console.cues()[0].timing.delay && *h.console.cues()[0].timing.delay == 1.5);
+  assert(!h.console.pending_timing().delay.has_value());
+
+  // A cue that does not exist is an error, not a silent success.
+  assert(!h.console.apply(gma2port::parse_command("Cue 9 Fade 2"), h.programmer).ok);
+  std::cout << "ok: Cue n Fade/Delay edits that cue and leaves the pending timing alone\n";
+}
+
+// The bare form must keep working: it sets what the next Store records.
+void test_bare_timing_still_sets_pending() {
+  Harness h;
+  h.run("Fade 4");
+  assert(h.console.pending_timing().fade && *h.console.pending_timing().fade == 4.0);
+  h.run("Fixture 1 At 50");
+  h.run("Store Cue 1");
+  assert(h.console.cues()[0].timing.fade && *h.console.cues()[0].timing.fade == 4.0);
+  std::cout << "ok: bare Fade still sets the timing the next Store records\n";
+}
 // replace the cue and take the pending timing instead -- the difference is what
 // makes Update safe for fixing one fixture in a live cue.
 void test_update_merges_and_keeps_timing() {
@@ -491,6 +526,8 @@ int main() {
   test_end_to_end_over_sacn();
   test_channel_layer_reaches_udp();
   test_update_merges_and_keeps_timing();
+  test_cue_timing_edits_the_cue();
+  test_bare_timing_still_sets_pending();
   test_update_refuses_missing_cue();
   std::cout << "all console tests passed\n";
   return 0;
