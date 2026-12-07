@@ -375,3 +375,41 @@ five channels, which is exactly the failure the reliability gate prevents.
 Progress this turn is negative-but-precise: `+36` is confirmed as an address,
 the collision was a measurement artefact from including a template pool, and the
 missing link is narrowed to "how a cue record names a channel set".
+
+## Full pool census: the address is real, the cue->channel link is not in +36
+
+Complete DFS census of class-47 parents in the theatre show (386 records):
+
+```text
+Acting          90   the shared template pool, dummy addresses
+P:<type>        ..   real fixtures under [Preset] pools, contiguous unique blocks
+TS0.*          150   six screen layouts, 25 channels each, own addresses
+<name>/46       37   single-channel fixtures under a DB_CHANNEL_SET parent
+```
+
+Channel count under `[Preset]`-tagged pools: unique in all four shows
+(theatre 49/49, deepseek 69/69, mean girls 51/51, surpriz 69/69), all inside
+1..512. The address field is real.
+
+Referenced ids, however, never land on those pools:
+
+```text
+theatre_demo  refs_under46=20  distinct_addr=2
+mean girls    refs_under46=599 distinct_addr=13
+refs_on_Acting = 0 in both
+```
+
+So `+36` is an address, but the id in a cue record does not select the channel
+whose `+36` it should read. Every wiring attempt produces 2..13 output channels
+for a cue that touches dozens, which is a wrong rig rather than a coarse one.
+
+### Honest position
+
+Five attempts, five corrections, each published before being retracted. What is
+now solid: the level record layout (20 bytes, flags 0x2001, percent bit), the
+value semantics, the id space (DFS over class 47, max id == count-1), and the
+fact that `+36` carries real DMX addresses in contiguous per-fixture blocks.
+
+What is missing is one indirection: how a cue record names the channel it
+changes. The shipped decoder keeps its reliability gate closed for that reason,
+and the README says the show plays with timing and names but without light.
