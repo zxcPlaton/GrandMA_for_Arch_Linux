@@ -108,6 +108,18 @@ const BrowserRow* Browser::selected_row() const {
   return &visible_[selection_];
 }
 
+const gma2::CueEntry* Browser::selected_cue() const {
+  const BrowserRow* row = selected_row();
+  if (row == nullptr || row->is_sequence)
+    return nullptr;
+  if (row->sequence_index >= sequences_.size())
+    return nullptr;
+  const auto& cues = sequences_[row->sequence_index].cues;
+  if (row->cue_index >= cues.size())
+    return nullptr;
+  return &cues[row->cue_index];
+}
+
 void Browser::set_selection(std::size_t index) {
   if (visible_.empty()) {
     selection_ = 0;

@@ -40,6 +40,11 @@ public:
     [[nodiscard]] std::size_t scroll() const { return scroll_; }
     [[nodiscard]] const BrowserRow* selected_row() const;
 
+    // The underlying show record for the selected row, or nullptr when the
+    // selection is a sequence header. The detail strip needs the record itself
+    // (size, parts) and must not re-derive it from a label string.
+    [[nodiscard]] const gma2::CueEntry* selected_cue() const;
+
     // Cue count of the whole show, regardless of the current filter.
     [[nodiscard]] std::size_t cue_count() const { return cue_count_; }
     [[nodiscard]] std::size_t sequence_count() const { return sequences_.size(); }

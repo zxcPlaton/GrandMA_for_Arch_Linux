@@ -68,6 +68,11 @@ private:
     void status_bar(Surface& s, int width, int height, const ShowSummary& show,
                     const Browser& browser, const SessionState& session) const;
     void cue_browser(Surface& s, int x, int y, int w, const Browser& browser) const;
+    // Detail strip for the selected cue. Shows structural facts that are
+    // actually known (name, body size, parts, children) and says so plainly;
+    // it does not print fade/trigger values, whose property names are only
+    // filled at runtime in the original binary.
+    void cue_detail(Surface& s, int x, int y, int w, const Browser& browser) const;
     void command_bar(Surface& s, int width, int height, const SessionState& session) const;
     void programmer_panel(Surface& s, int x, int y, int w, int h,
                           const SessionState& session) const;

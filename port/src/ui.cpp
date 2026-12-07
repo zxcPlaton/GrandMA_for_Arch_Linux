@@ -14,6 +14,8 @@ constexpr double kRightPoolFraction = 0.20;
 // Row pitch of the cue browser. browser_rows() derives the page size from this
 // same value, so Page Up / Page Down always move by one visible screen.
 constexpr int kBrowserRowHeight = 13;
+// Detail strip is three text lines plus padding.
+constexpr int kCueDetailHeight = 56;
 } // namespace
 
 Ui::Rect Ui::command_line(int width, int height) const {
@@ -63,7 +65,8 @@ int Ui::browser_rows(int width, int height) const {
   (void)width;
   const int top = t_.title_bar + t_.gap;
   const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
-  const int pane_h = bottom - top - 12; // what render() hands to cue_browser()
+  const int detail_h = kCueDetailHeight + t_.gap; // reserved for cue_detail()
+  const int pane_h = bottom - top - 12 - detail_h;
   const int available = pane_h - 16;    // title line
   return available > 0 ? available / kBrowserRowHeight : 0;
 }
@@ -97,6 +100,34 @@ void Ui::cue_browser(Surface& s, int x, int y, int w, const Browser& browser) co
     s.text(x + indent + 4 + Surface::text_width(r.key, 1), row_y + 3, r.label, colour, 1);
     row_y += kBrowserRowHeight;
   }
+}
+
+void Ui::cue_detail(Surface& s, int x, int y, int w, const Browser& browser) const {
+  const gma2::CueEntry* cue = browser.selected_cue();
+  if (cue == nullptr)
+    return; // a sequence header is selected: no cue facts to state
+
+  s.fill_rect(x, y, w, kCueDetailHeight, t_.panel_dark);
+  s.frame_rect(x, y, w, kCueDetailHeight, t_.panel);
+
+  int ty = y + 6;
+  s.text(x + 6, ty, "CUE", t_.accent, 1);
+  const std::string name = cue->name ? *cue->name : "<no stored name>";
+  s.text(x + 6 + Surface::text_width("CUE ", 1) + 6, ty, name, t_.text, 1);
+  ty += 14;
+
+  // Structural facts only. Body size and part count come from record
+  // boundaries and proven child decoding, so they are stated as facts.
+  char facts[160];
+  std::snprintf(facts, sizeof facts, "body %zu B   parts %zu   children %zu",
+                cue->body_size, cue->part_count, cue->child_count);
+  s.text(x + 6, ty, facts, t_.text_dim, 1);
+  ty += 14;
+
+  // Say out loud what is NOT shown, so a missing fade line reads as a known
+  // gap rather than as a cue with no fade.
+  s.text(x + 6, ty, "fade/delay/trigger: not recovered (property names load at runtime)",
+         t_.text_muted, 1);
 }
 
 
@@ -213,6 +244,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   s.frame_rect(viewport_x, top, viewport_w, bottom - top, t_.panel);
 
   cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
+  cue_detail(s, viewport_x + 8, bottom - kCueDetailHeight - 8, viewport_w - 16, browser);
 
   pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
        show.sequences);

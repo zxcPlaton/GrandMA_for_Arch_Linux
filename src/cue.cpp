@@ -131,11 +131,26 @@ namespace {
 
 constexpr std::uint32_t kSequenceClass = 93; // DB_SEQUENCE
 constexpr std::uint32_t kCueClass = 95;      // DB_CUE
+constexpr std::uint32_t kCuePartClass = 96;  // DB_CUE_PART
 
 void collect_cues(const Container& container, const TreeNode& n, std::vector<CueEntry>& out) {
   if (n.record.class_id == kCueClass) {
-    out.push_back({out.size() + 1, n.record.header_offset,
-                   read_object_name(container, n.record)});
+    CueEntry entry;
+    entry.position = out.size() + 1;
+    entry.header_offset = n.record.header_offset;
+    entry.name = read_object_name(container, n.record);
+    // Structural facts only: these come from the record boundaries and the
+    // proven child decoding, not from interpreted property fields.
+    entry.body_size = n.record.end_offset > n.record.payload_offset
+                          ? n.record.end_offset - n.record.payload_offset
+                          : 0;
+    entry.child_count = n.children.size();
+    entry.children_decoded = n.children_decoded;
+    for (const auto& c : n.children) {
+      if (c.record.class_id == kCuePartClass)
+        ++entry.part_count;
+    }
+    out.push_back(std::move(entry));
   }
   for (const auto& c : n.children)
     collect_cues(container, c, out);

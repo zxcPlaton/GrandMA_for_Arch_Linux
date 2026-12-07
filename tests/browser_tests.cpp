@@ -254,6 +254,46 @@ void test_last_row_stays_reachable() {
 
 } // namespace
 
+// selected_cue() must return the actual record, not something re-derived from
+// the label. Sequence headers must give nullptr so the detail strip can stay
+// silent instead of inventing values.
+void test_selected_cue_matches_record() {
+  gma2::SequenceEntry seq;
+  seq.position = 1;
+  seq.name = "S";
+  gma2::CueEntry a;
+  a.position = 1;
+  a.name = "alpha";
+  a.body_size = 111;
+  a.part_count = 1;
+  gma2::CueEntry b;
+  b.position = 2;
+  b.body_size = 222;
+  b.part_count = 3;
+  seq.cues = {a, b};
+
+  gma2port::Browser br;
+  br.load({seq});
+  CHECK(br.rows().size() == 3);
+
+  br.set_selection(0); // sequence header
+  CHECK(br.selected_cue() == nullptr);
+
+  br.set_selection(1);
+  const auto* c1 = br.selected_cue();
+  CHECK(c1 != nullptr);
+  CHECK(c1->body_size == 111);
+  CHECK(c1->part_count == 1);
+  CHECK(c1->name.has_value() && *c1->name == "alpha");
+
+  br.set_selection(2);
+  const auto* c2 = br.selected_cue();
+  CHECK(c2 != nullptr);
+  CHECK(c2->body_size == 222);
+  CHECK(c2->part_count == 3);
+  CHECK(!c2->name.has_value());
+}
+
 int main() {
   test_row_generation();
   test_nameless_objects_get_explicit_placeholders();
@@ -267,6 +307,7 @@ int main() {
   test_reload_resets_state();
   test_empty_show();
   test_last_row_stays_reachable();
+  test_selected_cue_matches_record();
 
   if (failures == 0)
     std::printf("browser tests: all checks passed\n");

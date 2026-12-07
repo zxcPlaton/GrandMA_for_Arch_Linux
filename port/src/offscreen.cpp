@@ -151,7 +151,20 @@ int main(int argc, char** argv) {
   browser.load(summary.hierarchy);
   if (argc > argi)
     browser.set_filter(argv[argi]);
-  browser.set_selection(2);
+  // Select the first cue row rather than a fixed index: with a filter active a
+  // fixed index can land on a sequence header, which would make the detail
+  // readout say "no cue selected" and hide whether the strip works at all.
+  {
+    const auto& rows_now = browser.rows();
+    std::size_t first_cue = 0;
+    for (std::size_t i = 0; i < rows_now.size(); ++i) {
+      if (!rows_now[i].is_sequence) {
+        first_cue = i;
+        break;
+      }
+    }
+    browser.set_selection(first_cue);
+  }
 
   gma2port::Ui ui;
   gma2port::Surface surface(1280, 800);
@@ -208,5 +221,15 @@ int main(int argc, char** argv) {
       ++named_cues;
   }
   std::printf("cue_rows=%zu named_cues=%zu\n", cue_rows, named_cues);
+
+  // Detail strip readout: proves the selected cue's facts come from its record
+  // and not from the label text.
+  if (const auto* sel = browser.selected_cue()) {
+    std::printf("detail: name=%s body=%zu parts=%zu children=%zu decoded=%d\n",
+                sel->name ? sel->name->c_str() : "<none>", sel->body_size,
+                sel->part_count, sel->child_count, sel->children_decoded ? 1 : 0);
+  } else {
+    std::printf("detail: no cue selected (sequence header)\n");
+  }
   return 0;
 }

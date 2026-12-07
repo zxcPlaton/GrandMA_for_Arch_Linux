@@ -53,10 +53,19 @@ struct NamedObject {
                                                      std::uint32_t class_id);
 
 // One cue as it sits inside a sequence.
+//
+// `body_size`, `part_count` and `child_count` are structural facts taken from
+// the recovered tree, not interpreted properties. Fade/trigger/delay values are
+// deliberately absent: their property names are filled at runtime in the
+// original binary, so a number labelled "fade" here would be invented.
 struct CueEntry {
     std::size_t position = 0; // order inside the sequence, 1-based
     std::size_t header_offset = 0;
     std::optional<std::string> name;
+    std::size_t body_size = 0;   // bytes from payload start to record end
+    std::size_t part_count = 0;  // DB_CUE_PART children
+    std::size_t child_count = 0; // all decoded children
+    bool children_decoded = false;
 };
 
 // One DB_SEQUENCE with the cues found under it.
