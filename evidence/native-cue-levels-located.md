@@ -48,7 +48,7 @@ The ids run contiguously (0x52, 0x53, 0x54, 0x55, ...). They are indices into
 
 First cue of `for_my_deepseek.show.gz`, words from +96, 20 bytes per record:
 
-```
+```text
 +096: 00002001 00010001 0000ffff 00000052 00000000   id 0x52 value 0
 +116: 00002001 00010001 0000ffff 00000053 00000000   id 0x53 value 0
 +156: 20202001 00010001 0000ffff 00000055 42c80000   id 0x55 value 100.00f
@@ -63,7 +63,7 @@ The `0x20202001` flags word marks the record that carries a nonzero value; the
 A 20-byte-stride scan from +96, taking `u32` at +12 and `float` at +16:
 
 `for_my_deepseek.show.gz`, cue 1 (431 records, 181 nonzero):
-```
+```text
 id=0x55(85)  = 100.00
 id=0x64(100) = 100.00
 id=0x69(105) =  50.20
@@ -79,17 +79,67 @@ RGBW fixture at full, one record per colour attribute.
 These are the numbers a programmer displays. Nonzero values are sparse (181 of 431
 in a big cue), which matches a cue that changes only part of the rig.
 
+## Working parser (partially validated)
+
+A resynchronising scan decodes one show end to end. Rules that held:
+
+- seek words whose low 16 bits are `0x2001` — that is the record flags word
+- a record is 20 bytes: id `u32` at +12, level `float` at +16
+- accept a level only when `0 <= v <= 100`; otherwise resynchronise by +4
+
+The words whose low half is `0x0010` are a **different record type** and must not be
+consumed as level records; including them injected ids like `0xffffffff` and values
+above 100.
+
+`theatre_demo_show.show.gz` decodes completely — 39 distinct ids, zero out-of-range
+values — and the result is coherent show data, not noise:
+
+```text
+cue 1 : 385=100.00
+cue 2 : 152=40.00 177=50.00 250=100.00
+cue 3 : 274,279,... (18 ids, step 5) all 80.00
+cue 4 : 52,77,102,127,202,214,226,238 all 100.00
+cue 8 : the same 18 ids as cue 3, all 60.00
+cue 11: 238=90.00 264=80.00 269=30.00 294=70.00 339=45.00
+```
+
+Regular id steps of 5 and 25 inside a cue are what a fixture's attribute block looks
+like (dimmer/colour/pan/tilt repeated per fixture). Cue 8 dipping exactly the same
+every-fixture set from cue 3 by the same amount is what an operator does.
+
+## Known limitation — large shows only partially decode
+
+On `for_my_deepseek.show.gz` (515 cues) and `mean girls.show.gz` the same scan decodes
+much of each cue but leaves breaks: many skipped words and some out-of-range values.
+The 20-byte stride is not uniform across a whole body there; the big bodies contain
+runs of another record width, which resync-by-4 skips at the cost of missing records.
+
+So the field layout is established and a correct decode is demonstrated on a real
+show, but a decoder that reads every record in every show is not finished. A partial
+decode silently drops channels, which on stage is a rig that is subtly wrong rather
+than obviously broken — so the port still does not load levels.
+
 ## Why it is not yet wired into the output
 
-The record stream itself is settled (20-byte stride, id at +12, value at +16). What is
-still open is the mapping from the `u32` id to a **(fixture, attribute)** pair. The
-ids increase by 1 per record and per show they start at a different base
-(0x44 in one show, 0x52 in another, 0x9d in a third), which is consistent with a
-file-local index into `DB_ATTRIBUTE`, not with a global attribute number.
+The record stream layout is settled (20 bytes, id at +12, value at +16). Two things
+are still open:
 
-Until that map is established the port must keep loading cues with timing and no
-levels: writing record N to fixture N would light the wrong channels with confident
-numbers, which is worse than a dark rig.
+1. The record length is not constant across a whole body in large shows (above).
+2. The mapping from the `u32` id to a **(fixture, attribute)** pair is not established.
+   Ids step by 5 and 25 within a cue, which is a fixture's attribute block, but the
+   per-show base differs (0x44, 0x52, 0x9d), so the id is a file-local index, not a
+   global attribute number.
+
+Until both are settled the port keeps loading cues with timing and no levels:
+writing record N to fixture N would light the wrong channels with confident numbers,
+which is worse than a dark rig.
+
+## Next concrete step
+
+Find the record-length discriminator in the flags word. Observed in one body:
+`0x00002001`, `0x00102001`, `0x00202001`, `0x00302001` — the high byte differs and
+plausibly encodes how many trailing words the record carries. Reading the record's
+source constructor in the binary would settle it faster than fitting a model to bytes.
 
 ## What is proven vs assumed
 
