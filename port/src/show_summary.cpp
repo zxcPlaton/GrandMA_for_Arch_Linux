@@ -3,6 +3,7 @@
 #include "gma2/show_file.hpp"
 #include "gma2/tree.hpp"
 
+#include <set>
 #include <string>
 
 namespace gma2port {
@@ -52,6 +53,32 @@ ShowSummary load_summary(const std::string& path) {
     }
   }
   out.hierarchy = sequences;
+
+  // Real pool contents. Classes 45 (presets) and 57 (fixtures) carry readable
+  // names in this show, so the pools show actual objects instead of placeholders.
+  // Deduplicated: a name can repeat across records, and a pool listing the same
+  // label five times would misrepresent the show.
+  const auto collect_names = [&](std::uint32_t class_id) {
+    std::vector<PoolItem> items;
+    std::set<std::string> seen;
+    std::vector<const gma2::TreeNode*> stack;
+    for (const auto& r : roots)
+      stack.push_back(&r);
+    while (!stack.empty()) {
+      const auto* n = stack.back();
+      stack.pop_back();
+      if (n->record.class_id == class_id) {
+        const auto nm = gma2::read_object_name(container, n->record);
+        if (nm && !nm->empty() && seen.insert(*nm).second)
+          items.push_back(PoolItem{"", *nm, false});
+      }
+      for (const auto& ch : n->children)
+        stack.push_back(&ch);
+    }
+    return items;
+  };
+  out.presets = collect_names(45);
+  out.fixtures = collect_names(57);
 
   return out;
 }

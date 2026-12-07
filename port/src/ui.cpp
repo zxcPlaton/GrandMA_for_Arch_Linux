@@ -14,6 +14,8 @@ constexpr double kRightPoolFraction = 0.20;
 // Row pitch of the cue browser. browser_rows() derives the page size from this
 // same value, so Page Up / Page Down always move by one visible screen.
 constexpr int kBrowserRowHeight = 13;
+// Height of the preset/fixture pool blocks under the show panel.
+constexpr int kPoolBlockH = 110;
 // Detail strip: three text lines plus padding.
 constexpr int kCueDetailHeight = 56;
 
@@ -250,8 +252,28 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       PoolItem{std::to_string(show.objects), "OBJECTS", false},
       PoolItem{std::to_string(show.text_fields), "TEXT FIELDS", false}};
   pool(s, t_.gap, top, left_w - t_.gap, show_pool_h, "SHOW", show_items);
-  programmer_panel(s, t_.gap, top + show_pool_h + t_.gap, left_w - t_.gap,
-                   bottom - top - show_pool_h - t_.gap, session);
+
+  // Real pool contents read from the show: presets and fixtures. They are drawn
+  // only when the show actually has them, so an empty show does not get a
+  // decorative list that implies objects that are not there.
+  const int programmer_top =
+      (show.presets.empty() && show.fixtures.empty())
+          ? top + show_pool_h + t_.gap
+          : top + show_pool_h + t_.gap + kPoolBlockH + t_.gap;
+  if (!show.presets.empty() || !show.fixtures.empty()) {
+    int px = t_.gap;
+    const int pw = (left_w - 2 * t_.gap) / 2;
+    if (!show.presets.empty()) {
+      pool(s, px, top + show_pool_h + t_.gap, pw, kPoolBlockH,
+           "PRESETS " + std::to_string(show.presets.size()), show.presets);
+      px += pw + t_.gap;
+    }
+    if (!show.fixtures.empty())
+      pool(s, px, top + show_pool_h + t_.gap, pw, kPoolBlockH,
+           "FIXTURES " + std::to_string(show.fixtures.size()), show.fixtures);
+  }
+  programmer_panel(s, t_.gap, programmer_top, left_w - t_.gap,
+                   bottom - programmer_top, session);
 
   // Viewport: the area where the console draws its programme. It uses the
   // window background measured from the real capture (0x1A1A1A, 60.6% of the

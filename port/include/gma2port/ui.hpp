@@ -25,6 +25,9 @@ struct ShowSummary {
     std::vector<PoolItem> stations;  // read from DB_NETWORK_CONFIG
     std::vector<PoolItem> sequences; // read from the recovered object tree
     std::vector<PoolItem> cues;      // DB_CUE records under sequences
+    // Real pool contents, read from the show rather than drawn as decoration.
+    std::vector<PoolItem> presets;  // class 45
+    std::vector<PoolItem> fixtures; // class 57
     std::size_t tree_nodes = 0;
     std::size_t tree_depth = 0;
     // The recovered sequence/cue hierarchy itself, so the interactive browser
