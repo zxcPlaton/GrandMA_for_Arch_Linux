@@ -220,6 +220,85 @@ void test_effect_reaches_udp() {
   std::cout << "\n";
 }
 
+// Delete must remove exactly one cue and report it; deleting a cue that does not
+// exist must fail rather than silently succeed.
+void test_delete_cue() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Store Cue 1");
+  h.run("Store Cue 2");
+  assert(h.console.cues().size() == 2);
+
+  const auto ok = h.console.apply(gma2port::parse_command("Delete Cue 1"), h.programmer);
+  assert(ok.ok);
+  assert(h.console.cues().size() == 1);
+  assert(h.console.cues()[0].number == 2);
+
+  const auto missing =
+      h.console.apply(gma2port::parse_command("Delete Cue 9"), h.programmer);
+  assert(!missing.ok);
+  assert(h.console.cues().size() == 1);
+  std::cout << "ok: Delete removes one cue and refuses a missing one\n";
+}
+
+// Copy must duplicate values and timing without removing the source.
+void test_copy_cue() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Fade 2.5");
+  h.run("Store Cue 1");
+
+  const auto r =
+      h.console.apply(gma2port::parse_command("Copy Cue 1 At Cue 2"), h.programmer);
+  assert(r.ok);
+  assert(h.console.cues().size() == 2);
+  assert(h.console.cues()[0].number == 1);
+  assert(h.console.cues()[1].number == 2);
+  assert(h.console.cues()[1].values.at(1) == 100.0);
+  assert(h.console.cues()[1].timing.fade && *h.console.cues()[1].timing.fade == 2.5);
+  std::cout << "ok: Copy duplicates values and timing, keeps the source\n";
+}
+
+// Move must leave only the destination behind.
+void test_move_cue() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Store Cue 1");
+
+  const auto r =
+      h.console.apply(gma2port::parse_command("Move Cue 1 At Cue 5"), h.programmer);
+  assert(r.ok);
+  assert(h.console.cues().size() == 1);
+  assert(h.console.cues()[0].number == 5);
+  assert(h.console.cues()[0].values.at(1) == 100.0);
+  std::cout << "ok: Move relocates the cue and removes the source\n";
+}
+
+// Copy needs an explicit At: a guess could silently overwrite the wrong cue.
+void test_copy_requires_at() {
+  const auto c = gma2port::parse_command("Copy Cue 1 Cue 2");
+  assert(c.kind == gma2port::CommandKind::Invalid);
+  assert(c.error.find("At") != std::string::npos);
+  std::cout << "ok: Copy without At is refused\n";
+}
+
+// Label must set a name on an existing cue and refuse a missing one.
+void test_label_cue() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Store Cue 1");
+
+  const auto r =
+      h.console.apply(gma2port::parse_command("Label Cue 1 \"opener\""), h.programmer);
+  assert(r.ok);
+  assert(h.console.cues()[0].label == "opener");
+
+  const auto bad =
+      h.console.apply(gma2port::parse_command("Label Cue 7 \"x\""), h.programmer);
+  assert(!bad.ok);
+  std::cout << "ok: Label names a cue and refuses a missing one\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -228,6 +307,11 @@ int main() {
   test_go_unknown_cue_fails_loudly();
   test_end_to_end_to_udp();
   test_effect_reaches_udp();
+  test_delete_cue();
+  test_copy_cue();
+  test_move_cue();
+  test_copy_requires_at();
+  test_label_cue();
   std::cout << "all console tests passed\n";
   return 0;
 }

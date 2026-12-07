@@ -151,10 +151,10 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     r = {false, "Store needs the cue engine: run it through Console"};
     break;
   case CommandKind::Delete:
-    r = {false, "Delete is not implemented: this port is read-only on show data"};
+    r = {false, "Delete needs the console: run it through Console"};
     break;
   case CommandKind::Label:
-    r = {false, "Label is not implemented: this port cannot write names back"};
+    r = {false, "Label needs the console: run it through Console"};
     break;
   case CommandKind::Go:
   case CommandKind::Goto:
@@ -165,6 +165,10 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // File access belongs to the console, not the programmer: the programmer
     // holds staged values, it does not own the cue store or effects.
     r = {false, "Save/Load need the console: run it through Console"};
+    break;
+  case CommandKind::Copy:
+  case CommandKind::Move:
+    r = {false, "Copy/Move need the console: run it through Console"};
     break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};

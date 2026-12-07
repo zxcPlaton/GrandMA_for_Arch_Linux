@@ -17,6 +17,53 @@ void Console::put_cue(const StoredCue& cue) {
     cues_.push_back(cue);
 }
 
+std::size_t Console::delete_cue(int sequence, int number) {
+  const auto before = cues_.size();
+  cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
+                             [&](const StoredCue& c) {
+                               return c.sequence == sequence && c.number == number;
+                             }),
+              cues_.end());
+  return before - cues_.size();
+}
+
+std::size_t Console::copy_cue(int sequence, int from, int to, bool move) {
+  if (from == to)
+    return 0;
+  const auto src = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.sequence == sequence && c.number == from;
+  });
+  if (src == cues_.end())
+    return 0;
+
+  // Copy first, then delete the source for a move. This order means a move onto an
+  // existing cue overwrites it and then removes the source, which is what the
+  // console does; deleting first would lose the data if the copy failed.
+  StoredCue copy = *src;
+  copy.number = to;
+  const auto dst = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.sequence == sequence && c.number == to;
+  });
+  if (dst != cues_.end())
+    *dst = copy;
+  else
+    cues_.push_back(copy);
+
+  if (move)
+    static_cast<void>(delete_cue(sequence, from));
+  return 1;
+}
+
+bool Console::label_cue(int sequence, int number, const std::string& label) {
+  const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.sequence == sequence && c.number == number;
+  });
+  if (it == cues_.end())
+    return false;
+  it->label = label;
+  return true;
+}
+
 const StoredCue* Console::find_cue(int number) const {
   for (const auto& c : cues_) {
     if (c.number == number)
@@ -131,6 +178,47 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
   }
   case CommandKind::Empty:
     return {true, {}};
+  case CommandKind::Delete: {
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Delete: only cues can be deleted"};
+    if (cmd.target.ranges.empty())
+      return {false, "Delete: no cue number"};
+    Selector s;
+    s.kind = ObjectKind::Cue;
+    s.ranges = cmd.target.ranges;
+    std::size_t removed = 0;
+    for (int n : s.numbers())
+      removed += delete_cue(1, n);
+    if (removed == 0)
+      return {false, "Delete: no such cue"};
+    last_message_ = "Deleted " + std::to_string(removed) + " cue(s)";
+    return {true, last_message_};
+  }
+  case CommandKind::Label: {
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Label: only cues can be labelled"};
+    if (cmd.target.ranges.empty())
+      return {false, "Label: no cue number"};
+    if (!label_cue(1, cmd.target.ranges.front().from, cmd.label))
+      return {false, "Label: no such cue"};
+    last_message_ = "Labelled cue " + std::to_string(cmd.target.ranges.front().from);
+    return {true, last_message_};
+  }
+  case CommandKind::Copy:
+  case CommandKind::Move: {
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Copy/Move: only cues are supported"};
+    if (cmd.container.ranges.empty() || cmd.target.ranges.empty())
+      return {false, "Copy/Move: needs a source and a destination cue"};
+    const int from = cmd.container.ranges.front().from;
+    const int to = cmd.target.ranges.front().from;
+    const bool move = cmd.kind == CommandKind::Move;
+    if (copy_cue(1, from, to, move) == 0)
+      return {false, std::string(move ? "Move" : "Copy") + ": no such cue"};
+    last_message_ = std::string(move ? "Moved" : "Copied") + " cue " +
+                    std::to_string(from) + " -> " + std::to_string(to);
+    return {true, last_message_};
+  }
   case CommandKind::Save:
   case CommandKind::Load: {
     SavedShow saved;

@@ -354,6 +354,52 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  // Copy/Move use the console's `Copy Cue 1 At Cue 2` form: source first, then
+  // `At`, then the destination. Without `At` the destination would be ambiguous,
+  // so it is required rather than guessed.
+  if (head == "copy" || head == "move") {
+    cmd.kind = (head == "copy") ? CommandKind::Copy : CommandKind::Move;
+    ++i;
+    const ObjectKind k = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
+                                           : ObjectKind::None;
+    if (k == ObjectKind::None) {
+      cmd.error = toks[0].text + ": expected an object, e.g. " + toks[0].text +
+                  " Cue 1 At Cue 2";
+      return cmd;
+    }
+    cmd.container.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error))
+      return cmd;
+    if (cmd.container.ranges.empty()) {
+      cmd.error = toks[0].text + " needs a source number";
+      return cmd;
+    }
+    if (i >= toks.size() || lower(toks[i].text) != "at") {
+      cmd.error = toks[0].text + " needs 'At' before the destination";
+      return cmd;
+    }
+    ++i;
+    const ObjectKind k2 = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
+                                            : ObjectKind::None;
+    if (k2 == ObjectKind::None) {
+      cmd.error = toks[0].text + ": expected a destination object";
+      return cmd;
+    }
+    if (k2 != k) {
+      cmd.error = toks[0].text + ": source and destination must be the same type";
+      return cmd;
+    }
+    cmd.target.kind = k2;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = toks[0].text + " needs a destination number";
+      return cmd;
+    }
+    return cmd;
+  }
   if (head == "delete") {
     cmd.kind = CommandKind::Delete;
     ++i;

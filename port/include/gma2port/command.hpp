@@ -46,6 +46,8 @@ enum class CommandKind {
     Go,       // Go Sequence 1 / Go
     Goto,     // Goto Cue 5
     Delete,   // Delete Cue 1
+    Copy,     // Copy Cue 1 At Cue 2
+    Move,     // Move Cue 1 At Cue 2
     Label,    // Label Cue 1 "name"
     Save,     // Save <path>
     Load,     // Load <path>
