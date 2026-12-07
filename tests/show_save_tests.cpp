@@ -1,0 +1,170 @@
+#include "gma2port/show_save.hpp"
+
+#include <cassert>
+#include <cstdio>
+#include <iostream>
+#include <string>
+
+namespace {
+
+void test_round_trip_preserves_everything() {
+  gma2port::SavedShow in;
+  gma2port::SavedCue c;
+  c.sequence = 2;
+  c.number = 7;
+  c.timing.fade = 2.5;
+  c.timing.delay = 1.0;
+  c.values = {{1, 100.0}, {3, 50.0}};
+  in.cues.push_back(c);
+
+  gma2port::SavedEffect e;
+  e.number = 1;
+  e.name = "chase";
+  e.fixtures = {1, 3};
+  e.base = 50.0;
+  e.width = 80.0;
+  e.period = 2.0;
+  e.phase = 0.25;
+  in.effects.push_back(e);
+
+  gma2port::SavedExecutor x;
+  x.number = 1;
+  x.label = "MAIN";
+  x.fader = 0.4;
+  x.button_on = true;
+  in.executors.push_back(x);
+
+  const std::string path = "/tmp/gma2port_roundtrip.show";
+  std::string err;
+  assert(gma2port::save_show(path, in, err));
+
+  gma2port::SavedShow out;
+  assert(gma2port::load_show(path, out, err));
+  std::remove(path.c_str());
+
+  assert(out.cues.size() == 1);
+  assert(out.cues[0].sequence == 2 && out.cues[0].number == 7);
+  assert(out.cues[0].timing.fade && *out.cues[0].timing.fade == 2.5);
+  assert(out.cues[0].timing.delay && *out.cues[0].timing.delay == 1.0);
+  assert(out.cues[0].values.at(1) == 100.0);
+  assert(out.cues[0].values.at(3) == 50.0);
+
+  assert(out.effects.size() == 1);
+  assert(out.effects[0].name == "chase");
+  assert(out.effects[0].fixtures.size() == 2);
+  assert(out.effects[0].base == 50.0);
+  assert(out.effects[0].phase == 0.25);
+
+  assert(out.executors.size() == 1);
+  assert(out.executors[0].fader == 0.4);
+  assert(out.executors[0].button_on);
+  std::cout << "ok: every field survives a save/load round trip\n";
+}
+
+// An unset timing must stay unset, not become 0.0; the two mean different things
+// on the console (snap vs zero-length fade).
+void test_unset_timing_stays_unset() {
+  gma2port::SavedShow in;
+  gma2port::SavedCue c;
+  c.sequence = 1;
+  c.number = 1;
+  c.values = {{1, 10.0}};
+  in.cues.push_back(c);
+
+  const std::string path = "/tmp/gma2port_unset.show";
+  std::string err;
+  assert(gma2port::save_show(path, in, err));
+  gma2port::SavedShow out;
+  assert(gma2port::load_show(path, out, err));
+  std::remove(path.c_str());
+
+  assert(!out.cues[0].timing.fade);
+  assert(!out.cues[0].timing.delay);
+  std::cout << "ok: unset timing stays unset across a round trip\n";
+}
+
+// A foreign file must be rejected, not loaded as an empty show: silently losing
+// data would be worse than a clear error.
+void test_foreign_file_rejected() {
+  const std::string path = "/tmp/gma2port_foreign.show";
+  FILE* f = std::fopen(path.c_str(), "w");
+  assert(f != nullptr);
+  std::fputs("gma2-3.9.binary\nsome bytes\n", f);
+  std::fclose(f);
+
+  gma2port::SavedShow out;
+  std::string err;
+  assert(!gma2port::load_show(path, out, err));
+  assert(err.find("not a gma2port show") != std::string::npos);
+  std::remove(path.c_str());
+  std::cout << "ok: a foreign file is rejected with a clear error\n";
+}
+
+// A truncated record must fail rather than produce a half-loaded show.
+void test_malformed_rejected() {
+  const std::string path = "/tmp/gma2port_bad.show";
+  FILE* f = std::fopen(path.c_str(), "w");
+  assert(f != nullptr);
+  std::fputs("gma2port-show 1\ncue 1 1 fade=2.5\n", f); // missing delay=
+  std::fclose(f);
+
+  gma2port::SavedShow out;
+  std::string err;
+  assert(!gma2port::load_show(path, out, err));
+  assert(!err.empty());
+  std::remove(path.c_str());
+  std::cout << "ok: a malformed record is rejected\n";
+}
+
+// A value outside 0..100 must be refused at load, not silently clamped.
+void test_out_of_range_value_rejected() {
+  const std::string path = "/tmp/gma2port_range.show";
+  FILE* f = std::fopen(path.c_str(), "w");
+  assert(f != nullptr);
+  std::fputs("gma2port-show 1\ncue 1 1 fade=- delay=-\nv 1 150\n", f);
+  std::fclose(f);
+
+  gma2port::SavedShow out;
+  std::string err;
+  assert(!gma2port::load_show(path, out, err));
+  std::remove(path.c_str());
+  std::cout << "ok: an out-of-range value is rejected at load\n";
+}
+
+// The console bridge must actually restore cues, not just report success.
+void test_console_snapshot_round_trip() {
+  gma2port::Console console;
+  gma2port::SavedShow saved;
+  gma2port::SavedCue sc;
+  sc.sequence = 1;
+  sc.number = 3;
+  sc.timing.fade = 1.5;
+  sc.values = {{2, 75.0}};
+  saved.cues.push_back(sc);
+
+  gma2port::ExecutorBank bank;
+  gma2port::restore(saved, console, bank);
+
+  assert(console.cues().size() == 1);
+  assert(console.cues()[0].number == 3);
+  assert(console.cues()[0].timing.fade && *console.cues()[0].timing.fade == 1.5);
+  assert(console.cues()[0].values.at(2) == 75.0);
+
+  const auto snap = gma2port::snapshot(console, bank);
+  assert(snap.cues.size() == 1);
+  assert(snap.cues[0].values.at(2) == 75.0);
+  std::cout << "ok: the console bridge restores and re-snapshots a cue\n";
+}
+
+} // namespace
+
+int main() {
+  test_round_trip_preserves_everything();
+  test_unset_timing_stays_unset();
+  test_foreign_file_rejected();
+  test_malformed_rejected();
+  test_out_of_range_value_rejected();
+  test_console_snapshot_round_trip();
+  std::cout << "all show-save tests passed\n";
+  return 0;
+}

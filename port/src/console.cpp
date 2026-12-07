@@ -1,10 +1,21 @@
 #include "gma2port/console.hpp"
+#include "gma2port/show_save.hpp"
 
 #include <algorithm>
 
 namespace gma2port {
 
 Console::Console(std::shared_ptr<ArtNetSender> output) : output_(std::move(output)) {}
+
+void Console::put_cue(const StoredCue& cue) {
+  const auto existing = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.number == cue.number && c.sequence == cue.sequence;
+  });
+  if (existing != cues_.end())
+    *existing = cue;
+  else
+    cues_.push_back(cue);
+}
 
 const StoredCue* Console::find_cue(int number) const {
   for (const auto& c : cues_) {
@@ -120,6 +131,64 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
   }
   case CommandKind::Empty:
     return {true, {}};
+  case CommandKind::Save:
+  case CommandKind::Load: {
+    SavedShow saved;
+    std::string error;
+    if (cmd.kind == CommandKind::Save) {
+      // Executor levels are a UI concern and are saved by the window layer when
+      // it has a bank; the console owns cues and effects.
+      for (const auto& c : cues_) {
+        SavedCue sc;
+        sc.sequence = c.sequence;
+        sc.number = c.number;
+        sc.timing = c.timing;
+        sc.values = c.values;
+        saved.cues.push_back(sc);
+      }
+      for (const auto& e : effects_.effects()) {
+        SavedEffect se;
+        se.number = e.number;
+        se.name = e.name;
+        se.fixtures = e.fixtures;
+        se.base = e.base;
+        se.width = e.width;
+        se.period = e.period;
+        se.phase = e.phase;
+        saved.effects.push_back(se);
+      }
+      if (!save_show(cmd.path, saved, error))
+        return {false, "Save: " + error};
+      last_message_ = "Saved " + std::to_string(saved.cues.size()) + " cue(s) to " + cmd.path;
+      return {true, last_message_};
+    }
+    if (!load_show(cmd.path, saved, error))
+      return {false, "Load: " + error};
+    cues_.clear();
+    effects_.clear();
+    for (const auto& sc : saved.cues) {
+      StoredCue c;
+      c.sequence = sc.sequence;
+      c.number = sc.number;
+      c.timing = sc.timing;
+      c.values = sc.values;
+      cues_.push_back(c);
+    }
+    for (const auto& se : saved.effects) {
+      Effect e;
+      e.number = se.number;
+      e.name = se.name;
+      e.fixtures = se.fixtures;
+      e.base = se.base;
+      e.width = se.width;
+      e.period = se.period;
+      e.phase = se.phase;
+      e.curve = default_lfo_curve();
+      effects_.add(e);
+    }
+    last_message_ = "Loaded " + std::to_string(saved.cues.size()) + " cue(s) from " + cmd.path;
+    return {true, last_message_};
+  }
   case CommandKind::Select:
   case CommandKind::SetAt:
   case CommandKind::Clear:

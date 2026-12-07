@@ -63,7 +63,7 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -132,3 +132,8 @@ add_executable(effect-tests tests/effect_tests.cpp)
 target_link_libraries(effect-tests PRIVATE gma2port_ui)
 target_compile_options(effect-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME effect-unit COMMAND effect-tests)
+
+add_executable(show-save-tests tests/show_save_tests.cpp)
+target_link_libraries(show-save-tests PRIVATE gma2port_ui)
+target_compile_options(show-save-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME show-save-unit COMMAND show-save-tests)

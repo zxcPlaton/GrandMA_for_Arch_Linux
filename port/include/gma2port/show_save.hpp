@@ -1,0 +1,74 @@
+#pragma once
+#include "gma2port/console.hpp"
+#include "gma2port/effect.hpp"
+#include "gma2port/executor.hpp"
+
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// The port's own show format.
+//
+// This is NOT grandMA2's format and makes no attempt to be. The original show
+// container is a compressed binary object graph whose property layer is
+// populated at runtime; writing it back would be a claim the port cannot back.
+// Instead the port saves what it can actually own: stored cues with their
+// timings, effects, and executor levels.
+//
+// The file is a small, readable text format so a user can inspect and diff it,
+// and so a mismatch is obvious rather than hidden inside a binary blob.
+//
+// Layout:
+//   gma2port-show 1
+//   cue <seq> <number> fade=<f|-> delay=<d|->
+//   v <fixture> <percent>
+//   ...
+//   effect <number> base=<b> width=<w> period=<p> phase=<ph>
+//   efixture <fixture>
+//   ...
+//   executor <number> fader=<level> on=<0|1>
+struct SavedCue {
+    int sequence = 1;
+    int number = 1;
+    FadeTiming timing;
+    std::map<int, double> values;
+};
+
+struct SavedExecutor {
+    int number = 1;
+    std::string label;
+    double fader = 1.0;
+    bool button_on = false;
+};
+
+struct SavedEffect {
+    int number = 1;
+    std::string name;
+    std::vector<int> fixtures;
+    double base = 0.0;
+    double width = 100.0;
+    double period = 1.0;
+    double phase = 0.0;
+};
+
+struct SavedShow {
+    std::vector<SavedCue> cues;
+    std::vector<SavedEffect> effects;
+    std::vector<SavedExecutor> executors;
+};
+
+// Writes the show. Returns false and sets `error` on failure instead of throwing,
+// so a failed save can be reported in the command line response.
+[[nodiscard]] bool save_show(const std::string& path, const SavedShow& show,
+                             std::string& error);
+
+// Reads a show written by save_show. Returns false on a malformed file; a partial
+// file must never load as if it were complete.
+[[nodiscard]] bool load_show(const std::string& path, SavedShow& out, std::string& error);
+
+// Bridges the live console into the saved representation and back.
+[[nodiscard]] SavedShow snapshot(const Console& console, const ExecutorBank& bank);
+void restore(const SavedShow& show, Console& console, ExecutorBank& bank);
+
+} // namespace gma2port

@@ -1,0 +1,275 @@
+#include "gma2port/show_save.hpp"
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+namespace gma2port {
+namespace {
+
+std::string fmt_opt(const std::optional<double>& v) {
+  if (!v)
+    return "-";
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%.4f", *v);
+  // Trim trailing zeros so the file stays readable.
+  std::string s(buf);
+  while (s.size() > 1 && s.back() == '0')
+    s.pop_back();
+  if (!s.empty() && s.back() == '.')
+    s.pop_back();
+  return s;
+}
+
+bool parse_opt(const std::string& s, std::optional<double>& out) {
+  if (s == "-") {
+    out.reset();
+    return true;
+  }
+  try {
+    std::size_t used = 0;
+    const double v = std::stod(s, &used);
+    if (used != s.size() || v < 0.0)
+      return false;
+    out = v;
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+} // namespace
+
+bool save_show(const std::string& path, const SavedShow& show, std::string& error) {
+  std::ofstream f(path, std::ios::binary | std::ios::trunc);
+  if (!f) {
+    error = "cannot open " + path + " for writing";
+    return false;
+  }
+  f << "gma2port-show 1\n";
+  for (const auto& c : show.cues) {
+    f << "cue " << c.sequence << " " << c.number << " fade=" << fmt_opt(c.timing.fade)
+      << " delay=" << fmt_opt(c.timing.delay) << "\n";
+    for (const auto& [fx, pct] : c.values)
+      f << "v " << fx << " " << pct << "\n";
+  }
+  for (const auto& e : show.effects) {
+    f << "effect " << e.number << " " << (e.name.empty() ? "-" : e.name) << " base=" << e.base
+      << " width=" << e.width << " period=" << e.period << " phase=" << e.phase << "\n";
+    for (int fx : e.fixtures)
+      f << "efixture " << fx << "\n";
+  }
+  for (const auto& x : show.executors) {
+    f << "executor " << x.number << " " << (x.label.empty() ? "-" : x.label)
+      << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0) << "\n";
+  }
+  f.flush();
+  if (!f) {
+    error = "write failed";
+    return false;
+  }
+  return true;
+}
+
+bool load_show(const std::string& path, SavedShow& out, std::string& error) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) {
+    error = "cannot open " + path;
+    return false;
+  }
+  std::string header;
+  if (!std::getline(f, header)) {
+    error = "empty file";
+    return false;
+  }
+  if (header != "gma2port-show 1") {
+    // A different magic must fail loudly: silently loading a foreign file as an
+    // empty show would look like data loss.
+    error = "not a gma2port show (header: " + header + ")";
+    return false;
+  }
+
+  SavedShow result;
+  std::string line;
+  int line_no = 1;
+  SavedCue* cur_cue = nullptr;
+  SavedEffect* cur_effect = nullptr;
+
+  while (std::getline(f, line)) {
+    ++line_no;
+    if (line.empty())
+      continue;
+    std::istringstream is(line);
+    std::string kind;
+    is >> kind;
+
+    if (kind == "cue") {
+      SavedCue c;
+      std::string fade_tok, delay_tok;
+      if (!(is >> c.sequence >> c.number >> fade_tok >> delay_tok)) {
+        error = "line " + std::to_string(line_no) + ": bad cue";
+        return false;
+      }
+      const auto eqf = fade_tok.find('=');
+      const auto eqd = delay_tok.find('=');
+      if (eqf == std::string::npos || eqd == std::string::npos ||
+          fade_tok.substr(0, eqf) != "fade" || delay_tok.substr(0, eqd) != "delay") {
+        error = "line " + std::to_string(line_no) + ": cue needs fade=/delay=";
+        return false;
+      }
+      if (!parse_opt(fade_tok.substr(eqf + 1), c.timing.fade) ||
+          !parse_opt(delay_tok.substr(eqd + 1), c.timing.delay)) {
+        error = "line " + std::to_string(line_no) + ": bad timing value";
+        return false;
+      }
+      result.cues.push_back(c);
+      cur_cue = &result.cues.back();
+      cur_effect = nullptr;
+    } else if (kind == "v") {
+      if (cur_cue == nullptr) {
+        error = "line " + std::to_string(line_no) + ": value outside a cue";
+        return false;
+      }
+      int fx = 0;
+      double pct = 0.0;
+      if (!(is >> fx >> pct)) {
+        error = "line " + std::to_string(line_no) + ": bad value";
+        return false;
+      }
+      if (pct < 0.0 || pct > 100.0) {
+        error = "line " + std::to_string(line_no) + ": value out of range";
+        return false;
+      }
+      cur_cue->values[fx] = pct;
+    } else if (kind == "effect") {
+      SavedEffect e;
+      std::string name, tok;
+      if (!(is >> e.number >> name))
+        return (error = "line " + std::to_string(line_no) + ": bad effect"), false;
+      if (name != "-")
+        e.name = name;
+      while (is >> tok) {
+        const auto eq = tok.find('=');
+        if (eq == std::string::npos)
+          continue;
+        const std::string key = tok.substr(0, eq);
+        const double val = std::stod(tok.substr(eq + 1));
+        if (key == "base")
+          e.base = val;
+        else if (key == "width")
+          e.width = val;
+        else if (key == "period")
+          e.period = val;
+        else if (key == "phase")
+          e.phase = val;
+      }
+      result.effects.push_back(e);
+      cur_effect = &result.effects.back();
+      cur_cue = nullptr;
+    } else if (kind == "efixture") {
+      int fx = 0;
+      if (!(is >> fx) || cur_effect == nullptr) {
+        error = "line " + std::to_string(line_no) + ": bad efixture";
+        return false;
+      }
+      cur_effect->fixtures.push_back(fx);
+    } else if (kind == "executor") {
+      SavedExecutor x;
+      std::string label, tok;
+      if (!(is >> x.number >> label))
+        return (error = "line " + std::to_string(line_no) + ": bad executor"), false;
+      if (label != "-")
+        x.label = label;
+      while (is >> tok) {
+        const auto eq = tok.find('=');
+        if (eq == std::string::npos)
+          continue;
+        const std::string key = tok.substr(0, eq);
+        const std::string val = tok.substr(eq + 1);
+        if (key == "fader")
+          x.fader = std::stod(val);
+        else if (key == "on")
+          x.button_on = (val == "1");
+      }
+      result.executors.push_back(x);
+      cur_cue = nullptr;
+      cur_effect = nullptr;
+    } else {
+      error = "line " + std::to_string(line_no) + ": unknown record " + kind;
+      return false;
+    }
+  }
+
+  out = std::move(result);
+  return true;
+}
+
+SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
+  SavedShow s;
+  for (const auto& c : console.cues()) {
+    SavedCue sc;
+    sc.sequence = c.sequence;
+    sc.number = c.number;
+    sc.timing = c.timing;
+    sc.values = c.values;
+    s.cues.push_back(sc);
+  }
+  for (const auto& e : console.effects().effects()) {
+    SavedEffect se;
+    se.number = e.number;
+    se.name = e.name;
+    se.fixtures = e.fixtures;
+    se.base = e.base;
+    se.width = e.width;
+    se.period = e.period;
+    se.phase = e.phase;
+    s.effects.push_back(se);
+  }
+  for (const auto& x : bank.executors()) {
+    SavedExecutor sx;
+    sx.number = x.number;
+    sx.label = x.label;
+    sx.fader = x.fader;
+    sx.button_on = x.button_on;
+    s.executors.push_back(sx);
+  }
+  return s;
+}
+
+void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
+  // Executor labels come from the bank's own assignment; only the levels are
+  // restored, because the sequence list is a property of the loaded show file.
+  for (const auto& sx : show.executors) {
+    const auto idx = static_cast<std::size_t>(sx.number - 1);
+    if (idx < bank.size())
+      bank.set_fader(idx, sx.fader);
+  }
+  for (const auto& se : show.effects) {
+    Effect e;
+    e.number = se.number;
+    e.name = se.name;
+    e.fixtures = se.fixtures;
+    e.base = se.base;
+    e.width = se.width;
+    e.period = se.period;
+    e.phase = se.phase;
+    e.curve = default_lfo_curve();
+    console.effects().add(e);
+  }
+  // Cues are restored through the console's own store path so their invariants
+  // are applied; a saved cue with no values would be rejected there rather than
+  // appearing as an empty cue.
+  for (const auto& sc : show.cues) {
+    // Cues go in through put_cue, which owns the replace-or-append rule. Going
+    // through the Store command would require a programmer holding the values,
+    // and the programmer is not what a loaded file is.
+    StoredCue c;
+    c.sequence = sc.sequence;
+    c.number = sc.number;
+    c.timing = sc.timing;
+    c.values = sc.values;
+    console.put_cue(c);
+  }
+}
+
+} // namespace gma2port

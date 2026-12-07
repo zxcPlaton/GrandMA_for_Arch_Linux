@@ -47,6 +47,8 @@ enum class CommandKind {
     Goto,     // Goto Cue 5
     Delete,   // Delete Cue 1
     Label,    // Label Cue 1 "name"
+    Save,     // Save <path>
+    Load,     // Load <path>
     Help,
 };
 
@@ -62,6 +64,9 @@ struct Command {
     double timing_seconds = 0.0;
 
     std::string label;  // for Label
+    // Path for Save/Load. Kept separate from label so a file path is never
+    // confused with an object name.
+    std::string path;
     std::string error;  // set when kind == Invalid
     std::string raw;    // the original line, for echoing back
 };

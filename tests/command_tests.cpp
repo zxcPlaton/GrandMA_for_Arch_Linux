@@ -162,6 +162,27 @@ void test_raw_is_preserved() {
   CHECK(c.raw == "  Fixture 1 At 50  ");
 }
 
+// A decimal timing must be accepted and keep its fractional part. A regression
+// here once made "Fade 2.5" parse as an error while "Fade 2" worked, because
+// the tokenizer treated only all-digit tokens as numbers.
+void test_decimal_timing_accepted() {
+  const auto c = gma2port::parse_command("Fade 2.5");
+  CHECK(c.kind == gma2port::CommandKind::Timing);
+  CHECK(c.error.empty());
+  CHECK(c.timing_seconds == 2.5);
+
+  const auto d = gma2port::parse_command("Delay 1.25");
+  CHECK(d.kind == gma2port::CommandKind::Timing);
+  CHECK(d.timing_seconds == 1.25);
+
+  // A whole number must still work, and a bare dot must not become a number.
+  const auto e = gma2port::parse_command("Fade 3");
+  CHECK(e.kind == gma2port::CommandKind::Timing);
+  CHECK(e.timing_seconds == 3.0);
+  const auto bad = gma2port::parse_command("Fade .");
+  CHECK(bad.kind == gma2port::CommandKind::Invalid);
+}
+
 } // namespace
 
 int main() {
@@ -175,6 +196,7 @@ int main() {
   test_negative_cases_are_explicit();
   test_case_insensitive();
   test_raw_is_preserved();
+  test_decimal_timing_accepted();
 
   if (failures == 0)
     std::printf("command tests: all checks passed\n");

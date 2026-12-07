@@ -23,6 +23,9 @@ struct Token {
     bool is_number = false;
     bool is_quoted = false;
     long number = 0;
+    // Exact value for decimal tokens (fade/delay seconds). `number` is the
+    // truncated integer and stays the selector value.
+    double real = 0.0;
 };
 
 bool tokenize(const std::string& line, std::vector<Token>& out, std::string& error) {
@@ -54,17 +57,27 @@ bool tokenize(const std::string& line, std::vector<Token>& out, std::string& err
       ++i;
     Token t;
     t.text = line.substr(start, i - start);
-    if (!t.text.empty() &&
-        std::all_of(t.text.begin(), t.text.end(),
-                    [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)) != 0; })) {
+    // A number may be a whole selector number or a decimal time such as 2.5.
+    // Requiring all-digits would silently reject "Fade 2.5", which is exactly
+    // the form a console user types for a fade time.
+    const bool numeric = !t.text.empty() &&
+                         std::any_of(t.text.begin(), t.text.end(), [](char ch) {
+                           return std::isdigit(static_cast<unsigned char>(ch)) != 0;
+                         }) &&
+                         std::all_of(t.text.begin(), t.text.end(), [](char ch) {
+                           return std::isdigit(static_cast<unsigned char>(ch)) != 0 || ch == '.';
+                         }) &&
+                         std::count(t.text.begin(), t.text.end(), '.') <= 1;
+    if (numeric) {
       t.is_number = true;
-      // A selector number is small; a huge value is a typo, not an object.
-      char* end = nullptr;
-      const long v = std::strtol(t.text.c_str(), &end, 10);
-      if (end != nullptr && *end == '\0' && v >= 0 && v <= 1000000)
-        t.number = v;
-      else
+      // `real` is the true value: selectors read `number`, timings read `real`.
+      const double d = std::strtod(t.text.c_str(), nullptr);
+      if (d >= 0.0 && d <= 1000000.0) {
+        t.real = d;
+        t.number = static_cast<long>(d);
+      } else {
         t.is_number = false;
+      }
     }
     out.push_back(std::move(t));
   }
@@ -276,7 +289,7 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = toks[0].text + " needs a number of seconds";
       return cmd;
     }
-    const double seconds = static_cast<double>(toks[i].number);
+    const double seconds = toks[i].real;
     if (seconds < 0.0) {
       cmd.error = toks[0].text + " cannot be negative";
       return cmd;
@@ -361,6 +374,23 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = "Delete needs a number";
       return cmd;
     }
+    return cmd;
+  }
+  // Save / Load take a path. Quoted or bare both work, because a console user
+  // types a path without ceremony and a path may contain no spaces.
+  if (head == "save" || head == "load") {
+    ++i;
+    if (i >= toks.size()) {
+      cmd.error = toks[0].text + " needs a file path";
+      return cmd;
+    }
+    cmd.path = toks[i].text;
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = (head == "save") ? CommandKind::Save : CommandKind::Load;
     return cmd;
   }
   if (head == "label") {
@@ -466,7 +496,7 @@ Command parse_command_inner(const std::string& line) {
           cmd.error = toks[i - 1].text + " needs a number of seconds";
           return cmd;
         }
-        const double seconds = static_cast<double>(toks[i].number);
+        const double seconds = toks[i].real;
         if (seconds < 0.0) {
           cmd.error = toks[i - 1].text + " cannot be negative";
           return cmd;

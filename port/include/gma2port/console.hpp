@@ -65,6 +65,11 @@ public:
     [[nodiscard]] EffectEngine& effects() { return effects_; }
     [[nodiscard]] const EffectEngine& effects() const { return effects_; }
 
+    // Puts a cue into the store directly. Used when restoring a saved show: the
+    // Store command path goes through the programmer, which has no values yet at
+    // load time. An existing cue with the same sequence and number is replaced.
+    void put_cue(const StoredCue& cue);
+
 private:
     Result store(const Command& cmd, const Programmer& programmer);
     Result go(int cue_number, double now);

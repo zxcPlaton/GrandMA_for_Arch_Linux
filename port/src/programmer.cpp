@@ -160,6 +160,12 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::Goto:
     r = {false, "Go needs the cue engine: run it through Console"};
     break;
+  case CommandKind::Save:
+  case CommandKind::Load:
+    // File access belongs to the console, not the programmer: the programmer
+    // holds staged values, it does not own the cue store or effects.
+    r = {false, "Save/Load need the console: run it through Console"};
+    break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};
     break;
