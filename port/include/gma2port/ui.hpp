@@ -5,6 +5,7 @@
 #include "gma2port/programmer.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,10 @@ struct SessionState {
     // Name of the active output protocol, e.g. "art-net" or "sacn". Null when the
     // console is silent; the status bar must not claim a protocol it is not using.
     const char* protocol = nullptr;
+    // Universe the Setup view is working in. Patched cells and DMX-monitor clicks
+    // use this instead of a hardcoded universe 1, which made multi-universe rigs
+    // unpatchable by mouse.
+    std::uint16_t universe = 1;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -96,6 +101,11 @@ public:
     // testing so a click cannot land on a cell that was not drawn.
     [[nodiscard]] Rect dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const;
     [[nodiscard]] int dmx_channel_at(int width, int height, int px, int py) const;
+    // Universe selector buttons in the DMX monitor header. Returns -1 for "-", +1
+    // for "+", 0 when the point is neither. A universe you cannot change makes
+    // every patched cell in a multi-universe rig land on universe 1.
+    [[nodiscard]] int universe_button_at(int width, int height, int px, int py) const;
+    [[nodiscard]] Rect universe_button_rect(int width, int height, int delta) const;
     // Index of the patch-table row at this point, or -1. The patch panel is drawn
     // from a position that depends on what the show contains, so the hit test takes
     // the same ShowSummary the renderer took. Deriving the position twice is how a

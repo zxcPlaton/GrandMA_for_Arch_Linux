@@ -229,6 +229,9 @@ int main(int argc, char** argv) {
   // The protocol name comes from the sink itself, so the status bar cannot claim
   // Art-Net while the sACN sink is the one sending.
   session.protocol = output ? output->protocol() : nullptr;
+  // Universe the Setup view works in. Mutable so the header buttons can move it;
+  // it is the same number the DMX grid draws and patch clicks use.
+  session.universe = 1;
   int dragging_executor = -1;
   // Executor currently held with Shift (Flash). -1 when nothing is held, so a
   // stray ButtonRelease cannot restore the wrong executor.
@@ -461,6 +464,22 @@ int main(int argc, char** argv) {
         }
       }
 
+      // Universe -/+ in the DMX header. Clamped to the protocol's usable range so
+      // the label can never show a universe that no packet can address.
+      {
+        const int step =
+            ui.universe_button_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (step != 0) {
+          const int next = static_cast<int>(session.universe) + step;
+          if (next >= 1 && next <= 65535) {
+            session.universe = static_cast<std::uint16_t>(next);
+            std::fprintf(stderr, "universe: %u\n", static_cast<unsigned>(session.universe));
+          }
+          redraw();
+          break;
+        }
+      }
+
       // Clicking a DMX cell patches the selected fixture at that address: this is
       // the actual Setup workflow (pick a fixture, pick an address). It goes through
       // the command layer so a mouse patch and a typed `Patch Fixture ...` produce
@@ -474,12 +493,13 @@ int main(int argc, char** argv) {
           } else {
             const int fixture = sel.front();
             const auto r = console.apply(
-                gma2port::parse_command("Patch Fixture " + std::to_string(fixture) +
-                                        " At Universe 1 Address " +
-                                        std::to_string(ch)),
+                gma2port::parse_command(
+                    "Patch Fixture " + std::to_string(fixture) + " At Universe " +
+                    std::to_string(session.universe) + " Address " + std::to_string(ch)),
                 programmer);
-            std::fprintf(stderr, "dmx-click: channel=%d fixture=%d ok=%d %s\n", ch,
-                         fixture, r.ok ? 1 : 0, r.message.c_str());
+            std::fprintf(stderr, "dmx-click: u=%u channel=%d fixture=%d ok=%d %s\n",
+                         static_cast<unsigned>(session.universe), ch, fixture,
+                         r.ok ? 1 : 0, r.message.c_str());
           }
           redraw();
           break;

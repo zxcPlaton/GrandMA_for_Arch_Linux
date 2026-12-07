@@ -114,6 +114,34 @@ void test_every_type_row_is_reachable() {
   std::cout << "ok: every fixture type row is drawn and clickable\n";
 }
 
+// The universe buttons must be inside the DMX panel and must not overlap each other
+// or the channel grid, otherwise a click meant for universe 2 could patch a channel.
+void test_universe_buttons_are_hit_testable() {
+  gma2port::Ui ui;
+  const int w = 1280, h = 800;
+  const auto panel = ui.dmx_panel_rect(w, h);
+
+  const auto minus = ui.universe_button_rect(w, h, -1);
+  const auto plus = ui.universe_button_rect(w, h, 1);
+  assert(minus.w > 0 && plus.w > 0);
+
+  // Both live inside the header strip, not over the channel cells.
+  assert(minus.y >= panel.y && minus.y + minus.h <= panel.y + 16);
+  assert(plus.y >= panel.y && plus.y + plus.h <= panel.y + 16);
+  assert(minus.x >= panel.x && minus.x + minus.w <= panel.x + panel.w);
+  assert(plus.x >= panel.x && plus.x + plus.w <= panel.x + panel.w);
+  // They do not overlap, so one click cannot be two buttons.
+  assert(!minus.contains(plus.x, plus.y));
+  assert(!plus.contains(minus.x, minus.y));
+
+  // Round trip: each button reports itself at its own centre.
+  assert(ui.universe_button_at(w, h, minus.x + minus.w / 2, minus.y + minus.h / 2) == -1);
+  assert(ui.universe_button_at(w, h, plus.x + plus.w / 2, plus.y + plus.h / 2) == 1);
+  // Anywhere else in the window is not a universe button.
+  assert(ui.universe_button_at(w, h, 5, 5) == 0);
+  std::cout << "ok: universe buttons are inside the header and hit-testable\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -121,6 +149,7 @@ int main() {
   test_long_text_off_edge();
   test_dmx_grid_geometry_is_stable();
   test_every_type_row_is_reachable();
+  test_universe_buttons_are_hit_testable();
   std::cout << "all surface tests passed\n";
   return 0;
 }

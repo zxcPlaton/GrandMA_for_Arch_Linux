@@ -226,12 +226,21 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
                      const SessionState& session) const {
   if (session.console == nullptr)
     return;
-  const auto frame = session.console->dmx_frame(1);
+  const auto frame = session.console->dmx_frame(session.universe);
 
   s.fill_rect(x, y, w, h, t_.panel_dark);
   s.frame_rect(x, y, w, h, t_.panel);
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
-  s.text(x + 5, y + 5, "DMX OUTPUT  UNIVERSE 1", t_.well, 1);
+  // The header names the universe actually shown, so the view cannot be mistaken
+  // for universe 1 while it is drawing another one.
+  s.text(x + 5, y + 5,
+         "DMX OUTPUT  UNIVERSE " + std::to_string(session.universe), t_.well, 1);
+  // Universe buttons live in the header, next to the number they change.
+  for (const int delta : {-1, 1}) {
+    const auto br = universe_button_rect(s.width(), s.height(), delta);
+    s.fill_rect(br.x, br.y, br.w, br.h, t_.panel);
+    s.text_centered(br.x, br.y + 1, br.w, delta < 0 ? "-" : "+", t_.well, 1);
+  }
 
   int lit = 0;
   for (int ch = 1; ch <= 512; ++ch) {
@@ -286,6 +295,23 @@ Ui::Rect Ui::dmx_panel_rect(int width, int height) const {
   const int viewport_w = width - left_w - right_w - 2 * t_.gap;
   const int dmx_w = viewport_w * 2 / 3 - 12;
   return {viewport_x + 8, bottom - kCueDetailHeight - 92, dmx_w, 84};
+}
+
+// "-" and "+" sit at the right of the monitor header, each 14px wide. Geometry is
+// derived from the panel so the buttons follow it if the layout changes.
+Ui::Rect Ui::universe_button_rect(int width, int height, int delta) const {
+  const auto p = dmx_panel_rect(width, height);
+  const int bw = 14;
+  const int bx = delta < 0 ? p.x + p.w - 2 * bw - 6 : p.x + p.w - bw - 4;
+  return {bx, p.y + 1, bw, 14};
+}
+
+int Ui::universe_button_at(int width, int height, int px, int py) const {
+  if (universe_button_rect(width, height, -1).contains(px, py))
+    return -1;
+  if (universe_button_rect(width, height, 1).contains(px, py))
+    return 1;
+  return 0;
 }
 
 Ui::Rect Ui::type_panel_rect(int width, int height) const {
