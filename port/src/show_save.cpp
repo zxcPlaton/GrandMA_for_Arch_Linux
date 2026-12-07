@@ -68,7 +68,13 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   // from a truncated file because the header and version are checked first.
   for (const auto& p : show.patches) {
     f << "patch " << p.fixture << " universe=" << p.universe << " address=" << p.address
-      << " footprint=" << p.footprint << "\n";
+      << " footprint=" << p.footprint;
+    // The type is what makes those channels mean something. Omitting it would save
+    // an RGBW as four anonymous channels and reload it as a plain dimmer.
+    const auto t = show.patch_types.find(p.fixture);
+    if (t != show.patch_types.end() && !t->second.empty())
+      f << " type=" << t->second;
+    f << "\n";
   }
   f.flush();
   if (!f) {
@@ -221,6 +227,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           have_a = true;
         } else if (key == "footprint") {
           p.footprint = static_cast<std::uint16_t>(std::stoul(val));
+        } else if (key == "type") {
+          // Kept in the parallel map, matching how it is stored at runtime.
+          result.patch_types[p.fixture] = val;
         }
       }
       // A patch line missing its universe or address is a corrupt record, not a
@@ -275,6 +284,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   // show lights the wrong channels.
   for (const auto& p : console.patch().entries())
     s.patches.push_back(p);
+  s.patch_types = console.patch().types();
   return s;
 }
 
@@ -288,7 +298,13 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
       // dropped, so the user can see why the rig does not match the file.
       std::fprintf(stderr, "warning: saved patch rejected: %s\n",
                    console.patch().error().c_str());
+      continue;
     }
+    // Restore the type with the patch. Without this a reloaded RGBW would keep its
+    // four channels but lose the colour layout, so its attributes would go dark.
+    const auto t = show.patch_types.find(p.fixture);
+    if (t != show.patch_types.end())
+      console.patch().set_type(p.fixture, t->second);
   }
   // Executor labels come from the bank's own assignment; only the levels are
   // restored, because the sequence list is a property of the loaded show file.

@@ -59,6 +59,10 @@ struct SavedShow {
     // Patch entries. Without these the patch is lost on every save, and a reloaded
     // show would light fixture N on channel N instead of its real address.
     std::vector<PatchEntry> patches;
+    // Fixture types keyed by fixture. Kept parallel to `patches` rather than inside
+    // PatchEntry so that struct stays a four-field aggregate; without this a saved
+    // RGBW would reload as a plain dimmer and its colours would go dark.
+    std::map<int, std::string> patch_types;
 };
 
 // Writes the show. Returns false and sets `error` on failure instead of throwing,

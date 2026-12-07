@@ -219,6 +219,35 @@ void test_patch_line_needs_universe_and_address() {
 
 } // namespace
 
+// A saved RGBW must come back as an RGBW. Without the type it would reload as four
+// anonymous channels and every colour attribute would go dark on the next load.
+void test_fixture_type_survives_save_and_load() {
+  const std::string path = "/tmp/gma2port_type.show";
+  gma2port::SavedShow s;
+  s.patches.push_back(gma2port::PatchEntry{1, 1, 11, 4});
+  s.patch_types[1] = "RGBW";
+  s.patches.push_back(gma2port::PatchEntry{2, 1, 20, 1});
+  std::string err;
+  assert(gma2port::save_show(path, s, err));
+
+  gma2port::SavedShow back;
+  assert(gma2port::load_show(path, back, err));
+  std::remove(path.c_str());
+  assert(back.patch_types.size() == 1);
+  assert(back.patch_types.at(1) == "RGBW");
+  // A fixture with no type must not gain a bogus one on the round trip.
+  assert(back.patch_types.count(2) == 0);
+
+  // Restoring into a console must reproduce the attribute layout, which is the
+  // behaviour a user actually notices: colour still works after a reload.
+  gma2port::Console console(nullptr);
+  gma2port::ExecutorBank bank;
+  gma2port::restore(back, console, bank);
+  assert(console.patch().type_of(1) == "RGBW");
+  assert(console.patch().type_of(2).empty());
+  std::cout << "ok: fixture types survive a save/load round trip\n";
+}
+
 int main() {
   test_round_trip_preserves_everything();
   test_unset_timing_stays_unset();
@@ -229,6 +258,7 @@ int main() {
   test_patch_survives_save_and_load();
   test_load_replaces_console_patch();
   test_patch_line_needs_universe_and_address();
+  test_fixture_type_survives_save_and_load();
   std::cout << "all show-save tests passed\n";
   return 0;
 }
