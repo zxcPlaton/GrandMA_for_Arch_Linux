@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
+#include <string>
 
 namespace gma2port {
 namespace {
@@ -54,6 +56,90 @@ std::vector<gma2::EffectCurveSegment> default_lfo_curve() {
   down.coefficients = {1.0F, -2.0F, 0.0F, 0.0F};
 
   return {up, down};
+}
+
+// SIN: a real sine approximated by piecewise quadratics on quarter cycles. The table
+// is built from the same segment type the recovered sampler evaluates, so nothing
+// downstream changes.
+std::vector<gma2::EffectCurveSegment> sine_curve() {
+  std::vector<gma2::EffectCurveSegment> segs;
+  // Sample the sine finely and fit each span with a linear segment. Linear spans are
+  // enough for a dimmer visual and keep the coefficients exact at the sample points.
+  constexpr int kSteps = 16;
+  for (int i = 0; i < kSteps; ++i) {
+    const float start = static_cast<float>(i) / static_cast<float>(kSteps);
+    const double y0 = 0.5 + 0.5 * std::sin(2.0 * 3.14159265358979323846 * start);
+    const double y1 =
+        0.5 + 0.5 * std::sin(2.0 * 3.14159265358979323846 * (start + 1.0F / kSteps));
+    const double slope = (y1 - y0) * kSteps;
+    gma2::EffectCurveSegment s;
+    s.start = start;
+    // The sampler evaluates c0 + c1*offset with offset measured FROM the segment
+    // start, so c0 is the level at that start. Subtracting slope*start here put the
+    // value far above 1 and the sine clamped flat at full instead of oscillating.
+    s.coefficients = {static_cast<float>(y0), static_cast<float>(slope), 0.0F, 0.0F};
+    segs.push_back(s);
+  }
+  return segs;
+}
+
+// RAMP: sawtooth, linear rise over the whole cycle then an instant reset.
+std::vector<gma2::EffectCurveSegment> ramp_curve() {
+  gma2::EffectCurveSegment rise;
+  rise.start = 0.0F;
+  rise.coefficients = {0.0F, 1.0F, 0.0F, 0.0F};
+  return {rise};
+}
+
+// PULSE: full for a quarter cycle, dark otherwise -- what `Effect ... Form Pulse`
+// looks like on a rig.
+std::vector<gma2::EffectCurveSegment> pulse_curve() {
+  gma2::EffectCurveSegment on;
+  on.start = 0.0F;
+  on.coefficients = {1.0F, 0.0F, 0.0F, 0.0F};
+  gma2::EffectCurveSegment off;
+  off.start = 0.25F;
+  off.coefficients = {0.0F, 0.0F, 0.0F, 0.0F};
+  return {on, off};
+}
+
+// RANDOM: a fixed pseudo-random staircase. Deterministic from the seed so the same
+// effect looks the same twice, which a live operator needs.
+std::vector<gma2::EffectCurveSegment> random_curve(int seed) {
+  std::vector<gma2::EffectCurveSegment> segs;
+  constexpr int kSteps = 8;
+  unsigned state = static_cast<unsigned>(seed) * 2654435761U + 1U;
+  for (int i = 0; i < kSteps; ++i) {
+    state = state * 1664525U + 1013904223U;
+    const float level = static_cast<float>(state >> 24) / 255.0F;
+    gma2::EffectCurveSegment s;
+    s.start = static_cast<float>(i) / static_cast<float>(kSteps);
+    s.coefficients = {level, 0.0F, 0.0F, 0.0F};
+    segs.push_back(s);
+  }
+  return segs;
+}
+
+// The factory type takes no arguments, so a seeded curve needs a fixed seed here; the
+// seed only exists to make repeats deterministic.
+std::vector<gma2::EffectCurveSegment> random_curve_default() { return random_curve(1); }
+
+CurveFactory curve_for_form(const std::string& form) {
+  std::string f;
+  f.reserve(form.size());
+  for (const char c : form)
+    f.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  if (f == "sin" || f == "sine")
+    return &sine_curve;
+  if (f == "ramp" || f == "saw")
+    return &ramp_curve;
+  if (f == "pulse")
+    return &pulse_curve;
+  if (f == "random" || f == "rand")
+    return &random_curve_default;
+  if (f == "lfo" || f == "triangle" || f == "tri")
+    return &default_lfo_curve;
+  return nullptr;
 }
 
 void EffectEngine::add(Effect e) {

@@ -431,7 +431,13 @@ Console::Result Console::apply(const Command& cmd, const Programmer& programmer)
     e.width = cmd.effect_width;
     e.period = cmd.effect_period;
     e.phase = cmd.effect_phase;
-    e.curve = default_lfo_curve();
+    e.curve = cmd.effect_form.empty() ? default_lfo_curve() : std::vector<gma2::EffectCurveSegment>();
+    if (!cmd.effect_form.empty()) {
+      const auto factory = curve_for_form(cmd.effect_form);
+      if (factory == nullptr)
+        return {false, "Effect: unknown form '" + cmd.effect_form + "'"}; // refusal, not a silent triangle
+      e.curve = factory();
+    }
     // put(), not add(): re-authoring Effect 1 must replace it. Two effects with
     // the same number would double the swing and look like a different effect
     // than the one asked for.

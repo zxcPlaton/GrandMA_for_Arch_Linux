@@ -65,4 +65,17 @@ private:
 // form the console offers.
 [[nodiscard]] std::vector<gma2::EffectCurveSegment> default_lfo_curve();
 
+// Waveform forms, each a real segment table so the existing sampler evaluates them
+// unchanged. grandMA names these SIN, RAMP, RANDOM, PULSE; a console with only one
+// shape cannot build most effects, so the form is selectable with `Effect n Form X`.
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> sine_curve();
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> ramp_curve();
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> pulse_curve();
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> random_curve(int seed);
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> random_curve_default();
+// Looks a form up by name, case-insensitively. Returns nullptr when unknown so a
+// typo is refused instead of silently falling back to the triangle.
+using CurveFactory = std::vector<gma2::EffectCurveSegment> (*)();
+[[nodiscard]] CurveFactory curve_for_form(const std::string& form);
+
 } // namespace gma2port

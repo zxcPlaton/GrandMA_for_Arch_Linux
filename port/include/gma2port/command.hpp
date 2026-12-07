@@ -95,6 +95,8 @@ struct Command {
     double effect_width = 100.0;
     double effect_base = 0.0;
     double effect_phase = 0.0;
+    // Waveform name (SIN/RAMP/PULSE/RANDOM/LFO). Empty means the default triangle.
+    std::string effect_form;
     std::vector<int> effect_fixtures;
     // Path for Save/Load. Kept separate from label so a file path is never
     // confused with an object name.

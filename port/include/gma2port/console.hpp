@@ -102,7 +102,11 @@ public:
     // True when something changed that has not reached the wire yet: a stored cue,
     // a Go, a programmer edit, or a patch. The UI loop emits on this even when no
     // fade is running, so a snap cue actually sends a frame.
-    [[nodiscard]] bool needs_frame() const { return dirty_; }
+    [[nodiscard]] bool needs_frame() const { return dirty_ || effects_active(); }
+    // A running effect is motion: it has to be re-sampled every frame or it stands
+    // still. It previously set neither a fade nor a dirty flag, so an effect only
+    // advanced when some other command forced a frame -- on a rig it looked frozen.
+    [[nodiscard]] bool effects_active() const { return effects_.size() != 0; }
     [[nodiscard]] const std::string& last_message() const { return last_message_; }
 
     // Timing the next Store will record, as set by Fade/Delay.

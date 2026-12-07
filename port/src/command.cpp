@@ -590,9 +590,25 @@ Command parse_command_inner(const std::string& line) {
           cmd.effect_width = v;
         } else if (key == "base") {
           cmd.effect_base = v;
+        } else if (key == "phase") {
+          cmd.effect_phase = v;
         } else {
           cmd.effect_phase = v;
         }
+        continue;
+      }
+      if (w == "form") {
+        // `Effect 1 Form Sin` -- the waveform name is a word, not a number.
+        ++i;
+        if (i >= toks.size()) {
+          cmd.error = "Effect Form needs a name";
+          return cmd;
+        }
+        // Advance past the name as well. Reading it without ++i made the word be
+        // taken as the value and then re-read as the next token, so every
+        // `Form Sin` failed with "unexpected sin".
+        cmd.effect_form = toks[i].text;
+        ++i;
         continue;
       }
       if (w == "fixture" || w == "fixtures") {

@@ -103,6 +103,52 @@ void test_zero_period_is_safe() {
   std::cout << "ok: a zero period does not produce NaN\n";
 }
 
+// One waveform is not an effects engine. Each form must be a distinctly different
+// shape, and a typo must be refused rather than silently falling back to the
+// triangle -- otherwise `Form Sin` on a misspelled name looks like it worked.
+void test_forms_are_distinct_and_unknown_is_refused() {
+  const auto sin = gma2port::sine_curve();
+  const auto ramp = gma2port::ramp_curve();
+  const auto pulse = gma2port::pulse_curve();
+  assert(!sin.empty() && !ramp.empty() && !pulse.empty());
+
+  auto level_for = [](const std::vector<gma2::EffectCurveSegment>& curve, double t) {
+    gma2port::Effect e;
+    e.base = 50.0;
+    e.width = 100.0;
+    e.period = 1.0;
+    e.curve = curve;
+    return gma2port::EffectEngine::sample(e, t);
+  };
+  const double sin_q = level_for(sin, 0.25);
+  const double ramp_q = level_for(ramp, 0.25);
+  assert(sin_q > 90.0);  // sine peaks a quarter into the cycle
+  assert(ramp_q < 40.0); // the ramp has only climbed a quarter of the way
+  assert(sin_q != ramp_q);
+
+  // The triangle peaks at HALF a cycle, not a quarter, so at 0.25 it sits at the
+  // base level. Expecting >90 here was my mistake, not a code defect: the ramp and
+  // triangle both pass through 50 at 0.25 while the sine is already at its peak,
+  // which is exactly the difference the forms are supposed to have.
+  const double lfo_q = level_for(gma2port::default_lfo_curve(), 0.25);
+  assert(lfo_q > 45.0 && lfo_q < 55.0);
+  const double lfo_peak = level_for(gma2port::default_lfo_curve(), 0.5);
+  assert(lfo_peak > 99.0);
+  assert(lfo_q != sin_q);
+
+  // Form lookup is case-insensitive and an unknown name is a refusal, not
+  // a silent triangle.
+  assert(gma2port::curve_for_form("sin") == &gma2port::sine_curve);
+  assert(gma2port::curve_for_form("SIN") == &gma2port::sine_curve);
+  assert(gma2port::curve_for_form("Ramp") == &gma2port::ramp_curve);
+  assert(gma2port::curve_for_form("pulse") == &gma2port::pulse_curve);
+  assert(gma2port::curve_for_form("random") == &gma2port::random_curve_default);
+  assert(gma2port::curve_for_form("lfo") == &gma2port::default_lfo_curve);
+  assert(gma2port::curve_for_form("sinn") == nullptr);
+  assert(gma2port::curve_for_form("") == nullptr);
+  std::cout << "ok: effect forms are distinct and an unknown form is refused\n";
+}
+
 } // namespace
 
 int main() {
@@ -114,6 +160,7 @@ int main() {
   test_absent_fixture_still_moves();
   test_phase_offsets_motion();
   test_zero_period_is_safe();
+  test_forms_are_distinct_and_unknown_is_refused();
   std::cout << "all effect tests passed\n";
   return 0;
 }
