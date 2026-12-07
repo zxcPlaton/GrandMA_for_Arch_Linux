@@ -413,3 +413,50 @@ fact that `+36` carries real DMX addresses in contiguous per-fixture blocks.
 What is missing is one indirection: how a cue record names the channel it
 changes. The shipped decoder keeps its reliability gate closed for that reason,
 and the README says the show plays with timing and names but without light.
+
+## Registry and property schema: the class meanings are now known
+
+The Ghidra registry (`evidence/show-registry.tsv`) names the classes that this
+whole investigation guessed at:
+
+```text
+45  DB_FIXTURE       len 901   <- a fixture, not a pool
+46  DB_SUBFIXTURE    len 288   <- one sub-fixture, carries the patch
+47  DB_CHANNEL       len  68   <- one channel of a (sub)fixture
+95  DB_CUE
+96  DB_CUE_PART
+```
+
+That corrects an error in the section above: class 45 is **DB_FIXTURE**, so the
+`[Preset] Dim` strings inside it are the fixture's own `name` property, not a
+pool tag. The 90-record "Acting template pool" is 90 fixtures whose name starts
+with `Acting`.
+
+The property schema (`evidence/property-schema.tsv`, decompiled from the show
+classes) states exactly which fields each record has:
+
+```text
+DB_FIXTURE      name, fixture_id, channel_id, point_of_view, FixtureType, AbsolutePosition, ...
+DB_SUBFIXTURE   name, react_to_grandmaster, pan_invert, tilt_invert, swapPanTilt, color, Patch, AbsolutePosition
+DB_CHANNEL      fixture_id, channel_id, attribute_name, mib_disable
+```
+
+`DB_SUBFIXTURE` has a **Patch** property at schema offset 148, and its body is
+288 bytes -- room for it. Word `+32` of that body holds 1, 2, 4, 18, 19, 20...
+rising, which matches the `Patch` property and the addresses seen elsewhere.
+
+`DB_CHANNEL` carries **fixture_id** and **channel_id**, which is precisely the
+indirection that was missing: a cue record's id would name a channel, and the
+channel names its fixture and its channel number.
+
+It is NOT yet usable, and the reason is measured: the schema's "offset" column
+is the property's position in the class's property table, not a byte offset in
+the record body. Reading it as a byte offset gives self-indices (0,1,2,3...)
+rather than fixture ids. Class-47 bodies contain no readable strings, so
+`attribute_name` is a reference, not inline text. Mapping property -> byte needs
+the class writer, not the property table.
+
+So the remaining work is now specific and single: decode the DB_CHANNEL body
+layout (68 bytes, 4 properties) to read `fixture_id` and `channel_id`. With those
+two numbers per channel, a cue record resolves to (fixture, channel), and the
+sub-fixture `Patch` word gives the address.
