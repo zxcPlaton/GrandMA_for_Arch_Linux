@@ -63,6 +63,11 @@ public:
     // Kept beside `types_` rather than in PatchEntry for the same reason the type is:
     // PatchEntry stays a plain aggregate so existing code cannot quietly break.
     void set_inverted(int fixture, bool pan, bool tilt);
+    // Sets both axes from the packed byte a saved show carries: bit 1 pan, bit 2
+    // tilt. Lives here rather than in the save/load code so the packing is known in
+    // exactly one place -- a file reader that re-derives it is how the bits end up
+    // swapped between the writer and the reader.
+    void set_inverted_bits(int fixture, unsigned char bits);
     // True when the axis is inverted. An unpatched or unknown fixture is not
     // inverted, so the common case needs no stored entry at all.
     [[nodiscard]] bool pan_inverted(int fixture) const;
