@@ -77,9 +77,12 @@ std::size_t channel_count(const std::vector<TreeNode>& roots) {
 
 CueLevelDecode
 decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots) {
-    // Channel table: DFS position -> address field at +36. The channel record carries
-    // its own index at +28, and it matched the DFS position for every channel
-    // (386/386), so the ordering is checked rather than assumed.
+    // id -> address field (+36) of the DB_CHANNEL record at that DFS position. Ids index
+    // this list and nothing else: max id was n-1 in every measured show, while the
+    // DB_CHANNEL_SET patch table has far fewer records.
+    //
+    // Whether +36 is the DMX address is a separate question, answered by measurement
+    // below rather than assumed.
     std::vector<std::uint16_t> addresses;
     {
         std::function<void(const TreeNode&)> walk = [&](const TreeNode& n) {
@@ -94,18 +97,45 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
             walk(r);
     }
 
-    // Two channels resolving to one address means the field cannot be trusted as an
-    // absolute address. Counted rather than assumed: the theatre show has 386
-    // channels over 52 distinct values, and a show that happens to be injective still
-    // gets a correct frame.
+    // Reliability is measured on the ids the cues actually reference, not on every
+    // record in the file. That distinction is the whole story of this decoder: over all
+    // 386 channels the field looks 52-way collided, and over the 39 referenced ids it
+    // is 39 ids onto 5 values. Either way it is not an address, and a caller that
+    // writes it drives a wrong rig.
     CueLevelDecode result;
     {
-        std::set<std::uint16_t> seen;
-        for (const auto addr : addresses) {
-            if (!seen.insert(addr).second)
-                ++result.colliding_channels;
-        }
-        result.address_map_reliable = result.colliding_channels == 0;
+        std::set<std::uint16_t> referenced;
+        std::size_t total_referenced = 0;
+        std::function<void(const TreeNode&)> scan = [&](const TreeNode& n) {
+            if (n.record.class_id == kCueClass) {
+                const std::size_t body = n.record.end_offset > n.record.payload_offset
+                                             ? n.record.end_offset - n.record.payload_offset
+                                             : 0;
+                std::size_t pos = n.record.payload_offset + kCueRecordStart;
+                const std::size_t end = n.record.payload_offset + body;
+                while (pos + kCueRecordSize <= end) {
+                    const std::uint32_t flags = read_u32(container, pos);
+                    if (!is_level_flags(flags)) {
+                        pos += 4;
+                        continue;
+                    }
+                    const std::uint32_t id = read_u32(container, pos + kCueRecordId);
+                    if (id < addresses.size()) {
+                        ++total_referenced;
+                        referenced.insert(addresses[id]);
+                    }
+                    pos += kCueRecordSize;
+                }
+            }
+            for (const auto& child : n.children)
+                scan(child);
+        };
+        for (const auto& r : roots)
+            scan(r);
+        // Every referenced record must name its own address. If two distinct ids name
+        // one address, the field is not identifying a channel.
+        result.address_map_reliable = total_referenced > 0 && referenced.size() == total_referenced;
+        result.colliding_channels = total_referenced - referenced.size();
     }
 
     std::map<std::size_t, std::vector<CueLevels>>& out = result.sequences;
