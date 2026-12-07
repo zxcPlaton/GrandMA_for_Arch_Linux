@@ -323,3 +323,55 @@ Three wrong conclusions are recorded above this section and were each published
 before being corrected. The lesson is consistent: a field that is *almost*
 injective is not an address, and "almost" has to be measured on the ids that are
 actually referenced, not on every record in the file.
+
+## The +36 field IS the address; the colliding records are not fixtures
+
+The uniqueness tests that rejected `+36` counted every DB_CHANNEL (class 47)
+record. Class 45 turns out to be a **pool container**, not "a fixture": its
+records carry a leading marker naming what they are.
+
+```text
+tag=Acting   channels=90  distinct=5   unique=NO
+tag=PRESET   channels=49  distinct=49  unique=YES
+tag=TS0.*    channels=25  distinct=25  unique=YES   (six screens, each unique)
+```
+
+`Acting` is the template pool -- one entry per attribute, shared, with a dummy
+address. The PRESET and TS0 pools are real objects, and every one of their
+channels has its own address:
+
+```text
+mean girls, fixtures by type name read after the '[Preset] ' marker:
+  Universal Attributes0  nchan= 8  addr0=0
+  C6000XE10              nchan=10  addr0=31
+  P130S160               nchan=14  addr0=38
+  LEDRGB180              nchan= 5  addr0=63
+  IRGBWAS0               nchan= 7  addr0=77
+  LEDWPAR60              nchan= 2  addr0=84
+  Digistro0              nchan= 5  addr0=92
+  -> 51 channels, 51 distinct addresses
+```
+
+These blocks tile the address space without overlap: 0..28, 31..48, 38..,
+63.., 77.., 84.., 92... That is a real patch, and `+36` is the address inside it.
+
+### What is still missing, stated precisely
+
+The cue id space is the DFS position over **all** class-47 records (386 in the
+theatre show), and the ids the cues reference land on `Acting` (the template
+pool), not on the named pools:
+
+```text
+theatre_demo  refs=136  on_named_pools=0
+mean girls    refs=5060 on_named_pools=0
+```
+
+So the record id is not "which channel of which fixture". It is an index into a
+per-attribute template, and the fixture's own value has to be looked up
+somewhere else -- most likely the cue stores a channel-set reference that was
+not identified yet. Writing template addresses would put every cue on the same
+five channels, which is exactly the failure the reliability gate prevents.
+
+Progress this turn is negative-but-precise: `+36` is confirmed as an address,
+the collision was a measurement artefact from including a template pool, and the
+missing link is narrowed to "how a cue record names a channel set".
