@@ -317,6 +317,29 @@ Command parse_command_inner(const std::string& line) {
     cmd.label = head;
     return cmd;
   }
+  // Speed master: a rate multiplier for the effect layer. Requires an explicit
+  // factor; a bare `Speed` would have to guess between "show me" and "reset to 1",
+  // so it is refused instead of guessed.
+  if (head == "speed") {
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Speed needs a factor, e.g. Speed 2";
+      return cmd;
+    }
+    const double factor = toks[i].real;
+    if (factor <= 0.0) {
+      cmd.error = "Speed must be positive";
+      return cmd;
+    }
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = CommandKind::Speed;
+    cmd.speed_factor = factor;
+    return cmd;
+  }
   if (head == "off") {
     cmd.kind = CommandKind::Off;
     ++i;

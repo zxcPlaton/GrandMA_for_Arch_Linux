@@ -370,7 +370,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
          "Delete Cue n | Copy Cue a At Cue b | Move Cue a At Cue b | "
          "Label Cue n \"name\" | Patch Fixture n At Universe u Address a [Footprint f] | "
          "Effect n Period s [Base b] [Width w] [Phase ph] Fixture f [Thru g] | "
-         "Save <file> | Load <file>"};
+         "Save <file> | Load <file> | Assign Executor n Sequence m | Speed x"};
     break;
   case CommandKind::Store:
     // `Store Group n` saves the current fixture selection as a group. Groups belong
@@ -448,6 +448,11 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::Assign:
     // Executors live in the bank the console was given, not in the programmer.
     r = {false, "Assign needs the console: run it through Console"};
+    break;
+  case CommandKind::Speed:
+    // The speed master drives the console's effect clock, which the programmer does
+    // not own; claiming ok here would report a rate change that never happened.
+    r = {false, "Speed needs the console: run it through Console"};
     break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};

@@ -88,6 +88,15 @@ public:
     // A sequence's own master from its executor fader. Separate from the grand
     // master so executor 3's fader cannot dim every other sequence.
     void set_sequence_master(int sequence, double level);
+    // Speed master for the effect layer: a multiplier on effect time. 1.0 is the
+    // authored speed, 2.0 twice as fast, 0.5 half speed. Zero is refused rather than
+    // treated as "stopped", because holding an effect still is a separate feature and
+    // silently freezing motion would look like a broken effect.
+    void set_effect_speed(double factor);
+    [[nodiscard]] double effect_speed() const { return effect_speed_; }
+    // The effect clock, for tests and the status bar. It advances by the scaled frame
+    // delta, not by wall-clock time.
+    [[nodiscard]] double effect_clock() const { return effect_clock_; }
     [[nodiscard]] double master() const { return master_; }
     [[nodiscard]] bool fade_running() const {
         for (const auto& [seq, f] : seats_) {
@@ -187,6 +196,11 @@ private:
     int playhead_sequence_ = 1;
     // Executor master, 0..1. Scales cue output before it reaches the sink.
     double master_ = 1.0;
+    // Effect time multiplier and the accumulated effect clock. The clock is summed
+    // per tick rather than computed as `now * speed` because changing the speed
+    // mid-run must not teleport the phase, which is what scaling wall-clock does.
+    double effect_speed_ = 1.0;
+    double effect_clock_ = 0.0;
     std::uint64_t frames_computed_ = 0;
     // Set when an edit or a Go changed what should be on the wire. A snap cue
     // finishes its fade immediately, so without this flag nothing would ever be

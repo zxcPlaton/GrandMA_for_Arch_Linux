@@ -62,6 +62,9 @@ enum class CommandKind {
     // drive. Without it every executor was hardwired to sequence N, so a show could
     // not point two executors at one sequence or skip a number.
     Assign,
+    // Speed <factor>: effect speed master. A global multiplier on effect time, as
+    // the console's speed master is.
+    Speed,
     Help,
 };
 
@@ -109,6 +112,10 @@ struct Command {
     // A new field rather than reusing container: container already means "the
     // sequence a cue lives in", and overloading it would make a typo silent.
     int assign_sequence = 0;
+    // Speed master factor for `Speed <x>`. Kept apart from timing_seconds: one is a
+    // duration to record, the other a rate multiplier, and sharing a field would make
+    // `Speed 2` and `Fade 2` indistinguishable downstream.
+    double speed_factor = 1.0;
     std::string error;  // set when kind == Invalid
     std::string raw;    // the original line, for echoing back
 };

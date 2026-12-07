@@ -222,6 +222,14 @@ void Console::set_sequence_master(int sequence, double level) {
   dirty_ = true;
 }
 
+void Console::set_effect_speed(double factor) {
+  // Clamped to a small positive range: zero would freeze the clock, which is a
+  // different feature (hold) and would look like a broken effect. The upper bound
+  // stops a mistyped value from stepping past a whole cycle per frame.
+  effect_speed_ = std::clamp(factor, 0.01, 16.0);
+  dirty_ = true;
+}
+
 Console::Result Console::go(int sequence, int cue_number, double now) {
   const StoredCue* cue = find_cue(sequence, cue_number);
   if (cue == nullptr) {
@@ -461,6 +469,11 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                     std::to_string(e.fixtures.size()) + " fixture(s)";
     return {true, last_message_};
   }
+  case CommandKind::Speed: {
+    set_effect_speed(cmd.speed_factor);
+    last_message_ = "Speed " + std::to_string(effect_speed_);
+    return {true, last_message_};
+  }
   case CommandKind::Assign: {
     const auto numbers = cmd.target.numbers();
     if (numbers.empty() || cmd.assign_sequence <= 0)
@@ -639,6 +652,11 @@ std::map<int, double> Console::tick(double now, bool emit) {
     has_clock_ = true;
     last_now_ = now;
   }
+  // Advance the effect clock by the scaled frame delta, not by `now`. Using
+  // `now * speed` would make the phase jump every time the speed master moves, so
+  // riding a speed fader would flick the rig instead of changing its rate.
+  if (now > last_now_)
+    effect_clock_ += (now - last_now_) * effect_speed_;
   last_now_ = std::max(last_now_, now);
 
   // Every sequence runs its own fade engine. A single shared engine meant only one
@@ -662,7 +680,8 @@ std::map<int, double> Console::tick(double now, bool emit) {
   }
   // Effects are layered on the combined cue output before it leaves the console,
   // so a running effect reaches the rig on the same frames as the fades.
-  const auto merged = effects_.size() == 0 ? values : effects_.apply(values, now);
+  const auto merged =
+      effects_.size() == 0 ? values : effects_.apply(values, effect_clock_);
 
   // Attribute fades combine by the same HTP rule as the dimmer: the highest level
   // staged by any live sequence wins per (fixture, attribute). The sequence master

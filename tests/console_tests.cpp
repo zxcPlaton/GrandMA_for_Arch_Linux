@@ -1057,6 +1057,61 @@ void test_executor_assignment_survives_save_and_load() {
   std::cout << "ok: executor assignment survives save and load\n";
 }
 
+// The speed master multiplies effect time. The clock is accumulated from frame
+// deltas, so changing the speed mid-run changes the rate without making the phase
+// jump -- scaling wall-clock time would teleport the effect instead of riding it.
+void test_speed_master_changes_the_effect_rate() {
+  auto run = [](gma2port::Console& c, gma2port::Programmer& p, const std::string& line) {
+    return c.apply(gma2port::parse_command(line), p);
+  };
+
+  // Two identical consoles, one at speed 1 and one at speed 2, stepped by the same
+  // wall-clock ticks. The fast one must have advanced twice as far, measured on the
+  // console's own effect clock.
+  gma2port::Console slow;
+  gma2port::Console fast;
+  gma2port::Programmer p;
+  assert(run(slow, p, "Speed 1").ok);
+  assert(run(fast, p, "Speed 2").ok);
+  assert(slow.effect_speed() == 1.0);
+  assert(fast.effect_speed() == 2.0);
+
+  // The first tick only establishes the clock, so start from a known instant and
+  // then advance by one second in ten steps.
+  static_cast<void>(slow.tick(0.0, false));
+  static_cast<void>(fast.tick(0.0, false));
+  for (int i = 1; i <= 10; ++i) {
+    static_cast<void>(slow.tick(0.1 * i, false));
+    static_cast<void>(fast.tick(0.1 * i, false));
+  }
+  assert(slow.effect_clock() > 0.99 && slow.effect_clock() < 1.01);
+  assert(fast.effect_clock() > 1.99 && fast.effect_clock() < 2.01);
+
+  // Changing speed must not move the clock by itself: only elapsed time does.
+  const double before = slow.effect_clock();
+  assert(run(slow, p, "Speed 4").ok);
+  assert(slow.effect_clock() == before);
+  static_cast<void>(slow.tick(2.0, false));
+  // One more second of wall clock at speed 4 is four seconds of effect time. The
+  // previous ticks reached t=1.0, so the step must be to 2.0: advancing to 1.1 would
+  // be a tenth of a second, and my first version of this assertion got that wrong.
+  assert(slow.effect_clock() > before + 3.99 && slow.effect_clock() < before + 4.01);
+
+  // A zero or negative factor is refused at parse time rather than freezing motion,
+  // which would look like a broken effect.
+  assert(gma2port::parse_command("Speed 0").kind == gma2port::CommandKind::Invalid);
+  assert(gma2port::parse_command("Speed -2").kind == gma2port::CommandKind::Invalid);
+  // A bare Speed is ambiguous, so it is refused instead of guessed.
+  assert(gma2port::parse_command("Speed").kind == gma2port::CommandKind::Invalid);
+
+  // The clamp also protects against an absurd factor stepping past a whole cycle.
+  slow.set_effect_speed(1000.0);
+  assert(slow.effect_speed() <= 16.0);
+  slow.set_effect_speed(0.0);
+  assert(slow.effect_speed() >= 0.01);
+  std::cout << "ok: speed master scales effect time without jumping the phase\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1091,6 +1146,7 @@ int main() {
   test_repatch_keeps_the_fixture_type();
   test_groups_and_presets_survive_save_and_load();
   test_executor_assignment_survives_save_and_load();
+  test_speed_master_changes_the_effect_rate();
   std::cout << "all console tests passed\n";
   return 0;
 }
