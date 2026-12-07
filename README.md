@@ -154,7 +154,8 @@ Store Sequence 2 Cue 3       то же, в конкретную последов
 Delete Cue 1                 удалить cue
 Copy Cue 1 At Cue 2          скопировать
 Move Cue 1 At Cue 2          переместить
-Label Cue 1 "opener"         задать имя
+Label Cue 1 "opener"         задать имя cue
+Label Group 1 "back truss"   задать имя группы (сохраняется в файл)
 Patch Fixture 1 At Universe 1 Address 10 Footprint 4
 Patch Fixture 2 At Universe 1 Address 20 Type RGBW
 Fixture 2 At Red Full
