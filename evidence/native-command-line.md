@@ -54,25 +54,53 @@ Without the negative tests this would have shipped as "Store works".
 
 ## The letters problem — environment, not port
 
-Typing letters into the live window initially produced only digits and spaces.
-Investigation showed the cause is outside the port:
+First attempt at typing letters into the live window produced digits and spaces
+only. The cause was found outside the port:
 
 ```
 XDisplayKeycodes range 8..255
 letters available:            <- none
+```
+
+WSLg's own display exposes **no letter keysyms at all**, so any injected letter
+arrives as keycode 0 and no X11 application can receive it.
+
+**Resolved:** running on `Xvfb :77` (a plain X server) exposes the full alphabet:
+
+```
+letters available: a b c d e f g h i j k l m n o p q r s t u v w x y z
 digits available: 0 1 2 3 4 5 6 7 8 9
 ```
 
-The WSLg keyboard mapping exposes **no letter keysyms at all**, so any injected
-letter arrives as keycode 0 and no X11 application can receive it. Digits,
-space, Return and navigation keys do work.
+Note: after the Windows restart `/tmp/.X11-unix` was read-only on overlayfs; a
+new Xvfb on a fresh display number started anyway. This is environment plumbing,
+not port code.
 
-Verified end-to-end with the keys that exist: the prompt received `1 2 3`
-(`cmd="1 2 3"`), Enter submitted it, the parser rejected it with
-`unknown command: 1`, and the response line showed that text. So the input path,
-cursor, submission and response rendering all work; the missing letters are a
-headless-environment limitation. This must be re-checked on a real desktop
-session before claiming the console is typable — that check is still open.
+## Full interaction verified in the live window (Xvfb :77)
+
+Commands typed as real key events, then Return:
+
+| typed | result |
+|---|---|
+| `fixture 1 thru 3 at 50` | `ok=1`, `At 50.0 -> 3 fixtures`, programmer holds 3 |
+| `store cue 1` | `ok=0`, `Store is not implemented: this port has no show-writing engine` |
+| `fixture 12` | `ok=1`, message `Fixture 1` |
+
+Editing keys, read back from the process's own state trace:
+
+| action | command line after |
+|---|---|
+| type `channel 7` | `channel 7` |
+| Up | `fixture 1` (history) |
+| Down | `channel 7` (draft restored) |
+| BackSpace x2 | `channel` |
+| Home, type `X` | `Xchannel` (inserted at start) |
+
+So typing, cursor movement, history with draft restore, deletion and submission
+all work through the real X11 event path, not only in unit tests.
+
+Evidence images: `port-live-command-typed.png`, `port-live-command-at50.png`,
+`port-live-command-refused.png`.
 
 ## Offscreen verification of command effects
 
