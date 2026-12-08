@@ -142,6 +142,18 @@ Ui::Rect Ui::command_line(int width, int height) const {
   return {0, height - t_.status_bar - h - kBottomStackH, width, h};
 }
 
+int Ui::content_bottom(int height) const {
+  // The lowest y a panel may use. The order bottom-up is status bar, hard keys, command
+  // row, keypad -- so the keypad, not the command row, is what panels must stop above.
+  // Five places repeated `height - status - command_bar - gap`, which predates every strip,
+  // so the left pool, the programmer panel and the viewport were drawn UNDER the keypad and
+  // the keys. Deriving from the first keypad row means a strip added later moves the panels
+  // with it instead of silently covering them.
+  if (kNumpadCount == 0)
+    return command_line(0, height).y - t_.gap;
+  return numpad_key_rect(0, height, 0).y - t_.gap;
+}
+
 std::size_t Ui::function_key_count() { return kFunctionKeyCount; }
 
 // Which table the key comes from. Both layers have the same length and the same SHIFT key
@@ -316,7 +328,7 @@ void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
 int Ui::browser_rows(int width, int height) const {
   (void)width;
   const int top = t_.title_bar + t_.gap;
-  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int bottom = content_bottom(height);
   const int detail_h = kCueDetailHeight + t_.gap; // reserved for cue_detail()
   const int pane_h = bottom - top - 12 - detail_h;
   const int available = pane_h - 16;    // title line
@@ -484,7 +496,7 @@ Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const {
 Ui::Rect Ui::dmx_panel_rect(int width, int height) const {
   const int left_w = static_cast<int>(width * kLeftPoolFraction);
   const int right_w = static_cast<int>(width * kRightPoolFraction);
-  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int bottom = content_bottom(height);
   const int viewport_x = left_w + t_.gap;
   const int viewport_w = width - left_w - right_w - 2 * t_.gap;
   const int dmx_w = viewport_w * 2 / 3 - 12;
@@ -690,7 +702,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   const int w = s.width();
   const int h = s.height();
   const int top = t_.title_bar + t_.gap;
-  const int bottom = h - t_.status_bar - t_.command_bar - t_.gap;
+  const int bottom = content_bottom(h);
 
   const int left_w = static_cast<int>(w * kLeftPoolFraction);
   const int right_w = static_cast<int>(w * kRightPoolFraction);
@@ -791,7 +803,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
 Ui::Rect Ui::executor_rect(int width, int height, std::size_t index) const {
   const int right_w = static_cast<int>(width * kRightPoolFraction);
   const int top = t_.title_bar + t_.gap;
-  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int bottom = content_bottom(height);
   const int x = width - right_w;
   // The executor column is shortened to leave room for the stored-cue list, and the
   // same reservation is made here. Without it the hit test still covered the whole
@@ -822,7 +834,7 @@ std::size_t Ui::executor_cells_per_page(int width, int height) const {
   // honest, silently deleting it would just move the surprise elsewhere.
   static_cast<void>(width);
   const int top = t_.title_bar + t_.gap;
-  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int bottom = content_bottom(height);
   const int list_h = 120;
   const int col_h = bottom - top - list_h - t_.gap;
   constexpr int kCellH = 96;
@@ -1004,7 +1016,7 @@ Ui::Rect Ui::stored_cue_row_rect(int width, int height, std::size_t row,
   // Same numbers the drawing uses. Any change here must change stored_cue_list too,
   // which is exactly why both live next to each other.
   const int right_w = static_cast<int>(width * kRightPoolFraction);
-  const int bottom = height - t_.status_bar - t_.command_bar - t_.gap;
+  const int bottom = content_bottom(height);
   const int list_h = 120;
   const int x = width - right_w;
   const int y = bottom - list_h;

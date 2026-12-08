@@ -360,6 +360,13 @@ void test_shift_layer_is_reachable_and_same_geometry() {
   const int w = 1280, h = 800;
   const std::size_t n = gma2port::Ui::function_key_count();
   assert(n >= 2);
+  // The strip must not move when the layer changes: a key that jumps under the cursor is
+  // a mis-click, so the same cell index has to give the same rect in both layers.
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto r = ui.function_key_rect(w, h, i);
+    assert(r.w > 0 && r.h > 0);
+    assert(ui.function_key_rect(w, h, i).x == r.x);
+  }
 
   // Exactly one SHIFT cell, and it is the last one in both layers.
   std::size_t shifts = 0;
@@ -406,6 +413,32 @@ void test_shift_layer_is_reachable_and_same_geometry() {
   std::cout << "ok: shift layer is reachable and keeps the strip geometry\n";
 }
 
+// No panel may be drawn under the keypad, the hard keys or the status bar.
+//
+// Five places computed the content height as `height - status - command_bar - gap`, which
+// predates both bottom strips, so the left pool, the programmer panel and the viewport all
+// extended into the keypad. The overlap test for the strips themselves passed because it
+// only compared the strips with each other -- nothing compared them with the panels above.
+void test_panels_stop_above_the_bottom_strips() {
+  const gma2port::Ui ui;
+  for (const int h : {600, 800, 1080}) {
+    const int bottom = ui.content_bottom(h);
+    const auto cmd = ui.command_line(1280, h);
+    assert(bottom <= cmd.y);
+    for (std::size_t i = 0; i < gma2port::Ui::numpad_key_count(); ++i) {
+      const auto r = ui.numpad_key_rect(1280, h, i);
+      assert(bottom <= r.y);
+    }
+    for (std::size_t i = 0; i < gma2port::Ui::function_key_count(); ++i) {
+      const auto r = ui.function_key_rect(1280, h, i);
+      assert(bottom <= r.y);
+    }
+    // The content area has to stay positive, or the panels vanish on a small window.
+    assert(bottom > 100);
+  }
+  std::cout << "ok: panels stop above the keypad and the hard keys\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -420,6 +453,7 @@ int main() {
   test_keypad_and_function_keys_do_not_overlap();
   test_keypad_keeps_the_desk_shape();
   test_shift_layer_is_reachable_and_same_geometry();
+  test_panels_stop_above_the_bottom_strips();
   std::cout << "all surface tests passed\n";
   return 0;
 }

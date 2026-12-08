@@ -168,6 +168,10 @@ public:
     // user finishes the command, exactly as on a desk.
     [[nodiscard]] static bool function_key_needs_object(std::size_t index, bool shift);
     [[nodiscard]] static std::size_t function_key_count();
+    // Lowest y a panel may use: everything below the command row is reserved for the
+    // keypad, the hard keys and the status bar. Public because the tests assert that no
+    // panel reaches into the strips, and a private number would go unmeasured.
+    [[nodiscard]] int content_bottom(int height) const;
     void function_keys(Surface& s, int width, int height, const SessionState& session) const;
 
     // Numeric keypad. On a desk this is the primary input, not an accessory: a level is
