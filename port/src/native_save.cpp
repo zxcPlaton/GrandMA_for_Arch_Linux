@@ -19,10 +19,26 @@ struct Slot {
     std::size_t end = 0;
 };
 
+// Where a cue would be appended inside its sequence, and which payload to copy.
+//
+// Adding a cue is the one write that needs an INSERTION: the record is four bytes of id, eight
+// bytes of absolute endpoint and the payload, so every endpoint after it moves. insert_cue_record
+// does that with the reader's own tree as the authority on which endpoints exist.
+struct SeqGeometry {
+    std::size_t header = 0;
+    std::size_t payload = 0;
+    std::size_t count_offset = 0;
+    std::size_t end = 0;
+    std::size_t first_cue_payload = 0;
+    std::size_t first_cue_end = 0;
+    bool has_first_cue = false;
+};
+
 // Maps (sequence index, cue position) to the byte span of that cue's payload. Both numbers are
 // 1-based and come from the same DFS the decoder uses, so a cue found here is the cue the
 // decoder described -- which is the only way the levels can land in the right place.
-std::map<std::pair<int, int>, Slot> cue_slots(gma2::Container& container) {
+std::map<std::pair<int, int>, Slot> cue_slots(gma2::Container& container,
+                                              std::map<int, SeqGeometry>* geometry = nullptr) {
     std::map<std::pair<int, int>, Slot> out;
     const auto roots = gma2::build_tree(container);
     int sequence = 0;
@@ -33,6 +49,21 @@ std::map<std::pair<int, int>, Slot> cue_slots(gma2::Container& container) {
     std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
         if (n.record.class_id == kSequenceClass) {
             ++sequence;
+            if (geometry != nullptr && !n.children.empty()) {
+                SeqGeometry g;
+                g.header = n.record.header_offset;
+                g.payload = n.record.payload_offset;
+                g.count_offset = n.children.front().record.header_offset - 4;
+                g.end = n.record.end_offset;
+                for (const auto& ch : n.children)
+                    if (ch.record.class_id == kCueClass) {
+                        g.first_cue_payload = ch.record.payload_offset;
+                        g.first_cue_end = ch.record.end_offset;
+                        g.has_first_cue = true;
+                        break;
+                    }
+                (*geometry)[sequence] = g;
+            }
             int position = 0;
             for (const auto& ch : n.children) {
                 if (ch.record.class_id != kCueClass)
@@ -64,17 +95,55 @@ bool save_show_native(const std::string& source_path, const std::string& target_
         return false;
     }
 
-    const auto slots = cue_slots(container);
-    const auto roots = gma2::build_tree(container);
-    const auto decoded = gma2::decode_cue_levels(container, roots);
+    std::map<int, SeqGeometry> geometry;
+    auto slots = cue_slots(container, &geometry);
+    auto roots = gma2::build_tree(container);
+    auto decoded = gma2::decode_cue_levels(container, roots);
 
     for (const auto& cue : cues) {
-        const auto slot = slots.find({cue.sequence, cue.number});
+        auto slot = slots.find({cue.sequence, cue.number});
         if (slot == slots.end()) {
-            // The file has no such cue. Adding a record needs an insertion, which the native
-            // writer cannot do yet, so this is reported instead of invented.
-            ++report.cues_not_in_file;
-            continue;
+            // The file has no such cue: append a record to its sequence.
+            //
+            // The payload is copied from the sequence's FIRST cue and then overwritten level by
+            // level below. Inventing a payload from scratch is not an option -- a cue carries
+            // timings, flags and name fields whose layout is only partially recovered, and a
+            // bare template reads back at best as a malformed cue. Copying then rewriting keeps
+            // everything recovered intact and leaves the levels to the code that already knows
+            // how to address them.
+            //
+            // A sequence with no cue at all cannot be extended yet: there is no payload to copy
+            // and no verified empty-cue layout, so it is reported, not guessed.
+            const auto g = geometry.find(cue.sequence);
+            if (g == geometry.end() || !g->second.has_first_cue) {
+                ++report.cues_not_in_file;
+                continue;
+            }
+            std::vector<std::byte> payload(
+                container.bytes.begin() + static_cast<std::ptrdiff_t>(g->second.first_cue_payload),
+                container.bytes.begin() + static_cast<std::ptrdiff_t>(g->second.first_cue_end));
+            std::string insert_error;
+            if (!gma2::insert_cue_record(container, g->second.header, g->second.payload,
+                                         g->second.count_offset, g->second.end, kCueClass, payload,
+                                         insert_error)) {
+                error = "cannot add cue " + std::to_string(cue.sequence) + "/" +
+                        std::to_string(cue.number) + ": " + insert_error;
+                return false;
+            }
+            ++report.cues_added;
+            // The tree and the slot map are now stale: every endpoint after the insertion moved.
+            // Re-reading is the only way to keep writing to the right place.
+            geometry.clear();
+            slots = cue_slots(container, &geometry);
+            // The decoder's picture of the show is stale too, not just the slot map. Without
+            // this refresh the new cue was found but had no decoded levels, so the loop took
+            // the `picture == nullptr` branch and every level of the added cue was silently
+            // skipped -- save reported success with levels_written=0.
+            roots = gma2::build_tree(container);
+            decoded = gma2::decode_cue_levels(container, roots);
+            slot = slots.find({cue.sequence, cue.number});
+            if (slot == slots.end())
+                continue;
         }
 
         const auto seq = decoded.sequences.find(static_cast<std::size_t>(cue.sequence));

@@ -1,7 +1,9 @@
 #include "gma2/container.hpp"
+#include "gma2/tree.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -196,6 +198,146 @@ void collect_endpoints(const std::vector<std::byte>& bytes, bool wide, std::size
   }
 }
 } // namespace
+
+// Adding a cue to an existing sequence.
+//
+// This is the one write that needs an INSERTION, and insertion is where the whole format's
+// difficulty lives: every record endpoint is an ABSOLUTE file offset, so moving one byte moves
+// every endpoint after it. The steps are the same ordered ones the string resizer uses -- collect,
+// resize, apply delta -- because shifting while endpoints still describe the old layout produces a
+// file no reader can walk.
+//
+// Which endpoints must move: ALL of them, at every depth. My first version reused the top-level
+// collector and the show stopped reading entirely (314 cues -> 0): a sequence lives INSIDE a root's
+// child block, so the sequence's own endpoint was left pointing at the old end and the walk
+// overran. The fix is to take the positions from build_tree(), which already knows every record
+// at every depth -- the reader is the authority on where records are, so the writer asks it
+// instead of re-implementing the walk and getting a different answer.
+namespace {
+
+constexpr std::size_t kChildIdBytes = 4;
+
+std::uint32_t read_u32_at(const std::vector<std::byte>& b, std::size_t at) {
+  return static_cast<std::uint32_t>(std::to_integer<unsigned char>(b[at])) |
+         (static_cast<std::uint32_t>(std::to_integer<unsigned char>(b[at + 1])) << 8U) |
+         (static_cast<std::uint32_t>(std::to_integer<unsigned char>(b[at + 2])) << 16U) |
+         (static_cast<std::uint32_t>(std::to_integer<unsigned char>(b[at + 3])) << 24U);
+}
+
+void write_u32_at(std::vector<std::byte>& b, std::size_t at, std::uint32_t v) {
+  for (unsigned k = 0; k < 4; ++k)
+    b[at + k] = static_cast<std::byte>((v >> (k * 8U)) & 0xffU);
+}
+
+// Every endpoint field at every depth, taken from the reader's own view of the file.
+//
+// A null slot (class 0) occupies 4 bytes and carries NO endpoint, so it is skipped -- reading an
+// endpoint before it would rewrite the previous record's last payload word.
+void collect_all_endpoint_fields(const std::vector<TreeNode>& roots, bool wide,
+                                 std::vector<std::size_t>& out) {
+  // Layout, taken from the reader's own fields: [id 4][endpoint 4 or 8][payload]. The endpoint
+  // field therefore sits at header_offset + 4 -- NOT before the header. Subtracting the width
+  // rewrote the previous record's payload and the file stopped opening at all ("Invalid MA DATA
+  // signature"), which is what a four-byte lie costs in a file format.
+  (void)wide;
+  for (const auto& n : roots) {
+    if (n.record.class_id != 0)
+      out.push_back(n.record.header_offset + 4U);
+    collect_all_endpoint_fields(n.children, wide, out);
+  }
+}
+
+} // namespace
+
+bool insert_cue_record(Container& container, std::size_t sequence_header,
+                       std::size_t sequence_payload_offset, std::size_t count_offset,
+                       std::size_t insert_at, std::uint32_t child_id,
+                       const std::vector<std::byte>& cue_payload, std::string& error) {
+  const auto size = container.bytes.size();
+  if (sequence_payload_offset + 4 > size || count_offset + 4 > size || insert_at > size) {
+    error = "insertion point is outside the show data";
+    return false;
+  }
+  if (cue_payload.size() < 64) {
+    // A cue payload shorter than its own header would decode as an empty cue at best and as
+    // garbage at worst. Refusing is the only honest answer.
+    error = "cue payload is too short to be a cue";
+    return false;
+  }
+  // The count word sits immediately BEFORE the first child record, not at the sequence's payload
+  // start: measured as `first_child - 4` in three sequences of mean girls. Writing it at the
+  // payload offset left the real count untouched, and the added cue was silently invisible to
+  // every reader -- the worst kind of failure, because the file still opened.
+  if (insert_at < count_offset + 4) {
+    error = "insertion point is before the sequence's child list";
+    return false;
+  }
+
+  const bool wide = endpoint_width_is_64(container);
+  const std::size_t endpoint_bytes = wide ? 8U : 4U;
+  const std::size_t record_bytes = kChildIdBytes + endpoint_bytes + cue_payload.size();
+
+  // 1. Collect the moves from the reader's own tree, BEFORE the buffer changes.
+  //
+  // Measured failure that shaped this: appending a cue to a 124-cue sequence made it report ONE
+  // child. The last existing child ENDS exactly at the insertion point, so a numeric rule
+  // ("end >= insert_at means grow") stretched that sibling as if the new cue were inside it. The
+  // sequence's own endpoint holds the SAME number at the SAME time and must grow, because the new
+  // cue really is inside it. Identical values, opposite answers -- only containment separates them.
+  //
+  // A record grows when the insertion lands inside its own child block, i.e. it is an ancestor of
+  // the sequence (or the sequence itself); a record that starts at or after the insertion moves
+  // wholesale. A sibling that merely ends at the point is left alone.
+  struct Move {
+    std::size_t field;
+    std::uint64_t endpoint;
+    bool grows;
+  };
+  std::vector<Move> moves;
+  std::function<void(const std::vector<TreeNode>&)> collect = [&](const std::vector<TreeNode>& ns) {
+    for (const auto& n : ns) {
+      if (n.record.class_id != 0) {
+        const bool inside = n.record.header_offset <= sequence_header &&
+                            sequence_header < n.record.end_offset;
+        const bool after = n.record.header_offset >= insert_at;
+        if (inside || after)
+          moves.push_back({n.record.header_offset + 4U,
+                           static_cast<std::uint64_t>(n.record.end_offset), true});
+      }
+      collect(n.children);
+    }
+  };
+  collect(build_tree(container));
+
+  // 2. Grow the buffer at the insertion point.
+  std::vector<std::byte> inserted(record_bytes, std::byte{0});
+  container.bytes.insert(container.bytes.begin() + static_cast<std::ptrdiff_t>(insert_at),
+                         inserted.begin(), inserted.end());
+
+  // 3. Apply the delta. Fields after the insertion already shifted with the buffer.
+  const auto delta = static_cast<std::uint64_t>(record_bytes);
+  for (const Move& m : moves) {
+    const std::size_t at = m.field < insert_at ? m.field : m.field + record_bytes;
+    write_endpoint(container.bytes, at, m.endpoint + delta, wide);
+  }
+
+  // 4. Fill the new record. The endpoint is the record's END, not its payload start: the reader
+  //    sets `child_end = endpoint` and then skips exactly that many bytes. Writing the payload
+  //    start produced a zero-length child, after which the block could not end exactly at its
+  //    parent's end and decode_children rejected the whole sequence (ok=0, kids=0).
+  const std::size_t payload_at = insert_at + kChildIdBytes + endpoint_bytes;
+  write_u32_at(container.bytes, insert_at, child_id);
+  write_endpoint(container.bytes, insert_at + kChildIdBytes, payload_at + cue_payload.size(),
+                 wide);
+  for (std::size_t i = 0; i < cue_payload.size(); ++i)
+    container.bytes[payload_at + i] = cue_payload[i];
+
+  // 5. One more child in the parent's count.
+  const std::uint32_t count = read_u32_at(container.bytes, count_offset);
+  write_u32_at(container.bytes, count_offset, count + 1U);
+
+  return true;
+}
 
 bool replace_string_resizing(Container& container, std::size_t text_offset,
                              std::string_view replacement) {

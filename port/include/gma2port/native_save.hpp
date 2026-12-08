@@ -12,9 +12,12 @@ namespace gma2port {
 // prevent.
 struct NativeSaveReport {
     std::size_t cues_written = 0;
-    // Cues the source file does not contain. Adding a cue needs an insertion, which the
-    // native writer cannot do yet, so these are counted and named in the reply instead of
-    // being dropped silently.
+    // Cues appended to a sequence that did not contain them. The record is inserted, every
+    // absolute endpoint after it moves, and the parent's count grows -- so this is the one
+    // write that changes the file's length.
+    std::size_t cues_added = 0;
+    // Cues the source file does not contain AND that cannot be added: either their sequence has
+    // no existing cue whose payload could be copied, or the insertion was refused.
     std::size_t cues_not_in_file = 0;
     std::size_t levels_written = 0;
     // A level the decoder showed in the cue but whose record could not be rewritten.

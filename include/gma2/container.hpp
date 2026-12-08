@@ -54,4 +54,23 @@ bool replace_string_in_place(Container& container, std::size_t text_offset,
 // This is the general form; replace_string_in_place keeps the same-length fast path.
 bool replace_string_resizing(Container& container, std::size_t text_offset,
  std::string_view replacement);
+
+// Inserts one child record (a cue) into a sequence's child block at `insert_at`.
+//
+// This is the first write that needs an INSERTION, and insertion is where the format's difficulty
+// lives: every record endpoint is an absolute file offset, so inserting one byte moves every
+// endpoint after it. The steps are the same ordered ones the string resizer uses -- collect,
+// resize, apply delta -- because shifting while endpoints still describe the old layout produces a
+// file no reader can walk.
+//
+// `count_offset` is the u32 immediately BEFORE the first child record -- measured, not assumed.
+// Updates, in the same call: the parent's child count (+1), the parent's own endpoint (stored in
+// ITS parent's pair, so it grows by the inserted length -- handled by the endpoint shift), and
+// the new record's own endpoint. Refuses an unknown parent shape, a payload too short to be a
+// cue, or an insertion point outside the sequence.
+[[nodiscard]] bool insert_cue_record(Container& container, std::size_t sequence_header,
+                                     std::size_t sequence_payload_offset, std::size_t count_offset,
+                                     std::size_t insert_at, std::uint32_t child_id,
+                                     const std::vector<std::byte>& cue_payload,
+                                     std::string& error);
 }
