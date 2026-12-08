@@ -52,6 +52,16 @@ bool replace_string_in_place(Container& container, std::size_t text_offset,
 // refusing the edit.
 //
 // This is the general form; replace_string_in_place keeps the same-length fast path.
+// Removes one child record (a cue) from a sequence, shifting every absolute endpoint that
+// contains the hole. The mirror of insert_cue_record, written separately because the rule is the
+// opposite one: insertion grows the records that contain the new record, removal SHRINKS the ones
+// that contain the hole and leaves a record ending exactly at the hole's start alone. Applying
+// the growth rule here moves a neighbour by the wrong length and produces a file that reads as a
+// plausible show with one cue's picture displaced.
+[[nodiscard]] bool erase_cue_record(Container& container, std::size_t sequence_header,
+                                    std::size_t count_offset, std::size_t record_header,
+                                    std::size_t record_end, std::string& error);
+
 bool replace_string_resizing(Container& container, std::size_t text_offset,
  std::string_view replacement);
 

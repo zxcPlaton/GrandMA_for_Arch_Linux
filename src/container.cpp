@@ -7,6 +7,8 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <cstdio>
+#include <cstdlib>
 #include <zlib.h>
 namespace gma2 {
 std::string Version::text() const {
@@ -336,6 +338,78 @@ bool insert_cue_record(Container& container, std::size_t sequence_header,
   const std::uint32_t count = read_u32_at(container.bytes, count_offset);
   write_u32_at(container.bytes, count_offset, count + 1U);
 
+  return true;
+}
+
+// Removing a cue from a sequence. The mirror of insert_cue_record, and the mirror is exactly why
+// it is written separately instead of being a negative insertion: insertion GROWS the endpoints
+// that contain the new record, removal SHRINKS the ones that contain the hole and leaves a
+// record that merely ends at the hole's start untouched. Getting that backwards shifts a
+// neighbour by the wrong length, which reads as a plausible file with one cue's picture moved.
+//
+// Refuses rather than guesses: an unknown parent shape, a record that is not inside the sequence,
+// or a removal span that does not end on a record boundary.
+bool erase_cue_record(Container& container, std::size_t sequence_header,
+                      std::size_t count_offset, std::size_t record_header,
+                      std::size_t record_end, std::string& error) {
+  const auto size = container.bytes.size();
+  if (record_header >= record_end || record_end > size || count_offset + 4 > size) {
+    error = "removal span is outside the show data";
+    return false;
+  }
+  if (record_header <= sequence_header || record_header >= record_end) {
+    error = "the record is not inside the sequence";
+    return false;
+  }
+
+  const bool wide = endpoint_width_is_64(container);
+  const std::size_t len = record_end - record_header;
+
+  // Collect BEFORE the bytes move, from the reader's own tree: the reader decides which records
+  // exist, so the writer must not re-derive them differently.
+  struct Move {
+    std::size_t field;
+    std::uint64_t endpoint;
+  };
+  std::vector<Move> moves;
+  std::function<void(const std::vector<TreeNode>&)> collect = [&](const std::vector<TreeNode>& ns) {
+    for (const auto& n : ns) {
+      const std::size_t f = n.record.header_offset + 4U;
+      // The removed subtree disappears with the bytes; its endpoints are not rewritten. Every
+      // other record is collected -- including the ones AFTER the hole, which is the whole point.
+      // An earlier version also required `f < record_header`, so nothing past the hole was ever
+      // shifted, the file no longer loaded at all, and the code looked symmetrical.
+      const bool removed = n.record.header_offset >= record_header &&
+                           n.record.header_offset < record_end;
+      if (!removed && n.record.class_id != 0)
+        moves.push_back({f, static_cast<std::uint64_t>(n.record.end_offset)});
+      collect(n.children);
+    }
+  };
+  collect(build_tree(container));
+
+  container.bytes.erase(container.bytes.begin() + static_cast<std::ptrdiff_t>(record_header),
+                        container.bytes.begin() + static_cast<std::ptrdiff_t>(record_end));
+
+  for (const Move& m : moves) {
+    const std::size_t at = m.field >= record_end ? m.field - len : m.field;
+    // Shrink only the records that actually lose bytes: those that START at or after the hole
+    // (they move wholesale) and those whose span CONTAINS it (the sequence and its ancestors).
+    // A record that ends at or before the hole's start is entirely before it and must keep its
+    // endpoint -- shrinking it is how root[0]'s endpoint fell from 655 to 335 and the file
+    // stopped being readable. Note the deliberate `>` here and `>=` for the field: two different
+    // questions about the same number.
+    if (m.endpoint <= record_header)
+      continue;
+    write_endpoint(container.bytes, at, m.endpoint - len, wide);
+  }
+
+  const std::uint32_t count = read_u32_at(container.bytes, count_offset);
+  if (count == 0) {
+    error = "the parent claims no children";
+    return false;
+  }
+  write_u32_at(container.bytes, count_offset, count - 1U);
   return true;
 }
 

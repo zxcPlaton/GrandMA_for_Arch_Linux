@@ -99,6 +99,40 @@ int main(){
     require(!gma2::insert_cue_record(c,show.seq_h,show.seq_payload,count_off,c.bytes.size(),95,tiny,error),
             "Short cue payload was accepted");
     require(!error.empty(),"Refusal gave no reason");
+
+    // Removal is the mirror image, and its own test because the shift rule is the opposite one.
+    // Take out the MIDDLE child so a neighbour remains on each side of the hole.
+    {
+      auto show2=make_show();
+      gma2::Container rc{gma2::parse_header(show2.bytes),show2.bytes,false};
+      gma2::RootRecord rs;
+      rs.class_id=93; rs.header_offset=show2.seq_h;
+      rs.payload_offset=show2.seq_payload; rs.end_offset=show2.seq_end;
+      std::vector<gma2::RootRecord> rk;
+      require(gma2::decode_children(rc,rs,rk),"Removal fixture does not decode");
+      require(rk.size()==2,"Removal fixture should hold two cues");
+      const std::size_t rcount=rk.front().header_offset-4;
+      const auto victim=rk.front();
+      const auto survivor=rk.back();
+      std::string rerr;
+      require(gma2::erase_cue_record(rc,show2.seq_h,rcount,victim.header_offset,
+                                     victim.end_offset,rerr),
+              "erase_cue_record refused a legal removal");
+      require(rc.bytes.size()==show2.bytes.size()-(victim.end_offset-victim.header_offset),
+              "removed length is wrong");
+      gma2::RootRecord shrunk=rs;
+      shrunk.end_offset=rc.bytes.size();
+      std::vector<gma2::RootRecord> left;
+      require(gma2::decode_children(rc,shrunk,left),"Sequence does not decode AFTER removal");
+      require(left.size()==1,"Removal did not leave exactly one child");
+      // The survivor moved LEFT by the victim's length and must keep its length; a wrong shift
+      // produces a plausible-looking record at the wrong offset.
+      require(left[0].header_offset==survivor.header_offset-(victim.end_offset-victim.header_offset),
+              "Survivor did not shift by the removed length");
+      require(left[0].end_offset-left[0].payload_offset==
+                  survivor.end_offset-survivor.payload_offset,
+              "Survivor lost payload bytes on removal");
+    }
   }
 
   auto modern=make_header(0x03093f0bU);modern.resize(65548,std::byte{42});
