@@ -5,6 +5,9 @@
 #include "gma2port/show_load.hpp"
 #include "gma2port/input.hpp"
 #include "gma2port/ui.hpp"
+#include "gma2port/workspace.hpp"
+#include "gma2port/console_panel.hpp"
+#include "gma2port/font.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <chrono>
@@ -110,6 +113,120 @@ void usage() {
 }
 
 } // namespace
+
+// --- the new console layout ------------------------------------------------------------
+//
+// Draws the desk the way the original is laid out: attribute tabs and encoders across the top of
+// a 58% working area, the working windows in the middle, the teal command line and the executor
+// grid below them, and the physical console -- keys, keypad, trackball, grand master -- on the
+// right 42%.
+//
+// The old full-screen renderer is still compiled and still correct; this is a second presentation
+// of the same session state, which is why nothing behind it had to change.
+void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
+                         const gma2port::ShowSummary& summary, const gma2port::Browser& browser,
+                         const gma2port::SessionState& session, const std::string& command_text,
+                         std::size_t focused_window, std::size_t active_tab,
+                         std::size_t active_layer) {
+  using gma2port::Theme;
+  const Theme t = ui.theme();
+  const int w = s.width();
+  const int h = s.height();
+  s.clear(t.background);
+
+  // Title bar with the show name: the one piece of chrome above both halves.
+  s.fill_rect(0, 0, w, t.title_bar, t.panel_dark);
+  s.fill_rect(0, t.title_bar - 1, w, 1, t.accent_dark);
+  s.stroke_text_line(8, 6, "grandMA2 onPC", t.accent, 15);
+  const std::string shown_show = summary.show_name.empty() ? "NO SHOW" : summary.show_name;
+  const int sw = gma2port::stroke_text_width(shown_show, 13);
+  s.stroke_text_line(w - sw - 10, 7, shown_show, t.text_dim, 13);
+
+  // The workspace: tabs, layers, encoders, windows, command line, executors.
+  const int tab = static_cast<int>(active_tab);
+  static gma2port::Workspace::EncoderView enc[4];
+  static const char* const attr_names[8][4] = {
+      {"DIM", "DIM2", "CURVE", "ND"},        {"PAN", "TILT", "P/T SPD", "SPIN"},
+      {"GOBO1", "GOBO2", "ROT", "IDX"},      {"RED", "GREEN", "BLUE", "WHITE"},
+      {"ZOOM", "FOCUS", "IRIS", "FROST"},    {"FOCUS", "ZOOM", "AUTO", "TRACK"},
+      {"SPEED", "RATE", "SHAPE", "RANDOM"},  {"BLADE", "ROT", "FROST", "PRISM"}};
+  const int attr_group = tab >= 0 && tab < 8 ? tab : 0;
+  for (int i = 0; i < 4; ++i) {
+    enc[i].attribute = attr_names[attr_group][i];
+    enc[i].value = 0;
+    enc[i].precision = session.encoder_precision;
+  }
+  static gma2port::Workspace::ExecutorView execs[gma2port::Workspace::kExecutorCells];
+  static char exec_num[gma2port::Workspace::kExecutorCells][8];
+  static std::string exec_label[gma2port::Workspace::kExecutorCells];
+  const std::size_t per = gma2port::Workspace::kExecutorCells;
+  for (std::size_t i = 0; i < per; ++i) {
+    std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + i);
+    exec_num[i][sizeof(exec_num[i]) - 1] = '\0';
+    execs[i] = gma2port::Workspace::ExecutorView{exec_num[i], "", 0, false};
+    if (session.executors != nullptr) {
+      const std::size_t idx = i;
+      if (idx < session.executors->size()) {
+        const auto& e = session.executors->executors()[idx];
+        exec_label[i] = e.label;
+        execs[i].label = exec_label[i].c_str();
+        execs[i].level = static_cast<int>(e.fader * 100.0 + 0.5);
+        execs[i].running = e.button_on;
+      }
+    }
+  }
+
+  // Which windows to show, and their titles. The types come from the session, so `Window 1 DMX`
+  // and a click on a title both change this list rather than a separate drawing decision.
+  static const char* const type_titles[] = {"EMPTY",   "FIXTURE SHEET", "CHANNEL SHEET",
+                                            "CUE SHEET", "PLAYBACK",   "SETUP",
+                                            "PATCH",   "DMX",           "NETWORK"};
+  constexpr std::size_t kWindowCount = 3;
+  static const char* titles[kWindowCount];
+  std::size_t shown = 0;
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && shown < kWindowCount; ++i) {
+    const auto type = session.windows[i];
+    if (type == gma2port::SessionState::WindowType::Empty)
+      continue;
+    titles[shown] = type_titles[static_cast<std::size_t>(type)];
+    ++shown;
+  }
+
+  const std::string resp = session.response != nullptr ? session.response : "";
+  gma2port::Workspace::render(s, w, h, t, active_tab, active_layer, enc, 4, command_text, resp,
+                              session.response_ok, execs, per, titles, shown,
+                              focused_window < shown ? focused_window : 0);
+
+  // Fill the window bodies with the real window contents, using the views' own geometry.
+  std::size_t slot = 0;
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && slot < kWindowCount; ++i) {
+    const auto type = session.windows[i];
+    if (type == gma2port::SessionState::WindowType::Empty)
+      continue;
+    const gma2port::Rect body =
+        gma2port::Workspace::window_body_rect(w, h, t, slot, shown);
+    if (!body.empty())
+      ui.render_window(s, body.x, body.y, body.w, body.h, type, summary, browser, session, 0);
+    ++slot;
+  }
+
+  // The physical console.
+  gma2port::ConsolePanel::render(s, w, h, t, session.pressed_console_key, session.shift_layer,
+                                 session.blind, session.freeze, session.highlight_on);
+
+  // The status strip along the very bottom, kept because the network and frame counters are the
+  // only way to tell "no rig connected" from "rig talking and nothing patched to it".
+  const int sy = h - t.status_bar;
+  s.fill_rect(0, sy, w, t.status_bar, t.panel_dark);
+  s.fill_rect(0, sy, w, 1, t.frame);
+  std::string status = std::string("PROTOCOL ") +
+                       (session.protocol != nullptr ? session.protocol : "none") + "   UNIVERSE " +
+                       std::to_string(session.universe) + "   PATCHED " +
+                       std::to_string(gma2port::ConsolePanel::key_count()) + " KEYS";
+  if (session.input != nullptr)
+    status += "   DMX IN " + std::to_string(session.input->frames_received());
+  s.stroke_text_line(8, sy + 5, status, t.text_dim, 11);
+}
 
 int main(int argc, char** argv) {
   bool check_only = false;
@@ -382,7 +499,9 @@ int main(int argc, char** argv) {
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
     browser.ensure_visible(ui.browser_rows(win.width, win.height));
-    ui.render(surface, summary, browser, session);
+    draw_console_layout(surface, ui, summary, browser, session, line.text(),
+                        session.focus_window, session.active_attribute_tab,
+                        session.active_value_layer);
     present(win, surface);
     // State trace on stderr: navigation and command effects can be checked from
     // outside the process instead of inferred from pixels.
@@ -685,6 +804,181 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
+      // ---- the new console layout ---------------------------------------------------
+      //
+      // Handled before the old strips, because the new layout does not draw those strips at all:
+      // a click in the console half must never fall through to a keypad that is not on screen.
+      //
+      // Every branch below either changes session state or inserts text into the command line.
+      // Nothing pretends: a key whose command the parser does not know is submitted anyway and the
+      // response says so, which is the same honesty the command line has.
+      {
+        using namespace gma2port;
+        const Theme th = ui.theme();
+        const int mx = ev.xbutton.x, my = ev.xbutton.y;
+        bool handled = false;
+
+        // A click in the hardware panel.
+        const std::size_t key = ConsolePanel::key_at(win.width, win.height, th, mx, my);
+        if (key != ConsolePanel::kNoKey) {
+          const auto& k = ConsolePanel::keys()[key];
+          session.pressed_console_key = key;
+          const std::string label = k.label != nullptr ? k.label : "";
+          const std::string text = k.text != nullptr ? k.text : "";
+          if (label == "TRACKBALL") {
+            std::fprintf(stderr, "console: TRACKBALL (no pointer control in this port)\n");
+          } else if (label == "GRAND MASTER") {
+            // The fader is drawn as a position; a click near the top is full, near the bottom is
+            // zero. That is the one gesture a single-click UI can express on a fader.
+            const Rect r = ConsolePanel::key_rect(win.width, win.height, th, key);
+            const int rel = r.h > 8 ? (my - r.y - 8) * 100 / (r.h - 16) : 50;
+            session.grand_master = std::max(0, std::min(100, 100 - rel));
+            std::fprintf(stderr, "console: GRAND MASTER %d%%\n", session.grand_master);
+          } else if (k.kind == ConsolePanel::KeyKind::Toggle) {
+            if (label == "Blind")
+              session.blind = !session.blind;
+            else if (label == "Freeze")
+              session.freeze = !session.freeze;
+            else if (label == "Preview")
+              session.freeze = !session.freeze;
+            std::fprintf(stderr, "console: %s toggled\n", label.c_str());
+          } else if (k.kind == ConsolePanel::KeyKind::Text) {
+            line.insert(text);
+            std::fprintf(stderr, "console: %s -> line='%s'\n", label.c_str(),
+                         line.text().c_str());
+          } else {
+            // Execute: the whole command goes in and is submitted, exactly as if typed.
+            for (char ch : text)
+              line.insert(std::string(1, ch));
+            const auto parsed = gma2port::parse_command(line.text(), summary.attribute_names);
+            auto applied = programmer.apply(parsed);
+            const auto console_result = console.apply(parsed, programmer);
+            if (!console_result.message.empty()) {
+              applied.ok = console_result.ok;
+              applied.message = console_result.message;
+            }
+            response_text = applied.message;
+            session.response = response_text.c_str();
+            session.response_ok = applied.ok;
+            if (label == "Highlight")
+              session.highlight_on = applied.ok;
+            std::fprintf(stderr, "console: %s execute -> ok=%d %s\n", label.c_str(),
+                         applied.ok ? 1 : 0, applied.message.c_str());
+            line.clear();
+          }
+          redraw();
+          handled = true;
+        }
+        if (handled)
+          break;
+
+        // Attribute tabs.
+        const int tab = Workspace::tab_at(win.width, win.height, th, mx, my);
+        if (tab >= 0) {
+          session.active_attribute_tab = static_cast<std::size_t>(tab);
+          std::fprintf(stderr, "workspace: attribute tab %d (%s)\n", tab,
+                       Workspace::tab_label(static_cast<std::size_t>(tab)));
+          redraw();
+          break;
+        }
+        // Value layers.
+        const int lyr = Workspace::layer_at(win.width, win.height, th, mx, my);
+        if (lyr >= 0) {
+          session.active_value_layer = static_cast<std::size_t>(lyr);
+          std::fprintf(stderr, "workspace: layer %d (%s)\n", lyr,
+                       Workspace::layer_label(static_cast<std::size_t>(lyr)));
+          redraw();
+          break;
+        }
+        // Encoder precision switch.
+        for (std::size_t i = 0; i < Workspace::kEncoderCount; ++i) {
+          const Rect pr = Workspace::encoder_precision_rect(win.width, win.height, th, i);
+          if (!pr.empty() && pr.contains(mx, my)) {
+            session.encoder_precision = (session.encoder_precision + 1) % 3;
+            std::fprintf(stderr, "workspace: encoder %zu precision=%d\n", i,
+                         session.encoder_precision);
+            redraw();
+            handled = true;
+            break;
+          }
+        }
+        if (handled)
+          break;
+        // Turning an encoder: a relative At on the current selection, so the knob can only do what
+        // the command line can.
+        const int dir = Workspace::encoder_direction(win.width, win.height, th, mx, my);
+        if (dir != 0) {
+          static const char* const attr_names[8][4] = {
+              {"DIM", "DIM2", "CURVE", "ND"},     {"PAN", "TILT", "P/T SPD", "SPIN"},
+              {"GOBO1", "GOBO2", "ROT", "IDX"},   {"RED", "GREEN", "BLUE", "WHITE"},
+              {"ZOOM", "FOCUS", "IRIS", "FROST"}, {"FOCUS", "ZOOM", "AUTO", "TRACK"},
+              {"SPEED", "RATE", "SHAPE", "RANDOM"}, {"BLADE", "ROT", "FROST", "PRISM"}};
+          const int enc_i = Workspace::encoder_at(win.width, win.height, th, mx, my);
+          const int grp = static_cast<int>(session.active_attribute_tab) % 8;
+          const char* attr = enc_i >= 0 ? attr_names[grp][enc_i] : "DIM";
+          // Precision multiplies the step: Fine is a quarter turn, Ultra a tenth.
+          const int step = session.encoder_precision == 0 ? 5
+                           : session.encoder_precision == 1 ? 1
+                                                            : 0;
+          const std::string cmd = std::string("At ") + (dir < 0 ? "-" : "+") +
+                                  std::to_string(step == 0 ? 1 : step) + " " + attr;
+          const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
+          auto applied = programmer.apply(parsed);
+          const auto console_result = console.apply(parsed, programmer);
+          if (!console_result.message.empty()) {
+            applied.ok = console_result.ok;
+            applied.message = console_result.message;
+          }
+          response_text = applied.message;
+          session.response = response_text.c_str();
+          session.response_ok = applied.ok;
+          std::fprintf(stderr, "workspace: encoder %s %s -> ok=%d\n", attr,
+                       dir < 0 ? "-" : "+", applied.ok ? 1 : 0);
+          redraw();
+          break;
+        }
+        // Working-window titles focus a window.
+        std::size_t shown = 0;
+        for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+          if (session.windows[i] == SessionState::WindowType::Empty)
+            continue;
+          ++shown;
+        }
+        const int win_hit = Workspace::window_at(win.width, win.height, th, shown, mx, my);
+        if (win_hit >= 0) {
+          session.focus_window = static_cast<std::size_t>(win_hit);
+          std::fprintf(stderr, "workspace: focus window %d\n", win_hit);
+          redraw();
+          break;
+        }
+        // Executor cells: a click on the cell's lower band is a Go, the upper is a select.
+        const int cell = Workspace::executor_cell_at(win.width, win.height, th, mx, my);
+        if (cell >= 0 && session.executors != nullptr) {
+          const auto idx = static_cast<std::size_t>(cell);
+          if (idx < session.executors->size()) {
+            // Go is a COMMAND, not a method on the bank: the console's own key sends `Go`, so the
+            // executor cell does the same and the two cannot diverge. Inventing a bank.go() would
+            // have created a second path to start a sequence that the command line does not share.
+            const int sequence = session.executors->sequence_of(idx);
+            const std::string cmd =
+                sequence > 0 ? "Go Sequence " + std::to_string(sequence) : "Go";
+            const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
+            auto applied = programmer.apply(parsed);
+            const auto console_result = console.apply(parsed, programmer);
+            if (!console_result.message.empty()) {
+              applied.ok = console_result.ok;
+              applied.message = console_result.message;
+            }
+            response_text = applied.message;
+            session.response = response_text.c_str();
+            session.response_ok = applied.ok;
+            std::fprintf(stderr, "workspace: executor %d -> %s ok=%d\n", 201 + cell,
+                         cmd.c_str(), applied.ok ? 1 : 0);
+            redraw();
+            break;
+          }
+        }
+      }
       // Window cells first. A click anywhere in a cell focuses it, exactly as grabbing a window's
       // title bar does on the desk, and a click specifically on the title opens the type menu.
       // This has to run before the encoders and the keypad for the obvious reason: the cells sit

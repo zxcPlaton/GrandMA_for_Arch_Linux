@@ -187,6 +187,30 @@ struct SessionState {
     // on. kNoWindow when nothing is focused.
     static constexpr std::size_t kNoWindow = static_cast<std::size_t>(-1);
     std::size_t focus_window = 0;
+
+    // ---- the console surface's own state -----------------------------------------------
+    //
+    // These belong to the desk, not to the show: which attribute group is being worked, which value
+    // layer is being written, how precise the encoders are, and the three latches the desk lights.
+    // They live here rather than in the drawing code because a click on a tab and the pixels of
+    // that tab have to read one value, or the port has a tab that looks active and is not.
+    std::size_t active_attribute_tab = 0;
+    std::size_t active_value_layer = 0;
+    // Encoder precision: 0 Normal, 1 Fine, 2 Ultra. Multiplies the step a turn applies, so a
+    // precision switch that changes the drawn word but not the step would be a lie.
+    int encoder_precision = 0;
+    bool blind = false;
+    bool freeze = false;
+    bool highlight_on = false;
+    // Level the grand master fader holds, 0..100. The desk's panic control, and the same value
+    // `Black` drives, so the key and the fader cannot disagree.
+    int grand_master = 100;
+    // Which console key is held, or kNoConsoleKey, for the press highlight.
+    static constexpr std::size_t kNoConsoleKey = static_cast<std::size_t>(-1);
+    std::size_t pressed_console_key = kNoConsoleKey;
+    // Set when the recent change came from the new console layout, so the window can tell an old
+    // strip click from a hardware key without guessing from coordinates.
+    bool layout_console = true;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -194,6 +218,9 @@ struct SessionState {
 class Ui {
 public:
     explicit Ui(Theme t = {}) : t_(t) {}
+    // The theme, so a second presentation (the console layout in main.cpp) draws the same colours
+    // instead of keeping its own copy that drifts.
+    [[nodiscard]] const Theme& theme() const { return t_; }
 
     // Sets which view the geometry describes. The window calls this before both rendering and
     // hit-testing, so a click always lands on the pixels that were drawn for that view. Default
@@ -380,6 +407,23 @@ public:
                                            const SessionState& session) const;
 
     void patch_table(Surface& s, int x, int y, int w, int h, const SessionState& session) const;
+
+    // Draws ONE existing window into an arbitrary rectangle, without its own title bar.
+    //
+    // This is how the old windows are kept rather than rewritten: the workspace layout decides
+    // where a window goes, draws its blue title itself, and then asks for the window's BODY here.
+    // The body code is the same code that drew these windows full-screen, so a fixture sheet in a
+    // cell and a fixture sheet as the whole screen are the same fixture sheet.
+    //
+    // `scroll` is how many rows to skip, which is what makes a small window usable: a cue sheet
+    // showing eight of ninety-five cues is a window you can navigate, not a truncated one.
+    void render_window(Surface& s, int x, int y, int w, int h, SessionState::WindowType type,
+                       const ShowSummary& show, const Browser& browser,
+                       const SessionState& session, std::size_t scroll = 0) const;
+    // How many content rows a window body shows at this size, and of what unit. The window code
+    // needs it for scrolling, and deriving it in two places is how a scroll by page and a drawn
+    // page end up different sizes.
+    [[nodiscard]] int window_rows(int h, SessionState::WindowType type) const;
     // Row hit-test for the patch table, in the same geometry the renderer uses. Returns the
     // index into the fixture list, or -1. Kept beside the drawing so a click cannot land on
     // a row that was not painted.

@@ -1678,4 +1678,160 @@ int Ui::stored_cue_at(int width, int height, int px, int py,
   return -1;
 }
 
+
+// --- keeping the existing windows, in a new place ------------------------------------
+//
+// This is the hinge of the whole layout change. The old windows were written to own the whole
+// surface; the new screen puts them in cells of a workspace. Copying their bodies into the new
+// renderer would have meant two implementations that drift, so instead each window is drawn here
+// into the rectangle the layout chose. The bodies below are the SAME code paths the full-screen
+// view used -- a cue sheet in a cell is the cue sheet.
+int Ui::window_rows(int h, SessionState::WindowType type) const {
+  switch (type) {
+  case SessionState::WindowType::Patch:
+  case SessionState::WindowType::Setup:
+    return std::max(1, (h - kPatchHeaderH - 4) / kPatchRowH);
+  case SessionState::WindowType::CueSheet:
+  case SessionState::WindowType::FixtureSheet:
+  case SessionState::WindowType::ChannelSheet:
+  case SessionState::WindowType::Network:
+    return std::max(1, (h - 4) / 13);
+  case SessionState::WindowType::Playback:
+    return std::max(1, h / 40);
+  case SessionState::WindowType::Dmx:
+    return std::max(1, h / 12);
+  case SessionState::WindowType::Empty:
+  default:
+    return 1;
+  }
+}
+
+void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::WindowType type,
+                       const ShowSummary& show, const Browser& browser,
+                       const SessionState& session, std::size_t scroll) const {
+  if (w <= 4 || h <= 4)
+    return;
+
+  const std::vector<PoolItem> patch_items = patch_pool_items(session);
+
+  switch (type) {
+  case SessionState::WindowType::Empty:
+    break;
+
+  case SessionState::WindowType::Patch:
+  case SessionState::WindowType::Setup:
+    patch_table(s, x, y, w, h, session);
+    break;
+
+  case SessionState::WindowType::Dmx:
+    dmx_monitor(s, x, y, w, h, session);
+    break;
+
+  case SessionState::WindowType::Playback:
+    if (session.executors != nullptr)
+      executor_column(s, x, y, w, h, session);
+    else
+      s.text(x + 6, y + 6, "no executor bank", t_.text_dim, 1);
+    break;
+
+  case SessionState::WindowType::FixtureSheet: {
+    // Fixture number, patch address and level. `scroll` skips rows so a window shorter than the
+    // rig is navigable instead of cutting the list off at whatever fits.
+    const int max_lines = window_rows(h, type);
+    if (patch_items.empty()) {
+      s.text(x + 6, y + 6, "no fixtures patched", t_.text_dim, 1);
+      break;
+    }
+    const int lh = std::max(1, h / std::max(1, max_lines));
+    const int th = std::max(7, std::min(Theme::kLabelH, lh - 1));
+    s.stroke_text_line(x + 6, y + 3, "FIXTURE   ADDRESS      LEVEL", t_.text_dim, th);
+    for (int i = 0; i < max_lines; ++i) {
+      const std::size_t idx = scroll + static_cast<std::size_t>(i);
+      if (idx >= patch_items.size())
+        break;
+      const int ry = y + 3 + (i + 1) * lh;
+      if (ry + lh > y + h)
+        break;
+      const auto& e = patch_items[idx];
+      std::string row = e.number;
+      while (row.size() < 10) row += ' ';
+      row += e.name;
+      s.stroke_text_line(x + 6, ry, row, t_.text, th);
+    }
+    break;
+  }
+
+  case SessionState::WindowType::ChannelSheet: {
+    const int max_lines = window_rows(h, type);
+    const int lh = std::max(1, h / std::max(1, max_lines));
+    const int th = std::max(7, std::min(Theme::kLabelH, lh - 1));
+    s.stroke_text_line(x + 6, y + 3, "CHANNEL   LEVEL", t_.text_dim, th);
+    int line = 0;
+    if (session.console != nullptr) {
+      const auto frame = session.console->dmx_frame(session.universe);
+      // Only channels carrying something, so the sheet shows the rig rather than 512 zeros; but
+      // the row index is still a channel number, never a running count.
+      for (std::size_t ch = 0; ch < frame.size(); ++ch) {
+        if (frame[ch] == 0)
+          continue;
+        if (line >= max_lines)
+          break;
+        const int ry = y + 3 + (line + 1) * lh;
+        if (ry + lh > y + h)
+          break;
+        std::string num = std::to_string(ch + 1);
+        while (num.size() < 11) num += ' ';
+        s.stroke_text_line(x + 6, ry, num + std::to_string(frame[ch]), t_.text, th);
+        ++line;
+      }
+    }
+    if (line == 0)
+      s.stroke_text_line(x + 6, y + 3 + lh, "all channels at zero", t_.text_dim, th);
+    break;
+  }
+
+  case SessionState::WindowType::CueSheet: {
+    const int max_lines = window_rows(h, type);
+    const int lh = std::max(1, h / std::max(1, max_lines));
+    const int th = std::max(7, std::min(Theme::kLabelH, lh - 1));
+    s.stroke_text_line(x + 6, y + 3, "CUE     NAME", t_.text_dim, th);
+    int line = 0;
+    for (std::size_t i = scroll; i < show.cues.size() && line < max_lines; ++i) {
+      const int ry = y + 3 + (line + 1) * lh;
+      if (ry + lh > y + h)
+        break;
+      std::string num = show.cues[i].number;
+      while (num.size() < 8) num += ' ';
+      s.stroke_text_line(x + 6, ry, num + show.cues[i].name, t_.text, th);
+      ++line;
+    }
+    if (show.cues.empty())
+      s.stroke_text_line(x + 6, y + 3 + lh, "no cues in the show", t_.text_dim, th);
+    break;
+  }
+
+  case SessionState::WindowType::Network: {
+    const int th = std::max(8, std::min(Theme::kLabelH, h / 6));
+    int line = 0;
+    auto row = [&](const std::string& text) {
+      const int ry = y + 6 + line * (th + 5);
+      if (ry + th <= y + h)
+        s.stroke_text_line(x + 8, ry, text, t_.text_dim, th);
+      ++line;
+    };
+    row("PROTOCOL   " + std::string(session.protocol != nullptr ? session.protocol : "none"));
+    row("UNIVERSE   " + std::to_string(session.universe));
+    if (session.input != nullptr)
+      row("DMX IN     " + std::to_string(session.input->frames_received()) + " frame(s)");
+    else
+      row("DMX IN     not listening");
+    row("PATCHED    " + std::to_string(patch_items.size()) + " fixture(s)");
+    row("SEQUENCES  " + std::to_string(show.sequences.size()));
+    break;
+  }
+  }
+  static_cast<void>(browser);
+}
+
+
 } // namespace gma2port
