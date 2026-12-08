@@ -177,4 +177,18 @@ struct Command {
 // like a successful one.
 [[nodiscard]] Command parse_command(const std::string& line);
 
+// Same, but recognising attribute names beyond the built-in ten.
+//
+// The built-in list (dim, red, green, blue, white, colour, pan, tilt) is the port's
+// guess at one rig. A real show carries its own vocabulary -- measured 233 names in
+// mean girls, 210 in theatre_demo_show, 238 in surpriz, and each show has different
+// ones -- so a command like `At Gobo1 50` is a valid thing to type on a rig this port
+// knows nothing about. Passing the show's names here is what keeps the program general:
+// the vocabulary comes from the file instead of from the theatre it was written in.
+//
+// Recognising a name only lets it be parsed; whether a fixture has it, and which
+// channel it lands on, is still decided by the patch.
+[[nodiscard]] Command parse_command(const std::string& line,
+                                   const std::vector<std::string>& known_attributes);
+
 } // namespace gma2port

@@ -183,6 +183,35 @@ void test_decimal_timing_accepted() {
   CHECK(bad.kind == gma2port::CommandKind::Invalid);
 }
 
+// A show brings its own attribute vocabulary. Recognising it is what lets the same
+// binary address a rig whose attributes this code has never heard of; the four cases
+// below are the whole contract.
+void test_show_vocabulary_is_used_and_scoped() {
+  // 1. Without a show, a name that only a show declares is a typo and is refused.
+  //    `Gobo1` is a real attribute in mean girls, not a word this code knew before.
+  const auto before = gma2port::parse_command("Fixture 1 At Gobo1 50");
+  CHECK(before.kind == gma2port::CommandKind::Invalid);
+
+  // 2. With the show's vocabulary, the same line parses. The show stores names
+  //    upper-case and the parser compares lower-case, so this also pins the case fold:
+  //    a plain find() matched nothing and made the whole vocabulary inert.
+  const std::vector<std::string> names = {"DIM", "GOBO1", "STROBEINTENSITY"};
+  const auto during = gma2port::parse_command("Fixture 1 At Gobo1 50", names);
+  CHECK(during.kind == gma2port::CommandKind::SetAt);
+  CHECK(during.attribute == "gobo1");
+  CHECK(during.error.empty());
+
+  // 3. The vocabulary must not leak. After the parse the name is unknown again, so a
+  //    misspelling cannot quietly become valid for the rest of the process.
+  const auto after = gma2port::parse_command("Fixture 1 At Gobo1 50");
+  CHECK(after.kind == gma2port::CommandKind::Invalid);
+
+  // 4. The set stays closed with a show loaded: a name the show does not declare is
+  //    still refused. Without this, "any word is an attribute" would be back.
+  const auto typo = gma2port::parse_command("Fixture 1 At GoboZ 50", names);
+  CHECK(typo.kind == gma2port::CommandKind::Invalid);
+}
+
 } // namespace
 
 int main() {
@@ -197,6 +226,7 @@ int main() {
   test_case_insensitive();
   test_raw_is_preserved();
   test_decimal_timing_accepted();
+  test_show_vocabulary_is_used_and_scoped();
 
   if (failures == 0)
     std::printf("command tests: all checks passed\n");

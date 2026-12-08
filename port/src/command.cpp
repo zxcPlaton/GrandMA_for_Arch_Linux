@@ -159,13 +159,61 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
   return true;
 }
 
-// Attribute names the command line accepts after a selector. Deliberately a fixed
-// list rather than "any word": a typo like `At 50 Colur` must be refused, not
-// silently stored under a name nothing ever outputs.
+// Attribute names the command line accepts after a selector. Deliberately closed
+// rather than "any word": a typo like `At 50 Colur` must be refused, not silently
+// stored under a name nothing ever outputs. The closed set is the built-in ten plus
+// whatever the loaded show declares, so it stays closed while still describing a rig
+// this binary has never seen.
+// The show's own attribute names, active for the duration of a parse. A function-
+// local static rather than a global so it stays inside this translation unit, and a
+// pointer rather than a vector so switching vocabulary never copies 233 strings.
+const std::vector<std::string>*& active_vocabulary_slot() {
+  static const std::vector<std::string>* slot = nullptr;
+  return slot;
+}
+
+const std::vector<std::string>& active_attribute_names() {
+  static const std::vector<std::string> kEmpty;
+  const auto* p = active_vocabulary_slot();
+  return p == nullptr ? kEmpty : *p;
+}
+
+// Installs a show's vocabulary and restores the previous one on destruction. The
+// restore matters: without it a single parse with a show loaded would leave that
+// show's names accepted forever, so a misspelled attribute would stop being an error
+// long after the show it belonged to was gone.
+class AttributeVocabularyScope {
+public:
+  explicit AttributeVocabularyScope(const std::vector<std::string>& names)
+      : previous_(active_vocabulary_slot()) {
+    active_vocabulary_slot() = names.empty() ? nullptr : &names;
+  }
+  ~AttributeVocabularyScope() { active_vocabulary_slot() = previous_; }
+  AttributeVocabularyScope(const AttributeVocabularyScope&) = delete;
+  AttributeVocabularyScope& operator=(const AttributeVocabularyScope&) = delete;
+
+private:
+  const std::vector<std::string>* previous_ = nullptr;
+};
+
 bool is_attribute_name(const std::string& word) {
-  return word == "dim" || word == "red" || word == "green" || word == "blue" ||
-         word == "white" || word == "colour" || word == "color" ||
-         word == "pan" || word == "tilt";
+  // The built-in ten are the port's guess at one rig. A show brings its own names
+  // (measured 233/210/238 across three real shows, each different), so the parser
+  // consults the active vocabulary as well. Recognising a name only lets it parse;
+  // whether any fixture has it is still the patch's decision.
+  if (word == "dim" || word == "red" || word == "green" || word == "blue" ||
+      word == "white" || word == "colour" || word == "color" ||
+      word == "pan" || word == "tilt")
+    return true;
+  const auto& names = active_attribute_names();
+  // The show stores names upper-case (GOBO1, STROBEINTENSITY) while the command line
+  // is compared in lower case, so the comparison must fold case. A plain find()
+  // silently matched nothing, which made the whole vocabulary inert.
+  for (const auto& n : names) {
+    if (n.size() == word.size() && lower(n) == word)
+      return true;
+  }
+  return false;
 }
 
 // Parses an At value: `50`, `Full`, `Zero`, `+10`, `-10`, `50%`.
@@ -266,6 +314,16 @@ Command parse_command(const std::string& line) {
   if (!cmd.error.empty())
     cmd.kind = CommandKind::Invalid;
   return cmd;
+}
+
+Command parse_command(const std::string& line,
+                      const std::vector<std::string>& known_attributes) {
+  // Installs the show's vocabulary for the duration of this parse, then restores the
+  // previous one. A scoped swap rather than a parameter threaded through every rule:
+  // the attribute check sits deep inside the At rules, and passing a list down 800
+  // lines of parser would mean touching every signature for one lookup.
+  AttributeVocabularyScope scope(known_attributes);
+  return parse_command(line);
 }
 
 Command parse_command_inner(const std::string& line) {
