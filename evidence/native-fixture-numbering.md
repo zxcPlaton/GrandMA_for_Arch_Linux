@@ -61,8 +61,9 @@ addresses (`order=4 addr=3` while `order=2` already covered 9..18). That was a b
 the **probe**, not the loader: it tested the subfixture `+32` and channel `+28` shapes
 in sequence instead of exclusively, so a channel's 0-based address 0-from-zero was read
 as address 1. The real table, measured through `load_patch_from`, is 66 entries with
-376 distinct channels and 0 collisions — a wrong chain cannot tile a space gap-free,
-so the loader's exclusivity is the correct behaviour and the probe was the liar.
+376 distinct channels and 0 collisions — a wrong chain cannot give every channel a
+unique owner across 66 fixtures, so the loader's exclusivity is the correct behaviour
+and the probe was the liar.
 
 ## Reproduce
 

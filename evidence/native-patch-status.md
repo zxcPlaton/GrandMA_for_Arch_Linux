@@ -11,8 +11,13 @@ the resulting table tiles the address space with no gaps:
     fx1 -> a1 fp8     fx2 -> a9 fp10    fx3 -> a19 fp14   fx5 -> a34 fp5
     fx7 -> a51 fp7    fx8 -> a58 fp2    fx9 -> a60 fp5    fx14 -> a69 fp2
 
-66 fixtures cover 1..416. A wrong chain cannot produce a gap-free run across 66
-fixtures, so the address side is trustworthy.
+66 fixtures cover 376 channels inside the 1..416 range, with 0 collisions: every
+channel has exactly one owner. A wrong chain cannot give 66 fixtures 376 uniquely
+owned channels, so the address side is trustworthy. The range is not fully packed --
+measured gaps are 40 of 416 for mean girls (349 of 364, 15 gaps, for theatre) -- which
+is expected: each fixture owns a contiguous block and the holes are addresses nobody
+in that show was patched to. (An earlier version of this file said "gap-free"; that
+was wrong and was corrected after measuring it.)
 
 ## Wrong: fixture numbering
 
