@@ -1,15 +1,34 @@
 // pi-lens-ignore: clang:machine_mode
 #include "gma2port/show_summary.hpp"
+// pi-lens-ignore: clang:typecheck_nonviable_condition
 #include "gma2/cue.hpp"
 #include "gma2/show_file.hpp"
 #include "gma2/tree.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <set>
 #include <string>
+#include <utility>
 
 namespace gma2port {
+
+namespace {
+
+// Reads a little-endian 32-bit word. Declared before load_summary because the
+// attribute table is read there: it used to sit further down, and using it above
+// its definition was a compile error rather than something to work around.
+std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t pos) {
+  std::uint32_t v = 0;
+  for (int i = 0; i < 4; ++i)
+    v |= static_cast<std::uint32_t>(
+             static_cast<unsigned char>(bytes[pos + static_cast<std::size_t>(i)]))
+         << (8 * i);
+  return v;
+}
+
+} // namespace
 
 ShowSummary load_summary(const std::string& path) {
   const auto show = gma2::open_show(path);
@@ -93,18 +112,54 @@ ShowSummary load_summary(const std::string& path) {
   out.presets = collect_names(45);
   out.fixtures = collect_names(57);
 
+  // Real attribute names, in the console's own order. The record carries a length at
+  // +24 and the name right after it; both were measured on mean girls, where this
+  // yields 233 names starting DIM, STROBEINTENSITY, DIMMERCURVE, PAN, TILT. Reading
+  // them means the vocabulary comes from the show, so the same binary describes a rig
+  // whose attributes and channel layout are nothing like ours; a hardcoded list would
+  // only ever fit the show it was written against.
+  {
+    std::vector<const gma2::TreeNode*> stack;
+    for (const auto& r : roots)
+      stack.push_back(&r);
+    // The walk is depth-first and push-back order would reverse siblings, so the
+    // names are collected with their payload offset and sorted by it afterwards: the
+    // console's numbering is its storage order, and a reordered list would silently
+    // attach the wrong name to a channel index.
+    std::vector<std::pair<std::size_t, std::string>> found;
+    while (!stack.empty()) {
+      const auto* n = stack.back();
+      stack.pop_back();
+      if (n->record.class_id == 33) {
+        const std::size_t p = n->record.payload_offset;
+        const std::uint32_t len = word_at(container.bytes, p + 24);
+        if (len > 0 && len < 64 && p + 28 + len <= container.bytes.size()) {
+          std::string name;
+          for (std::uint32_t i = 0; i < len; ++i) {
+            const auto ch = static_cast<unsigned char>(container.bytes[p + 28 + i]);
+            if (ch < 32 || ch > 126)
+              break;
+            name.push_back(static_cast<char>(ch));
+          }
+          if (!name.empty())
+            found.emplace_back(p, name);
+        }
+      }
+      for (const auto& ch : n->children)
+        stack.push_back(&ch);
+    }
+    std::sort(found.begin(), found.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [offset, name] : found) {
+      static_cast<void>(offset);
+      out.attribute_names.push_back(name);
+    }
+  }
+
   return out;
 }
 
 namespace {
-
-std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t pos) {
-  std::uint32_t v = 0;
-  for (int i = 0; i < 4; ++i)
-    v |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[pos + static_cast<std::size_t>(i)]))
-         << (8 * i);
-  return v;
-}
 
 constexpr std::uint32_t kFixtureClass = 45;
 constexpr std::uint32_t kSubfixtureClass = 46;

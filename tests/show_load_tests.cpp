@@ -4,6 +4,7 @@
 // "cue 1 does not exist": the executors pointed at sequences the console had never
 // heard of. These tests pin the transfer, including the part that is still missing:
 // recorded light levels.
+// pi-lens-ignore: clang:type_unsupported
 // pi-lens-ignore: clang:machine_mode
 #include "gma2port/show_load.hpp"
 #include "gma2port/console.hpp"

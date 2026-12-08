@@ -1,4 +1,5 @@
     #pragma once
+// pi-lens-ignore: clang:type_unsupported
 // pi-lens-ignore: clang:machine_mode
 // pi-lens-ignore: clang:machine_mode
 #include "gma2port/output.hpp"

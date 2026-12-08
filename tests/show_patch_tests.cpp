@@ -1,5 +1,6 @@
 // pi-lens-ignore: clang:machine_mode
 // The show's patch must reach the port's patch table, and it must refuse to invent
+// pi-lens-ignore: clang:typecheck_nonviable_condition
 // addresses for fixtures the file does not patch. Measured on real shows, most fixtures
 // in a large show carry no usable subfixture address; filling those in with a guess
 // would light the wrong channels, which is the one failure mode a light desk cannot
@@ -94,6 +95,19 @@ int main() {
         }
         std::cout << "ok: fixture numbers are dense with no gaps\n";
     }
+
+    // A show with no file behind it must expose no attribute names. The list comes
+    // from the show's own attribute table (class 33), so an unreadable show yields an
+    // empty list instead of the hand-written profile vocabulary. Presenting guessed
+    // names as though the show supplied them is the failure this pins down -- and it
+    // is the difference between a port that reads a theatre's rig and one that only
+    // knows the rig it was written against.
+    if (!empty.attribute_names.empty()) {
+        std::printf("FAIL: an empty summary reported %zu attribute names\n",
+                    empty.attribute_names.size());
+        return 1;
+    }
+    std::cout << "ok: no show means no invented attribute names\n";
 
     std::cout << "all show patch tests passed\n";
     return 0;

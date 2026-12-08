@@ -51,6 +51,15 @@ struct ShowSummary {
     // cue does not darken a show.
     bool levels_reliable = false;
     std::size_t untrusted_cues = 0;
+    // Real attribute names from the show's own attribute table (class 33), in the
+    // order the console stores them: DIM, STROBEINTENSITY, DIMMERCURVE, PAN, TILT,
+    // ... Measured 233 of them in mean girls.
+    //
+    // These are the show's own vocabulary, not the port's guesses. The hand-written
+    // profiles in fixture_profile.cpp are a fallback for a show that carries no
+    // attribute table; on any real show the names come from here, which is what lets
+    // the same code work on a rig with a different layout instead of only on ours.
+    std::vector<std::string> attribute_names;
 };
 
 // Everything the window draws that is not derived from the show file itself.
