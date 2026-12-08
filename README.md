@@ -74,7 +74,7 @@ MA Lighting, без Qt/GTK/SDL. Своё окно, свой рендерер, т
 
 | **Имена атрибутов из шоу** | работает | `Fixture 2 At Gobo1 100` → канал 13 = 255 на настоящем бинаре; имена и смещения из файла, не из кода |
 
-**31 тест, 0 предупреждений** при `-Wall -Wextra -Wpedantic -Wconversion`.
+**32 теста, 0 предупреждений** при `-Wall -Wextra -Wpedantic -Wconversion`.
 
 ## Чего это не умеет
 
@@ -191,6 +191,7 @@ cd packaging && makepkg -si
 
 ```bash
 gma2-port "my show.show.gz"                    # только просмотр, DMX не идёт
+gma2-port --open "my show.show.gz"             # то же; так пишет desktop-файл
 gma2-port --artnet 192.168.0.255:6454:0 show.show.gz   # с выводом Art-Net
 gma2-port --sacn 192.168.0.255 show.show.gz             # с выводом sACN (порт 5568)
 gma2-port --check show.show.gz                 # что будет показано, без окна
