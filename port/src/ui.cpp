@@ -43,13 +43,19 @@ constexpr FunctionKey kFunctionKeys[] = {
 // Goto, Help and Nodes act on their own; Assign, Speed, Macro, Label and Patch are
 // prefixes for the same reason Delete is.
 constexpr FunctionKey kShiftFunctionKeys[] = {
-    {"GOTO", "Goto", false},       {"HELP", "Help", false},
-    {"NODES", "Nodes", false},     {"LABEL", "Label", true},
-    {"ASSIGN", "Assign", true},    {"SPEED", "Speed", true},
-    {"MACRO", "Macro", true},      {"PATCH", "Patch", true},
-    {"SAVE", "Save", true},        {"LOAD", "Load", true},
+    {"GOTO", "Goto", false},     {"HELP", "Help", false},
+    {"LIST", "List", false},     {"BLACK", "Black", false},
+    {"LABEL", "Label", true},    {"ASSIGN", "Assign", true},
+    {"SPEED", "Speed", true},    {"MACRO", "Macro", true},
+    {"SAVE", "Save", true},      {"LOAD", "Load", true},
     {"SHIFT", "", false},
 };
+// The two layers must have the same length, or a shift key would be drawn over a different
+// cell than the one it fires. Pinned here so a future edit to one layer cannot silently
+// break the other; the desktop-shape test also checks the rectangle is shared.
+static_assert(sizeof(kShiftFunctionKeys) / sizeof(kShiftFunctionKeys[0]) ==
+                  sizeof(kFunctionKeys) / sizeof(kFunctionKeys[0]),
+              "both function-key layers must have the same number of cells");
 constexpr std::size_t kFunctionKeyCount =
     sizeof(kFunctionKeys) / sizeof(kFunctionKeys[0]);
 // Taller than the command row: these are pressed with a finger on a touch screen as often

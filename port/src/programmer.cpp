@@ -428,7 +428,39 @@ Programmer::Result Programmer::apply(const Command& cmd) {
          "Effect n Period s [Base b] [Width w] [Phase ph] Fixture f [Thru g] | "
          "Save <file> | Load <file> | Assign Executor n Sequence m | Speed x | Nodes [broadcast] [ms] | "
          "Macro n \"cmd\" | Macro n | Store Cue n Block | At a Thru b (align) | "
-         "Highlight [On|Off] | Help"};
+         "Highlight [On|Off] | List | Black | Help"};
+    break;
+  // `List` answers "what do I actually have" without leaving the command line. It prints
+  // the programmer's own pools, because that is where an operator's named things live:
+  // groups and presets. Cues are listed by the Console, which owns them.
+  case CommandKind::List: {
+    std::string out;
+    if (!groups_.empty()) {
+      out = "Groups: ";
+      for (const auto& [number, fixtures] : groups_) {
+        out += std::to_string(number);
+        const auto lab = group_labels_.find(number);
+        if (lab != group_labels_.end() && !lab->second.empty())
+          out += "=" + lab->second;
+        out += "(" + std::to_string(fixtures.size()) + ") ";
+      }
+    }
+    if (!presets_.empty()) {
+      if (!out.empty())
+        out += "| ";
+      out += "Presets: ";
+      for (const auto& [number, preset] : presets_)
+        out += std::to_string(number) + "(" + std::to_string(preset.values.size()) + ") ";
+    }
+    if (out.empty())
+      out = "nothing stored yet (no groups, no presets)";
+    r = {true, out};
+    break;
+  }
+  case CommandKind::Black:
+    // The grand master belongs to the console; claiming it here would report a blackout
+    // that never reached the wire.
+    r = {false, "Black needs the console: run it through Console"};
     break;
   case CommandKind::Store:
     // `Store Group n` saves the current fixture selection as a group. Groups belong

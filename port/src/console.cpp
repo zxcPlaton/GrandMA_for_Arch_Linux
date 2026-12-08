@@ -661,6 +661,35 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     last_message_ = "Inverted " + what + " on " + std::to_string(changed) + " fixture(s)";
     return {true, last_message_};
   }
+  // `List` prints what the CONSOLE owns: the cues and their sequences. Groups and presets are
+  // printed by the programmer, which owns them; a desk answers both because the command line
+  // runs both.
+  case CommandKind::List: {
+    if (cues_.empty()) {
+      last_message_ = "no cues stored";
+      return {true, last_message_};
+    }
+    std::map<int, std::size_t> per_sequence;
+    for (const auto& c : cues_)
+      ++per_sequence[c.sequence];
+    std::string out = "Cues: ";
+    for (const auto& [sequence, count] : per_sequence)
+      out += "Sequence " + std::to_string(sequence) + " (" + std::to_string(count) + ") ";
+    last_message_ = out;
+    return {true, last_message_};
+  }
+  // `Black` drives the grand master to zero and back. It is a toggle rather than a plain
+  // blackout because a panic key you cannot undo from the same key is a trap on a live desk.
+  case CommandKind::Black: {
+    if (master_ == 0.0) {
+      set_master(1.0);
+      last_message_ = "Black off, grand master at 100";
+    } else {
+      set_master(0.0);
+      last_message_ = "Black: grand master at 0";
+    }
+    return {true, last_message_};
+  }
   case CommandKind::Highlight: {
     // A bare `Highlight` toggles, a qualified one sets. The selection is captured
     // now, because that is what the operator was looking at when they pressed it.

@@ -86,6 +86,13 @@ enum class CommandKind {
     // every cue afterwards is right instead of every cue being wrong.
     Invert,
     Help,
+    // List [Sequence|Cue|Group|Preset|Fixture]: print pool contents on the command line.
+    // The console has a `List` key, and it is how an operator answers "what do I actually
+    // have" without leaving the desk. Without it the only cue list was the browser panel,
+    // which shows one sequence at a time.
+    List,
+    // Black: grand master to zero, the desk's panic key.
+    Black,
 };
 
 struct Command {

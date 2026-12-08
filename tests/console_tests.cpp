@@ -1625,6 +1625,67 @@ void test_bare_at_applies_to_the_selection() {
   std::cout << "ok: a bare At acts on the selection for full, zero and relative\n";
 }
 
+// `List` must report what is actually stored, and `Black` must actually move the grand master
+// in both directions. Both were added as commands with no key behind them at first, and the
+// failure mode that keeps recurring is a control that sends text the parser cannot read -- so
+// these tests parse the same strings the function keys send.
+void test_list_reports_the_stored_sequences() {
+    auto console = gma2port::Console{};
+    auto programmer = gma2port::Programmer{};
+
+    auto run = [&](const std::string& text) {
+        const auto cmd = gma2port::parse_command(text, {});
+        const auto prog = programmer.apply(cmd);
+        auto r = console.apply(cmd, programmer);
+        if (!r.ok && prog.ok)
+            r = gma2port::Console::Result{true, prog.message};
+        return r;
+    };
+
+    // The exact strings the shift-layer function keys send.
+    assert(gma2port::parse_command("List", {}).kind == gma2port::CommandKind::List);
+    assert(gma2port::parse_command("Black", {}).kind == gma2port::CommandKind::Black);
+
+    // Nothing stored: List must say so instead of printing an empty line.
+    const auto empty = run("List");
+    assert(empty.ok);
+    assert(empty.message == "no cues stored");
+
+    assert(run("Patch Fixture 1 At Universe 1 Address 10").ok);
+    assert(run("Patch Fixture 2 At Universe 1 Address 20").ok);
+    assert(run("Fixture 1 At 50").ok);
+    assert(run("Store Cue 1").ok);
+    assert(run("Fixture 2 At 70").ok);
+    assert(run("Store Cue 2").ok);
+    assert(run("Store Sequence 7 Cue 1").ok);
+
+    const auto listed = run("List");
+    assert(listed.ok);
+    // Two sequences, counted from the cues themselves rather than from a number typed in.
+    assert(listed.message.find("Sequence 1 (2)") != std::string::npos);
+    assert(listed.message.find("Sequence 7 (1)") != std::string::npos);
+    std::cout << "ok: List counts the stored sequences\n";
+}
+
+void test_black_moves_the_grand_master_both_ways() {
+    auto console = gma2port::Console{};
+    auto programmer = gma2port::Programmer{};
+
+    auto run = [&](const std::string& text) {
+        return console.apply(gma2port::parse_command(text, {}), programmer);
+    };
+
+    assert(console.master() == 1.0);
+    const auto black = run("Black");
+    assert(black.ok);
+    // A panic key that only blacks out is a trap on a live desk: the same key must restore.
+    assert(console.master() == 0.0);
+    const auto restore = run("Black");
+    assert(restore.ok);
+    assert(console.master() == 1.0);
+    std::cout << "ok: Black toggles the grand master\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1668,6 +1729,8 @@ int main() {
   test_highlight_shows_only_the_selection();
   test_time_trigger_advances_the_sequence();
   test_follow_trigger_waits_for_the_fade_to_finish();
+  test_list_reports_the_stored_sequences();
+  test_black_moves_the_grand_master_both_ways();
   std::cout << "all console tests passed\n";
   return 0;
 }

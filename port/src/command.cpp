@@ -505,6 +505,17 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Invert;
     return cmd;
   }
+  // `List` and `Black` are single-word commands, so they parse trivially -- but they must
+  // PARSE, or the key that sends them is dead. That failure happened twice already (FULL, then
+  // the encoders), so a test parses every string a control can send.
+  if (head == "list") {
+    cmd.kind = CommandKind::List;
+    return cmd;
+  }
+  if (head == "black" || head == "blackout") {
+    cmd.kind = CommandKind::Black;
+    return cmd;
+  }
   if (head == "highlight") {
     // `Highlight` toggles; `Highlight On` / `Highlight Off` are explicit. A bare
     // toggle is what the console's Highlight key does, so it must not require an
