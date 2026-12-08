@@ -348,6 +348,26 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Clear;
     return cmd;
   }
+  // `At Full` / `At Zero` with nothing before them act on the CURRENT SELECTION, which is
+  // what the Full key does on a desk. Without this the FULL key sent "At Full", which the
+  // parser did not know at all ("unknown command: At"), so the key I added was dead -- and
+  // the previous commit claimed it worked because nobody had parsed it.
+  if (head == "at" && toks.size() >= 2) {
+    const std::string mode = lower(toks[1].text);
+    if (mode == "full" || mode == "zero") {
+      cmd.kind = CommandKind::SetAt;
+      // An empty target range is "the current selection"; see set_at() in programmer.cpp.
+      cmd.target = Selector{};
+      cmd.target.kind = ObjectKind::Fixture;
+      // The programmer reads an empty selector as "the current selection"; see set_at().
+      cmd.at.mode = AtMode::Absolute;
+      cmd.at.percent = mode == "full" ? 100.0 : 0.0;
+      if (toks.size() > 2) {
+        cmd.error = "At " + toks[1].text + " takes no trailing argument";
+      }
+      return cmd;
+    }
+  }
   if (head == "help" || head == "?") {
     cmd.kind = CommandKind::Help;
     return cmd;

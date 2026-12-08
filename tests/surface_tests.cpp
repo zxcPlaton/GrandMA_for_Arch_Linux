@@ -348,6 +348,64 @@ void test_keypad_keeps_the_desk_shape() {
   std::cout << "ok: keypad keeps the 789/456/123/0 shape\n";
 }
 
+// The second function-key layer must be reachable, must not move the strip, and must not
+// promise a command the console cannot parse.
+//
+// The layer is only useful if the same cell means two things; if the rects shifted, a
+// click aimed at CLEAR could land on the key beside it after a SHIFT press. And a shift
+// key whose command does not parse is worse than no key, which is what Full was before it
+// was fixed -- so every command in both layers is parsed here.
+void test_shift_layer_is_reachable_and_same_geometry() {
+  const gma2port::Ui ui;
+  const int w = 1280, h = 800;
+  const std::size_t n = gma2port::Ui::function_key_count();
+  assert(n >= 2);
+
+  // Exactly one SHIFT cell, and it is the last one in both layers.
+  std::size_t shifts = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (gma2port::Ui::function_key_is_shift(i)) {
+      ++shifts;
+      assert(i + 1 == n);
+    }
+  }
+  assert(shifts == 1);
+
+  // Every non-SHIFT cell has a label in both layers, and the layer actually changes what
+  // the cell means: at least half the cells must differ, or SHIFT is decoration.
+  std::size_t differing = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (gma2port::Ui::function_key_is_shift(i))
+      continue;
+    const char* a = gma2port::Ui::function_key_label(i, false);
+    const char* b = gma2port::Ui::function_key_label(i, true);
+    assert(a != nullptr && b != nullptr);
+    assert(a[0] != '\0' && b[0] != '\0');
+    if (std::string(a) != std::string(b))
+      ++differing;
+  }
+  assert(differing * 2 >= n);
+
+  // Every command in both layers parses. `Empty` is allowed (a cell may be a toggle only),
+  // but `Invalid` with an error is not: that is a key that can only fail.
+  for (const bool shift : {false, true}) {
+    for (std::size_t i = 0; i < n; ++i) {
+      if (gma2port::Ui::function_key_is_shift(i))
+        continue;
+      const char* cmd = gma2port::Ui::function_key_command(i, shift);
+      assert(cmd != nullptr);
+      if (cmd[0] == '\0')
+        continue;
+      const auto parsed = gma2port::parse_command(cmd);
+      // A prefix is EXPECTED to be refused on its own; that is what needs_object means.
+      if (gma2port::Ui::function_key_needs_object(i, shift))
+        continue;
+      assert(!(parsed.kind == gma2port::CommandKind::Invalid && !parsed.error.empty()));
+    }
+  }
+  std::cout << "ok: shift layer is reachable and keeps the strip geometry\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -361,6 +419,7 @@ int main() {
   test_page_arrows_stop_at_the_ends();
   test_keypad_and_function_keys_do_not_overlap();
   test_keypad_keeps_the_desk_shape();
+  test_shift_layer_is_reachable_and_same_geometry();
   std::cout << "all surface tests passed\n";
   return 0;
 }

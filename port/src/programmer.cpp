@@ -228,6 +228,19 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
     return {false, std::string("At is only implemented for Fixture/Channel, not ") +
                        object_kind_name(cmd.target.kind)};
   }
+  // An empty selector means "what is currently selected", which is what the Full and Zero
+  // keys act on: on a desk you select fixtures, press Full, and nothing is re-named.
+  // Without this, `At Full` with no selector was "no objects to set" -- a key that could
+  // not work however the operator used it.
+  if (resolved.target.ranges.empty() && !selection_.empty()) {
+    resolved.target.ranges.clear();
+    for (const int f : selection_) {
+      NumberRange r;
+      r.from = f;
+      r.to = f;
+      resolved.target.ranges.push_back(r);
+    }
+  }
   const auto nums = resolved.target.numbers();
   if (nums.empty())
     return {false, "no objects to set"};

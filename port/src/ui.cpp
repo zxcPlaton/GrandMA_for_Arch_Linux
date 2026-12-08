@@ -33,6 +33,22 @@ constexpr FunctionKey kFunctionKeys[] = {
     {"DELETE", "Delete", true},    {"COPY", "Copy", true},
     {"MOVE", "Move", true},        {"UPDATE", "Update", true},
     {"FULL", "At Full", false},    {"HIGH", "Highlight", false},
+    {"SHIFT", "", false},
+};
+// Second layer, reached by pressing SHIFT. A desk has three layers per key; one is enough
+// to make the verbs this port already implements reachable, which is the point -- every
+// name below was measured to parse, so a shift key cannot promise something the console
+// cannot do.
+//
+// Goto, Help and Nodes act on their own; Assign, Speed, Macro, Label and Patch are
+// prefixes for the same reason Delete is.
+constexpr FunctionKey kShiftFunctionKeys[] = {
+    {"GOTO", "Goto", false},       {"HELP", "Help", false},
+    {"NODES", "Nodes", false},     {"LABEL", "Label", true},
+    {"ASSIGN", "Assign", true},    {"SPEED", "Speed", true},
+    {"MACRO", "Macro", true},      {"PATCH", "Patch", true},
+    {"SAVE", "Save", true},        {"LOAD", "Load", true},
+    {"SHIFT", "", false},
 };
 constexpr std::size_t kFunctionKeyCount =
     sizeof(kFunctionKeys) / sizeof(kFunctionKeys[0]);
@@ -128,16 +144,33 @@ Ui::Rect Ui::command_line(int width, int height) const {
 
 std::size_t Ui::function_key_count() { return kFunctionKeyCount; }
 
-const char* Ui::function_key_command(std::size_t index) {
+// Which table the key comes from. Both layers have the same length and the same SHIFT key
+// in the last cell, so the strip geometry does not move when the layer changes -- a key
+// that jumped to a different rectangle on shift would be a mis-click waiting to happen.
+const FunctionKey* function_key_entry(std::size_t index, bool shift) {
+  if (index >= kFunctionKeyCount)
+    return nullptr;
+  return shift ? &kShiftFunctionKeys[index] : &kFunctionKeys[index];
+}
+
+const char* Ui::function_key_label(std::size_t index, bool shift) {
+  const FunctionKey* k = function_key_entry(index, shift);
+  return k != nullptr ? k->label : nullptr;
+}
+
+const char* Ui::function_key_command(std::size_t index, bool shift) {
   // Null rather than a default, so an out-of-range click is refused instead of sending
   // whatever happens to be first.
-  return index < kFunctionKeyCount ? kFunctionKeys[index].command : nullptr;
+  const FunctionKey* k = function_key_entry(index, shift);
+  return k != nullptr ? k->command : nullptr;
 }
 
-bool Ui::function_key_needs_object(std::size_t index) {
-  return index < kFunctionKeyCount && kFunctionKeys[index].needs_object;
+bool Ui::function_key_needs_object(std::size_t index, bool shift) {
+  const FunctionKey* k = function_key_entry(index, shift);
+  return k != nullptr && k->needs_object;
 }
 
+bool Ui::function_key_is_shift(std::size_t index) { return index + 1 == kFunctionKeyCount; }
 Ui::Rect Ui::function_key_rect(int width, int height, std::size_t index) const {
   if (index >= kFunctionKeyCount)
     return {};
@@ -203,13 +236,17 @@ void Ui::function_keys(Surface& s, int width, int height,
     if (r.w <= 0 || r.h <= 0)
       continue;
     const bool pressed = session.pressed_function_key == i;
-    // The pressed key inverts, exactly like a backlit hard key on the desk: an operator
-    // needs to see that the press registered before the response line changes.
+    const bool is_shift = function_key_is_shift(i);
+    // SHIFT lights while the second layer is active, and that is the only way an operator
+    // can tell which layer they are about to press into. A silent layer change means
+    // pressing "GOTO" and getting "CLEAR".
+    const bool lit = pressed || (is_shift && session.shift_layer);
     s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2,
-                pressed ? t_.accent : t_.panel);
-    s.frame_rect(r.x, r.y, r.w, r.h, pressed ? t_.accent : t_.accent_dim);
-    s.text_centered(r.x, r.y + (r.h - 7) / 2, r.w, kFunctionKeys[i].label,
-                    pressed ? t_.well : t_.text, 1);
+                lit ? t_.accent : t_.panel);
+    s.frame_rect(r.x, r.y, r.w, r.h, lit ? t_.accent : t_.accent_dim);
+    s.text_centered(r.x, r.y + (r.h - 7) / 2, r.w,
+                    function_key_label(i, session.shift_layer),
+                    lit ? t_.well : t_.text, 1);
   }
 }
 

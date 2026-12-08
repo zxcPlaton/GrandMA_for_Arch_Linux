@@ -637,16 +637,32 @@ int main(int argc, char** argv) {
           const auto r = ui.function_key_rect(win.width, win.height, i);
           if (r.w == 0 || !r.contains(ev.xbutton.x, ev.xbutton.y))
             continue;
-          const char* cmd = gma2port::Ui::function_key_command(i);
+          // SHIFT toggles the layer instead of sending a command. It is checked before
+          // the command lookup because that cell has a label and an empty command.
+          if (gma2port::Ui::function_key_is_shift(i)) {
+            session.shift_layer = !session.shift_layer;
+            session.pressed_function_key = i;
+            std::fprintf(stderr, "fn-key: SHIFT -> layer=%d\n",
+                         session.shift_layer ? 2 : 1);
+            redraw();
+            handled = true;
+            break;
+          }
+          const char* cmd =
+              gma2port::Ui::function_key_command(i, session.shift_layer);
           if (cmd == nullptr)
             break;
-          if (gma2port::Ui::function_key_needs_object(i)) {
+          if (gma2port::Ui::function_key_needs_object(i, session.shift_layer)) {
             // A prefix key: put the word at the cursor and let the user name the object.
             // Sending "Delete" alone could only ever produce "Delete needs an object",
             // which is what the first version of this strip did -- a key that looks
             // broken rather than one that starts a command.
             line.insert(std::string(cmd) + " ");
             session.pressed_function_key = i;
+            // A prefix consumed the layer, so drop back to the primary one. Leaving the
+            // second layer engaged after every use means the next press of what looks like
+            // CLEAR is GOTO -- the classic shifted-keyboard trap, on a lighting desk.
+            session.shift_layer = false;
             std::fprintf(stderr, "fn-key: %s (prefix, line='%s')\n", cmd,
                          line.text().c_str());
             redraw();
@@ -665,6 +681,8 @@ int main(int argc, char** argv) {
           session.response = response_text.c_str();
           session.response_ok = applied.ok;
           session.pressed_function_key = i;
+          // The layer is one-shot, like a shift key: pressed for one action, then back.
+          session.shift_layer = false;
           std::fprintf(stderr, "fn-key: %s -> ok=%d %s\n", cmd, applied.ok ? 1 : 0,
                        applied.message.c_str());
           redraw();

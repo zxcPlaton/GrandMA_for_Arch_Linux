@@ -114,6 +114,10 @@ struct SessionState {
     // Which keypad key is held down, or kNoFunctionKey. Same reason as the function keys:
     // the press has to register visibly before the digit reaches the command line.
     std::size_t pressed_numpad_key = kNoFunctionKey;
+    // Which function-key layer is active. False is the primary layer; the SHIFT key
+    // toggles it. Both layers occupy the same rects, so the strip does not move under the
+    // cursor when the layer changes -- a key that jumps is a mis-click waiting to happen.
+    bool shift_layer = false;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -150,12 +154,19 @@ public:
     // land on a key that was not drawn.
     [[nodiscard]] Rect function_key_rect(int width, int height, std::size_t index) const;
     // Command a function key sends, e.g. "Clear". Null when the index is out of range,
-    // so a caller cannot invent a key that does not exist.
-    [[nodiscard]] static const char* function_key_command(std::size_t index);
+    // so a caller cannot invent a key that does not exist. `shift` selects the second
+    // layer; both layers have the same length and the same SHIFT cell.
+    [[nodiscard]] static const char* function_key_command(std::size_t index, bool shift);
+    // Label drawn on a key. Separate from the command because SHIFT has a label and no
+    // command, and abbreviating a drawn label (HIGH for Highlight) is what keeps the text
+    // inside the key.
+    [[nodiscard]] static const char* function_key_label(std::size_t index, bool shift);
+    // True for the SHIFT cell itself. The window needs it to toggle instead of sending.
+    [[nodiscard]] static bool function_key_is_shift(std::size_t index);
     // True when the key is a PREFIX that names an object next (Delete, Copy, Move, Store,
     // Update). Pressing one sends nothing on its own: the word goes to the cursor and the
     // user finishes the command, exactly as on a desk.
-    [[nodiscard]] static bool function_key_needs_object(std::size_t index);
+    [[nodiscard]] static bool function_key_needs_object(std::size_t index, bool shift);
     [[nodiscard]] static std::size_t function_key_count();
     void function_keys(Surface& s, int width, int height, const SessionState& session) const;
 
