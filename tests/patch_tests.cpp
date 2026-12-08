@@ -253,6 +253,45 @@ void test_sixteen_bit_pan_writes_coarse_and_fine() {
 // Mirroring a pan or tilt axis is a patch property of how a mover is hung. The wire
 // value must be the mirror, while the value the console holds stays what the operator
 // typed -- otherwise un-inverting would double the error instead of fixing it.
+// The same mirroring, but for a fixture that comes from a show file.
+//
+// The test above uses a typed fixture (SPOT) and therefore passed while inversion was
+// broken for every real show: a show-loaded fixture carries no type name, so its pan and
+// tilt come from the file's own channel -> attribute map and return down a different
+// branch. That branch had no mirror at all, so `Invert Pan` answered ok, stored the flag,
+// and put the un-inverted level on the wire. A real show's fixtures are ALL this case,
+// which is why testing only the profile path proved nothing about the product.
+void test_inverted_pan_mirrors_show_channel_fixtures() {
+  gma2port::PatchTable patch;
+  patch.set(gma2port::PatchEntry{1, 1, 1, 8});
+  // No set_type(): exactly what loading a show produces.
+  assert(patch.type_of(1).empty());
+  // The show's own map: pan on the fixture's first channel, tilt on its second.
+  patch.set_channel_attribute(1, 1, "pan");
+  patch.set_channel_attribute(1, 2, "tilt");
+
+  gma2port::AttributeLevels attrs;
+  attrs[{1, "pan"}] = 25.0;
+  attrs[{1, "tilt"}] = 25.0;
+  const std::map<int, double> values;
+
+  auto frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
+  const std::size_t pan_addr = 1; // fixture address 1, channel offset 1
+  const std::size_t tilt_addr = 2;
+  assert(frame[pan_addr] == 64);
+  assert(frame[tilt_addr] == 64);
+
+  patch.set_inverted(1, true, false);
+  frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
+  assert(frame[pan_addr] == 191);  // 100 - 25 = 75% -> 191
+  assert(frame[tilt_addr] == 64);  // tilt untouched
+
+  patch.set_inverted(1, false, true);
+  frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
+  assert(frame[pan_addr] == 64);
+  assert(frame[tilt_addr] == 191);
+}
+
 void test_inverted_pan_mirrors_the_wire_only() {
   gma2port::PatchTable patch;
   gma2port::PatchEntry e;
@@ -321,6 +360,7 @@ int main() {
   test_attribute_on_untyped_fixture_is_ignored();
   test_unknown_type_is_refused();
   test_sixteen_bit_pan_writes_coarse_and_fine();
+  test_inverted_pan_mirrors_show_channel_fixtures();
   test_inverted_pan_mirrors_the_wire_only();
   std::cout << "all patch tests passed\n";
   return 0;

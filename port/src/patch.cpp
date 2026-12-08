@@ -177,6 +177,24 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     write(base + static_cast<std::size_t>(dim_off), percent);
   }
 
+  // Pan/tilt mirroring happens at the last possible moment, so the stored value stays
+  // what the operator typed while the wire carries the mirrored one. Mirroring the
+  // percent earlier would make a later save record the inverted number, and then
+  // un-inverting would double the error instead of fixing it.
+  //
+  // A lambda because BOTH attribute paths below need it. It used to live only inside the
+  // profile path, and a show-loaded fixture carries no type name (measured: type_of is
+  // empty for every show fixture), so every fixture of an actual show took the
+  // channel_of_attribute path and returned before reaching the mirror. `Invert Pan`
+  // answered ok, stored the flag, and moved not one channel -- a no-op reporting success.
+  auto mirrored = [&patch](int fixture, const std::string& attribute, double level) -> double {
+    if ((attribute == "pan" && patch.pan_inverted(fixture)) ||
+        (attribute == "tilt" && patch.tilt_inverted(fixture))) {
+      return 100.0 - level;
+    }
+    return level;
+  };
+
   // Attribute levels land on their own offsets. This is the part that was
   // missing: without it a 4-channel RGBW fixture could only ever light its first
   // channel, so every colour command produced the same single-channel result.
@@ -196,7 +214,7 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     if (show_off >= 0) {
       const std::size_t addr = static_cast<std::size_t>(e->address) - 1 +
                                static_cast<std::size_t>(show_off);
-      write(addr, percent);
+      write(addr, mirrored(fixture, attribute, percent));
       continue;
     }
     const std::string ftype = patch.type_of(fixture);
@@ -224,14 +242,8 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     // jump instead of glide. The low byte carries the remainder.
     const int fine_off = profile->fine_offset_of(attribute);
     const std::size_t base = static_cast<std::size_t>(e->address) - 1;
-    // Pan/tilt mirroring happens here, at the last possible moment, so the stored
-    // value stays what the operator typed while the wire carries the mirrored one.
-    // Mirroring the percent earlier would make a later save record the inverted
-    // number, and then un-inverting would double the error instead of fixing it.
-    if ((attribute == "pan" && patch.pan_inverted(fixture)) ||
-        (attribute == "tilt" && patch.tilt_inverted(fixture))) {
-      level = 100.0 - level;
-    }
+    // Pan/tilt mirroring, same lambda as the show's own channel path above.
+    level = mirrored(fixture, attribute, level);
     if (fine_off >= 0) {
       const double clamped = std::clamp(level, 0.0, 100.0);
       const long wide = std::lround(clamped * 65535.0 / 100.0);
