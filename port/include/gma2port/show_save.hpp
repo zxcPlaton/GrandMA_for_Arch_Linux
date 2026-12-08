@@ -41,6 +41,12 @@ struct SavedCue {
     // could not tell a block from a delta, so the intent would be lost even though
     // the values themselves survive.
     bool block = false;
+    // Name set by `Label`. Missing here for a long time, and the consequence was
+    // visible in the product, not just in code: a show saved through the port came
+    // back with every cue label gone, because the writer had no field to write and
+    // the reader had no field to fill. Measured on a two-cue file: in memory
+    // label='second', after reload no label at all.
+    std::string label;
 };
 
 struct SavedExecutor {

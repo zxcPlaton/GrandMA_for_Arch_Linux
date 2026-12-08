@@ -60,9 +60,12 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       f << " trigger_time=" << *c.timing.trigger_time;
     if (c.block)
       f << " block=1";
-    f << "\n";
-    for (const auto& [fx, pct] : c.values)
+    f << "\n";    for (const auto& [fx, pct] : c.values)
       f << "v " << fx << " " << pct << "\n";
+    // Cue name as its own record, like `glabel` for groups: the `cue` line is
+    // whitespace-tokenised, so a label with spaces in it would break the parse.
+    if (!c.label.empty())
+      f << "clabel " << c.sequence << " " << c.number << " " << c.label << "\n";
     // Attribute lines use their own record so a colour level can never be mistaken
     // for a dimmer level of the same fixture.
     for (const auto& [key, pct] : c.attributes)
@@ -351,6 +354,34 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       result.patches.push_back(p);
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if (kind == "clabel") {
+      int seq = 0, number = 0;
+      if (!(is >> seq >> number)) {
+        error = "line " + std::to_string(line_no) + ": bad cue label";
+        return false;
+      }
+      std::string label;
+      std::getline(is, label);
+      // Same raw-text rule as a group label: the writer always emits one space
+      // before the name, so an untrimmed label would load as " look two".
+      while (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
+        label.erase(label.begin());
+      while (!label.empty() && (label.back() == ' ' || label.back() == '\r'))
+        label.pop_back();
+      bool found = false;
+      for (auto& c : result.cues) {
+        if (c.sequence == seq && c.number == number) {
+          c.label = label;
+          found = true;
+        }
+      }
+      // A label for a cue that is not in the file means the file was truncated or
+      // hand-edited into an inconsistent state. Refusing beats silently dropping it.
+      if (!found) {
+        error = "line " + std::to_string(line_no) + ": cue label for missing cue " +
+                std::to_string(seq) + "/" + std::to_string(number);
+        return false;
+      }
     } else if (kind == "glabel") {
       int number = 0;
       if (!(is >> number)) {
@@ -440,6 +471,8 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sc.timing = c.timing;
     sc.values = c.values;
     sc.attributes = c.attributes;
+    sc.label = c.label;
+    sc.block = c.block;
     s.cues.push_back(sc);
   }
   for (const auto& e : console.effects().effects()) {

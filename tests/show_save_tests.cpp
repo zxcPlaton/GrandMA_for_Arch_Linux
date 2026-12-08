@@ -280,6 +280,73 @@ void test_cue_attributes_survive_save_and_load() {
   std::cout << "ok: cue attributes survive a save/load round trip\n";
 }
 
+// A cue's name has to survive Save/Load. It did not: SavedCue had no label field at
+// all, so the writer had nothing to write and the reader nothing to fill. Measured
+// on a real two-cue show before the fix -- in memory label='second look', after a
+// reload the label was gone entirely. Names with spaces are the interesting case,
+// because the `cue` line is whitespace-tokenised; that is why the label travels as
+// its own `clabel` record, the same shape `glabel` already uses for groups.
+void test_cue_labels_survive_save_and_load() {
+  const std::string path = "/tmp/gma2port_cuelabel.show";
+  gma2port::SavedShow s;
+  gma2port::SavedCue a;
+  a.sequence = 1;
+  a.number = 1;
+  a.label = "first look";
+  a.values[1] = 50.0;
+  gma2port::SavedCue b;
+  b.sequence = 1;
+  b.number = 2;
+  b.label = "second look, with a comma";
+  b.values[1] = 75.0;
+  b.block = true;
+  gma2port::SavedCue plain; // no label at all must stay empty, not become "-"
+  plain.sequence = 1;
+  plain.number = 3;
+  plain.values[1] = 10.0;
+  s.cues = {a, b, plain};
+
+  std::string err;
+  assert(gma2port::save_show(path, s, err));
+  gma2port::SavedShow back;
+  assert(gma2port::load_show(path, back, err));
+  std::remove(path.c_str());
+
+  assert(back.cues.size() == 3);
+  assert(back.cues.at(0).label == "first look");
+  assert(back.cues.at(1).label == "second look, with a comma");
+  assert(back.cues.at(2).label.empty());
+  // The surrounding record must still be intact: a label is not allowed to eat
+  // the values or the block flag that follow it.
+  assert(back.cues.at(1).values.at(1) == 75.0);
+  assert(back.cues.at(1).block);
+  assert(back.cues.at(0).values.at(1) == 50.0);
+  assert(!back.cues.at(0).block);
+  std::cout << "ok: cue labels survive a save/load round trip\n";
+}
+
+// A clabel that names a cue the file does not contain is a corrupt or hand-edited
+// file. Loading it silently would put a name on nothing; refusing keeps the file
+// honest, the same way an orphan `v` line is refused.
+void test_cue_label_for_missing_cue_is_refused() {
+  const std::string path = "/tmp/gma2port_badclabel.show";
+  {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    assert(f != nullptr);
+    std::fputs("gma2port-show 1\n", f);
+    std::fputs("cue 1 1 fade=- delay=-\n", f);
+    std::fputs("clabel 1 9 orphan name\n", f);
+    std::fclose(f);
+  }
+  gma2port::SavedShow back;
+  std::string err;
+  const bool loaded = gma2port::load_show(path, back, err);
+  std::remove(path.c_str());
+  assert(!loaded);
+  assert(err.find("cue label for missing cue") != std::string::npos);
+  std::cout << "ok: a cue label naming a missing cue is refused\n";
+}
+
 int main() {
   test_round_trip_preserves_everything();
   test_unset_timing_stays_unset();
@@ -292,6 +359,8 @@ int main() {
   test_patch_line_needs_universe_and_address();
   test_fixture_type_survives_save_and_load();
   test_cue_attributes_survive_save_and_load();
+  test_cue_labels_survive_save_and_load();
+  test_cue_label_for_missing_cue_is_refused();
   std::cout << "all show-save tests passed\n";
   return 0;
 }

@@ -760,6 +760,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         // the format but this path never filled it in.
         sc.attributes = c.attributes;
         sc.block = c.block;
+        // The name is cue data too. Leaving it out here was the actual cause of the
+        // lost labels: the format had no field, and this path would not have filled
+        // it anyway. Both halves are fixed together.
+        sc.label = c.label;
         saved.cues.push_back(sc);
       }
       for (const auto& e : effects_.effects()) {
@@ -817,6 +821,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       c.values = sc.values;
       c.attributes = sc.attributes;
       c.block = sc.block;
+      c.label = sc.label;
       cues_.push_back(c);
     }
     for (const auto& se : saved.effects) {
