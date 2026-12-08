@@ -24,6 +24,24 @@ void print_usage() {
       "or write show files.\n";
 }
 
+bool repack(const std::filesystem::path& in, const std::filesystem::path& out) {
+  // Reads a show container and writes it back. There is no other transformation: the point
+  // is to prove the envelope is lossless on a real file, and a repack that also changed
+  // records would not prove that.
+  const auto container = gma2::read_container(in);
+  gma2::write_container(out, container);
+  const auto back = gma2::read_container(out);
+  if (back.bytes != container.bytes) {
+    std::cerr << "repack: body changed, refusing to report success\n";
+    return false;
+  }
+  // Left in place on purpose when it fails: the caller needs the bytes to compare.
+  std::cout << "repack: ok  version=" << back.version.text()
+            << "  gzip=" << (back.gzip ? 1 : 0) << "  bytes=" << back.bytes.size()
+            << "\n";
+  return true;
+}
+
 std::string class_name(std::uint32_t id) {
   const auto* c = gma2::lookup_class(id);
   return c ? std::string(c->name) : std::string("<unknown>");
@@ -55,6 +73,20 @@ int main(int argc, char** argv) {
       mode = Mode::Tree;
     } else if (arg == "--cues") {
       mode = Mode::Cues;
+    } else if (arg == "--repack") {
+      if (i + 2 >= argc) {
+        std::cerr << "--repack needs an input and an output file\n";
+        return 2;
+      }
+      // Only ever writes to the path the user names, and only after checking the body came
+      // back identical. A writer that reported success on a changed body would be worse
+      // than no writer at all.
+      //
+      // The paths are taken into locals first: argv[++i] twice in one expression increments
+      // i twice with no sequencing between the two, which is undefined behaviour.
+      const std::filesystem::path in = argv[++i];
+      const std::filesystem::path out = argv[++i];
+      return repack(in, out) ? 0 : 1;
     } else if (arg == "--class") {
       if (i + 1 >= argc) {
         std::cerr << "--class needs a numeric class id\n";
