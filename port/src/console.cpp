@@ -492,15 +492,23 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {false, "Delete: only cues can be deleted"};
     if (cmd.target.ranges.empty())
       return {false, "Delete: no cue number"};
+    // Which sequence the cue lives in. `Delete Sequence 95 Cue 1` names it in the
+    // container; a bare `Delete Cue 1` means sequence 1, the console's default. This was
+    // hardcoded to 1, so naming a sequence deleted the same NUMBER out of sequence 1 and
+    // reported success -- a wrong cue removed, with a message that looked right.
+    int seq_for_delete = 1;
+    if (cmd.container.kind == ObjectKind::Sequence && !cmd.container.ranges.empty())
+      seq_for_delete = cmd.container.ranges.front().from;
     Selector s;
     s.kind = ObjectKind::Cue;
     s.ranges = cmd.target.ranges;
     std::size_t removed = 0;
     for (int n : s.numbers())
-      removed += delete_cue(1, n);
+      removed += delete_cue(seq_for_delete, n);
     if (removed == 0)
       return {false, "Delete: no such cue"};
-    last_message_ = "Deleted " + std::to_string(removed) + " cue(s)";
+    last_message_ = "Deleted " + std::to_string(removed) + " cue(s) from sequence " +
+                    std::to_string(seq_for_delete);
     return {true, last_message_};
   }
   case CommandKind::Label: {

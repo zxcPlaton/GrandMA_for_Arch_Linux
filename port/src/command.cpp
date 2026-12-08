@@ -652,6 +652,31 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = "Delete needs an object";
       return cmd;
     }
+    // `Delete Sequence 95 Cue 1`: the sequence QUALIFIES a cue, so it goes in the
+    // container and the cue in the target. Reading the first word as the object type made
+    // this parse as "delete sequence 95", which the console then refused -- so naming a
+    // sequence was accepted by the parser and impossible to act on.
+    if (lower(toks[i].text) == "sequence" && i + 1 < toks.size()) {
+      ++i;
+      if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error))
+        return cmd;
+      cmd.container.kind = ObjectKind::Sequence;
+      if (i < toks.size() && lower(toks[i].text) == "cue") {
+        ++i;
+        cmd.target.kind = ObjectKind::Cue;
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+          return cmd;
+        if (cmd.target.ranges.empty()) {
+          cmd.error = "Delete needs a cue number";
+          return cmd;
+        }
+        return cmd;
+      }
+      cmd.target.kind = ObjectKind::Sequence;
+      cmd.target.ranges = cmd.container.ranges;
+      cmd.container = Selector{};
+      return cmd;
+    }
     const ObjectKind k = kind_from_word(lower(toks[i].text));
     if (k == ObjectKind::None) {
       cmd.error = "Delete: unknown object type " + toks[i].text;

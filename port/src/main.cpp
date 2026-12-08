@@ -858,6 +858,48 @@ int main(int argc, char** argv) {
             const auto idx = browser.scroll() + static_cast<std::size_t>(row);
             if (idx < browser.rows().size()) {
               browser.set_selection(idx);
+              // A prefix waiting in the command line is completed by this click. Pressing
+              // Delete and then clicking the cue is how a desk works; without this the
+              // word sat there and the user still had to type "Cue 1", which made the
+              // key look decorative.
+              {
+                const auto& rr0 = browser.rows()[idx];
+                const std::string pending = line.text();
+                const bool is_prefix =
+                    pending == "Delete " || pending == "Copy " || pending == "Move " ||
+                    pending == "Store " || pending == "Update " || pending == "Off " ||
+                    pending == "Label ";
+                if (is_prefix && !rr0.is_sequence) {
+                  const int seq0 = static_cast<int>(rr0.sequence_index) + 1;
+                  const int cue0 = static_cast<int>(rr0.cue_index) + 1;
+                  line.set_text(pending + "Cue " + std::to_string(cue0));
+                  // A cue belongs to a sequence, and the console's verbs take it that way.
+                  // Run it through the same apply path as typing it, so a mouse-completed
+                  // command and a typed one cannot behave differently.
+                  const std::string full = line.text();
+                  line.clear();
+                  const auto parsed = gma2port::parse_command(full, summary.attribute_names);
+                  {
+                    // Sequence is carried in the command only when it is not 1, because
+                    // the console's default sequence is 1 and `Delete Cue 3` already means
+                    // sequence 1.
+                    auto applied = programmer.apply(parsed);
+                    const auto console_result = console.apply(parsed, programmer);
+                    if (!console_result.message.empty()) {
+                      applied.ok = console_result.ok;
+                      applied.message = console_result.message;
+                    }
+                    response_text = applied.message + " [seq " + std::to_string(seq0) +
+                                   "]";
+                    session.response = response_text.c_str();
+                    session.response_ok = applied.ok;
+                    std::fprintf(stderr, "prefix-click: '%s' -> ok=%d %s\n", full.c_str(),
+                                 applied.ok ? 1 : 0, applied.message.c_str());
+                  }
+                  redraw();
+                  break;
+                }
+              }
               // Two clicks on the same row inside the window = run that cue. A real
               // console plays on a tap; here a single click still only selects, so
               // browsing never starts something by accident. A sequence header is

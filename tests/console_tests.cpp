@@ -260,6 +260,43 @@ void test_delete_cue() {
   std::cout << "ok: Delete removes one cue and refuses a missing one\n";
 }
 
+// `Delete Sequence N Cue M` must remove from sequence N, not from sequence 1.
+//
+// The console hardcoded sequence 1 and the parser read the first word as the object
+// type, so `Delete Sequence 95 Cue 1` was parsed as "delete sequence 95", refused as a
+// non-cue, and the number was never used. Both halves are pinned here, because either
+// one alone leaves a command that can report success while touching the wrong cue.
+void test_delete_names_the_sequence() {
+  gma2port::Console console;
+  gma2port::Programmer programmer;
+  for (const int seq : {1, 95}) {
+    for (const int n : {1, 2}) {
+      gma2port::StoredCue c;
+      c.sequence = seq;
+      c.number = n;
+      c.channels[10] = 50.0;
+      console.put_cue(c);
+    }
+  }
+  const auto count = [&](int seq) {
+    int k = 0;
+    for (const auto& c : console.cues())
+      if (c.sequence == seq)
+        ++k;
+    return k;
+  };
+  assert(count(1) == 2 && count(95) == 2);
+
+  const auto r =
+      console.apply(gma2port::parse_command("Delete Sequence 95 Cue 1"), programmer);
+  assert(r.ok);
+  // Sequence 95 lost one; sequence 1 lost NOTHING. The old code removed from sequence 1
+  // and still returned ok.
+  assert(count(95) == 1);
+  assert(count(1) == 2);
+  std::cout << "ok: Delete names the sequence instead of assuming 1\n";
+}
+
 // Copy must duplicate values and timing without removing the source.
 void test_copy_cue() {
   Harness h;
@@ -1548,6 +1585,7 @@ int main() {
   test_end_to_end_to_udp();
   test_effect_reaches_udp();
   test_delete_cue();
+  test_delete_names_the_sequence();
   test_copy_cue();
   test_move_cue();
   test_copy_requires_at();
