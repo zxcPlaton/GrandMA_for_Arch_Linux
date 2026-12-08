@@ -120,10 +120,55 @@ gma2::SequenceEntry seq(std::size_t position, std::string name, std::size_t cues
 
 } // namespace
 
+#include <cstdio>
+#include <cstring>
+
+namespace {
+
+// Refuses to overwrite anything that is not already a PNG.
+//
+// This guard exists because it was missing: `gma2-port-offscreen` takes the OUTPUT
+// path as argv[1], and calling it as `gma2-port-offscreen <show.gz> <out.png>` -- the
+// order that reads naturally -- silently wrote a 13 KB PNG over a 2.8 MB show file.
+// The show was restored from the .backup the console keeps, and every measurement in
+// this repository was re-run against the restored file to confirm the results did not
+// depend on the damaged copy. A one-line check is cheaper than that recovery.
+//
+// An output path that does not exist yet is allowed: that is the normal case. An
+// existing file is allowed only if it starts with the PNG signature, so re-running a
+// render overwrites its own previous output but a show, a backup or a text file is
+// never destroyed by a typo in the argument order.
+bool output_path_is_safe(const char* path) {
+  std::FILE* probe = std::fopen(path, "rb");
+  if (probe == nullptr)
+    return true; // nothing there yet; nothing to destroy
+  unsigned char head[8] = {};
+  const std::size_t got = std::fread(head, 1, sizeof head, probe);
+  std::fclose(probe);
+  static const unsigned char kPng[8] = {0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
+  if (got == sizeof head && std::memcmp(head, kPng, sizeof kPng) == 0)
+    return true;
+  return false;
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::printf("usage: gma2-port-offscreen <out.png> [show.gz] [filter] [text] [submit]\n");
     return 2;
+  }
+
+  // Checked before any loading, so a bad argument order costs nothing and destroys
+  // nothing. The message names the order explicitly, because swapping the first two
+  // arguments is the mistake this guards against.
+  if (!output_path_is_safe(argv[1])) {
+    std::fprintf(stderr,
+                 "refusing to overwrite %s: it exists and is not a PNG.\n"
+                 "the first argument is the OUTPUT image; the show goes second:\n"
+                 "    gma2-port-offscreen out.png show.gz\n",
+                 argv[1]);
+    return 3;
   }
 
   gma2port::ShowSummary summary;
@@ -198,6 +243,13 @@ int main(int argc, char** argv) {
   // only lives in the console. Without it, offscreen frames could never prove the
   // panel draws, which would leave the panel unverified.
   gma2port::Console console;
+  // Load the show's patch into the console before drawing. Without this the patch
+  // panel rendered from `console.patch()` was always empty, so every offscreen frame
+  // showed a blank patch panel even for a show with 66 patched fixtures. The live
+  // window loaded the patch and the offscreen renderer did not, which is exactly the
+  // kind of divergence the shared-summary design was meant to prevent.
+  if (summary.file != "demo show")
+    gma2port::load_patch_from(summary, console.patch());
   {
     // Replay through the console so the rendered frame and the console agree.
     gma2port::Programmer replay;
