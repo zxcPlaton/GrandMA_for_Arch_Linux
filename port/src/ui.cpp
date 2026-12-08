@@ -479,6 +479,11 @@ int Ui::type_row_at(int width, int height, int px, int py) const {
 }
 
 int Ui::browser_row_at(int width, int height, int px, int py) const {
+  // `height` is unused on purpose: the browser's vertical origin is measured from the
+  // top of the window, so the window height does not enter the row arithmetic. The
+  // parameter stays because every other hit test takes (width, height, px, py) and a
+  // caller switching between them must not have to remember which one differs.
+  static_cast<void>(height);
   // Same geometry as cue_browser(): the viewport, inset by 8, with the title taking 16
   // and each row kBrowserRowHeight tall. Deriving it from the same constants is the only
   // way a click cannot land on a row that was never drawn.
