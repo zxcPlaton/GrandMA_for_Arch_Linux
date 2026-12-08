@@ -22,6 +22,10 @@ namespace gma2 {
 // channels are reported as unpatched and never given an address by guessing.
 struct CueLevel {
     std::uint16_t address = 0; // 1-based DMX address of the patched block
+    // The channel id this record names. Writing a level needs it: the record is addressed by
+    // id, not by DMX address, and probing for the id by trial writes would have set every
+    // candidate id to the value being written.
+    std::uint32_t id = 0;
     float value = 0.0f;        // percent (0..100) or degrees for position channels
     bool percent = false;      // true when the flags word marked a percentage
 };

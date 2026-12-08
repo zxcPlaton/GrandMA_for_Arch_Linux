@@ -206,6 +206,7 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
                     }
                     CueLevel level;
                     level.address = address;
+                    level.id = id;
                     level.value = value;
                     level.percent = (flags & kPercentBit) != 0;
                     cue.levels.push_back(level);
