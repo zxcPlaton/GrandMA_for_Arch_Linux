@@ -170,6 +170,37 @@ void test_decoded_levels_reach_the_cue() {
     // The degree record is refused, not clamped onto a neighbouring channel.
     assert(loaded->channels.find(46) == loaded->channels.end());
     std::cout << "ok: percent levels reach the cue, angles do not\n";
+
+    // Colour without the percent flag must still load.
+    //
+    // The loader used to keep only records whose `percent` flag was set. Colour does
+    // not set it: measured in mean girls, COLORHSB1/2/3, COLORHSBO and COLORRGB* all
+    // arrive with the flag clear and values in 0..100, and all 4144 of them were
+    // discarded -- so colour from the show never reached the wire. Sequence 95 lit 10
+    // channels before this fix and 146 after it.
+    {
+        gma2port::Console c2;
+        gma2port::ShowSummary s2 = make_summary();
+        gma2::CueLevels cl;
+        cl.cue_position = 1;
+        gma2::CueLevel colour;
+        colour.address = 33;
+        colour.value = 65.82f;
+        colour.percent = false; // colour arrives without the percent bit
+        cl.levels.push_back(colour);
+        s2.levels[1].push_back(cl);
+        s2.levels_reliable = true;
+        assert(gma2port::load_cues_into(c2, s2) == 3);
+        const auto* l2 = c2.find_cue(1, 1);
+        assert(l2 != nullptr);
+        assert(l2->channels.count(33) == 1);
+        // Compared as float, not against the double literal: 65.82f widened to double is
+        // 65.81999969482421875, which is not equal to the double 65.82. Comparing across
+        // the two widths made this test fail for a correct implementation, so the
+        // assertion now compares like with like.
+        assert(static_cast<float>(l2->channels.at(33)) == 65.82f);
+        std::cout << "ok: colour loads without the percent flag\n";
+    }
 }
 
 // A cue whose own records collide on one address must be refused as a whole, while

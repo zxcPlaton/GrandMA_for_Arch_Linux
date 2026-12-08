@@ -44,8 +44,13 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
         //      when two of its records resolve to one address -- writing both would let
         //      the later win silently. Trust is per cue, not per show, so one broken cue
         //      no longer darkens 314 good ones.
-        //   2. only percent records are taken. The others are pan/tilt angles in
-        //      degrees, and -44.28 in a dimmer is a different kind of wrong than dark.
+        //   2. the value must lie in 0..100. The percent flag is NOT the test: colour
+        //      records carry percentages without that bit set. Measured in mean girls:
+        //      COLORHSB1/2/3, COLORHSBO and COLORRGB* all arrive with the flag clear and
+        //      values in 0..100, and the old `if (!level.percent) continue;` below threw
+        //      all 4144 of them away -- so colour from the show never reached the wire.
+        //      Pan/tilt angles are in degrees, typically negative, and are still refused
+        //      by the range check instead of being clamped onto a channel.
         const auto seq_it = summary.levels.find(static_cast<std::size_t>(sequence));
         for (const auto& cue : seq.cues) {
             StoredCue stored;
@@ -63,8 +68,8 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
                     if (!decoded.trusted)
                         break;
                     for (const auto& level : decoded.levels) {
-                        if (!level.percent)
-                            continue;
+                        // Range, not flag: see the note above. -270 (pan/tilt degrees) is
+                        // refused here; 65.82 (a real COLORRGB2 level) is kept.
                         if (level.value < 0.0f || level.value > 100.0f)
                             continue;
                         // The decoder reports a 1-based DMX address. Levels from a show
