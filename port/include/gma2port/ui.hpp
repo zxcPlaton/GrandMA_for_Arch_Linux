@@ -149,6 +149,10 @@ public:
     // Command a function key sends, e.g. "Clear". Null when the index is out of range,
     // so a caller cannot invent a key that does not exist.
     [[nodiscard]] static const char* function_key_command(std::size_t index);
+    // True when the key is a PREFIX that names an object next (Delete, Copy, Move, Store,
+    // Update). Pressing one sends nothing on its own: the word goes to the cursor and the
+    // user finishes the command, exactly as on a desk.
+    [[nodiscard]] static bool function_key_needs_object(std::size_t index);
     [[nodiscard]] static std::size_t function_key_count();
     void function_keys(Surface& s, int width, int height, const SessionState& session) const;
 

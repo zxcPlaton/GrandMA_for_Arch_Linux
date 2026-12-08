@@ -605,6 +605,19 @@ int main(int argc, char** argv) {
           const char* cmd = gma2port::Ui::function_key_command(i);
           if (cmd == nullptr)
             break;
+          if (gma2port::Ui::function_key_needs_object(i)) {
+            // A prefix key: put the word at the cursor and let the user name the object.
+            // Sending "Delete" alone could only ever produce "Delete needs an object",
+            // which is what the first version of this strip did -- a key that looks
+            // broken rather than one that starts a command.
+            line.insert(std::string(cmd) + " ");
+            session.pressed_function_key = i;
+            std::fprintf(stderr, "fn-key: %s (prefix, line='%s')\n", cmd,
+                         line.text().c_str());
+            redraw();
+            handled = true;
+            break;
+          }
           const auto parsed =
               gma2port::parse_command(cmd, summary.attribute_names);
           auto applied = programmer.apply(parsed);

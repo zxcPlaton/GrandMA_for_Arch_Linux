@@ -19,13 +19,20 @@ namespace {
 // console.
 struct FunctionKey {
   const char* label;   // drawn
-  const char* command; // sent
+  const char* command; // sent, or inserted when needs_object is true
+  // A hard key on a desk is a PREFIX, not a complete action: you press Delete and then
+  // name what to delete. Sending "Delete" on its own can only ever be an error ("Delete
+  // needs an object"), so those keys put the word at the cursor in the command line and
+  // wait for the user to finish. Full sends `At Full` to the current selection, which is
+  // what the key means once something is selected.
+  bool needs_object;
 };
 constexpr FunctionKey kFunctionKeys[] = {
-    {"CLEAR", "Clear"},   {"STORE", "Store"},  {"GO", "Go"},
-    {"OFF", "Off"},       {"DELETE", "Delete"}, {"COPY", "Copy"},
-    {"MOVE", "Move"},     {"UPDATE", "Update"}, {"FULL", "Full"},
-    {"HIGH", "Highlight"},
+    {"CLEAR", "Clear", false},     {"STORE", "Store", true},
+    {"GO", "Go", false},           {"OFF", "Off", false},
+    {"DELETE", "Delete", true},    {"COPY", "Copy", true},
+    {"MOVE", "Move", true},        {"UPDATE", "Update", true},
+    {"FULL", "At Full", false},    {"HIGH", "Highlight", false},
 };
 constexpr std::size_t kFunctionKeyCount =
     sizeof(kFunctionKeys) / sizeof(kFunctionKeys[0]);
@@ -102,6 +109,10 @@ const char* Ui::function_key_command(std::size_t index) {
   // Null rather than a default, so an out-of-range click is refused instead of sending
   // whatever happens to be first.
   return index < kFunctionKeyCount ? kFunctionKeys[index].command : nullptr;
+}
+
+bool Ui::function_key_needs_object(std::size_t index) {
+  return index < kFunctionKeyCount && kFunctionKeys[index].needs_object;
 }
 
 Ui::Rect Ui::function_key_rect(int width, int height, std::size_t index) const {
