@@ -51,6 +51,49 @@ int main(){
     mismatched.version.major = 4;
     rejects([&] { gma2::write_container(dir / "bad.show.gz", mismatched); });
   }
+  // Same-length string replacement, then a container rewrite.
+  //
+  // This is the only kind of native edit the format allows without rewriting subsequent
+  // record offsets, so it is also the one that must not regress. The offset used is the
+  // first TEXT byte, not the length prefix -- getting that backwards is what my first
+  // version did, and it silently decoded 'Old ' as a length of 0x20646c4f.
+  {
+    gma2::Container original;
+    original.version = gma2::Version{3, 9, 60, 38, false};
+    original.gzip = true;
+    original.bytes.assign(64, std::byte{0});
+    auto edited = original;
+    // Body layout: 12 header bytes, then 4 length bytes, then the text.
+    const std::string text = "Old Show";
+    const std::size_t text_offset = 16;
+    require(edited.bytes.size() > text_offset + text.size(), "fixture too small");
+    for (std::size_t k = 0; k < 4; ++k)
+      edited.bytes[text_offset - 4 + k] =
+          static_cast<std::byte>(static_cast<unsigned char>(
+              (static_cast<std::uint32_t>(text.size()) >> (k * 8U)) & 0xFFU));
+    for (std::size_t k = 0; k < text.size(); ++k)
+      edited.bytes[text_offset + k] =
+          static_cast<std::byte>(static_cast<unsigned char>(text[k]));
+
+    require(gma2::replace_string_in_place(edited, text_offset, "OLD SHOW"),
+            "replacement refused");
+    std::string seen;
+    for (std::size_t k = 0; k < text.size(); ++k)
+      seen.push_back(static_cast<char>(
+          std::to_integer<unsigned char>(edited.bytes[text_offset + k])));
+    require(seen == "OLD SHOW", "text was not replaced");
+
+    // A different length must be refused: it would invalidate every later record offset.
+    // "TOO LONG" was my first choice and it is 8 bytes, the same as "Old Show", so the
+    // call was correctly ACCEPTED and the test blamed the code for my arithmetic.
+    rejects([&] { gma2::replace_string_in_place(edited, text_offset, "TOO LONGER"); });
+    rejects([&] { gma2::replace_string_in_place(edited, text_offset, "SHORT"); });
+    // An offset with no length prefix, and one past the end, must both be refused.
+    rejects([&] { gma2::replace_string_in_place(edited, 2, "AB"); });
+    rejects([&] {
+      gma2::replace_string_in_place(edited, edited.bytes.size() + 8, "AB");
+    });
+  }
   std::cout << "ok: the MA DATA envelope round-trips byte for byte\n";
 
   modern.resize(65548,std::byte{42});

@@ -117,6 +117,11 @@ bool replace_string_in_place(Container& container, std::size_t text_offset,
                              std::string_view replacement) {
   if (text_offset < 4)
     throw std::invalid_argument("string offset has no room for a length prefix");
+  // The prefix itself must be inside the buffer. Without this, a call with an offset past the
+  // end read four bytes beyond the vector -- undefined behaviour that happened to return a
+  // plausible length instead of throwing, which is the worst kind of bug to ship.
+  if (text_offset > container.bytes.size())
+    throw std::invalid_argument("string offset is past the end of the show data");
   const std::size_t prefix = text_offset - 4;
   const std::uint32_t len = static_cast<std::uint32_t>(container.bytes[prefix]) |
                             (static_cast<std::uint32_t>(container.bytes[prefix + 1]) << 8U) |
