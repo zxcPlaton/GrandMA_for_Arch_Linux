@@ -14,19 +14,38 @@
 # "unknown type name" errors that looked like broken code and were not. Ten such
 # phantom blockers were chased in this repository before the cause was found.
 #
-# So: no -isystem lines. clangd will report missing standard headers for this project,
-# which is honest -- it genuinely cannot see them. Do not add fake paths back; check
-# with g++ inside the distro instead:
+# So: the headers are a local copy of the distro's, taken with
+#
+#     cp -a /usr/include/.                ~/arch-sysroot/usr/include/
+#     cp -r /usr/include/c++/16           ~/arch-sysroot/usr/include/c++/
+#     cp -r /usr/lib/gcc/.../16           ~/arch-sysroot/usr/lib/gcc/.../
+#
+# Refresh that copy when the toolchain major version changes. clangd still does not
+# see the full set (it is a host-side approximation), so the authoritative check is
+# always g++ inside the distro:
 #
 #     g++ -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Wconversion \
 #         -I include -I port/include port/src/<file>.cpp
+#
+# Recorded because ten phantom blockers were chased in this repository before the
+# cause -- an unreachable //wsl.localhost path -- was found.
 If:
   PathMatch: '.*'
 CompileFlags:
   Add:
     - -std=c++20
+    # No --target: it made clangd look for its own builtin headers, which are not
+    # present on this host. The local sysroot below supplies everything instead.
     - -IC:/Users/mman9/grandma2-linux-research/include
     - -IC:/Users/mman9/grandma2-linux-research/port/include
+    - -isystem
+    - C:/Users/mman9/arch-sysroot/usr/include/c++/16
+    - -isystem
+    - C:/Users/mman9/arch-sysroot/usr/include/c++/16/x86_64-pc-linux-gnu
+    - -isystem
+    - C:/Users/mman9/arch-sysroot/usr/lib/gcc/x86_64-pc-linux-gnu/16/include
+    - -isystem
+    - C:/Users/mman9/arch-sysroot/usr/include
 ---
 # The private ABI probe is C, not C++; its version-pinned metadata is generated
 # outside the public source tree. Authoritative validation is the native GCC build.
