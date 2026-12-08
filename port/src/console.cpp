@@ -825,8 +825,16 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // envelope is byte-reversible and each cue level is a fixed 20-byte record, so this edits
       // the file the show was loaded from instead of building one. Records cannot be added, so
       // it reports what it could not represent rather than pretending a full save.
-      const bool wants_native = cmd.path.size() > 9 &&
-                                cmd.path.compare(cmd.path.size() - 9, 9, ".show.gz") == 0;
+      //
+      // The suffix is EIGHT characters. Comparing nine against an eight-character literal made
+      // this condition false for every path, so a save to *.show.gz silently wrote the port's
+      // own text format instead -- measured live: the reply read "Saved 314 cue(s)" and the file
+      // began with "gma2port-show 1".
+      constexpr std::string_view kNativeSuffix = ".show.gz";
+      const bool wants_native =
+          cmd.path.size() > kNativeSuffix.size() &&
+          cmd.path.compare(cmd.path.size() - kNativeSuffix.size(), kNativeSuffix.size(),
+                           kNativeSuffix) == 0;
       if (wants_native && !source_show_.empty()) {
         NativeSaveReport report;
         if (!save_show_native(source_show_, cmd.path, cues_, error, report))
