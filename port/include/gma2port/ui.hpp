@@ -204,6 +204,10 @@ public:
     // Index of the fixture-type row at this point, or -1. Public like the other
     // hit tests: the window handler is what turns a click into a command.
     [[nodiscard]] int type_row_at(int width, int height, int px, int py) const;
+    // Row index in the cue browser at this point, or -1. Without this the browser could
+    // be scrolled with the keyboard but not selected with the mouse, so an operator who
+    // clicked a cue got nothing -- the keyboard path worked and hid the gap.
+    [[nodiscard]] int browser_row_at(int width, int height, int px, int py) const;
     // Setup strip geometry, shared by the renderer and both hit tests. Public for
     // the same reason executor_rect is: the tests assert that every drawn entry is
     // reachable, which requires naming the geometry rather than guessing it.

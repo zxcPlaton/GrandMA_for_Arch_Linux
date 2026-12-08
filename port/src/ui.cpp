@@ -478,6 +478,27 @@ int Ui::type_row_at(int width, int height, int px, int py) const {
   return -1;
 }
 
+int Ui::browser_row_at(int width, int height, int px, int py) const {
+  // Same geometry as cue_browser(): the viewport, inset by 8, with the title taking 16
+  // and each row kBrowserRowHeight tall. Deriving it from the same constants is the only
+  // way a click cannot land on a row that was never drawn.
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int viewport_x = left_w + t_.gap;
+  const int viewport_w = width - left_w - right_w - 2 * t_.gap;
+  const int top = t_.title_bar + t_.gap;
+  const int x = viewport_x + 8;
+  const int row_start = top + 8 + 16;
+  if (px < x || px >= x + viewport_w - 16)
+    return -1;
+  if (py < row_start)
+    return -1;
+  const int row = (py - row_start) / kBrowserRowHeight;
+  // No scroll offset here: this returns the index of the row ON SCREEN. The caller adds
+  // the scroll, so the two numbers (visible row vs absolute row) can never be confused.
+  return row >= 0 ? row : -1;
+}
+
 void Ui::command_bar(Surface& s, int width, int height, const SessionState& session) const {
   const auto cmd = command_line(width, height);
   s.fill_rect(cmd.x, cmd.y, cmd.w, cmd.h, t_.panel);

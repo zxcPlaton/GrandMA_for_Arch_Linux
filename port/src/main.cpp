@@ -834,11 +834,14 @@ int main(int argc, char** argv) {
       // the renderer used, so a click cannot select a row that is not drawn.
       const int vis = ui.browser_rows(win.width, win.height);
       if (vis > 0) {
-        const int top = 24 /*title_bar*/ + 8 /*gap*/ + 16 /*browser title*/;
-        const int rel = ev.xbutton.y - top;
-        if (rel >= 0) {
-          const int row = rel / 13;
-          if (row < vis) {
+        // Shared geometry, not a local copy of the numbers. This block previously read
+        // `24 + 8 + 16` while the renderer used `title_bar(26) + gap(2) + 8 + 16`, so
+        // the click origin was 4px above the drawn rows -- a third of a 13px row. Near
+        // the top of the list a click selected the row ABOVE the one drawn under the
+        // cursor, which looks like the browser ignoring clicks.
+        const int row = ui.browser_row_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (row >= 0) {
+          {
             const auto idx = browser.scroll() + static_cast<std::size_t>(row);
             if (idx < browser.rows().size()) {
               browser.set_selection(idx);
