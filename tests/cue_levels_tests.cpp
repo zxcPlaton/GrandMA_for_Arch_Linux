@@ -92,12 +92,21 @@ void test_first_channel_lands_on_the_block_start() {
 
 // A fixture with no subfixture has no patch anywhere in the file. Its channels must come
 // back unpatched and be skipped, never laid over a neighbouring block.
+// A fixture whose channels are unpatched must come back unpatched and be skipped, never
+// laid over a neighbouring block.
+//
+// This test used to assert that a fixture with no subfixture is unpatched *because* it
+// has no subfixture. Measurement disproved that: every multi-channel fixture stores its
+// own address per channel at +28 and has no subfixture at all. The real "patched
+// nowhere" marker is all ones in that field, which is what this test now sets.
 void test_an_unpatched_fixture_writes_nothing() {
     Fixture f;
     f.container.bytes.assign(4096, std::byte{0});
 
     auto fixture = make_node(45, 0, 16);
-    fixture.children.push_back(make_node(47, 16, 68)); // bare channel, no subfixture
+    auto channel = make_node(47, 16, 68); // bare channel, no subfixture
+    put_u32(f.container, 16 + 28, 0xffffffffu); // "patched nowhere"
+    fixture.children.push_back(channel);
 
     auto cue = make_node(95, 1000, 64 + 20);
     put_u32(f.container, 1000 + 64, kLevelFlags);

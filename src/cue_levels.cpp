@@ -16,6 +16,9 @@ constexpr std::uint32_t kChannelClass = 47;
 
 // First DMX address of a subfixture's channel block, 1-based.
 constexpr std::size_t kSubfixtureAddress = 32;
+// A channel's own DMX address, 0-based, for fixtures whose channels hang directly
+// off the fixture with no subfixture. Same field the patch loader uses.
+constexpr std::size_t kChannelAddress = 28;
 
 constexpr std::size_t kCueRecordStart = 64;
 constexpr std::size_t kCueRecordSize = 20;
@@ -69,8 +72,10 @@ ChannelMap build_channel_map(const Container& c, const std::vector<TreeNode>& ro
         }
         std::uint16_t base = 0;
         bool patched = false;
+        bool has_subfixture = false;
         for (const auto& child : n.children) {
             if (child.record.class_id == kSubfixtureClass) {
+                has_subfixture = true;
                 const auto raw = read_u32(c, child.record.payload_offset + kSubfixtureAddress);
                 // A subfixture may exist and be unpatched: measured, the word is all
                 // ones there. Taking the first subfixture blindly put every channel of
@@ -84,10 +89,29 @@ ChannelMap build_channel_map(const Container& c, const std::vector<TreeNode>& ro
             }
         }
         std::size_t index = 0;
+        // Address of each channel when the fixture has no subfixture at all: every
+        // multi-channel fixture stores its own 0-based address per channel at +28.
+        // Missing this made every followed channel unpatched, so cue levels for
+        // movers and RGB fixtures had no address to land on and were dropped.
+        bool direct = false;
         std::function<void(const TreeNode&)> channels = [&](const TreeNode& m) {
             if (m.record.class_id == kChannelClass) {
+                std::uint16_t addr = 0;
                 if (patched) {
-                    map.address.push_back(static_cast<std::uint16_t>(base + index));
+                    addr = static_cast<std::uint16_t>(base + index);
+                } else if (!has_subfixture) {
+                    // The two patch shapes are exclusive. An unpatched subfixture means
+                    // this fixture has no address of that kind; its channels must not
+                    // then be read through the other shape, or a zero field would turn
+                    // into address 1 and a dark fixture would light something.
+                    direct = true;
+                    const auto raw = read_u32(c, m.record.payload_offset + kChannelAddress);
+                    if (raw != 0xffffffffu && raw < 512u)
+                        addr = static_cast<std::uint16_t>(raw + 1u);
+                }
+                (void)direct;
+                if (addr != 0) {
+                    map.address.push_back(addr);
                     ++map.patched;
                 } else {
                     map.address.push_back(0);
