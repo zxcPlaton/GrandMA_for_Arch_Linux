@@ -510,6 +510,32 @@ Command parse_command_inner(const std::string& line) {
   // the encoders), so a test parses every string a control can send.
   if (head == "list") {
     cmd.kind = CommandKind::List;
+    // `List [Sequence|Cue|Group|Preset|Fixture]` names WHAT to list. Parsing the word
+    // and then ignoring it made `List Fixture` print the cue list -- a reply to a
+    // different question than the one asked, which on a desk is worse than refusing.
+    if (toks.size() >= 2) {
+      const std::string what = lower(toks[1].text);
+      if (what == "cue" || what == "cues")
+        cmd.target.kind = ObjectKind::Cue;
+      else if (what == "sequence" || what == "sequences" || what == "seq")
+        cmd.target.kind = ObjectKind::Sequence;
+      else if (what == "group" || what == "groups")
+        cmd.target.kind = ObjectKind::Group;
+      else if (what == "preset" || what == "presets")
+        cmd.target.kind = ObjectKind::Preset;
+      else if (what == "fixture" || what == "fixtures")
+        cmd.target.kind = ObjectKind::Fixture;
+      else if (what == "executor" || what == "executors")
+        cmd.target.kind = ObjectKind::Executor;
+      else {
+        cmd.error = "List takes Sequence, Cue, Group, Preset, Fixture or Executor";
+        return cmd;
+      }
+      if (toks.size() > 2) {
+        cmd.error = "unexpected trailing " + toks[2].text;
+        return cmd;
+      }
+    }
     return cmd;
   }
   if (head == "black" || head == "blackout") {

@@ -1665,6 +1665,30 @@ void test_list_reports_the_stored_sequences() {
     assert(listed.message.find("Sequence 1 (2)") != std::string::npos);
     assert(listed.message.find("Sequence 7 (1)") != std::string::npos);
     std::cout << "ok: List counts the stored sequences\n";
+
+    // `List <what>` names what to list. Parsing the word and then ignoring it meant
+    // `List Fixture` printed the cue list: a reply to a question nobody asked, which on a
+    // desk is worse than a refusal. Each kind has to reach a different answer.
+    assert(gma2port::parse_command("List Fixture", {}).target.kind ==
+           gma2port::ObjectKind::Fixture);
+    assert(gma2port::parse_command("List Cue", {}).target.kind == gma2port::ObjectKind::Cue);
+    assert(gma2port::parse_command("List", {}).target.kind == gma2port::ObjectKind::None);
+    assert(!gma2port::parse_command("List Bogus", {}).error.empty());
+
+    const auto fixtures = run("List Fixture");
+    assert(fixtures.ok);
+    assert(fixtures.message.rfind("Fixtures:", 0) == 0);
+    // The two patched fixtures at the addresses they were given, not a cue count.
+    assert(fixtures.message.find("1@U1:10") != std::string::npos);
+    assert(fixtures.message.find("2@U1:20") != std::string::npos);
+    assert(fixtures.message.find("Sequence") == std::string::npos);
+
+    // A cue listing must still be a cue listing: the argument must not turn every List
+    // into a fixture list.
+    const auto cues_again = run("List Cue");
+    assert(cues_again.ok);
+    assert(cues_again.message.find("Sequence 1 (2)") != std::string::npos);
+    std::cout << "ok: List <what> lists that kind, not always cues\n";
 }
 
 void test_black_moves_the_grand_master_both_ways() {

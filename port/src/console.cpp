@@ -665,6 +665,24 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   // printed by the programmer, which owns them; a desk answers both because the command line
   // runs both.
   case CommandKind::List: {
+    // `List Fixture` answers a different question than `List Cue`, and until the argument
+    // was parsed both printed the cue list. The patch is the console's, so this is the only
+    // place the fixture list can be answered.
+    if (cmd.target.kind == ObjectKind::Fixture) {
+      if (patch_.size() == 0)
+        return {true, "no fixtures patched"};
+      std::string out = "Fixtures: ";
+      for (const auto& e : patch_.entries())
+        out += std::to_string(e.fixture) + "@U" + std::to_string(e.universe) + ":" +
+               std::to_string(e.address) + "(" + std::to_string(e.footprint) + ") ";
+      last_message_ = out;
+      return {true, last_message_};
+    }
+    // Groups, presets, macros and executors live in the programmer, which answers those
+    // itself. Listing them here too would print the cue list under a Groups heading.
+    if (cmd.target.kind == ObjectKind::Group || cmd.target.kind == ObjectKind::Preset ||
+        cmd.target.kind == ObjectKind::Macro || cmd.target.kind == ObjectKind::Executor)
+      return {false, {}};
     if (cues_.empty()) {
       last_message_ = "no cues stored";
       return {true, last_message_};
