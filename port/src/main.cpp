@@ -582,6 +582,37 @@ int main(int argc, char** argv) {
                                 ? "Setup: patch and fixture types"
                                 : "Cues: show browser";
         }
+        // `Window n [type]`: the console's screen config. Handled here for the same reason as
+        // View -- only the screen can change what a cell shows. Refuses rather than guesses when
+        // the cell or the type is unknown, because silently blanking a window is the kind of
+        // "success" this project refuses.
+        if (parsed.kind == gma2port::CommandKind::Window) {
+          const auto cell = static_cast<std::size_t>(parsed.window_cell - 1);
+          if (parsed.window_cell < 1 || cell >= gma2port::SessionState::kWindowCells) {
+            applied.ok = false;
+            applied.message =
+                "Window: cell " + std::to_string(parsed.window_cell) + " is outside 1.." +
+                std::to_string(gma2port::SessionState::kWindowCells);
+          } else if (parsed.window_type.empty()) {
+            // No type given: focus only, which is how a user selects a window on the desk.
+            session.focus_window = cell;
+            applied.ok = true;
+            applied.message = "Window " + std::to_string(parsed.window_cell) + " focused";
+          } else {
+            gma2port::SessionState::WindowType type;
+            if (!gma2port::Ui::window_type_from_name(parsed.window_type, type)) {
+              applied.ok = false;
+              applied.message = "Window: unknown type '" + parsed.window_type + "'";
+            } else {
+              session.windows[cell] = type;
+              session.focus_window = cell;
+              applied.ok = true;
+              applied.message =
+                  "Window " + std::to_string(parsed.window_cell) + " = " +
+                  gma2port::Ui::window_type_name(static_cast<std::size_t>(type));
+            }
+          }
+        }
         // The programmer answers every verb it does not own with "needs the console". When the
         // console then handles that verb, that refusal is stale and must not survive into
         // last_message(): it is what the state trace prints, so a command that worked looked
@@ -654,7 +685,42 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
-      // Encoders first: they sit above the keypad and act on the selection, so a click
+      // Window cells first. A click anywhere in a cell focuses it, exactly as grabbing a window's
+      // title bar does on the desk, and a click specifically on the title opens the type menu.
+      // This has to run before the encoders and the keypad for the obvious reason: the cells sit
+      // above those strips, so a click that reached them would mean the cell test is wrong.
+      {
+        const auto hit = ui.window_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (hit != gma2port::SessionState::kNoWindow) {
+          const bool title_hit =
+              ui.window_title_rect(win.width, win.height, hit)
+                  .contains(ev.xbutton.x, ev.xbutton.y);
+          session.focus_window = hit;
+          // A click on the TITLE is a window action and stops here. A click on the BODY only moves
+          // focus and then falls through, because the body contains controls of its own (patch
+          // table rows, DMX cells, the executor bank) that must still receive the click. Breaking
+          // on every cell click would have swallowed all of them -- a window is a frame, not a
+          // button.
+          if (title_hit) {
+            const int row = ui.window_menu_row_at(win.width, win.height, ev.xbutton.x,
+                                                  ev.xbutton.y);
+            if (row >= 0) {
+              gma2port::SessionState::WindowType type;
+              const char* name = gma2port::Ui::window_type_name(static_cast<std::size_t>(row));
+              if (name != nullptr &&
+                  gma2port::Ui::window_type_from_name(name, type)) {
+                session.windows[hit] = type;
+                std::fprintf(stderr, "window-menu: cell=%zu type=%s\n", hit + 1, name);
+              }
+            }
+            std::fprintf(stderr, "window-focus: cell=%zu title=1\n", hit + 1);
+            redraw();
+            break;
+          }
+          std::fprintf(stderr, "window-focus: cell=%zu title=0\n", hit + 1);
+        }
+      }
+      // Encoders next: they sit above the keypad and act on the selection, so a click
       // meant for PAN must never fall through to a key that types a digit.
       {
         bool handled = false;

@@ -97,6 +97,10 @@ enum class CommandKind {
     // returns to the cue browser. A separate command rather than a mode flag, because a mode
     // nobody can see is how an operator ends up clicking a cue list that is not on screen.
     View,
+    // Window: `Window 3 DMX` sets what screen cell 3 shows; `Window 3` focuses it. This is how
+    // the console's screen config is reached, and the reason a cell can host something other
+    // than a 3D renderer.
+    Window,
 };
 
 struct Command {
@@ -155,6 +159,18 @@ struct Command {
     // cannot be mistaken for an object selection: `Setup` names a screen, not a fixture.
     enum class View { Cues, Setup };
     View view = View::Cues;
+    // `Window n [type]` sets what a screen cell shows, or focuses it when no type is given.
+    // Parsed in the command layer rather than the window, because every key and click must be
+    // able to do exactly what the command line can -- the rule this project has followed since
+    // the first function key. Without it the slot where the console puts its 3D renderer could
+    // not be repurposed at all.
+    //
+    // `window_cell` is 1-based, as typed and as drawn in the title bar; 0 means "not given".
+    int window_cell = 0;
+    // Type name as typed ("DMX", "Cue Sheet"). Empty means no type was given, i.e. the command
+    // only focuses the cell. Text rather than Ui's enum so the command layer does not depend on
+    // the renderer.
+    std::string window_type;
     // Align: `At 0 Thru 100` spreads values evenly across the selection instead of
     // setting one level. A separate flag from `at` because the two mean different
     // things and a command cannot be both a single level and a range.

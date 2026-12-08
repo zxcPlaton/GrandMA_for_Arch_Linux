@@ -8,7 +8,10 @@
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
 #include <cstdint>
+#include <array>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gma2port {
@@ -143,6 +146,47 @@ struct SessionState {
     // column or the command line are doing.
     enum class SetupTab { Patch, Types, Network, Live };
     SetupTab setup_tab = SetupTab::Patch;
+
+    // ---- The screen is a grid of windows ---------------------------------------------
+    //
+    // grandMA2 onPC does not have one fixed layout. It shows a SCREEN divided into window
+    // cells, each with its own title bar and its own contents, and the operator changes what a
+    // cell shows (Setup > Screen Config). Measured on a real capture of the running onPC
+    // (evidence/wine-onpc-ui-2026-12-06.png): a title strip across the top, an inset screen
+    // below it, and window frames at x=405..430, 512..538, 539..564, 641..675 -- cells with
+    // borders, not one panel.
+    //
+    // This replaced a single page. The single page was the reason the port could not look like
+    // the console no matter how many panels were added: a console user reads a screen as a set
+    // of windows, and moving between them is the primary navigation.
+    //
+    // `Empty` is a real choice, not a placeholder: a cell can be blank, exactly as a window can
+    // be closed on the desk. The original's 3D window is one of these cells and is NOT special
+    // here -- any cell can show any type, which is how the slot where the 3D renderer would sit
+    // ends up holding something useful instead.
+    enum class WindowType {
+        Empty,
+        FixtureSheet, // fixture numbers with their live attribute values
+        ChannelSheet, // DMX channel numbers with levels, the programmer's own view
+        CueSheet,     // the show's cue list
+        Playback,     // executors: fader and buttons
+        Setup,        // the tabbed Setup page (patch table, types, network, live)
+        Patch,        // the patch table alone, full cell
+        Dmx,          // the DMX monitor grid
+        Network,      // protocol, universe, frames, nodes
+    };
+    // How many cells the screen is divided into: two columns by three rows. That is enough to
+    // hold the windows an operator uses at once and, at 1280x800, still leaves every cell large
+    // enough to read a table in.
+    static constexpr std::size_t kWindowCells = 6;
+    std::array<WindowType, kWindowCells> windows = {
+        WindowType::FixtureSheet, WindowType::ChannelSheet, WindowType::CueSheet,
+        WindowType::Playback,     WindowType::Setup,        WindowType::Dmx};
+    // Which cell has focus. The console draws the focused window's title in the accent colour and
+    // its border brighter; without a focus an operator cannot tell which window a command acts
+    // on. kNoWindow when nothing is focused.
+    static constexpr std::size_t kNoWindow = static_cast<std::size_t>(-1);
+    std::size_t focus_window = 0;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -175,6 +219,34 @@ public:
         }
     };
     Rect command_line(int width, int height) const;
+
+    // ---- The screen of windows -----------------------------------------------------
+    //
+    // The area the console fills with window cells: everything inside the title bar and above
+    // the keypad/command/status strips. Public because the tests assert that no cell reaches into
+    // a strip, and because the hit test and the renderer must read one number.
+    [[nodiscard]] Rect screen_rect(int width, int height) const;
+    // Where cell `index` sits. Returns an empty rect past the end, so a caller cannot address a
+    // cell that was never drawn. This is the ONLY definition of the grid: the renderer, the
+    // title hit test and the body hit test all call it, because a grid computed twice is how a
+    // click lands on a window that is not there.
+    [[nodiscard]] Rect window_cell_rect(int width, int height, std::size_t index) const;
+    // The title strip of a cell. Clicking it focuses the cell, which is what the console does:
+    // the title bar is the handle you grab a window by.
+    [[nodiscard]] Rect window_title_rect(int width, int height, std::size_t index) const;
+    // Which cell's title (or body) is at this point, or kNoWindow. Used for focus.
+    [[nodiscard]] std::size_t window_at(int width, int height, int px, int py) const;
+    // The console's screen-config menu, drawn as a list over the focused cell: the window types a
+    // cell can be set to. Without a list the only way to change a window is to remember a
+    // command, which is not how the desk works.
+    [[nodiscard]] static std::size_t window_type_count();
+    [[nodiscard]] static const char* window_type_name(std::size_t index);
+    [[nodiscard]] static bool window_type_from_name(const std::string& name,
+                                                    SessionState::WindowType& out);
+    // Row rect of the type menu, so a click and the painted row cannot disagree.
+    [[nodiscard]] Rect window_menu_row_rect(int width, int height, std::size_t row) const;
+    [[nodiscard]] int window_menu_row_at(int width, int height, int px, int py) const;
+
 
     // Function-key strip: the hard keys a grandMA operator presses instead of typing
     // (Clear, Store, Go, Off, Delete, Copy, Move, Update, Full, Highlight). Typing
@@ -368,6 +440,17 @@ private:
     // Holding it here (rather than passing it to six signatures) keeps one source of truth:
     // render() sets it and every rect function reads it in the same call.
     mutable SessionState::View view_ = SessionState::View::Cues;
+    // Window types the geometry was last resolved for. Same reason as view_: setup_tab_rect has
+    // to know WHICH cell shows Setup, and working that out from a stored copy is how a click and
+    // the painted tab stay together. render() sets it before drawing.
+    // Initialised to the same defaults SessionState carries, NOT to empty. A zero-initialised
+    // array made every cell Empty before the first frame, so geometry asked before a render
+    // described a screen with no windows -- and a cell that "exists only after drawing" is
+    // exactly the click/paint disagreement this project keeps having to fix.
+    mutable std::array<SessionState::WindowType, SessionState::kWindowCells> windows_ = {
+        SessionState::WindowType::FixtureSheet, SessionState::WindowType::ChannelSheet,
+        SessionState::WindowType::CueSheet,     SessionState::WindowType::Playback,
+        SessionState::WindowType::Setup,        SessionState::WindowType::Dmx};
 };
 
 } // namespace gma2port

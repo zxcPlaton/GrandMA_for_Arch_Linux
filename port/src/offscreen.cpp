@@ -259,13 +259,44 @@ int main(int argc, char** argv) {
       console.patch().set_channel_attribute(key.first, key.second, name);
     std::printf("channel-attributes: %zu linked\n", linked);
   }
+  // Declared before the replay so `Window` can set it: the screen is session state and the
+  // command must reach the same object the renderer reads.
+  gma2port::SessionState session;
   {
     // Replay through the console so the rendered frame and the console agree.
     gma2port::Programmer replay;
     for (const auto& c : commands) {
       const auto cmd = gma2port::parse_command(c, summary.attribute_names);
-      static_cast<void>(replay.apply(cmd));
+      auto pr = replay.apply(cmd);
       const auto cr = console.apply(cmd, replay);
+      // Window is screen state, so it is applied here exactly as the window applies it. Without
+      // this the command existed but could only be exercised by hand in the GUI, which is not
+      // testable and is how a feature ends up broken without anyone noticing.
+      if (cmd.kind == gma2port::CommandKind::Window) {
+        const auto cell = static_cast<std::size_t>(cmd.window_cell - 1);
+        if (cmd.window_cell < 1 || cell >= gma2port::SessionState::kWindowCells) {
+          pr.ok = false;
+          pr.message = "Window: cell out of range";
+        } else if (cmd.window_type.empty()) {
+          session.focus_window = cell;
+          pr.ok = true;
+          pr.message = "focused";
+        } else {
+          gma2port::SessionState::WindowType type;
+          if (gma2port::Ui::window_type_from_name(cmd.window_type, type)) {
+            session.windows[cell] = type;
+            session.focus_window = cell;
+            pr.ok = true;
+            pr.message = gma2port::Ui::window_type_name(static_cast<std::size_t>(type));
+          } else {
+            pr.ok = false;
+            pr.message = "unknown type";
+          }
+        }
+        std::printf("command=%s ok=%d msg=%s\n", c.c_str(), pr.ok ? 1 : 0,
+                    pr.message.c_str());
+        continue;
+      }
       std::printf("console=%s ok=%d msg=%s\n", c.c_str(), cr.ok ? 1 : 0,
                   cr.message.c_str());
     }
@@ -279,7 +310,6 @@ int main(int argc, char** argv) {
   for (const auto& v : programmer.values())
     std::printf("prog: fixture=%d attr=%s pct=%.0f\n", v.number,
                 v.attribute.empty() ? "(dim)" : v.attribute.c_str(), v.percent);
-  gma2port::SessionState session;
   session.command = &line;
   session.programmer = &programmer;
   session.console = &console;

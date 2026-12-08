@@ -538,6 +538,32 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  // `Window n [type]`: the console's screen config. A cell's type is what makes the screen a
+  // set of windows instead of one page, and it is the only way to put something other than a
+  // 3D renderer in the cell the original uses for one.
+  if (head == "window" || head == "windows") {
+    cmd.kind = CommandKind::Window;
+    if (toks.size() < 2) {
+      cmd.error = "Window takes a cell number, e.g. Window 3 DMX";
+      return cmd;
+    }
+    if (!toks[1].is_number || toks[1].number < 1) {
+      cmd.error = "Window needs a cell number from 1";
+      return cmd;
+    }
+    cmd.window_cell = static_cast<int>(toks[1].number);
+    // Everything after the number is the type name, rejoined with spaces so `Cue Sheet` and
+    // `CueSheet` both work: a user typing the name they read in the title bar must not be
+    // forced to know the internal spelling.
+    std::string type;
+    for (std::size_t i = 2; i < toks.size(); ++i) {
+      if (!type.empty())
+        type += ' ';
+      type += toks[i].text;
+    }
+    cmd.window_type = type;
+    return cmd;
+  }
   if (head == "black" || head == "blackout") {
     cmd.kind = CommandKind::Black;
     return cmd;

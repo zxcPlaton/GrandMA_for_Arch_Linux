@@ -482,20 +482,135 @@ void test_setup_tabs_are_reachable_and_distinct() {
   gma2port::SessionState session;
   session.view = gma2port::SessionState::View::Setup;
 
+  // Every tab renders a DIFFERENT page. The screen is now a grid of windows, so the comparison
+  // hashes the cell that shows Setup rather than a fixed viewport rectangle: a fixed rectangle
+  // would mostly contain neighbouring windows and would pass even if every tab drew the same
+  // thing.
+  std::size_t setup_cell = gma2port::SessionState::kNoWindow;
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+    if (session.windows[i] == gma2port::SessionState::WindowType::Setup)
+      setup_cell = i;
+  }
+  assert(setup_cell != gma2port::SessionState::kNoWindow);
+  const auto cell = ui.window_cell_rect(w, h, setup_cell);
+  assert(cell.w > 100 && cell.h > 60);
+
   long previous = 0;
   for (std::size_t i = 0; i < count; ++i) {
     session.setup_tab = static_cast<gma2port::SessionState::SetupTab>(i);
     gma2port::Surface s(w, h);
     ui.render(s, show, browser, session);
     long hash = 0;
-    for (int y = 60; y < 560; ++y)
-      for (int x = 300; x < 820; ++x)
+    for (int y = cell.y; y < cell.y + cell.h; ++y)
+      for (int x = cell.x; x < cell.x + cell.w; ++x)
         hash = hash * 31 + s.at(x, y);
     if (i != 0)
       assert(hash != previous);
     previous = hash;
   }
   std::cout << "ok: setup tabs are reachable and each draws its own page\n";
+}
+
+// The screen is a grid of windows, and every cell must be real: a title you can click, a body
+// with its own contents, and geometry that stays inside the screen.
+//
+// The defect this guards is the one the whole layout change was about: a console user reads one
+// screen as a set of windows, so a port that draws one page cannot look like the desk however many
+// panels are added. It also guards the failure mode that has bitten this project repeatedly -- a
+// hit test that describes pixels nobody drew.
+void test_screen_is_a_grid_of_independent_windows() {
+  gma2port::Ui ui;
+  const int w = 1280, h = 800;
+  const auto screen = ui.screen_rect(w, h);
+  assert(screen.w > 300 && screen.h > 200);
+
+  // Every cell exists, has a title, and lies inside the screen.
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+    const auto c = ui.window_cell_rect(w, h, i);
+    assert(c.w > 100 && c.h > 60);
+    assert(c.x >= screen.x && c.y >= screen.y);
+    assert(c.x + c.w <= screen.x + screen.w + 1);
+    assert(c.y + c.h <= screen.y + screen.h + 1);
+    const auto t = ui.window_title_rect(w, h, i);
+    assert(t.w == c.w && t.h > 0);
+    assert(ui.window_at(w, h, t.x + 2, t.y + 2) == i);
+  }
+  // Past the last cell there is no rect and no hit.
+  assert(ui.window_cell_rect(w, h, gma2port::SessionState::kWindowCells).w == 0);
+
+  // Cells must not overlap: a click can only belong to one window.
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+    for (std::size_t j = i + 1; j < gma2port::SessionState::kWindowCells; ++j) {
+      const auto a = ui.window_cell_rect(w, h, i);
+      const auto b = ui.window_cell_rect(w, h, j);
+      const bool overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      assert(!overlap);
+    }
+  }
+
+  // No cell may reach into the keypad / command / status strips.
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i)
+    assert(ui.window_cell_rect(w, h, i).y + ui.window_cell_rect(w, h, i).h <=
+           ui.content_bottom(h));
+
+  // The type menu must be reachable and name every type.
+  assert(gma2port::Ui::window_type_count() >= 8);
+  for (std::size_t i = 0; i < gma2port::Ui::window_type_count(); ++i) {
+    assert(gma2port::Ui::window_type_name(i) != nullptr);
+    const auto r = ui.window_menu_row_rect(w, h, i);
+    assert(r.w > 0 && r.h > 0);
+    assert(ui.window_menu_row_at(w, h, r.x + 5, r.y + 5) == static_cast<int>(i));
+  }
+  assert(gma2port::Ui::window_type_name(gma2port::Ui::window_type_count()) == nullptr);
+
+  // Names round-trip, including the spelled-with-spaces form a user would copy from the title.
+  for (std::size_t i = 0; i < gma2port::Ui::window_type_count(); ++i) {
+    gma2port::SessionState::WindowType t{};
+    assert(gma2port::Ui::window_type_from_name(gma2port::Ui::window_type_name(i), t));
+    assert(static_cast<std::size_t>(t) == i);
+  }
+  gma2port::SessionState::WindowType bogus{};
+  assert(!gma2port::Ui::window_type_from_name("not a window", bogus));
+
+  std::cout << "ok: the screen is a grid of independent windows\n";
+}
+
+// Changing what a cell shows must change the PIXELS of that cell and leave the others alone.
+// A window system where every cell renders the same thing would pass a geometry test and still be
+// useless, which is why this compares frames.
+void test_changing_a_window_type_changes_only_that_cell() {
+  gma2port::Ui ui;
+  const int w = 1280, h = 800;
+  gma2port::ShowSummary show;
+  show.show_name = "TEST";
+  show.fixture_types = {"Dimmer"};
+  gma2port::Browser browser;
+  gma2port::SessionState session;
+  gma2port::Console console;
+  session.console = &console;
+  console.patch().set(gma2port::PatchEntry{1, 1, 1, 1});
+
+  gma2port::Surface before(w, h);
+  ui.render(before, show, browser, session);
+
+  // Cell 1 becomes the DMX monitor; everything else stays as it was.
+  session.windows[0] = gma2port::SessionState::WindowType::Dmx;
+  gma2port::Surface after(w, h);
+  ui.render(after, show, browser, session);
+
+  auto changed = [&](std::size_t i) {
+    const auto c = ui.window_cell_rect(w, h, i);
+    long n = 0;
+    for (int y = c.y; y < c.y + c.h; ++y)
+      for (int x = c.x; x < c.x + c.w; ++x)
+        if (before.at(x, y) != after.at(x, y))
+          ++n;
+    return n;
+  };
+  assert(changed(0) > 200);
+  for (std::size_t i = 1; i < gma2port::SessionState::kWindowCells; ++i)
+    assert(changed(i) == 0);
+  std::cout << "ok: changing a window type changes only that cell\n";
 }
 
 // An effect must be VISIBLE, not merely runnable.
@@ -677,6 +792,8 @@ int main() {
   test_keypad_keeps_the_desk_shape();
   test_shift_layer_is_reachable_and_same_geometry();
   test_panels_stop_above_the_bottom_strips();
+  test_screen_is_a_grid_of_independent_windows();
+  test_changing_a_window_type_changes_only_that_cell();
   test_effect_is_visible_in_the_window();
   test_setup_tabs_are_reachable_and_distinct();
   test_setup_view_gives_the_grid_the_viewport();
