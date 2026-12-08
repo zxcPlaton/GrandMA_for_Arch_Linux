@@ -452,6 +452,49 @@ void test_shift_layer_is_reachable_and_same_geometry() {
 
 // No panel may be drawn under the keypad, the hard keys or the status bar.
 //
+// An effect must be VISIBLE, not merely runnable.
+//
+// The engine drove the rig for a while and nothing in the window showed that an effect existed, so
+// from the desk `Effect 1 Period 2 Fixture 1 Thru 3` was indistinguishable from a command that did
+// nothing at all. This compares two rendered frames: one with no effect, one with an effect, and
+// requires the left column to actually change.
+void test_effect_is_visible_in_the_window() {
+  gma2port::Console console;
+  gma2port::Programmer programmer;
+  gma2port::SessionState session;
+  session.console = &console;
+  gma2port::Browser browser;
+  gma2port::ShowSummary show;
+  gma2port::Ui ui;
+
+  gma2port::Surface before(1280, 800);
+  ui.render(before, show, browser, session);
+  assert(console.effects().size() == 0);
+
+  const auto cmd = gma2port::parse_command("Effect 1 Period 2 Fixture 1 Thru 3", {});
+  (void)programmer.apply(cmd);
+  const auto r = console.apply(cmd, programmer);
+  assert(r.ok);
+  assert(console.effects().size() == 1);
+
+  gma2port::Surface after(1280, 800);
+  ui.render(after, show, browser, session);
+
+  // Count changed pixels in the left column only: that is where the effect panel lives, and a
+  // change anywhere else would mean the effect altered the show instead of being displayed.
+  const int left_w = static_cast<int>(1280 * 0.22);
+  const int bottom = ui.content_bottom(800);
+  const int band_top = bottom - 74 - 4;
+  long changed = 0;
+  for (int y = band_top; y < bottom && y < 800; ++y)
+    for (int x = 2; x < left_w - 2; ++x)
+      if (before.at(x, y) != after.at(x, y))
+        ++changed;
+  assert(changed > 200);
+  std::cout << "ok: an effect is visible in the window (" << changed
+            << " pixels changed)\n";
+}
+
 // Five places computed the content height as `height - status - command_bar - gap`, which
 // predates both bottom strips, so the left pool, the programmer panel and the viewport all
 // extended into the keypad. The overlap test for the strips themselves passed because it
@@ -588,6 +631,7 @@ int main() {
   test_keypad_keeps_the_desk_shape();
   test_shift_layer_is_reachable_and_same_geometry();
   test_panels_stop_above_the_bottom_strips();
+  test_effect_is_visible_in_the_window();
   test_setup_view_gives_the_grid_the_viewport();
   test_patch_table_has_rows_and_hit_tests_them();
   test_patch_table_row_names_the_same_fixture_it_drew();

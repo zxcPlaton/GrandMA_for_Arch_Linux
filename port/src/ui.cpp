@@ -832,6 +832,44 @@ int Ui::browser_row_at(int width, int height, int px, int py) const {
   return row >= 0 ? row : -1;
 }
 
+void Ui::effect_panel(Surface& s, int x, int y, int w, int h, const SessionState& session) const {
+  // An effect is the one thing a moving-light operator writes that they cannot see anywhere else.
+  // The engine has been able to run them for a while -- `Effect 1 Period 2 Fixture 1 Thru 3` works
+  // and reaches the wire -- but nothing in the window showed that an effect existed, so from the
+  // desk it was indistinguishable from a command that did nothing. This panel is that missing
+  // view: the real numbers, not a decoration.
+  if (session.console == nullptr || h < 30)
+    return;
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  const auto& effects = session.console->effects().effects();
+  s.text(x + 5, y + 3, "EFFECTS " + std::to_string(effects.size()), t_.accent, 1);
+  if (effects.empty()) {
+    s.text(x + 5, y + 18, "none", t_.text_dim, 1);
+    return;
+  }
+  int row = 0;
+  for (const auto& e : effects) {
+    const int ry = y + 16 + row * 12;
+    if (ry + 12 > y + h)
+      break;
+    // Name when the effect has one, otherwise its number: the engine stores both and a bare
+    // number with no name is what a command-created effect has.
+    const std::string label =
+        e.name.empty() ? "E" + std::to_string(e.number) : e.name;
+    // The parameters a user set, in the units they typed them in.
+    std::string detail;
+    {
+      char buf[96];
+      std::snprintf(buf, sizeof(buf), " P%.2f W%.0f B%.0f F%zu", e.period, e.width, e.base,
+                    e.fixtures.size());
+      detail = buf;
+    }
+    s.text(x + 5, ry, label + detail, t_.text_dim, 1);
+    ++row;
+  }
+}
+
 void Ui::command_bar(Surface& s, int width, int height, const SessionState& session) const {
   const auto cmd = command_line(width, height);
   s.fill_rect(cmd.x, cmd.y, cmd.w, cmd.h, t_.panel);
@@ -955,8 +993,14 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
          "PATCH " + std::to_string(patch_items.size()), patch_items);
     programmer_top = pr.y + pr.h + t_.gap;
   }
+  // Reserve the bottom of the left column for the effect list, so an effect is visible instead of
+  // existing only in the command history.
+  const int effect_h = 74;
+  const int programmer_h = bottom - programmer_top - effect_h - t_.gap;
   programmer_panel(s, t_.gap, programmer_top, left_w - t_.gap,
-                   bottom - programmer_top, session);
+                   programmer_h > 0 ? programmer_h : 0, session);
+  effect_panel(s, t_.gap, programmer_top + (programmer_h > 0 ? programmer_h : 0) + t_.gap,
+               left_w - t_.gap, effect_h, session);
 
   // Viewport: the area where the console draws its programme. It uses the
   // window background measured from the real capture (0x1A1A1A, 60.6% of the

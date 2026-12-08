@@ -334,6 +334,9 @@ private:
     void type_library(Surface& s, int x, int y, int w, int h, const ShowSummary& show) const;
     [[nodiscard]] Rect patch_panel_rect(int width, int height, const ShowSummary& show,
                                         std::size_t row_count) const;
+    // The effect list. Effects could be authored by command and driven the rig, but nothing in
+    // the window showed them, so an operator could not tell a running effect from a typo.
+    void effect_panel(Surface& s, int x, int y, int w, int h, const SessionState& session) const;
     void command_bar(Surface& s, int width, int height, const SessionState& session) const;
     void programmer_panel(Surface& s, int x, int y, int w, int h,
                           const SessionState& session) const;
