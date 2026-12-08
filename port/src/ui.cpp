@@ -326,9 +326,13 @@ int Ui::content_bottom(int height) const {
   // so the left pool, the programmer panel and the viewport were drawn UNDER the keypad and
   // the keys. Deriving from the first keypad row means a strip added later moves the panels
   // with it instead of silently covering them.
-  if (kNumpadCount == 0)
-    return command_line(0, height).y - t_.gap;
-  return numpad_key_rect(0, height, 0).y - t_.gap;
+  const int y = kNumpadCount == 0 ? command_line(0, height).y - t_.gap
+                                 : numpad_key_rect(0, height, 0).y - t_.gap;
+  // A window can be dragged shorter than its own strips. Measured at 40x5 this returned -271, and
+  // every panel that derives its top from it then computed coordinates off the top of the surface
+  // -- several hundred pixels of arithmetic on values that cannot exist. Zero is the honest
+  // answer: there is no content area. Negative is a number a caller will use.
+  return y > 0 ? y : 0;
 }
 
 std::size_t Ui::encoder_count() { return kEncoderCount; }
