@@ -31,4 +31,15 @@ struct Container {
 // the reader does not model. `container.gzip` selects the container's own compression, so a
 // .show.gz stays gzip and an uncompressed MA DATA blob stays uncompressed.
 void write_container(const std::filesystem::path& file, const Container& container);
+// Replaces a stored string in place, keeping its length field. `text_offset` is the offset of
+// the FIRST TEXT BYTE -- what `--strings` prints and what PayloadString::offset holds; the
+// 4-byte length prefix sits immediately before it.
+//
+// Only a SAME-LENGTH edit is allowed, a measured limitation rather than a convenience:
+// record boundaries in this format are absolute file offsets, so changing a payload's length
+// invalidates that record's end offset and every record after it.
+//
+// Throws std::invalid_argument when the offset holds no string or the lengths differ.
+bool replace_string_in_place(Container& container, std::size_t text_offset,
+ std::string_view replacement);
 }

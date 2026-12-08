@@ -102,4 +102,38 @@ void write_container(const std::filesystem::path& file, const Container& contain
   if (gzclose(stream.release()) != Z_OK)
     throw std::runtime_error("Container close failed");
 }
+// Replaces the bytes of a stored string in place.
+//
+// `text_offset` is the offset of the FIRST TEXT BYTE, which is what --strings prints and
+// what PayloadString::offset holds; the 4-byte length prefix sits immediately before it.
+// Getting this backwards is what my first version did: it read the prefix AT the text
+// offset, so 'O' 'l' 'd' ' ' decoded as a length of 0x20646c4f and the bounds check
+// reported "string runs past the end of the show data".
+//
+// Only a SAME-LENGTH edit is allowed, a measured limitation rather than a convenience:
+// record boundaries in this format are absolute file offsets, so changing a payload's
+// length invalidates that record's end offset and every record after it.
+bool replace_string_in_place(Container& container, std::size_t text_offset,
+                             std::string_view replacement) {
+  if (text_offset < 4)
+    throw std::invalid_argument("string offset has no room for a length prefix");
+  const std::size_t prefix = text_offset - 4;
+  const std::uint32_t len = static_cast<std::uint32_t>(container.bytes[prefix]) |
+                            (static_cast<std::uint32_t>(container.bytes[prefix + 1]) << 8U) |
+                            (static_cast<std::uint32_t>(container.bytes[prefix + 2]) << 16U) |
+                            (static_cast<std::uint32_t>(container.bytes[prefix + 3]) << 24U);
+  if (len == 0 || len > 4096)
+    throw std::invalid_argument("no string at that offset");
+  if (text_offset + len > container.bytes.size())
+    throw std::invalid_argument("string runs past the end of the show data");
+  if (replacement.size() != len)
+    throw std::invalid_argument(
+        "replacement is " + std::to_string(replacement.size()) +
+        " bytes but the stored string is " + std::to_string(len) +
+        "; lengths must match because record offsets are absolute");
+  for (std::uint32_t k = 0; k < len; ++k)
+    container.bytes[text_offset + k] =
+        static_cast<std::byte>(static_cast<unsigned char>(replacement[k]));
+  return true;
+}
 }
