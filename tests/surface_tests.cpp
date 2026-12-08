@@ -439,6 +439,37 @@ void test_panels_stop_above_the_bottom_strips() {
   std::cout << "ok: panels stop above the keypad and the hard keys\n";
 }
 
+// Setup is a page, not a strip. The DMX grid used to share 84 pixels with the cue browser,
+// which made 512 channels unclickable; this pins that the Setup view really gives it the
+// viewport, so a future layout change cannot quietly shrink it back.
+void test_setup_view_gives_the_grid_the_viewport() {
+  gma2port::Ui cues;
+  gma2port::Ui setup;
+  setup.set_view(gma2port::SessionState::View::Setup);
+
+  const int w = 1280, h = 800;
+  const auto strip = cues.dmx_panel_rect(w, h);
+  const auto page = setup.dmx_panel_rect(w, h);
+
+  // Several times taller, and it starts near the top instead of at the bottom of the window.
+  assert(page.h > strip.h * 3);
+  assert(page.y < strip.y);
+
+  // It must still leave the type library a real column to be drawn in, or patching would
+  // require choosing a type blind.
+  const auto types = setup.type_panel_rect(w, h);
+  assert(types.w > 100);
+  assert(types.x >= page.x + page.w);
+  assert(types.h > 100);
+
+  // And it must not run into the bottom stack (keypad / command row).
+  assert(page.y + page.h <= cues.content_bottom(h));
+
+  // The cue view is the default, so the existing screenshots and callers are unaffected.
+  assert(cues.view() == gma2port::SessionState::View::Cues);
+  std::cout << "ok: Setup gives the grid the viewport\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -454,6 +485,7 @@ int main() {
   test_keypad_keeps_the_desk_shape();
   test_shift_layer_is_reachable_and_same_geometry();
   test_panels_stop_above_the_bottom_strips();
+  test_setup_view_gives_the_grid_the_viewport();
   std::cout << "all surface tests passed\n";
   return 0;
 }

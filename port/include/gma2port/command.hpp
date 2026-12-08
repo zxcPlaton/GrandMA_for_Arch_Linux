@@ -93,6 +93,10 @@ enum class CommandKind {
     List,
     // Black: grand master to zero, the desk's panic key.
     Black,
+    // View: which page the viewport shows. `Setup` opens the patch page; `Setup Off` or `Cues`
+    // returns to the cue browser. A separate command rather than a mode flag, because a mode
+    // nobody can see is how an operator ends up clicking a cue list that is not on screen.
+    View,
 };
 
 struct Command {
@@ -147,6 +151,10 @@ struct Command {
     // block cue starts a new tracking chain, so the flag belongs to the command and
     // not to a global mode that would silently affect later stores.
     bool block = false;
+    // Which page `Setup`/`Cues` asks the viewport to show. A dedicated field so a view command
+    // cannot be mistaken for an object selection: `Setup` names a screen, not a fixture.
+    enum class View { Cues, Setup };
+    View view = View::Cues;
     // Align: `At 0 Thru 100` spreads values evenly across the selection instead of
     // setting one level. A separate flag from `at` because the two mean different
     // things and a command cannot be both a single level and a range.

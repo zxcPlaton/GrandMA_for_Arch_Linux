@@ -516,6 +516,27 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Black;
     return cmd;
   }
+  // `Setup` switches the viewport to the patch page, and `Setup Off` (or `Cues`) back. On the
+  // console these are separate screens, so the command names the page rather than toggling a
+  // mode nobody can see.
+  if (head == "setup" || head == "cues") {
+    cmd.kind = CommandKind::View;
+    const bool wants_setup = head == "setup";
+    if (toks.size() >= 2) {
+      const std::string arg = lower(toks[1].text);
+      if (arg == "off" || arg == "cues")
+        cmd.view = Command::View::Cues;
+      else if (arg == "on" || arg == "setup")
+        cmd.view = Command::View::Setup;
+      else {
+        cmd.error = "Setup: expected On or Off, got " + toks[1].text;
+        return cmd;
+      }
+    } else {
+      cmd.view = wants_setup ? Command::View::Setup : Command::View::Cues;
+    }
+    return cmd;
+  }
   if (head == "highlight") {
     // `Highlight` toggles; `Highlight On` / `Highlight Off` are explicit. A bare
     // toggle is what the console's Highlight key does, so it must not require an

@@ -462,6 +462,11 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // that never reached the wire.
     r = {false, "Black needs the console: run it through Console"};
     break;
+  case CommandKind::View:
+    // The viewport belongs to the window. Saying ok here would report a page change that
+    // nothing drew, so the refusal is what keeps the reply honest; main.cpp handles it.
+    r = {false, "Setup needs the window: run it through the application"};
+    break;
   case CommandKind::Store:
     // `Store Group n` saves the current fixture selection as a group. Groups belong
     // to the programmer because it owns the selection, and they must survive Clear

@@ -118,6 +118,15 @@ struct SessionState {
     // toggles it. Both layers occupy the same rects, so the strip does not move under the
     // cursor when the layer changes -- a key that jumps is a mis-click waiting to happen.
     bool shift_layer = false;
+    // Which view the viewport shows. The console is not one screen: Setup, Patch and the cue
+    // view are separate pages an operator switches between, and until now this port drew one
+    // fixed layout with every panel at once. That is why Setup could not be reached as a
+    // window: the DMX grid lived in a strip that also had to hold the cue browser.
+    //
+    // An enum rather than a set of booleans, so two views can never both be "on" and fight
+    // over the same pixels.
+    enum class View { Cues, Setup };
+    View view = View::Cues;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -125,6 +134,12 @@ struct SessionState {
 class Ui {
 public:
     explicit Ui(Theme t = {}) : t_(t) {}
+
+    // Sets which view the geometry describes. The window calls this before both rendering and
+    // hit-testing, so a click always lands on the pixels that were drawn for that view. Default
+    // is the cue view, so existing callers and screenshots are unaffected.
+    void set_view(SessionState::View v) { view_ = v; }
+    [[nodiscard]] SessionState::View view() const { return view_; }
 
     // Renders the whole window into the surface. Must be called with the same
     // width/height as the window so hit-testing below stays in sync.
@@ -301,6 +316,11 @@ private:
                          const SessionState& session) const;
 
     Theme t_;
+    // View the geometry was last resolved for. The Setup panel and the cue browser occupy the
+    // same pixels, so the hit-test functions must ask the same question the renderer did.
+    // Holding it here (rather than passing it to six signatures) keeps one source of truth:
+    // render() sets it and every rect function reads it in the same call.
+    mutable SessionState::View view_ = SessionState::View::Cues;
 };
 
 } // namespace gma2port

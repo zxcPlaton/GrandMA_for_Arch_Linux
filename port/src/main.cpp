@@ -540,14 +540,32 @@ int main(int argc, char** argv) {
           applied.ok = console_result.ok;
           applied.message = console_result.message;
         }
-        std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
-                     applied.ok ? 1 : 0, applied.message.c_str());
-        // The programmer answers every verb it does not own with "needs the console".
-        // When the console then handles that verb, that refusal is stale and must not
-        // survive into last_message(): it is what the state trace prints, so a command
-        // that worked looked like a failed one.
+        // The viewport is the window's business, not the console's: the console has no window and
+        // could only report "ok" about a page nobody drew. Handled here so the command and the
+        // thing on screen cannot disagree.
+        if (parsed.kind == gma2port::CommandKind::View) {
+          session.view = parsed.view == gma2port::Command::View::Setup
+                             ? gma2port::SessionState::View::Setup
+                             : gma2port::SessionState::View::Cues;
+          applied.ok = true;
+          applied.message = session.view == gma2port::SessionState::View::Setup
+                                ? "Setup: patch and fixture types"
+                                : "Cues: show browser";
+        }
+        // The programmer answers every verb it does not own with "needs the console". When the
+        // console then handles that verb, that refusal is stale and must not survive into
+        // last_message(): it is what the state trace prints, so a command that worked looked
+        // like a failed one. Dropped by accident when the trace moved below the view handler,
+        // and the compiler caught it as an unused variable -- which is why the warning stays
+        // fatal.
         if (!console_result.message.empty() && console_result.ok && programmer_refused)
           programmer.clear_last_message();
+        // The trace comes AFTER every handler. Printing it before this block made the log say
+        // `Setup -> ok=0 Setup needs the window` while the window itself was correctly showing
+        // the patch page -- the instrument contradicted the product, exactly as it did when the
+        // trace printed the programmer's message instead of the window's.
+        std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
+                     applied.ok ? 1 : 0, applied.message.c_str());
         response_text = applied.message;
         session.response = response_text.c_str();
         session.response_ok = applied.ok;

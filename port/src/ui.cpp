@@ -569,6 +569,17 @@ Ui::Rect Ui::dmx_panel_rect(int width, int height) const {
   const int bottom = content_bottom(height);
   const int viewport_x = left_w + t_.gap;
   const int viewport_w = width - left_w - right_w - 2 * t_.gap;
+  // In the Setup view the grid IS the page, so it takes the whole viewport instead of an
+  // 84-pixel strip sharing the space with the cue browser. That strip is why Setup could not be
+  // used: 512 channels in 84 pixels is a 512-cell grid drawn at about one pixel a cell.
+  if (view_ == SessionState::View::Setup) {
+    const int top = t_.title_bar + t_.gap;
+    const int full_w = viewport_w - 16;
+    // The type library stays beside the grid: a patcher picks a type and then clicks cells, so
+    // the two have to be visible at once. The grid gets the larger share because channels are
+    // the thing being clicked one by one.
+    return {viewport_x + 8, top + 8, full_w * 3 / 4 - 4, bottom - top - 16};
+  }
   const int dmx_w = viewport_w * 2 / 3 - 12;
   return {viewport_x + 8, bottom - kCueDetailHeight - 92, dmx_w, 84};
 }
@@ -766,6 +777,9 @@ void Ui::programmer_panel(Surface& s, int x, int y, int w, int h,
 
 void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
                 const SessionState& session) const {
+  // The session is the one source of truth for which page is shown; the geometry functions
+  // read view_ so that a click and the pixels it lands on cannot disagree.
+  view_ = session.view;
   s.clear(t_.background);
   title_bar(s, show);
 
@@ -828,15 +842,25 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   s.fill_rect(viewport_x, top, viewport_w, bottom - top, t_.background);
   s.frame_rect(viewport_x, top, viewport_w, bottom - top, t_.panel);
 
-  cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
-  // Setup strip: the DMX grid on the left, the fixture type library on the right.
-  // Both are Setup tools and both are clicked, so they share one row and one
-  // height; the type list exists so a type can be picked instead of remembered.
-  const auto dmx_panel = dmx_panel_rect(w, h);
-  const auto type_panel = type_panel_rect(w, h);
-  dmx_monitor(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
-  type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h);
-  cue_detail(s, viewport_x + 8, bottom - kCueDetailHeight - 8, viewport_w - 16, browser);
+  // The viewport is one page at a time. Drawing the cue browser AND the full Setup grid over
+  // the same pixels is what kept Setup at an 84-pixel strip: neither could have the room.
+  if (session.view == SessionState::View::Setup) {
+    const auto dmx_panel = dmx_panel_rect(w, h);
+    const auto type_panel = type_panel_rect(w, h);
+    dmx_monitor(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
+    type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h);
+    s.text(viewport_x + 8, top + 2, "SETUP  --  PATCH AND TYPES", t_.accent, 1);
+  } else {
+    cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
+    // Setup strip: the DMX grid on the left, the fixture type library on the right.
+    // Both are Setup tools and both are clicked, so they share one row and one
+    // height; the type list exists so a type can be picked instead of remembered.
+    const auto dmx_panel = dmx_panel_rect(w, h);
+    const auto type_panel = type_panel_rect(w, h);
+    dmx_monitor(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
+    type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h);
+    cue_detail(s, viewport_x + 8, bottom - kCueDetailHeight - 8, viewport_w - 16, browser);
+  }
 
   // Right column: executors when the window has a bank, otherwise the sequence
   // pool. Drawing both would overlap, and the executor bank already lists the
