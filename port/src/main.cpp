@@ -466,7 +466,7 @@ int main(int argc, char** argv) {
       } else if (ks == XK_h && line.text().empty()) {
         // H is the console's Highlight key. Restricted to an empty command line so
         // typing a word containing h is never swallowed by a shortcut.
-        const auto parsed = gma2port::parse_command("Highlight");
+        const auto parsed = gma2port::parse_command("Highlight", summary.attribute_names);
         auto applied = programmer.apply(parsed);
         const auto console_result = console.apply(parsed, programmer);
         if (!console_result.message.empty()) {
@@ -480,7 +480,7 @@ int main(int argc, char** argv) {
       } else if (ks == XK_Return || ks == XK_KP_Enter) {
         const std::string submitted = line.text();
         line.submit(submitted);
-        const auto parsed = gma2port::parse_command(submitted);
+        const auto parsed = gma2port::parse_command(submitted, summary.attribute_names);
         auto applied = programmer.apply(parsed);
         // Keep the programmer's own answer: `applied` is overwritten below with the
         // console's, and the stale-refusal check needs the original.
@@ -630,7 +630,7 @@ int main(int argc, char** argv) {
           } else {
             const auto r = console.apply(
                 gma2port::parse_command("Go Sequence " + std::to_string(e.sequence) +
-                                        " Cue 1"),
+                                        " Cue 1", summary.attribute_names),
                 programmer);
             std::fprintf(stderr, "go: exec=%zu seq=%d ok=%d %s\n", idx, e.sequence,
                          r.ok ? 1 : 0, r.message.c_str());
@@ -651,7 +651,7 @@ int main(int argc, char** argv) {
         if (prow >= 0 && static_cast<std::size_t>(prow) < patch_rows) {
           const auto& entry = console.patch().entries()[static_cast<std::size_t>(prow)];
           const auto sel = console.apply(
-              gma2port::parse_command("Fixture " + std::to_string(entry.fixture)),
+              gma2port::parse_command("Fixture " + std::to_string(entry.fixture), summary.attribute_names),
               programmer);
           std::fprintf(stderr, "patch-click: fixture=%d ok=%d\n", entry.fixture,
                        sel.ok ? 1 : 0);
@@ -672,7 +672,7 @@ int main(int argc, char** argv) {
             const auto& c = cues[static_cast<std::size_t>(crow)];
             const auto go = console.apply(
                 gma2port::parse_command("Go Sequence " + std::to_string(c.sequence) +
-                                        " Cue " + std::to_string(c.number)),
+                                        " Cue " + std::to_string(c.number), summary.attribute_names),
                 programmer);
             response_text = go.message;
             session.response = response_text.c_str();
@@ -716,7 +716,7 @@ int main(int argc, char** argv) {
             const auto r = console.apply(
                 gma2port::parse_command(
                     "Patch Fixture " + std::to_string(fixture) + " At Universe " +
-                    std::to_string(session.universe) + " Address " + std::to_string(ch)),
+                    std::to_string(session.universe) + " Address " + std::to_string(ch), summary.attribute_names),
                 programmer);
             std::fprintf(stderr, "dmx-click: u=%u channel=%d fixture=%d ok=%d %s\n",
                          static_cast<unsigned>(session.universe), ch, fixture,
@@ -751,7 +751,7 @@ int main(int argc, char** argv) {
                                    : std::string();
               const auto r = console.apply(
                   gma2port::parse_command("Patch Fixture " + std::to_string(fixture) +
-                                          at + " Type " + type),
+                                          at + " Type " + type, summary.attribute_names),
                   programmer);
               std::fprintf(stderr, "type-click: type=%s fixture=%d ok=%d %s\n", type.c_str(),
                            fixture, r.ok ? 1 : 0, r.message.c_str());
@@ -790,7 +790,7 @@ int main(int argc, char** argv) {
                 const int cue = static_cast<int>(rr.cue_index) + 1;
                 const auto res = console.apply(
                     gma2port::parse_command("Go Sequence " + std::to_string(seq) +
-                                            " Cue " + std::to_string(cue)),
+                                            " Cue " + std::to_string(cue), summary.attribute_names),
                     programmer);
                 response_text = res.message;
                 session.response = response_text.c_str();

@@ -307,6 +307,44 @@ void test_programmer_stages_before_the_console_copies() {
 
 } // namespace
 
+// A show's own attribute name must reach the wire, not just parse.
+//
+// The parser test already proves `At Gobo1` is accepted once a vocabulary is supplied.
+// That is only half the path: the name has to resolve through the patch to a channel
+// number and land on the right DMX slot. `mean girls` fixture 2 starts at address 9
+// and its channel index 4 is GOBO1, so a full level must appear on channel 13 and
+// nowhere else. Passing no vocabulary on the same line must still be a parse error --
+// otherwise this test would pass with the vocabulary ignored.
+void test_a_show_attribute_name_reaches_the_wire() {
+    gma2port::Console console;
+    gma2port::Programmer programmer;
+    gma2port::PatchEntry entry;
+    entry.fixture = 2;
+    entry.address = 9;
+    entry.footprint = 10;
+    console.patch().set(entry);
+    console.patch().set_channel_attribute(2, 4, "GOBO1");
+    console.patch().set_channel_attribute(2, 0, "DIM");
+
+    const std::vector<std::string> names = {"DIM", "GOBO1"};
+
+    // Without the vocabulary the line cannot be parsed at all.
+    assert(gma2port::parse_command("Fixture 2 At Gobo1 100").kind ==
+           gma2port::CommandKind::Invalid);
+
+    const auto cmd = gma2port::parse_command("Fixture 2 At Gobo1 100", names);
+    assert(cmd.kind == gma2port::CommandKind::SetAt);
+    assert(cmd.attribute == "gobo1");
+
+    assert(programmer.apply(cmd).ok);
+    assert(console.apply(cmd, programmer).ok);
+    console.tick(0.0, true);
+    const auto frame = console.dmx_frame(1);
+    assert(frame[12] == 255); // address 9 + channel offset 4 = channel 13
+    assert(frame[8] == 0);    // the dimmer on this fixture must stay dark
+    std::cout << "ok: a show attribute name reaches the wire\n";
+}
+
 int main() {
     test_cues_reach_the_console();
     test_a_loaded_cue_can_be_go_ne();
@@ -318,6 +356,7 @@ int main() {
     test_one_untrusted_cue_does_not_darken_the_rest();
     test_a_browser_row_names_the_cue_the_console_holds();
     test_programmer_stages_before_the_console_copies();
+    test_a_show_attribute_name_reaches_the_wire();
     std::cout << "all show_load tests passed\n";
     return 0;
 }

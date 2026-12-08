@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
     // CommandLine::submit() clears its text, so the command is captured before it.
     const std::string submitted = line.text();
     line.submit(submitted);
-    const auto applied = programmer.apply(gma2port::parse_command(submitted));
+    const auto applied = programmer.apply(gma2port::parse_command(submitted, summary.attribute_names));
     std::printf("command=%s ok=%d msg=%s\n", submitted.c_str(), applied.ok ? 1 : 0,
                 applied.message.c_str());
   }
@@ -263,7 +263,7 @@ int main(int argc, char** argv) {
     // Replay through the console so the rendered frame and the console agree.
     gma2port::Programmer replay;
     for (const auto& c : commands) {
-      const auto cmd = gma2port::parse_command(c);
+      const auto cmd = gma2port::parse_command(c, summary.attribute_names);
       static_cast<void>(replay.apply(cmd));
       const auto cr = console.apply(cmd, replay);
       std::printf("console=%s ok=%d msg=%s\n", c.c_str(), cr.ok ? 1 : 0,
