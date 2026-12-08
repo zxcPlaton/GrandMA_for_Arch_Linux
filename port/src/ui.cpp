@@ -188,22 +188,54 @@ Ui::Rect Ui::screen_rect(int width, int height) const {
   const int right_w = static_cast<int>(width * kRightPoolFraction);
   const int x = left_w + t_.gap;
   const int w = width - left_w - right_w - 2 * t_.gap;
-  return {x, top, w, bottom - top};
+  // A window can be made smaller than the strips need, and that is not a hypothetical: at 1280x300
+  // the bottom strips need more than the window has, so `bottom - top` came out NEGATIVE (-4) and
+  // every cell derived from it had zero or negative area while still reporting a position. The
+  // grid then drew and hit-tested rectangles that do not exist. Clamp to zero: a screen with no
+  // room is empty, and an empty rect is a truthful answer where a negative one is not.
+  return {x, top, w > 0 ? w : 0, bottom > top ? bottom - top : 0};
 }
 
 Ui::Rect Ui::window_cell_rect(int width, int height, std::size_t index) const {
   if (index >= SessionState::kWindowCells)
     return {};
   const auto screen = screen_rect(width, height);
+  // No room means no cell. Returning a zeroed rect here is what stops a click from landing on a
+  // window that cannot be drawn.
   if (screen.w <= 0 || screen.h <= 0)
     return {};
-  // Two columns by three rows. Rows computed from the cell index and the column count, so the
-  // layout follows kWindowCells rather than a hardcoded 6.
-  constexpr int kCols = 2;
-  const int rows = static_cast<int>((SessionState::kWindowCells + kCols - 1) / kCols);
-  const int col = static_cast<int>(index) % kCols;
-  const int row = static_cast<int>(index) / kCols;
-  const int cell_w = screen.w / kCols;
+  // Columns and rows follow from how much screen there is, not from a fixed 2x3. A small window
+  // (measured: 400x300 leaves 96 pixels of screen) cannot hold three rows with a title bar each,
+  // and forcing it produced cells 30 pixels tall -- a title and nothing else, or an empty rect
+  // with a position. One row of one column is a truthful layout for that much room.
+  int cols = 2;
+  int rows = static_cast<int>((SessionState::kWindowCells + cols - 1) / cols);
+  // Each cell needs a title plus one row of content to be a window rather than a line.
+  // Title plus room for at least two text rows. One row is a label, not a window: a cell that can
+  // only show its own title is worse than not drawing it, because it looks like a broken window.
+  constexpr int kMinCellH = kWindowTitleH + 12 + 14;
+  constexpr int kMinCellW = 120;
+  if (screen.h / rows < kMinCellH) {
+    rows = screen.h / kMinCellH;
+    if (rows < 1)
+      return {};
+    cols = static_cast<int>((SessionState::kWindowCells + rows - 1) / rows);
+  }
+  if (screen.w / cols < kMinCellW) {
+    cols = screen.w / kMinCellW;
+    if (cols < 1)
+      return {};
+    rows = static_cast<int>((SessionState::kWindowCells + cols - 1) / cols);
+    if (rows < 1)
+      return {};
+  }
+  // The cell index must still map inside the layout that was chosen; a cell that does not fit is
+  // not drawn rather than drawn overlapping another.
+  if (static_cast<int>(index) >= cols * rows)
+    return {};
+  const int col = static_cast<int>(index) % cols;
+  const int row = static_cast<int>(index) / cols;
+  const int cell_w = screen.w / cols;
   const int cell_h = screen.h / rows;
   if (cell_w <= 0 || cell_h <= 0)
     return {};
