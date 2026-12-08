@@ -1,5 +1,7 @@
 #include "gma2port/show_load.hpp"
 
+#include <cmath>
+
 namespace gma2port {
 
 namespace {
@@ -66,8 +68,17 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
                     if (!decoded.trusted)
                         break;
                     for (const auto& level : decoded.levels) {
-                        // Range, not flag: see the note above. -270 (pan/tilt degrees) is
-                        // refused here; 65.82 (a real COLORRGB2 level) is kept.
+                        // Range, not flag: see the note above. -270 (a wheel or spin angle)
+                        // is refused here; 65.82 (a real COLORRGB2 level) is kept.
+                        //
+                        // NaN is refused EXPLICITLY. Measured: surpriz carries 198 NaN
+                        // levels and for_my_deepseek 14. They happen to be dropped today
+                        // only because every comparison against NaN is false, so
+                        // `nan < 0 || nan > 100` is false and the check passes -- and the
+                        // NaN would then be cast to a uint8 channel value. Stating the
+                        // test keeps the behaviour from resting on a comparison quirk.
+                        if (!std::isfinite(level.value))
+                            continue;
                         if (level.value < 0.0f || level.value > 100.0f)
                             continue;
                         // The decoder reports a 1-based DMX address. Levels from a show

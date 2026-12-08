@@ -8,6 +8,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/browser.hpp"
 #include <cassert>
+#include <limits>
 #include <iostream>
 
 namespace {
@@ -345,6 +346,41 @@ void test_a_show_attribute_name_reaches_the_wire() {
     std::cout << "ok: a show attribute name reaches the wire\n";
 }
 
+// A NaN level must never become a channel value.
+//
+// Measured: surpriz carries 198 NaN levels and for_my_deepseek 14. They were dropped
+// only by accident -- every comparison against NaN is false, so `nan < 0 || nan > 100`
+// was false and the value passed the range test. Relying on that is one refactor away
+// from casting NaN to a uint8 and sending an undefined slot to the rig.
+void test_a_nan_level_is_refused() {
+    gma2port::Console console;
+    gma2port::ShowSummary s = make_summary();
+    gma2::CueLevels cl;
+    cl.cue_position = 1;
+    gma2::CueLevel nan_level;
+    nan_level.address = 44;
+    nan_level.value = std::numeric_limits<float>::quiet_NaN();
+    nan_level.percent = true;
+    cl.levels.push_back(nan_level);
+    gma2::CueLevel good;
+    good.address = 45;
+    good.value = 50.0f;
+    good.percent = true;
+    cl.levels.push_back(good);
+    s.levels[1].push_back(cl);
+    s.levels_reliable = true;
+
+    assert(gma2port::load_cues_into(console, s) == 3);
+    const auto* loaded = console.find_cue(1, 1);
+    assert(loaded != nullptr);
+    // The NaN channel is absent, not stored as a zero and not stored as a NaN.
+    assert(loaded->channels.find(44) == loaded->channels.end());
+    // Its neighbour still loads: one bad value must not cost the cue.
+    assert(loaded->channels.count(45) == 1);
+    assert(loaded->channels.at(45) == 50.0);
+    std::cout << "ok: a NaN level is refused and its neighbour survives\n";
+}
+
 int main() {
     test_cues_reach_the_console();
     test_a_loaded_cue_can_be_go_ne();
@@ -357,6 +393,7 @@ int main() {
     test_a_browser_row_names_the_cue_the_console_holds();
     test_programmer_stages_before_the_console_copies();
     test_a_show_attribute_name_reaches_the_wire();
+    test_a_nan_level_is_refused();
     std::cout << "all show_load tests passed\n";
     return 0;
 }
