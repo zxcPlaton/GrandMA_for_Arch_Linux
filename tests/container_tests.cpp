@@ -25,6 +25,34 @@ int main(){
   auto legacy=make_header((2U<<16U)|963U);v=gma2::parse_header(legacy);require(v.text()=="2.9.63.0"&&v.legacy_encoding,"Legacy normalization mismatch");
   for(std::size_t i=0;i<12;i++)rejects([&]{(void)gma2::parse_header(std::span(modern).first(i));});
   auto bad=modern;bad[7]=std::byte{1};rejects([&]{(void)gma2::parse_header(bad);});
+  // Envelope round-trip: the writer must copy the body, not rebuild it. A writer that
+  // modelled records would drop every record it does not understand.
+  {
+    gma2::Container original;
+    original.version = gma2::Version{3, 9, 60, 38, false};
+    original.gzip = true;
+    original.bytes.assign({std::byte{'M'}, std::byte{'A'}, std::byte{' '},
+                           std::byte{'D'}, std::byte{'A'}, std::byte{'T'},
+                           std::byte{'A'}, std::byte{0},
+                           std::byte{0x26}, std::byte{0x3C}, std::byte{0x09},
+                           std::byte{0x03}});
+    for (int i = 0; i < 4096; ++i)
+      original.bytes.push_back(static_cast<std::byte>(i % 251));
+    const auto out = dir / "roundtrip.show.gz";
+    gma2::write_container(out, original);
+    const auto back = gma2::read_container(out);
+    require(back.bytes == original.bytes, "Envelope round-trip changed the body");
+    require(back.version.text() == "3.9.60.38", "Envelope round-trip changed the version");
+    require(back.gzip, "Envelope round-trip lost gzip");
+    // The legacy encoding must not come back as a modern one.
+    require(gma2::encode_version_word(gma2::Version{3, 9, 0, 0, true}) == 309U,
+            "Legacy version encode mismatch");
+    auto mismatched = original;
+    mismatched.version.major = 4;
+    rejects([&] { gma2::write_container(dir / "bad.show.gz", mismatched); });
+  }
+  std::cout << "ok: the MA DATA envelope round-trips byte for byte\n";
+
   modern.resize(65548,std::byte{42});
   write(dir/"plain",modern);gzip(dir/"valid.gz",modern);
   const auto plain=gma2::read_container(dir/"plain"),packed=gma2::read_container(dir/"valid.gz");

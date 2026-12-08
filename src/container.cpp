@@ -49,4 +49,57 @@ Container read_container(const std::filesystem::path& file,std::size_t limit) {
  const auto version=parse_header(data);
  return {version,std::move(data),gzip};
 }
+// Encodes a version the way decode_version_word reads it. The modern layout is
+// major/minor/patch/build from the high byte down; the legacy layout packs major into the
+// low 16 bits as major*100+minor. Round-tripping a legacy word through
+// decode/encode must not silently produce a modern one, so both branches are emitted.
+std::uint32_t encode_version_word(const Version& version) {
+  if (version.legacy_encoding) {
+    return static_cast<std::uint32_t>(version.major) * 100U +
+           static_cast<std::uint32_t>(version.minor);
+  }
+  return (static_cast<std::uint32_t>(version.major) << 24U) |
+         (static_cast<std::uint32_t>(version.minor) << 16U) |
+         (static_cast<std::uint32_t>(version.patch) << 8U) |
+         static_cast<std::uint32_t>(version.build);
+}
+
+void write_container(const std::filesystem::path& file, const Container& container) {
+  // The header is exactly the 12 bytes parse_header reads: the 8-byte signature, then the
+  // version word. Records begin at 12, which is what makes a byte-for-byte rewrite
+  // possible -- the body is copied, not rebuilt, so nothing the writer does not understand
+  // can be lost or reordered.
+  if (container.bytes.size() < 12)
+    throw std::invalid_argument("Container body is shorter than its own header");
+  const auto expected = parse_header(container.bytes);
+  if (expected.major != container.version.major ||
+      expected.minor != container.version.minor)
+    throw std::invalid_argument("Container version does not match its header");
+
+  std::vector<std::byte> out(container.bytes.begin(), container.bytes.end());
+  const std::uint32_t word = encode_version_word(container.version);
+  for (unsigned i = 0; i < 4; ++i)
+    out[8 + i] = static_cast<std::byte>((word >> (i * 8U)) & 255U);
+
+  using Stream = std::unique_ptr<gzFile_s, decltype(&gzclose)>;
+  Stream stream(gzopen(file.c_str(), container.gzip ? "wb" : "wb6"), &gzclose);
+  if (!stream)
+    throw std::runtime_error("Cannot open container for writing");
+  // Uncompressed output is written through the same zlib stream with level 0, so there is
+  // one write path rather than two that could disagree about the header bytes.
+  const auto total = static_cast<unsigned>(out.size());
+  unsigned written = 0;
+  while (written < total) {
+    const unsigned chunk = std::min<unsigned>(total - written, 1U << 20);
+    const int n = gzwrite(stream.get(), out.data() + written, chunk);
+    if (n <= 0) {
+      int code = 0;
+      const char* error = gzerror(stream.get(), &code);
+      throw std::runtime_error(std::string("Container write failed: ") + error);
+    }
+    written += static_cast<unsigned>(n);
+  }
+  if (gzclose(stream.release()) != Z_OK)
+    throw std::runtime_error("Container close failed");
+}
 }
