@@ -539,6 +539,98 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
     s.text(x + 5, y + 18, "all channels at zero", t_.text_dim, 1);
 }
 
+// Patch table: one row per patched fixture, as a desk shows it.
+//
+// A wall of DMX channel numbers answers "what is on channel 217". A patcher asks the other
+// question: "which fixture is 217, what type is it, and what else is in this universe". That
+// needs columns, and it is the reason Setup on a real console is a table.
+namespace {
+constexpr int kPatchHeaderH = 16;
+constexpr int kPatchRowH = 13;
+} // namespace
+
+void Ui::patch_table(Surface& s, int x, int y, int w, int h,
+                     const SessionState& session) const {
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x + 1, y + 1, w - 2, kPatchHeaderH - 1, t_.accent_dark);
+  s.text(x + 5, y + 5, "PATCH", t_.well, 1);
+  if (session.console == nullptr) {
+    s.text(x + 5, y + kPatchHeaderH + 4, "no console", t_.text_dim, 1);
+    return;
+  }
+  const auto& entries = session.console->patch().entries();
+  if (entries.empty()) {
+    // An honest empty state: a table that draws nothing reads as a drawing fault.
+    s.text(x + 5, y + kPatchHeaderH + 4, "no fixtures patched", t_.text_dim, 1);
+    return;
+  }
+
+  // Column widths are fractions of the panel so the table follows the window instead of
+  // assuming 1280 pixels.
+  const int c_fixture = x + 6;
+  const int c_type = x + w * 22 / 100;
+  const int c_univ = x + w * 62 / 100;
+  const int c_addr = x + w * 78 / 100;
+  s.text(c_fixture, y + 5, "FIX", t_.well, 1);
+  s.text(c_type, y + 5, "TYPE", t_.well, 1);
+  s.text(c_univ, y + 5, "UNIV", t_.well, 1);
+  s.text(c_addr, y + 5, "ADDR", t_.well, 1);
+
+  const int rows = (h - kPatchHeaderH - 4) / kPatchRowH;
+  for (int i = 0; i < rows && static_cast<std::size_t>(i) < entries.size(); ++i) {
+    const auto& e = entries[static_cast<std::size_t>(i)];
+    const int ry = y + kPatchHeaderH + 3 + i * kPatchRowH;
+    // Alternating rows: at 13 pixels a fixed grid is hard to follow across four columns,
+    // and a mis-read address is a fixture on the wrong channel.
+    if ((i % 2) == 1)
+      s.fill_rect(x + 1, ry - 1, w - 2, kPatchRowH, t_.background);
+    s.text(c_fixture, ry, std::to_string(e.fixture), t_.text, 1);
+    std::string type = session.console->patch().type_of(e.fixture);
+    if (type.empty())
+      type = "DIMMER";
+    s.text(c_type, ry, type, t_.text_dim, 1);
+    s.text(c_univ, ry, std::to_string(e.universe), t_.text_dim, 1);
+    // The address plus its footprint: a 4-channel fixture at 10 occupies 10..13, and showing
+    // "10" alone makes the next free channel look like 11.
+    std::string addr = std::to_string(e.address);
+    if (e.footprint > 1)
+      addr += "-" + std::to_string(e.address + e.footprint - 1);
+    s.text(c_addr, ry, addr, t_.accent, 1);
+  }
+  if (static_cast<std::size_t>(rows) < entries.size()) {
+    const std::string more =
+        "+" + std::to_string(entries.size() - static_cast<std::size_t>(rows)) + " more";
+    s.text(x + 6, y + h - kPatchRowH, more, t_.text_dim, 1);
+  }
+}
+
+Ui::Rect Ui::patch_table_rect(int width, int height) const {
+  // The patch table replaces the DMX grid on the Setup page: a patcher reads rows, and the grid
+  // stays available as the level monitor in the cue view. Sharing one panel between them would
+  // put two tables of numbers on the same pixels again.
+  return dmx_panel_rect(width, height);
+}
+
+int Ui::patch_table_rows(int width, int height) const {
+  const auto p = patch_table_rect(width, height);
+  const int rows = (p.h - kPatchHeaderH - 4) / kPatchRowH;
+  return rows < 0 ? 0 : rows;
+}
+
+int Ui::patch_table_row_at(int width, int height, int px, int py) const {
+  const auto p = patch_table_rect(width, height);
+  if (px < p.x || px >= p.x + p.w)
+    return -1;
+  const int rows = patch_table_rows(width, height);
+  for (int i = 0; i < rows; ++i) {
+    const int ry = p.y + kPatchHeaderH + 3 + i * kPatchRowH;
+    if (py >= ry - 1 && py < ry - 1 + kPatchRowH)
+      return i;
+  }
+  return -1;
+}
+
 // Fixed grid: 16 columns x 32 rows of channel cells, 16 px tall, one row of 8
 // channels each. Position depends only on `channel`, never on level.
 Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const {
@@ -847,7 +939,10 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   if (session.view == SessionState::View::Setup) {
     const auto dmx_panel = dmx_panel_rect(w, h);
     const auto type_panel = type_panel_rect(w, h);
-    dmx_monitor(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
+    // A table, not the channel grid. A wall of channel numbers answers "what is on 217"; a
+    // patcher asks "which fixture is 217 and what type is it", which needs columns. The grid
+    // remains the level monitor on the cue page, where that is the question being asked.
+    patch_table(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
     type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h);
     s.text(viewport_x + 8, top + 2, "SETUP  --  PATCH AND TYPES", t_.accent, 1);
   } else {

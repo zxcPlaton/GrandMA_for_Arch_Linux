@@ -281,6 +281,16 @@ public:
     [[nodiscard]] Rect stored_cue_row_rect(int width, int height, std::size_t row,
                                            const SessionState& session) const;
 
+    void patch_table(Surface& s, int x, int y, int w, int h, const SessionState& session) const;
+    // Row hit-test for the patch table, in the same geometry the renderer uses. Returns the
+    // index into the fixture list, or -1. Kept beside the drawing so a click cannot land on
+    // a row that was not painted.
+    [[nodiscard]] int patch_table_row_at(int width, int height, int px, int py) const;
+    // How many fixture rows fit, and the panel they live in. Declared so the hit test and the
+    // renderer read one geometry instead of two copies of the same arithmetic.
+    [[nodiscard]] int patch_table_rows(int width, int height) const;
+    [[nodiscard]] Rect patch_table_rect(int width, int height) const;
+
 private:
     void title_bar(Surface& s, const ShowSummary& show) const;
     void status_bar(Surface& s, int width, int height, const ShowSummary& show,
@@ -297,6 +307,11 @@ private:
     // thinks it did.
     void dmx_monitor(Surface& s, int x, int y, int w, int h,
                      const SessionState& session) const;
+    // Patch table: one row per patched fixture with Fixture / Type / Universe / Address.
+    //
+    // This is how a real desk patches -- a table you read and edit, not a wall of channel
+    // numbers. The DMX grid answers "what is on channel 217", which is a different question:
+    // it cannot tell you that 217 belongs to fixture 41 of type SPOT.
     // The implemented fixture types as a clickable list. A profile you can only
     // reach by remembering `Type RGBW` is a type most users will never find.
     void type_library(Surface& s, int x, int y, int w, int h) const;

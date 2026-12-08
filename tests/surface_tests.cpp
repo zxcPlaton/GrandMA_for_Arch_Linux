@@ -470,6 +470,39 @@ void test_setup_view_gives_the_grid_the_viewport() {
   std::cout << "ok: Setup gives the grid the viewport\n";
 }
 
+// The patch table must have real geometry: rows that fit, and a hit test that agrees with the
+// rows the renderer painted. A table whose row_at() returns -1 everywhere is a picture, not a
+// control -- the same defect class as the keypad that passed an overlap test while being
+// unusable.
+void test_patch_table_has_rows_and_hit_tests_them() {
+  gma2port::Ui cues;
+  gma2port::Ui setup;
+  setup.set_view(gma2port::SessionState::View::Setup);
+
+  const int w = 1280, h = 800;
+  const auto panel = setup.patch_table_rect(w, h);
+  assert(panel.w > 200 && panel.h > 200);
+
+  // A Setup page has room for real fixtures, not two rows.
+  const int rows = setup.patch_table_rows(w, h);
+  assert(rows > 20);
+  assert(rows * 13 < panel.h);
+
+  // Every row the counter claims must be reachable by the hit test, at the left edge.
+  for (int i = 0; i < rows; ++i) {
+    const int y = panel.y + 16 + 3 + i * 13 - 1 + 6;
+    assert(setup.patch_table_row_at(w, h, panel.x + 10, y) == i);
+  }
+  // One row past the end, and a point outside, must both miss.
+  assert(setup.patch_table_row_at(w, h, panel.x + 10, panel.y + panel.h + 5) == -1);
+  assert(setup.patch_table_row_at(w, h, panel.x - 5, panel.y + 20) == -1);
+
+  // The table takes the grid's place on the Setup page and does not follow the cue layout.
+  const auto grid = cues.dmx_panel_rect(w, h);
+  assert(panel.h > grid.h * 3);
+  std::cout << "ok: patch table rows are real and hit-testable\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -486,6 +519,7 @@ int main() {
   test_shift_layer_is_reachable_and_same_geometry();
   test_panels_stop_above_the_bottom_strips();
   test_setup_view_gives_the_grid_the_viewport();
+  test_patch_table_has_rows_and_hit_tests_them();
   std::cout << "all surface tests passed\n";
   return 0;
 }
