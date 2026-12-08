@@ -106,6 +106,11 @@ struct SessionState {
     // Cells per executor page: two columns, and rows that fit are derived from the
     // column height. Declared here so the window and the renderer agree.
     static constexpr std::size_t kExecutorColumns = 2;
+    // Which function key is currently held down, or kNoFunctionKey. Used to invert the
+    // key while pressed, the way a backlit hard key lights on the desk: an operator needs
+    // to see the press register before the response line changes.
+    static constexpr std::size_t kNoFunctionKey = static_cast<std::size_t>(-1);
+    std::size_t pressed_function_key = kNoFunctionKey;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -132,6 +137,20 @@ public:
         }
     };
     Rect command_line(int width, int height) const;
+
+    // Function-key strip: the hard keys a grandMA operator presses instead of typing
+    // (Clear, Store, Go, Off, Delete, Copy, Move, Update, Full, Highlight). Typing
+    // "Clear" for the most common action on a desk is the difference between a port
+    // and a console.
+    //
+    // The rect is shared by the renderer and the mouse handler so a click can never
+    // land on a key that was not drawn.
+    [[nodiscard]] Rect function_key_rect(int width, int height, std::size_t index) const;
+    // Command a function key sends, e.g. "Clear". Null when the index is out of range,
+    // so a caller cannot invent a key that does not exist.
+    [[nodiscard]] static const char* function_key_command(std::size_t index);
+    [[nodiscard]] static std::size_t function_key_count();
+    void function_keys(Surface& s, int width, int height, const SessionState& session) const;
 
     // Executor column geometry, shared by the renderer and the mouse handler so a
     // click cannot hit a fader that was not drawn. Returns the rect of executor

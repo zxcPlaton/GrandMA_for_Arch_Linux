@@ -593,6 +593,39 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
+      // Function keys come first: they occupy their own strip, but a future layout change
+      // must not let an overlap swallow them, and a hard key is the most common click on
+      // the desk.
+      {
+        bool handled = false;
+        for (std::size_t i = 0; i < gma2port::Ui::function_key_count(); ++i) {
+          const auto r = ui.function_key_rect(win.width, win.height, i);
+          if (r.w == 0 || !r.contains(ev.xbutton.x, ev.xbutton.y))
+            continue;
+          const char* cmd = gma2port::Ui::function_key_command(i);
+          if (cmd == nullptr)
+            break;
+          const auto parsed =
+              gma2port::parse_command(cmd, summary.attribute_names);
+          auto applied = programmer.apply(parsed);
+          const auto console_result = console.apply(parsed, programmer);
+          if (!console_result.message.empty()) {
+            applied.ok = console_result.ok;
+            applied.message = console_result.message;
+          }
+          response_text = applied.message;
+          session.response = response_text.c_str();
+          session.response_ok = applied.ok;
+          session.pressed_function_key = i;
+          std::fprintf(stderr, "fn-key: %s -> ok=%d %s\n", cmd, applied.ok ? 1 : 0,
+                       applied.message.c_str());
+          redraw();
+          handled = true;
+          break;
+        }
+        if (handled)
+          break;
+      }
       // Page arrows first: they sit in the executor header, which overlaps the first
       // cell's rect. Checking executors before the arrows meant pressing ">" ran the
       // executor underneath instead of turning the page.
@@ -846,6 +879,12 @@ int main(int argc, char** argv) {
     }
     case ButtonRelease:
       dragging_executor = -1;
+      // Clear the function-key highlight. A key left inverted after the mouse button came
+      // up would read as latched, and an operator would press it again to "release" it.
+      if (session.pressed_function_key != gma2port::SessionState::kNoFunctionKey) {
+        session.pressed_function_key = gma2port::SessionState::kNoFunctionKey;
+        redraw();
+      }
       // Releasing a held Flash restores the fader the user had and re-applies it
       // to that sequence. A button that stayed "on" would leave the executor
       // latched at full, which is the opposite of what Flash means.

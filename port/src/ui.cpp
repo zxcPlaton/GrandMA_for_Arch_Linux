@@ -10,6 +10,29 @@
 namespace gma2port {
 
 namespace {
+// The hard keys of a grandMA, in the order they sit under the command line. Each sends a
+// command the console already understands, so a button can never do anything the command
+// line cannot -- it only removes the typing.
+//
+// Ordered by how often a programmer presses them: Clear and Store first. Typing "Clear"
+// for the most frequent action on a desk is what made this feel like a tool rather than a
+// console.
+struct FunctionKey {
+  const char* label;   // drawn
+  const char* command; // sent
+};
+constexpr FunctionKey kFunctionKeys[] = {
+    {"CLEAR", "Clear"},   {"STORE", "Store"},  {"GO", "Go"},
+    {"OFF", "Off"},       {"DELETE", "Delete"}, {"COPY", "Copy"},
+    {"MOVE", "Move"},     {"UPDATE", "Update"}, {"FULL", "Full"},
+    {"HIGH", "Highlight"},
+};
+constexpr std::size_t kFunctionKeyCount =
+    sizeof(kFunctionKeys) / sizeof(kFunctionKeys[0]);
+// Taller than the command row: these are pressed with a finger on a touch screen as often
+// as with a mouse, and a 12px key is a miss waiting to happen.
+constexpr int kFunctionKeyStripH = 26;
+
 // Panel geometry as fractions of the window, taken from the real onPC layout:
 // a narrow title bar, a left pool column, the viewport, a right column, the
 // command line across the bottom and a thin status bar.
@@ -66,8 +89,53 @@ Ui::Rect Ui::patch_panel_rect(int width, int height, const ShowSummary& show,
 }
 
 Ui::Rect Ui::command_line(int width, int height) const {
+  // The function-key strip sits directly above the command row, so it is subtracted here
+  // once: the command line, the response line and every panel above derive their tops
+  // from this rect, and adding the strip in only one place would have them overlap.
   const int h = t_.command_bar;
-  return {0, height - t_.status_bar - h, width, h};
+  return {0, height - t_.status_bar - h - kFunctionKeyStripH, width, h};
+}
+
+std::size_t Ui::function_key_count() { return kFunctionKeyCount; }
+
+const char* Ui::function_key_command(std::size_t index) {
+  // Null rather than a default, so an out-of-range click is refused instead of sending
+  // whatever happens to be first.
+  return index < kFunctionKeyCount ? kFunctionKeys[index].command : nullptr;
+}
+
+Ui::Rect Ui::function_key_rect(int width, int height, std::size_t index) const {
+  if (index >= kFunctionKeyCount)
+    return {};
+  // Equal shares across the full width, with the remainder spread so the last key is not
+  // visibly narrower than the rest.
+  const int total = static_cast<int>(kFunctionKeyCount);
+  const int base = width / total;
+  const int extra = width - base * total;
+  const int i = static_cast<int>(index);
+  const int x = i * base + std::min(i, extra);
+  const int w = base + (i < extra ? 1 : 0);
+  const int y = height - t_.status_bar - t_.command_bar - kFunctionKeyStripH;
+  return {x, y, w, kFunctionKeyStripH};
+}
+
+void Ui::function_keys(Surface& s, int width, int height,
+                       const SessionState& session) const {
+  // Buttons are drawn from the same rects the mouse handler tests, so the two cannot
+  // drift and a key can never be pressed where nothing was painted.
+  for (std::size_t i = 0; i < kFunctionKeyCount; ++i) {
+    const auto r = function_key_rect(width, height, i);
+    if (r.w <= 0 || r.h <= 0)
+      continue;
+    const bool pressed = session.pressed_function_key == i;
+    // The pressed key inverts, exactly like a backlit hard key on the desk: an operator
+    // needs to see that the press registered before the response line changes.
+    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2,
+                pressed ? t_.accent : t_.panel);
+    s.frame_rect(r.x, r.y, r.w, r.h, pressed ? t_.accent : t_.accent_dim);
+    s.text_centered(r.x, r.y + (r.h - 7) / 2, r.w, kFunctionKeys[i].label,
+                    pressed ? t_.well : t_.text, 1);
+  }
 }
 
 void Ui::title_bar(Surface& s, const ShowSummary& show) const {
@@ -574,6 +642,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
          show.sequences);
   }
 
+  function_keys(s, w, h, session);
   command_bar(s, w, h, session);
   status_bar(s, w, h, show, browser, session);
 }
