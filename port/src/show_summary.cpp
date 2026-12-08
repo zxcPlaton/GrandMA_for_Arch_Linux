@@ -14,6 +14,11 @@ namespace gma2port {
 
 namespace {
 
+// DB_FIXTURE_TYPE: the show's own fixture-type table. Declared here because load_summary reads it
+// and the other class constants sit in a later anonymous namespace -- using one above its
+// definition was a compile error, the same shape of mistake the attribute table made before.
+constexpr std::uint32_t kFixtureTypeClass = 35;
+
 // Reads a little-endian 32-bit word. Declared before load_summary because the
 // attribute table is read there: it used to sit further down, and using it above
 // its definition was a compile error rather than something to work around.
@@ -109,6 +114,43 @@ ShowSummary load_summary(const std::string& path) {
   };
   out.presets = collect_names(45);
   out.fixtures = collect_names(57);
+
+  // Fixture types the show defines (class 35). The name is a bare NUL-free string at payload +28:
+  // measured by dumping the record's bytes, which read "Universal Attributes" there, not a
+  // length-prefixed string. Reading a prefix first returned nothing at all.
+  //
+  // Sorted by payload offset so the order is the console's own, not the tree walk's. The walk
+  // pushes children in a different order than the file stores them, and a name list that
+  // reshuffles between runs is a list a user cannot point at reliably.
+  {
+    struct TypeName {
+      std::size_t offset = 0;
+      std::string name;
+    };
+    std::vector<TypeName> found;
+    std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
+      if (n.record.class_id == kFixtureTypeClass) {
+        const std::size_t at = n.record.payload_offset + 28;
+        std::string name;
+        for (std::size_t i = at; i < n.record.end_offset; ++i) {
+          const auto ch = static_cast<unsigned char>(container.bytes[i]);
+          if (ch < 32 || ch >= 127)
+            break;
+          name.push_back(static_cast<char>(ch));
+        }
+        if (!name.empty())
+          found.push_back({n.record.payload_offset, name});
+      }
+      for (const auto& child : n.children)
+        walk(child);
+    };
+    for (const auto& r : roots)
+      walk(r);
+    std::sort(found.begin(), found.end(),
+              [](const TypeName& a, const TypeName& b) { return a.offset < b.offset; });
+    for (const auto& t : found)
+      out.fixture_types.push_back(t.name);
+  }
 
   // Real attribute names, in the console's own order. The record carries a length at
   // +24 and the name right after it; both were measured on mean girls, where this

@@ -731,12 +731,32 @@ int Ui::dmx_channel_at(int width, int height, int px, int py) const {
   return 0;
 }
 
-void Ui::type_library(Surface& s, int x, int y, int w, int h) const {
+void Ui::type_library(Surface& s, int x, int y, int w, int h,
+                      const ShowSummary& show) const {
   s.fill_rect(x, y, w, h, t_.panel_dark);
   s.frame_rect(x, y, w, h, t_.panel);
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
   s.text(x + 5, y + 5, "FIXTURE TYPES", t_.well, 1);
 
+  // The show's own type table first. A rig is described by its file, not by our five profiles:
+  // mean girls defines 15 types including Phantom 130 Spot and Cyan 8000XE, and listing DIMMER
+  // instead would be a lie the patcher cannot see past.
+  if (!show.fixture_types.empty()) {
+    const int rows = (h - 16) / 12;
+    for (int i = 0; i < rows && static_cast<std::size_t>(i) < show.fixture_types.size(); ++i) {
+      const auto r = type_row_rect(x, y, w, h, static_cast<std::size_t>(i));
+      if (r.h == 0)
+        break;
+      s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.panel_dark : t_.background);
+      s.text(r.x + 5, r.y + 3, show.fixture_types[static_cast<std::size_t>(i)], t_.text_dim, 1);
+    }
+    if (static_cast<std::size_t>(rows) < show.fixture_types.size()) {
+      const std::string more =
+          "+" + std::to_string(show.fixture_types.size() - static_cast<std::size_t>(rows));
+      s.text(x + 5, y + h - 12, more, t_.accent, 1);
+    }
+    return;
+  }
   const auto& profiles = all_profiles();
   for (std::size_t i = 0; i < profiles.size(); ++i) {
     const auto r = type_row_rect(x, y, w, h, i);
@@ -943,7 +963,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     // patcher asks "which fixture is 217 and what type is it", which needs columns. The grid
     // remains the level monitor on the cue page, where that is the question being asked.
     patch_table(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
-    type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h);
+    type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h, show);
     s.text(viewport_x + 8, top + 2, "SETUP  --  PATCH AND TYPES", t_.accent, 1);
   } else {
     cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
@@ -953,7 +973,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     const auto dmx_panel = dmx_panel_rect(w, h);
     const auto type_panel = type_panel_rect(w, h);
     dmx_monitor(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
-    type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h);
+    type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h, show);
     cue_detail(s, viewport_x + 8, bottom - kCueDetailHeight - 8, viewport_w - 16, browser);
   }
 

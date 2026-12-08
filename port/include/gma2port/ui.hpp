@@ -72,6 +72,16 @@ struct ShowSummary {
     // address in another universe is a different channel, and a patch change must not
     // silently repoint an attribute.
     std::map<std::pair<int, int>, std::string> channel_attributes;
+    // Fixture TYPES the show itself defines, read from DB_FIXTURE_TYPE records (class 35).
+    //
+    // The name sits at payload + 28 with NO length prefix -- measured by dumping the bytes of
+    // the first record, which reads "Universal Attributes". A length prefix was assumed first,
+    // the read returned nothing, and that is why the dump came before the code.
+    //
+    // mean girls defines 16: Cyan 8000XE, Phantom 130 Spot, STAGELEDRGB180 V2, LED - IRGBWAS and
+    // others. Falling back to the port's five built-in profiles would tell an operator their rig
+    // is made of DIMMERs, which is a lie a patcher cannot work around.
+    std::vector<std::string> fixture_types;
 };
 
 // Everything the window draws that is not derived from the show file itself.
@@ -314,7 +324,10 @@ private:
     // it cannot tell you that 217 belongs to fixture 41 of type SPOT.
     // The implemented fixture types as a clickable list. A profile you can only
     // reach by remembering `Type RGBW` is a type most users will never find.
-    void type_library(Surface& s, int x, int y, int w, int h) const;
+    //  supplies the types the show itself defines. Without it the library could only
+    // ever list the port's five built-in profiles, which tells an operator their rig is made of
+    // DIMMERs while the file plainly says Phantom 130 Spot.
+    void type_library(Surface& s, int x, int y, int w, int h, const ShowSummary& show) const;
     [[nodiscard]] Rect patch_panel_rect(int width, int height, const ShowSummary& show,
                                         std::size_t row_count) const;
     void command_bar(Surface& s, int width, int height, const SessionState& session) const;
