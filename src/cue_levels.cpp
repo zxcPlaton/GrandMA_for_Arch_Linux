@@ -226,4 +226,52 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
     return result;
 }
 
+namespace {
+
+void write_f32(Container& c, std::size_t pos, float v) {
+  std::uint32_t raw = 0;
+  std::memcpy(&raw, &v, sizeof raw);
+  for (int i = 0; i < 4; ++i)
+    c.bytes[pos + static_cast<std::size_t>(i)] =
+        static_cast<std::byte>((raw >> (8 * i)) & 0xFFu);
+}
+
+} // namespace
+
+// Writing a cue level, which needs no byte shifting at all.
+//
+// A level is a 20-byte record inside the cue's payload: [flags][id][float value][filler].
+// The record's length never changes when the value changes, so no endpoint moves and the
+// whole class of bugs that comes with insertion does not apply here. That is why writing a
+// level is a much smaller operation than writing a name, and why it can be verified by
+// re-reading the cue: the decoder is the oracle.
+std::size_t write_cue_level(Container& container, std::size_t cue_payload_offset,
+                            std::size_t cue_payload_end, std::uint32_t channel_id,
+                            float value) {
+  // Bounds come from the cue's OWN end, not the end of the container. Using the container end
+  // made this read straight through every following cue: on a real show it reported 2 records
+  // for id 0 in a cue whose payload is only 308 bytes and whose picture is 294 levels, and
+  // the write landed in a different cue entirely, so the value never appeared where it was
+  // asked for.
+  //
+  // The resynchronisation by 4 bytes mirrors decode_cue_levels exactly. Stopping at the first
+  // non-level word is not what the reader does, and a writer that disagrees with the reader
+  // about where records are is worse than no writer.
+  std::size_t written = 0;
+  for (std::size_t pos = cue_payload_offset + kCueRecordStart;
+       pos + kCueRecordSize <= cue_payload_end;) {
+    const std::uint32_t flags = read_u32(container, pos);
+    if (!is_level_flags(flags)) {
+      pos += 4;
+      continue;
+    }
+    const std::uint32_t id = read_u32(container, pos + kCueRecordId);
+    if (id == channel_id) {
+      write_f32(container, pos + kCueRecordValue, value);
+      ++written;
+    }
+    pos += kCueRecordSize;
+  }
+  return written;
+}
 } // namespace gma2

@@ -55,4 +55,15 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
 // Total number of channel records, i.e. the size of the id space.
 [[nodiscard]] std::size_t channel_count(const std::vector<TreeNode>& roots);
 
+// Writes one cue level in place. Returns how many records were written (0 when the cue has
+// no record for that channel id).
+//
+// No byte shifting: a level record is a fixed 20 bytes, so changing its value cannot move an
+// endpoint. That makes this a far smaller operation than rewriting a name, and it can be
+// checked by re-reading the cue -- the decoder is the oracle.
+//
+// Refuses to touch a record whose flags word is not a level record: a wrong match would
+// corrupt a neighbouring channel's level instead of failing.
+std::size_t write_cue_level(Container& container, std::size_t cue_payload_offset,
+ std::size_t cue_payload_end, std::uint32_t channel_id, float value);
 } // namespace gma2
