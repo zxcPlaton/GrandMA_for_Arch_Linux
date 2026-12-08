@@ -263,6 +263,50 @@ void test_a_browser_row_names_the_cue_the_console_holds() {
     std::cout << "ok: every browser row addresses a cue the console holds\n";
 }
 
+// The order in which a typed command is handed over is load-bearing, and getting it
+// wrong looks exactly like a broken dimmer.
+//
+// `Console::apply` copies `programmer.attributes()`, `raw_values()` and
+// `raw_channels()` into the console. If the console is told first, it copies an EMPTY
+// programmer, and the picture stays dark while every return value says ok. I hit this
+// myself while probing: `Fixture 1 At 100` on mean girls returned ok=1 from both sides
+// and lit channel 1 to 0. Staging on the programmer first makes it 255.
+//
+// The test pins the contract so a later refactor cannot quietly invert it.
+void test_programmer_stages_before_the_console_copies() {
+    gma2port::Console console;
+    gma2port::Programmer programmer;
+    {
+        gma2port::PatchEntry entry;
+        entry.fixture = 1;
+        entry.address = 1;
+        entry.footprint = 1;
+        console.patch().set(entry);
+    }
+    const auto cmd = gma2port::parse_command("Fixture 1 At 100");
+
+    // Wrong order first, to show the failure is silent: ok on both sides, no light.
+    {
+        gma2port::Console wrong;
+        gma2port::PatchEntry entry;
+        entry.fixture = 1;
+        entry.address = 1;
+        entry.footprint = 1;
+        wrong.patch().set(entry);
+        const auto cr = wrong.apply(cmd, programmer);
+        assert(cr.ok);
+        wrong.tick(0.0, true);
+        assert(wrong.dmx_frame(1)[0] == 0);
+    }
+
+    // Correct order: stage on the programmer, then the console copies it.
+    assert(programmer.apply(cmd).ok);
+    assert(console.apply(cmd, programmer).ok);
+    console.tick(0.0, true);
+    assert(console.dmx_frame(1)[0] == 255);
+    std::cout << "ok: the programmer stages before the console copies\n";
+}
+
 } // namespace
 
 int main() {
@@ -275,6 +319,7 @@ int main() {
     test_decoded_levels_reach_the_cue();
     test_one_untrusted_cue_does_not_darken_the_rest();
     test_a_browser_row_names_the_cue_the_console_holds();
+    test_programmer_stages_before_the_console_copies();
     std::cout << "all show_load tests passed\n";
     return 0;
 }
