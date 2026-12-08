@@ -28,6 +28,8 @@ struct AppWindow {
   XImage* img = nullptr;
   int width = 0;
   int height = 0;
+  // WM_DELETE_WINDOW atom, so the close button is answered rather than ignored.
+  Atom wm_delete = 0;
 };
 
 bool create(AppWindow& w, int width, int height) {
@@ -41,6 +43,13 @@ bool create(AppWindow& w, int width, int height) {
                               static_cast<unsigned>(width), static_cast<unsigned>(height), 0,
                               BlackPixel(w.dpy, screen), BlackPixel(w.dpy, screen));
   XStoreName(w.dpy, w.win, "grandMA2 onPC (native port)");
+  // Ask the window manager to send WM_DELETE_WINDOW instead of killing our connection.
+  // Without this the close button did nothing at all: the protocol was never advertised
+  // and ClientMessage was never selected, so a window could only be closed by killing
+  // the process -- and Esc, which a grandMA operator reaches for constantly, quit the
+  // program outright (see the key handling below).
+  w.wm_delete = XInternAtom(w.dpy, "WM_DELETE_WINDOW", False);
+  XSetWMProtocols(w.dpy, w.win, &w.wm_delete, 1);
   XSelectInput(w.dpy, w.win, ExposureMask | KeyPressMask | StructureNotifyMask |
                ButtonPressMask | ButtonReleaseMask | PointerMotionMask);
   w.gc = XCreateGC(w.dpy, w.win, 0, nullptr);
@@ -422,6 +431,14 @@ int main(int argc, char** argv) {
       XEvent ev;
       XNextEvent(win.dpy, &ev);
       switch (ev.type) {
+    case ClientMessage:
+      // The close button. Checked against the atom we advertised rather than assuming
+      // any ClientMessage is a close: a window manager or toolkit may send others.
+      if (ev.xclient.message_type == XInternAtom(win.dpy, "WM_PROTOCOLS", False) &&
+          static_cast<Atom>(ev.xclient.data.l[0]) == win.wm_delete) {
+        running = false;
+      }
+      break;
     case Expose:
       present(win, surface);
       break;
@@ -462,6 +479,24 @@ int main(int argc, char** argv) {
                    n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
 
       if (ks == XK_Escape) {
+        // Esc is the Clear key on a grandMA, not an exit. Until this change it quit the
+        // program outright -- an operator clearing the programmer lost the whole show,
+        // which is the single most expensive way this port could differ from the real
+        // console. Quitting moved to Ctrl+Q and to the window close button.
+        const auto parsed = gma2port::parse_command("Clear", summary.attribute_names);
+        auto applied = programmer.apply(parsed);
+        const auto console_result = console.apply(parsed, programmer);
+        if (!console_result.message.empty()) {
+          applied.ok = console_result.ok;
+          applied.message = console_result.message;
+        }
+        response_text = applied.message;
+        session.response = response_text.c_str();
+        session.response_ok = applied.ok;
+        redraw();
+      } else if (ks == XK_q && (ev.xkey.state & ControlMask) != 0) {
+        // The conventional quit. Checked before the printable-character path so a
+        // Ctrl+Q never lands in the command line as a stray character.
         running = false;
       } else if (ks == XK_h && line.text().empty()) {
         // H is the console's Highlight key. Restricted to an empty command line so
