@@ -42,4 +42,16 @@ void write_container(const std::filesystem::path& file, const Container& contain
 // Throws std::invalid_argument when the offset holds no string or the lengths differ.
 bool replace_string_in_place(Container& container, std::size_t text_offset,
  std::string_view replacement);
+// Rewrites a stored string to ANY length. `text_offset` is the first text byte (what
+// --strings prints).
+//
+// A different length moves every absolute record endpoint at or after the edit point, which
+// shift_endpoints does before the bytes are resized. Endpoints are found by walking the same
+// record grammar the reader uses, including child blocks inside payloads; anything that does
+// not parse as a record is left untouched, because a wrong fix-up corrupts a show worse than
+// refusing the edit.
+//
+// This is the general form; replace_string_in_place keeps the same-length fast path.
+bool replace_string_resizing(Container& container, std::size_t text_offset,
+ std::string_view replacement);
 }

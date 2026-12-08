@@ -94,6 +94,57 @@ int main(){
       gma2::replace_string_in_place(edited, edited.bytes.size() + 8, "AB");
     });
   }
+  // Resizing a string must move every absolute endpoint at or after the edit, and none
+  // before it, while leaving every other record byte-identical.
+  //
+  // Endpoints are EIGHT bytes here, not four: the width comes from the version word, and
+  // 3.9.60.38 is modern. My first version of this test wrote 4-byte endpoints against a
+  // modern version -- the fixture was wrong, not the code.
+  {
+    gma2::Container c;
+    c.version = gma2::Version{3, 9, 60, 38, false};
+    c.gzip = false;
+    c.bytes.assign({std::byte{'M'}, std::byte{'A'}, std::byte{' '}, std::byte{'D'},
+                    std::byte{'A'}, std::byte{'T'}, std::byte{'A'}, std::byte{0},
+                    std::byte{0x26}, std::byte{0x3C}, std::byte{0x09}, std::byte{0x03}});
+    const auto put = [&](std::uint64_t v, unsigned n) {
+      for (unsigned k = 0; k < n; ++k)
+        c.bytes.push_back(static_cast<std::byte>((v >> (k * 8U)) & 0xFFU));
+    };
+    const auto put32 = [&](std::uint32_t v) { put(v, 4); };
+    // Record 1 at 12: id(4) + endpoint(8) + [len(4) + text(8)]. Ends at 36.
+    put32(2);
+    put(36, 8);
+    put32(8);
+    for (const char ch : std::string("Old Show"))
+      c.bytes.push_back(static_cast<std::byte>(static_cast<unsigned char>(ch)));
+    // Record 2 at 36: id(4) + endpoint(8) + payload(4). Ends at 52.
+    put32(2);
+    put(52, 8);
+    put32(0x22222222U);
+    require(c.bytes.size() == 52, "fixture size");
+
+    const auto read64 = [&](std::size_t at) {
+      std::uint64_t v = 0;
+      for (unsigned k = 0; k < 8; ++k)
+        v |= static_cast<std::uint64_t>(std::to_integer<unsigned char>(c.bytes[at + k]))
+             << (k * 8U);
+      return v;
+    };
+    require(read64(16) == 36U && read64(40) == 52U, "fixture endpoints");
+
+    // Text starts at 28. 'Old Show Now' is 12 bytes, so the growth is 4: record 1 ends 40, record 2 ends 56.
+    require(gma2::replace_string_resizing(c, 28, "Old Show Now"), "resize refused");
+    require(c.bytes.size() == 56, "container was not resized");
+    require(read64(16) == 40U, "record containing the edit did not grow");
+    // Record 2 started at 36; its endpoint field was at 40 and moved by the same 4 bytes.
+    require(read64(44) == 56U, "a later record's endpoint did not move");
+
+    // Shrinking is symmetric: back to 8 bytes puts everything where it was.
+    require(gma2::replace_string_resizing(c, 28, "Old Show"), "shrink refused");
+    require(c.bytes.size() == 52, "container was not restored");
+    require(read64(16) == 36U && read64(40) == 52U, "shrink is not symmetric");
+  }
   std::cout << "ok: the MA DATA envelope round-trips byte for byte\n";
 
   modern.resize(65548,std::byte{42});

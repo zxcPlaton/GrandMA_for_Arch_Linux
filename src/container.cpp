@@ -141,4 +141,130 @@ bool replace_string_in_place(Container& container, std::size_t text_offset,
         static_cast<std::byte>(static_cast<unsigned char>(replacement[k]));
   return true;
 }
+
+namespace {
+// Collects every endpoint field at or after `threshold`, walking the same record grammar the
+// reader uses. Validation is strict on purpose: a run that does not parse as records stops
+// the walk, so garbage is never rewritten.
+// Every record boundary in this format is an ABSOLUTE file offset, held in a 4- or 8-byte
+// field immediately after the class id. The width comes from the version word, not from a
+// build-time choice, so an old show and a modern show are both handled.
+bool endpoint_width_is_64(const Container& c) {
+  const auto v = parse_header(c.bytes);
+  const std::uint32_t packed = (static_cast<std::uint32_t>(v.major) << 24U) |
+                               (static_cast<std::uint32_t>(v.minor) << 16U) |
+                               (static_cast<std::uint32_t>(v.patch) << 8U) | v.build;
+  return packed >= 0x02075300U;
+}
+
+std::uint64_t read_endpoint(const std::vector<std::byte>& bytes, std::size_t at, bool wide) {
+  const unsigned n = wide ? 8U : 4U;
+  std::uint64_t v = 0;
+  for (unsigned k = 0; k < n; ++k)
+    v |= static_cast<std::uint64_t>(std::to_integer<unsigned char>(bytes[at + k])) << (k * 8U);
+  return v;
+}
+
+void write_endpoint(std::vector<std::byte>& bytes, std::size_t at, std::uint64_t v, bool wide) {
+  const unsigned n = wide ? 8U : 4U;
+  for (unsigned k = 0; k < n; ++k)
+    bytes[at + k] = static_cast<std::byte>((v >> (k * 8U)) & 0xFFU);
+}
+void collect_endpoints(const std::vector<std::byte>& bytes, bool wide, std::size_t begin,
+                       std::size_t end, std::size_t threshold, std::size_t limit,
+                       std::vector<std::size_t>& out) {
+  const unsigned n = wide ? 8U : 4U;
+  std::size_t pos = begin;
+  while (pos + 4 + n <= end) {
+    const std::uint32_t id =
+        static_cast<std::uint32_t>(std::to_integer<unsigned char>(bytes[pos])) |
+        (static_cast<std::uint32_t>(std::to_integer<unsigned char>(bytes[pos + 1])) << 8U) |
+        (static_cast<std::uint32_t>(std::to_integer<unsigned char>(bytes[pos + 2])) << 16U) |
+        (static_cast<std::uint32_t>(std::to_integer<unsigned char>(bytes[pos + 3])) << 24U);
+    if (id == 0) {
+      pos += 4;
+      continue;
+    }
+    const std::uint64_t endpoint = read_endpoint(bytes, pos + 4, wide);
+    // Against `limit`, not the buffer size: this runs BEFORE a resize, and the endpoints are
+    // checked against where the records will end up.
+    if (endpoint < pos + 4 + n || endpoint > limit)
+      return;
+    if (endpoint >= threshold)
+      out.push_back(pos + 4);
+    pos = static_cast<std::size_t>(endpoint);
+  }
+}
+} // namespace
+
+bool replace_string_resizing(Container& container, std::size_t text_offset,
+                             std::string_view replacement) {
+  if (text_offset < 4 || text_offset > container.bytes.size())
+    throw std::invalid_argument("string offset is outside the show data");
+  const std::size_t prefix = text_offset - 4;
+  std::uint32_t len = 0;
+  for (unsigned k = 0; k < 4; ++k)
+    len |= static_cast<std::uint32_t>(std::to_integer<unsigned char>(container.bytes[prefix + k]))
+           << (k * 8U);
+  if (len == 0 || len > 4096)
+    throw std::invalid_argument("no string at that offset");
+  if (text_offset + len > container.bytes.size())
+    throw std::invalid_argument("string runs past the end of the show data");
+
+  const auto new_len = static_cast<std::uint32_t>(replacement.size());
+  if (new_len == len) {
+    for (std::uint32_t k = 0; k < len; ++k)
+      container.bytes[text_offset + k] =
+          static_cast<std::byte>(static_cast<unsigned char>(replacement[k]));
+    return true;
+  }
+
+  const std::int64_t delta = static_cast<std::int64_t>(new_len) - static_cast<std::int64_t>(len);
+  const std::size_t edit_at = text_offset + len;
+
+  // Three steps in this order, and the order is the correctness:
+  //   1. collect the endpoint fields while the old layout is still valid,
+  //   2. resize the bytes,
+  //   3. add delta to each collected field.
+  // Shifting before resizing makes endpoints point past the buffer, so a second shift (or any
+  // reader running in between) sees an inconsistent file. That is exactly how this failed the
+  // first time, in a test that shifted forward and then back without a resize in between.
+  const bool wide = endpoint_width_is_64(container);
+  std::vector<std::size_t> fields;
+  collect_endpoints(container.bytes, wide, 12, container.bytes.size(), edit_at,
+                    container.bytes.size(), fields);
+
+  std::vector<std::byte> encoded;
+  encoded.reserve(replacement.size());
+  for (const char ch : replacement)
+    encoded.push_back(static_cast<std::byte>(static_cast<unsigned char>(ch)));
+
+  container.bytes.erase(container.bytes.begin() + static_cast<std::ptrdiff_t>(text_offset),
+                        container.bytes.begin() + static_cast<std::ptrdiff_t>(edit_at));
+  container.bytes.insert(container.bytes.begin() + static_cast<std::ptrdiff_t>(text_offset),
+                         encoded.begin(), encoded.end());
+
+  for (unsigned k = 0; k < 4; ++k)
+    container.bytes[prefix + k] = static_cast<std::byte>((new_len >> (k * 8U)) & 0xFFU);
+
+  // Each collected field's POSITION also moves when the insertion is before it. Forgetting
+  // that is what made this throw "endpoint would leave the container": the field of a later
+  // record was read at its old offset, which after the resize holds payload bytes.
+  //
+  // A field before the edit keeps its position but still needs its value raised (it is the
+  // endpoint of the record that grew); a field at or after the edit moves by delta too.
+  std::sort(fields.begin(), fields.end());
+  fields.erase(std::unique(fields.begin(), fields.end()), fields.end());
+  for (const std::size_t at : fields) {
+    const std::size_t moved_at = at < edit_at ? at
+                                              : static_cast<std::size_t>(
+                                                    static_cast<std::int64_t>(at) + delta);
+    const std::uint64_t old = read_endpoint(container.bytes, moved_at, wide);
+    const std::int64_t moved = static_cast<std::int64_t>(old) + delta;
+    if (moved < 0 || static_cast<std::uint64_t>(moved) > container.bytes.size())
+      throw std::out_of_range("endpoint would leave the container");
+    write_endpoint(container.bytes, moved_at, static_cast<std::uint64_t>(moved), wide);
+  }
+  return true;
+}
 }
