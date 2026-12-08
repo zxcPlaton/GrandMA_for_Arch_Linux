@@ -137,6 +137,12 @@ struct SessionState {
     // over the same pixels.
     enum class View { Cues, Setup };
     View view = View::Cues;
+    // Which Setup PAGE is shown. The real console's Setup is a window of tabs, and a single
+    // scroll-free page was the reason Setup could only hold one idea at a time. A separate enum
+    // from View because Setup is still one view: switching tabs must not change what the left
+    // column or the command line are doing.
+    enum class SetupTab { Patch, Types, Network, Live };
+    SetupTab setup_tab = SetupTab::Patch;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -284,6 +290,12 @@ public:
     // reachable, which requires naming the geometry rather than guessing it.
     [[nodiscard]] Rect dmx_panel_rect(int width, int height) const;
     [[nodiscard]] Rect type_panel_rect(int width, int height) const;
+    // Setup tab strip geometry and hit test. The tabs are drawn AND clicked, so both read this
+    // one rect -- the type-row bug is exactly what happens when they do not.
+    [[nodiscard]] static std::size_t setup_tab_count();
+    [[nodiscard]] static const char* setup_tab_label(std::size_t index);
+    [[nodiscard]] Rect setup_tab_rect(int width, int height, std::size_t index) const;
+    [[nodiscard]] int setup_tab_at(int width, int height, int px, int py) const;
     [[nodiscard]] Rect type_row_rect(int x, int y, int w, int h, std::size_t index) const;
     // Index into console->cues() at this point, or -1. Public because the window is
     // what turns a click into a Go, and the list a user sees must be the list they

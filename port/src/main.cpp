@@ -885,6 +885,23 @@ int main(int argc, char** argv) {
       // act. Without this the table could only be read, not used, and a user would have to type
       // `Fixture 41` for a row already under the cursor.
       if (session.view == gma2port::SessionState::View::Setup) {
+        // The tab strip comes FIRST. The patch table covers the same pixels on the Patch tab, and
+        // on the other tabs nothing there is a fixture row at all -- so a tab click that fell
+        // through to the table would select a fixture the operator never pointed at.
+        const int tab = ui.setup_tab_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (tab >= 0) {
+          session.setup_tab = static_cast<gma2port::SessionState::SetupTab>(tab);
+          std::fprintf(stderr, "setup-tab: %s\n",
+                       gma2port::Ui::setup_tab_label(static_cast<std::size_t>(tab)));
+          redraw();
+          break;
+        }
+        if (session.setup_tab != gma2port::SessionState::SetupTab::Patch) {
+          // Only the Patch tab has an editable fixture table. The others draw something else, so
+          // a row hit test there would be answering a question nobody asked.
+          redraw();
+          break;
+        }
         const int prow = ui.patch_table_row_at(win.width, win.height, ev.xbutton.x,
                                               ev.xbutton.y);
         if (prow >= 0 && console.patch().entries().size() > static_cast<std::size_t>(prow)) {

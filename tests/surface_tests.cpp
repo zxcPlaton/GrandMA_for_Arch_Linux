@@ -452,6 +452,52 @@ void test_shift_layer_is_reachable_and_same_geometry() {
 
 // No panel may be drawn under the keypad, the hard keys or the status bar.
 //
+// Setup is a window of tabs, and every tab must be reachable and actually different.
+//
+// Before this, Setup was one page: the patch table and the type list shared the viewport, so 15
+// types sat in a 185-pixel column and there was nowhere to put network state at all. A tab strip
+// whose tabs all draw the same page would look like progress and be none.
+void test_setup_tabs_are_reachable_and_distinct() {
+  gma2port::Ui ui;
+  const int w = 1280, h = 800;
+  ui.set_view(gma2port::SessionState::View::Setup);
+
+  const std::size_t count = gma2port::Ui::setup_tab_count();
+  assert(count >= 4);
+  for (std::size_t i = 0; i < count; ++i) {
+    assert(gma2port::Ui::setup_tab_label(i) != nullptr);
+    const auto r = ui.setup_tab_rect(w, h, i);
+    assert(r.w > 0 && r.h > 0);
+    assert(ui.setup_tab_at(w, h, r.x + r.w / 2, r.y + r.h / 2) == static_cast<int>(i));
+  }
+  // Past the last tab there is neither a rect nor a hit.
+  assert(ui.setup_tab_rect(w, h, count).w == 0);
+  assert(gma2port::Ui::setup_tab_label(count) == nullptr);
+
+  // Every tab renders a DIFFERENT page. Comparing the viewport region is the only check that can
+  // tell "a tab exists" from "a tab does what it says".
+  gma2port::ShowSummary show;
+  show.fixture_types = {"Dimmer", "Cyan 8000XE", "Phantom 130 Spot"};
+  gma2port::Browser browser;
+  gma2port::SessionState session;
+  session.view = gma2port::SessionState::View::Setup;
+
+  long previous = 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    session.setup_tab = static_cast<gma2port::SessionState::SetupTab>(i);
+    gma2port::Surface s(w, h);
+    ui.render(s, show, browser, session);
+    long hash = 0;
+    for (int y = 60; y < 560; ++y)
+      for (int x = 300; x < 820; ++x)
+        hash = hash * 31 + s.at(x, y);
+    if (i != 0)
+      assert(hash != previous);
+    previous = hash;
+  }
+  std::cout << "ok: setup tabs are reachable and each draws its own page\n";
+}
+
 // An effect must be VISIBLE, not merely runnable.
 //
 // The engine drove the rig for a while and nothing in the window showed that an effect existed, so
@@ -632,6 +678,7 @@ int main() {
   test_shift_layer_is_reachable_and_same_geometry();
   test_panels_stop_above_the_bottom_strips();
   test_effect_is_visible_in_the_window();
+  test_setup_tabs_are_reachable_and_distinct();
   test_setup_view_gives_the_grid_the_viewport();
   test_patch_table_has_rows_and_hit_tests_them();
   test_patch_table_row_names_the_same_fixture_it_drew();

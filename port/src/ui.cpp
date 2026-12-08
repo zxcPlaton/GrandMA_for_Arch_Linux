@@ -710,6 +710,49 @@ int Ui::universe_button_at(int width, int height, int px, int py) const {
   return 0;
 }
 
+std::size_t Ui::setup_tab_count() { return 4; }
+
+const char* Ui::setup_tab_label(std::size_t index) {
+  switch (index) {
+  case 0: return "PATCH";
+  case 1: return "TYPES";
+  case 2: return "NETWORK";
+  case 3: return "LIVE";
+  default: return nullptr;
+  }
+}
+
+Ui::Rect Ui::setup_tab_rect(int width, int height, std::size_t index) const {
+  // `height` is unused on purpose: the tab strip hangs from the top of the viewport, exactly like
+  // the cue browser, so the window height does not enter the arithmetic. Kept in the signature
+  // because the caller has it and a call site that silently drops an argument is worse.
+  (void)height;
+  if (index >= setup_tab_count())
+    return {};
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int viewport_x = left_w + t_.gap;
+  const int viewport_w = width - left_w - right_w - 2 * t_.gap;
+  const int top = t_.title_bar + t_.gap;
+  // One row across the top of the viewport, each tab wide enough for its longest label.
+  const int tab_w = 74;
+  const int x = viewport_x + 8 + static_cast<int>(index) * (tab_w + 2);
+  if (x + tab_w > viewport_x + viewport_w)
+    return {};
+  return {x, top + 2, tab_w, 16};
+}
+
+int Ui::setup_tab_at(int width, int height, int px, int py) const {
+  for (std::size_t i = 0; i < setup_tab_count(); ++i) {
+    const auto r = setup_tab_rect(width, height, i);
+    if (r.w == 0)
+      break;
+    if (r.contains(px, py))
+      return static_cast<int>(i);
+  }
+  return -1;
+}
+
 Ui::Rect Ui::type_panel_rect(int width, int height) const {
   const auto d = dmx_panel_rect(width, height);
   const int left_w = static_cast<int>(width * kLeftPoolFraction);
@@ -1012,14 +1055,65 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   // The viewport is one page at a time. Drawing the cue browser AND the full Setup grid over
   // the same pixels is what kept Setup at an 84-pixel strip: neither could have the room.
   if (session.view == SessionState::View::Setup) {
+    // Tab strip. Each tab is drawn from the same rect the hit test uses, so a click can only
+    // land on a tab that is on screen.
+    for (std::size_t i = 0; i < setup_tab_count(); ++i) {
+      const auto r = setup_tab_rect(w, h, i);
+      if (r.w == 0)
+        break;
+      const bool active = static_cast<std::size_t>(session.setup_tab) == i;
+      s.fill_rect(r.x, r.y, r.w, r.h, active ? t_.panel : t_.panel_dark);
+      s.frame_rect(r.x, r.y, r.w, r.h, active ? t_.accent : t_.panel);
+      const char* label = setup_tab_label(i);
+      s.text(r.x + 5, r.y + 4, label != nullptr ? label : "?", active ? t_.text : t_.text_dim, 1);
+    }
     const auto dmx_panel = dmx_panel_rect(w, h);
     const auto type_panel = type_panel_rect(w, h);
-    // A table, not the channel grid. A wall of channel numbers answers "what is on 217"; a
-    // patcher asks "which fixture is 217 and what type is it", which needs columns. The grid
-    // remains the level monitor on the cue page, where that is the question being asked.
-    patch_table(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
-    type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h, show);
-    s.text(viewport_x + 8, top + 2, "SETUP  --  PATCH AND TYPES", t_.accent, 1);
+    switch (session.setup_tab) {
+    case SessionState::SetupTab::Patch:
+      // A table, not the channel grid. A wall of channel numbers answers "what is on 217"; a
+      // patcher asks "which fixture is 217 and what type is it", which needs columns.
+      patch_table(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
+      break;
+    case SessionState::SetupTab::Types:
+      // The type table gets the whole viewport on its own page: reading 15 types in a 185-pixel
+      // column beside a patch table is what kept them half-visible.
+      type_library(s, dmx_panel.x, dmx_panel.y, viewport_w - 24, dmx_panel.h, show);
+      break;
+    case SessionState::SetupTab::Network: {
+      // What the desk is actually talking to. Every line is a value the program holds, not a
+      // placeholder: a Network page that prints nothing true is worse than none.
+      int line = 0;
+      auto row = [&](const std::string& text) {
+        s.text(dmx_panel.x + 4, dmx_panel.y + 6 + line * 14, text, t_.text_dim, 1);
+        ++line;
+      };
+      row("PROTOCOL   " +
+          std::string(session.protocol != nullptr ? session.protocol : "none"));
+      row("UNIVERSE   " + std::to_string(session.universe));
+      if (session.input != nullptr) {
+        row("DMX IN     " + std::to_string(session.input->frames_received()) + " frame(s) received");
+      } else {
+        row("DMX IN     not listening");
+      }
+      row("ART-NET    " + std::string(session.protocol != nullptr &&
+                                              std::string(session.protocol) == "art-net"
+                                          ? "output active"
+                                          : "not the active output"));
+      row(std::string("PATCHED    ") + std::to_string(patch_items.size()) + " fixture(s)");
+      break;
+    }
+    case SessionState::SetupTab::Live:
+      // The live DMX monitor, which on the console is what you watch while focusing. It lives on
+      // its own tab here because the patch table and the levels answer different questions and
+      // drawing both at once is how each got half the room.
+      dmx_monitor(s, dmx_panel.x, dmx_panel.y, dmx_panel.w, dmx_panel.h, session);
+      break;
+    }
+    // The type library is only beside the patch table, where picking a type while patching is the
+    // task. On its own page it already has the whole viewport.
+    if (session.setup_tab == SessionState::SetupTab::Patch)
+      type_library(s, type_panel.x, type_panel.y, type_panel.w, type_panel.h, show);
   } else {
     cue_browser(s, viewport_x + 8, top + 8, viewport_w - 16, browser);
     // Setup strip: the DMX grid on the left, the fixture type library on the right.
