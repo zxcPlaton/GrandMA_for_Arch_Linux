@@ -54,6 +54,23 @@ constexpr std::size_t kFunctionKeyCount =
     sizeof(kFunctionKeys) / sizeof(kFunctionKeys[0]);
 // Taller than the command row: these are pressed with a finger on a touch screen as often
 // as with a mouse, and a 12px key is a miss waiting to happen.
+// Encoders: the one control a moving-light operator touches constantly. On a desk they are
+// physical wheels, one per attribute; here each is a "-"/"+" pair that sends a relative At,
+// which the console already understands. That keeps the same rule as every other key -- an
+// encoder can only do what the command line can.
+//
+// The attributes are the ones a profile actually programs first: position, then the
+// intensity of the whole fixture. A wheel whose attribute does not exist on the selected
+// fixture is refused by the console rather than silently ignored.
+constexpr const char* kEncoderAttributes[] = {"PAN", "TILT", "DIM", "ZOOM"};
+constexpr std::size_t kEncoderCount =
+    sizeof(kEncoderAttributes) / sizeof(kEncoderAttributes[0]);
+constexpr int kEncoderH = 40;
+constexpr int kEncoderMinW = 70;
+// How much one press moves an attribute, in percent. 5 is a visible nudge without jumping:
+// at 8-bit resolution the whole range is 256 steps, so 5% is about 13 steps.
+constexpr double kEncoderStep = 5.0;
+
 constexpr int kFunctionKeyStripH = 26;
 
 // Numeric keypad: the keys a desk operator presses most. On grandMA the keypad is not an
@@ -152,6 +169,53 @@ int Ui::content_bottom(int height) const {
   if (kNumpadCount == 0)
     return command_line(0, height).y - t_.gap;
   return numpad_key_rect(0, height, 0).y - t_.gap;
+}
+
+std::size_t Ui::encoder_count() { return kEncoderCount; }
+
+const char* Ui::encoder_attribute(std::size_t index) {
+  return index < kEncoderCount ? kEncoderAttributes[index] : nullptr;
+}
+
+Ui::Rect Ui::encoder_rect(int width, int height, std::size_t index, int side) const {
+  if (index >= kEncoderCount)
+    return {};
+  // A strip of attribute blocks, each a "-" and a "+" pair. side -1 is the down button,
+  // +1 the up button, and 0 returns the whole block (used by drawing the label).
+  const int total = width - kNumpadW;
+  if (total < static_cast<int>(kEncoderCount) * kEncoderMinW)
+    return {};
+  const int bw = total / static_cast<int>(kEncoderCount);
+  const int i = static_cast<int>(index);
+  const int bx = i * bw;
+  const int y = content_bottom(height) - kEncoderH;
+  if (side == 0)
+    return {bx, y, bw, kEncoderH};
+  // Two halves: the left decrements, the right increments. Same width, so a finger cannot
+  // drift from one into the other across a boundary that was only painted.
+  const int half = bw / 2;
+  return side < 0 ? Rect{bx, y + 12, half, kEncoderH - 12}
+                  : Rect{bx + half, y + 12, bw - half, kEncoderH - 12};
+}
+
+void Ui::encoders(Surface& s, int width, int height) const {
+  for (std::size_t i = 0; i < kEncoderCount; ++i) {
+    const auto block = encoder_rect(width, height, i, 0);
+    if (block.w <= 0 || block.h <= 0)
+      continue;
+    s.fill_rect(block.x, block.y, block.w, block.h, t_.panel_dark);
+    s.frame_rect(block.x, block.y, block.w, block.h, t_.panel);
+    // The attribute name above its two buttons: an encoder whose meaning is not written on
+    // it is a knob with no label, which is how a port becomes a puzzle.
+    s.text_centered(block.x, block.y + 2, block.w, kEncoderAttributes[i], t_.accent, 1);
+    for (const int side : {-1, 1}) {
+      const auto r = encoder_rect(width, height, i, side);
+      if (r.w <= 0 || r.h <= 0)
+        continue;
+      s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, t_.panel);
+      s.text_centered(r.x, r.y + (r.h - 7) / 2, r.w, side < 0 ? "-" : "+", t_.text, 1);
+    }
+  }
 }
 
 std::size_t Ui::function_key_count() { return kFunctionKeyCount; }
@@ -793,6 +857,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   }
 
   function_keys(s, w, h, session);
+  encoders(s, w, h);
   numpad(s, w, h, session);
   command_bar(s, w, h, session);
   status_bar(s, w, h, show, browser, session);

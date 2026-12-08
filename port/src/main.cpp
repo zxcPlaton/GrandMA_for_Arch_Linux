@@ -602,6 +602,45 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
+      // Encoders first: they sit above the keypad and act on the selection, so a click
+      // meant for PAN must never fall through to a key that types a digit.
+      {
+        bool handled = false;
+        for (std::size_t i = 0; i < gma2port::Ui::encoder_count(); ++i) {
+          for (const int side : {-1, 1}) {
+            const auto r = ui.encoder_rect(win.width, win.height, i, side);
+            if (r.w == 0 || !r.contains(ev.xbutton.x, ev.xbutton.y))
+              continue;
+            const char* attr = gma2port::Ui::encoder_attribute(i);
+            if (attr == nullptr)
+              break;
+            // A relative At on the current selection: exactly the command an operator
+            // would type, so the wheel cannot do anything the command line cannot.
+            const std::string cmd = std::string("At ") +
+                                    (side < 0 ? "-" : "+") + "5 " + attr;
+            const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
+            auto applied = programmer.apply(parsed);
+            const auto console_result = console.apply(parsed, programmer);
+            if (!console_result.message.empty()) {
+              applied.ok = console_result.ok;
+              applied.message = console_result.message;
+            }
+            response_text = applied.message;
+            session.response = response_text.c_str();
+            session.response_ok = applied.ok;
+            std::fprintf(stderr, "encoder: %s %s -> ok=%d %s\n", attr,
+                         side < 0 ? "-" : "+", applied.ok ? 1 : 0,
+                         applied.message.c_str());
+            redraw();
+            handled = true;
+            break;
+          }
+          if (handled)
+            break;
+        }
+        if (handled)
+          break;
+      }
       // Keypad before the function keys, because it sits closer to the command line and a
       // keypad press must never be mistaken for a function key on a layout change.
       {

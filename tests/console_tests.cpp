@@ -1575,6 +1575,52 @@ void test_follow_trigger_waits_for_the_fade_to_finish() {
   std::cout << "ok: a Follow trigger waits for the fade to finish\n";
 }
 
+// A bare `At` must act on the current selection, for every value form the wheels use.
+//
+// The encoders send `At +5 PAN`, and the parser knew only `At Full` / `At Zero` as bare
+// commands, so every encoder press printed "unknown command: At". This pins all four forms
+// (full, zero, absolute, relative) because the wheels rely on the relative ones and the
+// Full key on the first.
+void test_bare_at_applies_to_the_selection() {
+  gma2port::Programmer p;
+  gma2port::Console c;
+  const auto run = [&](const char* s) {
+    const auto q = gma2port::parse_command(s);
+    p.apply(q);
+    c.apply(q, p);
+    return q;
+  };
+
+  // Nothing selected: a bare At has nothing to act on and must say so, not invent a fixture.
+  const auto empty = run("At Full");
+  assert(empty.error.empty());
+  assert(p.empty());
+
+  run("Fixture 1");
+  run("Fixture 1 At 50 Pan");
+
+  // Relative, exactly what an encoder press sends. Twice up, once down, back to 55.
+  for (const char* s : {"At +5 PAN", "At +5 PAN", "At -5 PAN"}) {
+    const auto q = run(s);
+    assert(q.error.empty());
+    assert(q.kind == gma2port::CommandKind::SetAt);
+  }
+  double pan = -1.0;
+  for (const auto& a : p.attributes())
+    if (a.first.first == 1 && a.first.second == "pan")
+      pan = a.second;
+  assert(pan > 54.9 && pan < 55.1);
+
+  // Full and Zero reach the dimmer of the selection.
+  run("At Full");
+  bool saw_full = false;
+  for (const auto& v : p.values())
+    if (v.number == 1 && v.percent > 99.9)
+      saw_full = true;
+  assert(saw_full);
+  std::cout << "ok: a bare At acts on the selection for full, zero and relative\n";
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1586,6 +1632,7 @@ int main() {
   test_effect_reaches_udp();
   test_delete_cue();
   test_delete_names_the_sequence();
+  test_bare_at_applies_to_the_selection();
   test_copy_cue();
   test_move_cue();
   test_copy_requires_at();

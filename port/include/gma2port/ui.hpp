@@ -183,6 +183,17 @@ public:
     [[nodiscard]] Rect numpad_key_rect(int width, int height, std::size_t index) const;
     void numpad(Surface& s, int width, int height, const SessionState& session) const;
 
+    // Encoders: the control a moving-light operator touches constantly. On a desk they are
+    // wheels, one per attribute; here each is a "-"/"+" pair sending a relative At, which
+    // the console already understands -- so an encoder can only do what the command line
+    // can, the same rule as every other key.
+    [[nodiscard]] static std::size_t encoder_count();
+    [[nodiscard]] static const char* encoder_attribute(std::size_t index);
+    // `side` -1 is the down half, +1 the up half, 0 the whole block (its label). Empty
+    // when the window is too narrow to hold the encoders, so a drawn button always exists.
+    [[nodiscard]] Rect encoder_rect(int width, int height, std::size_t index, int side) const;
+    void encoders(Surface& s, int width, int height) const;
+
     // Executor column geometry, shared by the renderer and the mouse handler so a
     // click cannot hit a fader that was not drawn. Returns the rect of executor
     // `index`, or an empty rect when the column does not exist.

@@ -348,25 +348,35 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Clear;
     return cmd;
   }
-  // `At Full` / `At Zero` with nothing before them act on the CURRENT SELECTION, which is
-  // what the Full key does on a desk. Without this the FULL key sent "At Full", which the
-  // parser did not know at all ("unknown command: At"), so the key I added was dead -- and
-  // the previous commit claimed it worked because nobody had parsed it.
+  // A bare `At ...` acts on the CURRENT SELECTION, which is what the Full key and the
+  // encoders do on a desk: you select fixtures, then move them, and nothing is re-named.
+  //
+  // This started as a special case for Full/Zero, which was already wrong: the encoders
+  // send `At +5 PAN` and the parser answered "unknown command: At", so the wheel I had just
+  // wired up did nothing but print an error. Going through parse_at_value handles Full,
+  // Zero, absolute numbers and relative +/- in one place, and the attribute may lead or
+  // trail exactly as it does after an explicit selector.
   if (head == "at" && toks.size() >= 2) {
-    const std::string mode = lower(toks[1].text);
-    if (mode == "full" || mode == "zero") {
-      cmd.kind = CommandKind::SetAt;
-      // An empty target range is "the current selection"; see set_at() in programmer.cpp.
-      cmd.target = Selector{};
-      cmd.target.kind = ObjectKind::Fixture;
-      // The programmer reads an empty selector as "the current selection"; see set_at().
-      cmd.at.mode = AtMode::Absolute;
-      cmd.at.percent = mode == "full" ? 100.0 : 0.0;
-      if (toks.size() > 2) {
-        cmd.error = "At " + toks[1].text + " takes no trailing argument";
-      }
-      return cmd;
+    ++i;
+    cmd.kind = CommandKind::SetAt;
+    // An empty range means "the current selection"; see set_at() in programmer.cpp.
+    cmd.target = Selector{};
+    cmd.target.kind = ObjectKind::Fixture;
+    if (i < toks.size() && !toks[i].is_number && is_attribute_name(lower(toks[i].text))) {
+      cmd.attribute = lower(toks[i].text);
+      ++i;
     }
+    if (!parse_at_value(toks, i, cmd.at, cmd.error))
+      return cmd;
+    if (cmd.attribute.empty() && i < toks.size() && !toks[i].is_number &&
+        is_attribute_name(lower(toks[i].text))) {
+      cmd.attribute = lower(toks[i].text);
+      ++i;
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+    }
+    return cmd;
   }
   if (head == "help" || head == "?") {
     cmd.kind = CommandKind::Help;
