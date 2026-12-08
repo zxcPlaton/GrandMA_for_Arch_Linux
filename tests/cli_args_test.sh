@@ -3,6 +3,10 @@
 # were in main()'s own loop: a unit test of a helper would have passed while the shipped
 # program still rejected what the desktop entry sends.
 set -uo pipefail
+if [[ $# -ne 2 ]]; then
+  echo "usage: $0 <gma2-port binary> <show.gz>" >&2
+  exit 64
+fi
 BIN="$1"
 SHOW="$2"
 fail=0
