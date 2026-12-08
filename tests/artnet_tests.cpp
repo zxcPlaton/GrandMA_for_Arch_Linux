@@ -1,4 +1,8 @@
 #include "gma2port/artnet.hpp"
+#include "gma2port/command.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/output.hpp"
+#include "gma2port/programmer.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -97,6 +101,54 @@ void test_real_udp_delivery() {
   std::cout << "ok: a real UDP datagram arrived with the expected levels\n";
 }
 
+// A console's raw channel layer must reach the socket, not just the fixture map.
+//
+// Show files store DMX ADDRESSES, and the console keeps those in its channel layer,
+// separate from the fixture-percent map. Sending `output_values()` by hand instead of
+// giving the console a sink produced packets of pure zeroes from a show that lights 146
+// channels -- the wire looked dead while every command answered ok. This test goes
+// through the supported path (a Console built with a sink) so that regression cannot
+// come back silently.
+void test_console_channel_layer_reaches_the_wire() {
+  constexpr std::uint16_t kPort = 64552;
+
+  int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  assert(rx >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(kPort);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(::bind(rx, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0);
+
+  timeval tv{2, 0};
+  ::setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+  // Universe 0: make_artnet_sink takes the 0-based wire universe, while the patch
+  // table is 1-based. Passing 1 here sent the levels to universe 2 instead.
+  auto sink = gma2port::make_artnet_sink("127.0.0.1", kPort, 0);
+  assert(sink != nullptr && sink->ok());
+  gma2port::Console console(sink);
+  gma2port::Programmer programmer;
+
+  const auto cmd = gma2port::parse_command("Channel 37 At 50");
+  assert(programmer.apply(cmd).ok);
+  assert(console.apply(cmd, programmer).ok);
+  console.tick(0.0, true);
+  assert(console.dmx_frame(1)[36] == 128); // 50% of 255, on wire channel 37
+
+  std::vector<std::uint8_t> buf(1024);
+  const ssize_t got = ::recv(rx, buf.data(), buf.size(), 0);
+  ::close(rx);
+
+  assert(got == static_cast<ssize_t>(gma2port::kArtDmxPacketSize));
+  assert(std::memcmp(buf.data(), "Art-Net", 8) == 0);
+  // The channel layer, not the fixture map, is what a show file fills. If it were
+  // dropped this slot would be 0 while the monitor still showed 128.
+  assert(buf[gma2port::kArtDmxDataOffset + 36] == 128);
+
+  std::cout << "ok: the console's raw channel layer reaches the socket\n";
+}
+
 // Sequence numbers must advance and skip 0, otherwise receivers see gaps.
 void test_sequence_advances() {
   gma2port::ArtNetSender sender("127.0.0.1", 64551, 0);
@@ -177,6 +229,7 @@ int main() {
   test_percent_to_dmx_bounds();
   test_percent_to_dmx_clamps();
   test_real_udp_delivery();
+  test_console_channel_layer_reaches_the_wire();
   test_sequence_advances();
   test_bad_address_reports();
   test_multi_universe_send();
