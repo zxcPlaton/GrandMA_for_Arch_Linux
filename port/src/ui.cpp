@@ -40,6 +40,29 @@ constexpr std::size_t kFunctionKeyCount =
 // as with a mouse, and a 12px key is a miss waiting to happen.
 constexpr int kFunctionKeyStripH = 26;
 
+// Numeric keypad: the keys a desk operator presses most. On grandMA the keypad is not an
+// accessory, it is the primary input -- "Fixture 3 At 75" is four keypresses and zero
+// typing. 0-9 plus the three separators are what a command line actually needs.
+//
+// Laid out 3 columns x 4 rows like the desk keypad, anchored at the right edge. A wide
+// two-row grid was the first attempt and it was unreadable: the "At" key ended up where a
+// digit belongs, so a click meant for At typed 0. A keypad is read by position, so it has
+// to keep the familiar 789/456/123/0 shape.
+constexpr const char* kNumpadKeys[] = {
+    "7", "8", "9", "4", "5", "6", "1", "2", "3", "At", "0", ".",
+};
+constexpr std::size_t kNumpadCount = sizeof(kNumpadKeys) / sizeof(kNumpadKeys[0]);
+constexpr int kNumpadCols = 3;
+constexpr int kNumpadRows = 4;
+constexpr int kNumpadKeyH = 24;
+constexpr int kNumpadKeyW = 76;
+constexpr int kNumpadW = kNumpadCols * kNumpadKeyW;
+constexpr int kNumpadStripH = kNumpadRows * kNumpadKeyH;
+// Everything stacked under the command line, in one place: the status bar, the function
+// keys and the keypad. The command row and its response line derive their tops from this,
+// so adding a strip here moves them and there is no second number to forget.
+constexpr int kBottomStackH = kFunctionKeyStripH + kNumpadStripH;
+
 // Panel geometry as fractions of the window, taken from the real onPC layout:
 // a narrow title bar, a left pool column, the viewport, a right column, the
 // command line across the bottom and a thin status bar.
@@ -96,11 +119,11 @@ Ui::Rect Ui::patch_panel_rect(int width, int height, const ShowSummary& show,
 }
 
 Ui::Rect Ui::command_line(int width, int height) const {
-  // The function-key strip sits directly above the command row, so it is subtracted here
-  // once: the command line, the response line and every panel above derive their tops
-  // from this rect, and adding the strip in only one place would have them overlap.
+  // Everything under the command row is subtracted here once -- status bar, function keys
+  // and keypad. The command line, the response line and every panel above derive their
+  // tops from this rect, so adding a strip in only one place would have them overlap.
   const int h = t_.command_bar;
-  return {0, height - t_.status_bar - h - kFunctionKeyStripH, width, h};
+  return {0, height - t_.status_bar - h - kBottomStackH, width, h};
 }
 
 std::size_t Ui::function_key_count() { return kFunctionKeyCount; }
@@ -128,6 +151,47 @@ Ui::Rect Ui::function_key_rect(int width, int height, std::size_t index) const {
   const int w = base + (i < extra ? 1 : 0);
   const int y = height - t_.status_bar - t_.command_bar - kFunctionKeyStripH;
   return {x, y, w, kFunctionKeyStripH};
+}
+
+std::size_t Ui::numpad_key_count() { return kNumpadCount; }
+
+const char* Ui::numpad_key_label(std::size_t index) {
+  return index < kNumpadCount ? kNumpadKeys[index] : nullptr;
+}
+
+Ui::Rect Ui::numpad_key_rect(int width, int height, std::size_t index) const {
+  if (index >= kNumpadCount)
+    return {};
+  // Fixed-width keys anchored at the right edge, at the desk's 3x4 shape. Full-width
+  // sharing was tried first and the keys were 213 px wide -- a keypad that wide is a
+  // ruler, not a keypad, and "At" landed where a digit belongs.
+  const int col = static_cast<int>(index) % kNumpadCols;
+  const int row = static_cast<int>(index) / kNumpadCols;
+  const int x = width - kNumpadW + col * kNumpadKeyW;
+  const int w = kNumpadKeyW;
+  // Directly ABOVE the command row, which it types into. Deriving the top from
+  // command_line() instead of repeating the same subtraction is the point: the first
+  // version subtracted kBottomStackH here too, so the keypad was drawn on top of the text
+  // field and a click there hit whichever region the handler tested first.
+  const int y = command_line(width, height).y - kNumpadStripH + row * kNumpadKeyH;
+  return {x, y, w, kNumpadKeyH};
+}
+
+void Ui::numpad(Surface& s, int width, int height, const SessionState& session) const {
+  for (std::size_t i = 0; i < kNumpadCount; ++i) {
+    const auto r = numpad_key_rect(width, height, i);
+    if (r.w <= 0 || r.h <= 0)
+      continue;
+    const bool pressed = session.pressed_numpad_key == i;
+    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2,
+                pressed ? t_.accent : t_.panel);
+    // Centred, because a keypad is read by position and a left-aligned digit in a wide
+    // cell makes the columns look ragged.
+    const char* label = kNumpadKeys[i];
+    const int tw = s.text_width(label, 1);
+    s.text(r.x + (r.w - tw) / 2, r.y + (r.h - 7) / 2, label,
+           pressed ? t_.panel : t_.text, 1);
+  }
 }
 
 void Ui::function_keys(Surface& s, int width, int height,
@@ -680,6 +744,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
   }
 
   function_keys(s, w, h, session);
+  numpad(s, w, h, session);
   command_bar(s, w, h, session);
   status_bar(s, w, h, show, browser, session);
 }

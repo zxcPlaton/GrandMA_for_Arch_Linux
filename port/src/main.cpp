@@ -602,6 +602,32 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
+      // Keypad before the function keys, because it sits closer to the command line and a
+      // keypad press must never be mistaken for a function key on a layout change.
+      {
+        bool handled = false;
+        for (std::size_t i = 0; i < gma2port::Ui::numpad_key_count(); ++i) {
+          const auto r = ui.numpad_key_rect(win.width, win.height, i);
+          if (r.w == 0 || !r.contains(ev.xbutton.x, ev.xbutton.y))
+            continue;
+          const char* label = gma2port::Ui::numpad_key_label(i);
+          if (label == nullptr)
+            break;
+          // "At" is a word, digits a single character. Both are just text going into the
+          // command line, which keeps a key from being able to do anything typing cannot.
+          if (std::string(label) == "At")
+            line.insert(std::string(" At "));
+          else
+            line.insert(std::string(label));
+          session.pressed_numpad_key = i;
+          std::fprintf(stderr, "numpad: %s -> line='%s'\n", label, line.text().c_str());
+          redraw();
+          handled = true;
+          break;
+        }
+        if (handled)
+          break;
+      }
       // Function keys come first: they occupy their own strip, but a future layout change
       // must not let an overlap swallow them, and a hard key is the most common click on
       // the desk.
@@ -950,6 +976,10 @@ int main(int argc, char** argv) {
       // up would read as latched, and an operator would press it again to "release" it.
       if (session.pressed_function_key != gma2port::SessionState::kNoFunctionKey) {
         session.pressed_function_key = gma2port::SessionState::kNoFunctionKey;
+        redraw();
+      }
+      if (session.pressed_numpad_key != gma2port::SessionState::kNoFunctionKey) {
+        session.pressed_numpad_key = gma2port::SessionState::kNoFunctionKey;
         redraw();
       }
       // Releasing a held Flash restores the fader the user had and re-applies it

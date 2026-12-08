@@ -268,6 +268,86 @@ void test_page_arrows_stop_at_the_ends() {
   std::cout << "ok: page arrows stop at both ends\n";
 }
 
+// The keypad must not overlap the function keys, the command row or itself.
+//
+// Three strips now stack under the panels: keypad, hard keys, command row, status bar.
+// Each was added in a separate change, and the only thing that catches a mistake is
+// asserting that a click on one strip cannot land on another. An overlap would make a
+// digit press send "Clear", silently.
+void test_keypad_and_function_keys_do_not_overlap() {
+  const gma2port::Ui ui;
+  const int w = 1280;
+  const int h = 800;
+  const auto cmd = ui.command_line(w, h);
+
+  for (std::size_t i = 0; i < gma2port::Ui::numpad_key_count(); ++i) {
+    const auto a = ui.numpad_key_rect(w, h, i);
+    assert(a.w > 0 && a.h > 0);
+    // The keypad sits directly ABOVE the command row, which it types into. Hard keys sit
+    // below it. Reading order top to bottom: panels, keypad, command row, hard keys,
+    // status bar.
+    assert(a.y + a.h <= cmd.y);
+    for (std::size_t j = i + 1; j < gma2port::Ui::numpad_key_count(); ++j) {
+      const auto b = ui.numpad_key_rect(w, h, j);
+      assert(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y ||
+             b.y + b.h <= a.y);
+    }
+  }
+
+  for (std::size_t j = 0; j < gma2port::Ui::function_key_count(); ++j) {
+    const auto f = ui.function_key_rect(w, h, j);
+    assert(f.w > 0 && f.h > 0);
+    // The hard keys sit BELOW the command row: the keypad feeds it, so the keypad is
+    // nearer, and a reversed order would put the keys above the text they produce.
+    assert(f.y >= cmd.y + cmd.h);
+    for (std::size_t i = 0; i < gma2port::Ui::numpad_key_count(); ++i) {
+      const auto a = ui.numpad_key_rect(w, h, i);
+      assert(a.x + a.w <= f.x || f.x + f.w <= a.x || a.y + a.h <= f.y ||
+             f.y + f.h <= a.y);
+    }
+  }
+
+  for (std::size_t i = 0; i < gma2port::Ui::numpad_key_count(); ++i) {
+    const auto r = ui.numpad_key_rect(w, h, i);
+    assert(r.contains(r.x + r.w / 2, r.y + r.h / 2));
+    assert(gma2port::Ui::numpad_key_label(i) != nullptr);
+  }
+  std::cout << "ok: keypad, function keys and command row do not overlap\n";
+}
+
+// The keypad must keep the desk's 789/456/123/0 shape, not merely avoid overlapping.
+//
+// The overlap test passed while the layout was a 2x6 grid whose fourth cell was "At":
+// every rect was disjoint, and a click aimed at At still typed 0 because At was not where
+// a keypad puts it. Geometry being legal is not the same as geometry being usable, so the
+// shape is asserted directly.
+void test_keypad_keeps_the_desk_shape() {
+  const gma2port::Ui ui;
+  const int w = 1280, h = 800;
+  const auto key = [&](const char* label) -> gma2port::Ui::Rect {
+    for (std::size_t i = 0; i < gma2port::Ui::numpad_key_count(); ++i) {
+      const char* l = gma2port::Ui::numpad_key_label(i);
+      if (l != nullptr && std::string(l) == label)
+        return ui.numpad_key_rect(w, h, i);
+    }
+    return {};
+  };
+
+  // Three columns: 7 is left of 8 is left of 9, and the same for 4/5/6 and 1/2/3.
+  assert(key("7").x < key("8").x && key("8").x < key("9").x);
+  assert(key("4").x < key("5").x && key("5").x < key("6").x);
+  assert(key("1").x < key("2").x && key("2").x < key("3").x);
+  // Four rows: 7 above 4 above 1 above 0.
+  assert(key("7").y < key("4").y && key("4").y < key("1").y);
+  assert(key("1").y < key("0").y);
+  // Same column, same x: a keypad read by position needs the columns to line up.
+  assert(key("7").x == key("4").x && key("4").x == key("1").x);
+  assert(key("9").x == key("6").x && key("6").x == key("3").x);
+  // At is a word, not a digit: it must not sit in the digit block.
+  assert(key("At").y >= key("1").y);
+  std::cout << "ok: keypad keeps the 789/456/123/0 shape\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -279,6 +359,8 @@ int main() {
   test_cue_list_and_executors_do_not_overlap();
   test_every_executor_is_reachable_through_the_pages();
   test_page_arrows_stop_at_the_ends();
+  test_keypad_and_function_keys_do_not_overlap();
+  test_keypad_keeps_the_desk_shape();
   std::cout << "all surface tests passed\n";
   return 0;
 }

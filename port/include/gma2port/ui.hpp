@@ -111,6 +111,9 @@ struct SessionState {
     // to see the press register before the response line changes.
     static constexpr std::size_t kNoFunctionKey = static_cast<std::size_t>(-1);
     std::size_t pressed_function_key = kNoFunctionKey;
+    // Which keypad key is held down, or kNoFunctionKey. Same reason as the function keys:
+    // the press has to register visibly before the digit reaches the command line.
+    std::size_t pressed_numpad_key = kNoFunctionKey;
 };
 
 // Layout of the console window, measured from a real onPC capture:
@@ -155,6 +158,15 @@ public:
     [[nodiscard]] static bool function_key_needs_object(std::size_t index);
     [[nodiscard]] static std::size_t function_key_count();
     void function_keys(Surface& s, int width, int height, const SessionState& session) const;
+
+    // Numeric keypad. On a desk this is the primary input, not an accessory: a level is
+    // pressed, not typed. The rects are shared with the mouse handler for the same reason
+    // the function keys are -- a click must not land where nothing was drawn.
+    [[nodiscard]] static std::size_t numpad_key_count();
+    // Label of a keypad key ("0".."9", "At", "."), or null when out of range.
+    [[nodiscard]] static const char* numpad_key_label(std::size_t index);
+    [[nodiscard]] Rect numpad_key_rect(int width, int height, std::size_t index) const;
+    void numpad(Surface& s, int width, int height, const SessionState& session) const;
 
     // Executor column geometry, shared by the renderer and the mouse handler so a
     // click cannot hit a fader that was not drawn. Returns the rect of executor
