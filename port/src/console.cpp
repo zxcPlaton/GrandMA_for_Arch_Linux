@@ -316,6 +316,14 @@ Console::Result Console::go(int sequence, int cue_number, double now) {
   for (const auto& [fixture, percent] : cue->values)
     tracked[fixture] = percent;
 
+  // Raw DMX tracking runs in its own key space. A cue loaded from a show file holds
+  // addresses, so its picture accumulates here. Before this, those addresses were
+  // tracked as if they were fixture numbers: 14 cues loaded, Go succeeded, and the
+  // emitted universe was entirely zero.
+  auto& tracked_ch = tracked_channels_[sequence];
+  for (const auto& [address, percent] : cue->channels)
+    tracked_ch[address] = percent;
+
   FadeTarget target;
   target.timing = cue->timing;
   target.target = tracked;
@@ -914,6 +922,24 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
   auto levels = patch_.size() == 0
                     ? percent_to_dmx(last_output_)
                     : percent_to_dmx_patched(last_output_, patch_, universe, attributes_);
+  // Raw channels are the show's own levels: a show file stores DMX addresses, not
+  // fixture numbers, so they never travel through the patch. Leaving them out of the
+  // monitor meant the monitor and the wire could disagree -- the monitor showed the
+  // fixture layer only. The sink is given the same overlay, so both agree.
+  std::map<int, double> raw = channels_;
+  for (const auto& [seq, ch] : tracked_channels_) {
+    double level = 1.0;
+    const auto m = masters_.find(seq);
+    if (m != masters_.end())
+      level = m->second;
+    for (const auto& [address, percent] : ch) {
+      const double v = std::clamp(percent * level * master_, 0.0, 100.0);
+      auto out_it = raw.find(address);
+      if (out_it == raw.end() || v > out_it->second)
+        raw[address] = v;
+    }
+  }
+  apply_raw_channels(levels, raw);
   return levels;
 }
 
@@ -1045,6 +1071,24 @@ std::map<int, double> Console::tick(double now, bool emit) {
       percent = std::clamp(percent * master_, 0.0, 100.0);
     }
   }
+
+  // Raw DMX channels from the loaded show, tracked per sequence and merged HTP, the
+  // same rule the fixture side uses. These are addresses, so they bypass the patch
+  // and go straight to the sink. The programmer's own raw channels are the base, so
+  // a typed channel still wins over anything the show stored.
+  std::map<int, double> raw = channels_;
+  for (const auto& [seq, ch] : tracked_channels_) {
+    double level = 1.0;
+    const auto m = masters_.find(seq);
+    if (m != masters_.end())
+      level = m->second;
+    for (const auto& [address, percent] : ch) {
+      const double v = std::clamp(percent * level * master_, 0.0, 100.0);
+      auto out_it = raw.find(address);
+      if (out_it == raw.end() || v > out_it->second)
+        raw[address] = v;
+    }
+  }
   if (emit) {
     if (output_)
       // The patch table is always supplied; an empty table falls back to the
@@ -1053,7 +1097,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
       // several universes would otherwise lose all its other fixtures. The sink
       // decides the wire format, so this path serves Art-Net and sACN alike.
       // Raw channel levels are passed separately because they bypass the patch.
-      output_->send_frame(scaled, patch_, channels_, attrs);
+      output_->send_frame(scaled, patch_, raw, attrs);
     else
       ++frames_computed_;
   }

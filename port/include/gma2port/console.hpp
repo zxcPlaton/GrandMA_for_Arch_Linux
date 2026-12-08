@@ -25,6 +25,17 @@ struct StoredCue {
     int sequence = 1;
     int number = 1;
     std::map<int, double> values;
+    // Raw DMX addresses, 1-based, bypassing the patch table. A show file stores
+    // channel levels as DMX addresses, not fixture numbers: nothing in it says
+    // "fixture 101 dimmer". Putting those addresses into `values` made the console
+    // look them up as fixture numbers, find nothing in the patch, and emit a fully
+    // dark frame while the cues, the patch and the fade were all correct. Measured:
+    // theatre_demo_show, Go cue 2, universe 1 nonzero = 0.
+    //
+    // Kept separate rather than merged into `values` because the two key spaces are
+    // different, and silently interchangeable only until the first show where they
+    // disagree -- which is every real show.
+    std::map<int, double> channels;
     // Colour/position levels. Without this a cue stored only the dimmer, so every
     // colour command was silently discarded at Store.
     CueAttributes attributes;
@@ -219,6 +230,10 @@ private:
     // fixtures alive. Replacing the state with just the cue's own values is what
     // makes every cue a blackout of everything it does not mention.
     std::map<int, std::map<int, double>> tracked_;
+    // Raw DMX tracking, per sequence, keyed by 1-based address. A show cue carries
+    // addresses, so its picture is tracked here and not in `tracked_`, which is keyed
+    // by fixture number. Mixing the two is what made every loaded show play dark.
+    std::map<int, std::map<int, double>> tracked_channels_;
     std::map<int, AttributeLevels> tracked_attrs_;
     // Attribute fades, one per sequence, so colour moves over the cue's fade time
     // instead of snapping at the start while the dimmer creeps.

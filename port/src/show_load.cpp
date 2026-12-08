@@ -65,9 +65,14 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
                             continue;
                         if (level.value < 0.0f || level.value > 100.0f)
                             continue;
-                        // The decoder already reports a 1-based DMX address, which is
-                        // the port's channel namespace, so no conversion happens here.
-                        stored.values[static_cast<int>(level.address)] =
+                        // The decoder reports a 1-based DMX address. Levels from a show
+                        // file are addresses, not fixture numbers, so they belong in
+                        // `channels`, the map that bypasses the patch. Storing them in
+                        // `values` made every show cue play dark: the console looked up
+                        // address 50 as fixture 50, the patch had no fixture 50, and an
+                        // empty frame went out. Measured before this fix:
+                        // theatre_demo_show, Go cue 2, universe 1 nonzero = 0.
+                        stored.channels[static_cast<int>(level.address)] =
                             static_cast<double>(level.value);
                     }
                     break;

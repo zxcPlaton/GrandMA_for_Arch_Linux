@@ -157,10 +157,16 @@ void test_decoded_levels_reach_the_cue() {
     const auto* loaded = console.find_cue(1, 1);
     assert(loaded != nullptr);
     // Address 20 is the 20th DMX channel; the decoder reports it 1-based.
-    assert(loaded->values.size() == 1);
-    assert(loaded->values.at(20) == 100.0);
+    //
+    // These live in `channels`, not `values`: `values` is keyed by fixture NUMBER
+    // and resolved through the patch, while a show file carries DMX ADDRESSES. This
+    // assertion used to demand `values`, which was the bug itself -- the console then
+    // looked up address 20 as fixture 20, found nothing, and sent a dark frame.
+    assert(loaded->channels.size() == 1);
+    assert(loaded->channels.at(20) == 100.0);
+    assert(loaded->values.empty());
     // The degree record is refused, not clamped onto a neighbouring channel.
-    assert(loaded->values.find(46) == loaded->values.end());
+    assert(loaded->channels.find(46) == loaded->channels.end());
     std::cout << "ok: percent levels reach the cue, angles do not\n";
 }
 
@@ -190,11 +196,11 @@ void test_one_untrusted_cue_does_not_darken_the_rest() {
     assert(gma2port::load_cues_into(console, s) == 3);
     const auto* first = console.find_cue(1, 1);
     assert(first != nullptr);
-    assert(first->values.find(7) != first->values.end());
+    assert(first->channels.find(7) != first->channels.end());
     const auto* second = console.find_cue(1, 2);
     assert(second != nullptr);
     // The untrusted cue keeps its timing and stays dark rather than guessing.
-    assert(second->values.empty());
+    assert(second->channels.empty());
     std::cout << "ok: an untrusted cue stays dark without darkening its neighbours\n";
 }
 // Running a cue by double-clicking its browser row depends on the row's indices and
