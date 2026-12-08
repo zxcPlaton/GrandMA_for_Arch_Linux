@@ -1,29 +1,49 @@
-# Windows-hosted editor diagnostics use the actual Arch research sysroot.
-# Linux builds use their own CMake compilation database and are unaffected.
+# Editor diagnostics on the Windows host.
+#
+# Authoritative validation for this project is the native GCC build inside the Arch
+# research distro, which uses its own CMake compilation database and is unaffected by
+# the settings here:
+#
+#     cmake --build . -j8 && ctest
+#
+# The distro is reached from the Linux side, so there is no readable sysroot on the
+# Windows host. A previous version of this file pointed -isystem at
+# //wsl.localhost/GrandMA-Arch-Research/usr/include, which does not exist: WSL runs in
+# mirrored networking here and does not publish that 9P mount. clangd then could not
+# find even <string>, and every file including a standard header reported a screen of
+# "unknown type name" errors that looked like broken code and were not. Ten such
+# phantom blockers were chased in this repository before the cause was found.
+#
+# So: no -isystem lines. clangd will report missing standard headers for this project,
+# which is honest -- it genuinely cannot see them. Do not add fake paths back; check
+# with g++ inside the distro instead:
+#
+#     g++ -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Wconversion \
+#         -I include -I port/include port/src/<file>.cpp
 If:
   PathMatch: '.*'
 CompileFlags:
   Add:
     - -std=c++20
-    - --target=x86_64-pc-linux-gnu
-    - -nostdinc++
     - -IC:/Users/mman9/grandma2-linux-research/include
     - -IC:/Users/mman9/grandma2-linux-research/port/include
-    - -isystem
-    - //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16
-    - -isystem
-    - //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16/x86_64-pc-linux-gnu
-    - -isystem
-    - //wsl.localhost/GrandMA-Arch-Research/usr/lib/gcc/x86_64-pc-linux-gnu/16/include
-    - -isystem
-    - //wsl.localhost/GrandMA-Arch-Research/usr/include
 ---
 # The private ABI probe is C, not C++; its version-pinned metadata is generated
 # outside the public source tree. Authoritative validation is the native GCC build.
 If:
   PathMatch: 'experiments/native-core/.*\.c'
 CompileFlags:
-  Remove: [-std=*, -nostdinc++]
+  Compiler: gcc
   Add:
     - -std=c11
-    - -IC:/Users/mman9/AppData/Local/GrandMA2Reference/native-core/generated-02
+    - -DCONFIG_X86_64
+    - -Iexperiments/native-core
+---
+# A .clangd file applies to the whole tree it sits in, including the reference
+# binaries' extracted sources, which are not ours to compile.
+If:
+  PathMatch: 'vendor/.*'
+CompileFlags:
+  Add:
+    - -xc
+    - -Wno-everything

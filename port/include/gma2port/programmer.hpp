@@ -54,6 +54,15 @@ public:
     [[nodiscard]] const std::string& last_message() const { return last_message_; }
     [[nodiscard]] bool last_ok() const { return last_ok_; }
 
+    // Clears the last answer. The programmer replies "needs the console" to every
+    // verb it does not own; when the console then executes that verb successfully,
+    // the programmer's refusal is stale. Leaving it in place made a working command
+    // look failed to anything reading last_message().
+    void clear_last_message() {
+        last_message_.clear();
+        last_ok_ = true;
+    }
+
     // Direct access used by the console when it records a cue and when the fade
     // engine drives output. Values are percents in 0..100, keyed by fixture.
     [[nodiscard]] const std::map<int, double>& raw_values() const { return values_; }

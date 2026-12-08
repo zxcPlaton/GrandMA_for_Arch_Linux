@@ -341,6 +341,10 @@ int main(int argc, char** argv) {
   redraw();
 
   bool running = true;
+  // For the tick trace: the last picture printed and when it was printed, so the
+  // log records changes and a once-a-second heartbeat instead of 40 lines a second.
+  std::map<int, double> last_logged;
+  double last_log = 0.0;
   while (running) {
     // Wait for input, but never longer than one frame interval: a fade has to
     // keep emitting while the window is idle, and a blocking XNextEvent would
@@ -355,21 +359,35 @@ int main(int argc, char** argv) {
     tv.tv_usec = kFrameMs * 1000;
     const int ready = ::select(fd + 1, &fds, nullptr, nullptr, &tv);
 
-    // Drive the fade and push a frame every pass, whether or not input arrived.
-    // `needs_frame()` covers what a fade-only test misses: a snap cue finishes its
-    // fade instantly, so without it such a cue would never be sent at all.
-    // `trigger_pending()` is the third condition, and leaving it out was a real bug:
-    // a sequence waiting on a Time or Follow trigger advances only inside tick(), so a
-    // loop that stopped because nothing was fading left it frozen forever. The effect
-    // layer had exactly this failure before it joined needs_frame().
-    if (console.fade_running() || console.needs_frame() || console.trigger_pending()) {
+    // Drive the fade and push a frame every pass. Sending only when something is
+    // fading was wrong for a light desk: after a snap cue finished, needs_frame()
+    // went false and the loop stopped emitting, so the rig held whatever frame it
+    // last received with no way for the operator to tell how stale it was. A real
+    // console streams continuously. The cost is one 530-byte datagram per frame
+    // interval, and the benefit is that the wire always matches the picture.
+    //
+    // `trigger_pending()` is included because a sequence waiting on a Time or Follow
+    // trigger advances only inside tick(); leaving it out froze such a sequence.
+    {
+      const bool animating =
+          console.fade_running() || console.needs_frame() || console.trigger_pending();
       const auto values = console.tick(now_seconds(), output != nullptr);
-      std::fprintf(stderr,
-                   "tick: t=%.3f frames=%llu running=%d progress=%.3f values=%zu\n",
-                   now_seconds(), static_cast<unsigned long long>(console.frames_sent()),
-                   console.fade_running() ? 1 : 0, console.fade_progress(now_seconds()),
-                   values.size());
-      redraw();
+      const auto now_s = now_seconds();
+      // Log on change or once a second, not 40 times: a trace nobody can read is not
+      // evidence, and writing stderr at frame rate skews the frame rate itself.
+      if (animating || values != last_logged || now_s - last_log >= 1.0) {
+        last_logged = values;
+        last_log = now_s;
+        std::fprintf(stderr,
+                     "tick: t=%.3f frames=%llu running=%d progress=%.3f values=%zu\n",
+                     now_s, static_cast<unsigned long long>(console.frames_sent()),
+                     console.fade_running() ? 1 : 0, console.fade_progress(now_s),
+                     values.size());
+      }
+      // Repaint only when the picture moved; an idle window still streams to the
+      // wire, but repainting an unchanged frame is pure flicker.
+      if (animating)
+        redraw();
     }
     // Drain received DMX each pass. poll() is non-blocking, so an idle rig costs one
     // failed recv() and nothing else. Only redraw when a frame actually arrived:
@@ -453,6 +471,9 @@ int main(int argc, char** argv) {
         line.submit(submitted);
         const auto parsed = gma2port::parse_command(submitted);
         auto applied = programmer.apply(parsed);
+        // Keep the programmer's own answer: `applied` is overwritten below with the
+        // console's, and the stale-refusal check needs the original.
+        const bool programmer_refused = !applied.ok;
         // Timing/Store/Go are the console's business: the programmer cannot
         // store or play back. Use its answer when it actually handled the verb.
         const auto console_result = console.apply(parsed, programmer);
@@ -462,6 +483,12 @@ int main(int argc, char** argv) {
         }
         std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
                      applied.ok ? 1 : 0, applied.message.c_str());
+        // The programmer answers every verb it does not own with "needs the console".
+        // When the console then handles that verb, that refusal is stale and must not
+        // survive into last_message(): it is what the state trace prints, so a command
+        // that worked looked like a failed one.
+        if (!console_result.message.empty() && console_result.ok && programmer_refused)
+          programmer.clear_last_message();
         response_text = applied.message;
         session.response = response_text.c_str();
         session.response_ok = applied.ok;
@@ -754,7 +781,8 @@ int main(int argc, char** argv) {
                     gma2port::parse_command("Go Sequence " + std::to_string(seq) +
                                             " Cue " + std::to_string(cue)),
                     programmer);
-                session.response = res.message.c_str();
+                response_text = res.message;
+                session.response = response_text.c_str();
                 session.response_ok = res.ok;
                 std::fprintf(stderr, "cue-run: seq=%d cue=%d ok=%d %s\n", seq, cue,
                              res.ok ? 1 : 0, res.message.c_str());
