@@ -5,7 +5,6 @@
 // same Ui/Surface code the window uses and nothing else. It is also how the
 // interactive layout is checked in CI-less environments.
 
-// pi-lens-ignore: clang:machine_mode
 #include "gma2port/browser.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"

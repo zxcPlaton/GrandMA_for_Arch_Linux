@@ -1,6 +1,4 @@
-// pi-lens-ignore: clang:machine_mode
 #include "gma2port/show_summary.hpp"
-// pi-lens-ignore: clang:typecheck_nonviable_condition
 #include "gma2/cue.hpp"
 #include "gma2/show_file.hpp"
 #include "gma2/tree.hpp"

@@ -5,9 +5,6 @@
 // The chain: a level record's id is the DFS position of a DB_CHANNEL; that channel's
 // DB_FIXTURE ancestor holds a DB_SUBFIXTURE whose +32 is the block start; the address is
 // that start plus the channel's own DFS index inside the fixture.
-// pi-lens-ignore: clang:type_unsupported
-// pi-lens-ignore: clang:machine_mode
-// pi-lens-ignore: clang:machine_mode
 #include "gma2/cue_levels.hpp"
 #include "gma2/container.hpp"
 #include "gma2/tree.hpp"

@@ -108,9 +108,15 @@ void test_scan_finds_nested_name() {
   std::cout << "ok: scanned nested name '" << found[0] << "'\n";
 
   // A body of pure binary must yield nothing, so junk cannot pass as a name.
+  //
+  // The header must still be a VALID one, terminator included. `parse_header` throws
+  // on a bad signature, which is correct: any container that reaches the tree has
+  // `MA DATA\0`. The original code wrote "MA DATA" with no NUL and followed it with
+  // 0xFF, so magic[7] was 0xFF, parse_header threw, and the junk half of this test
+  // never ran at all -- the function was not even called from main.
   gma2::Container junk{};
   std::vector<std::byte> raw;
-  for (const char ch : std::string("MA DATA"))
+  for (const char ch : std::string("MA DATA\0", 8))
     raw.push_back(std::byte(static_cast<unsigned char>(ch)));
   for (int i = 0; i < 80; ++i)
     raw.push_back(std::byte{0xFF});
@@ -118,7 +124,7 @@ void test_scan_finds_nested_name() {
   junk.bytes = raw;
   junk.gzip = false;
   gma2::RootRecord jrec{};
-  jrec.payload_offset = 7;
+  jrec.payload_offset = 8;
   jrec.end_offset = raw.size();
   assert(gma2::scan_object_name_candidates(junk, jrec).empty());
   std::cout << "ok: binary body yields no name candidates\n";
@@ -235,6 +241,7 @@ void test_cue_timing_values(const std::string& path) {
 
 int main(int argc, char** argv) {
   test_bad_bytes_rejected();
+  test_scan_finds_nested_name();
   if (const char* timing_show = std::getenv("GMA2_TIMING_SHOW"))
     test_cue_timing_values(timing_show);
   for (int i = 1; i < argc; ++i) {
