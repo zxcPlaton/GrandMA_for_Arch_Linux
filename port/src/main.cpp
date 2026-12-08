@@ -352,10 +352,19 @@ int main(int argc, char** argv) {
     present(win, surface);
     // State trace on stderr: navigation and command effects can be checked from
     // outside the process instead of inferred from pixels.
-    std::fprintf(stderr, "state: sel=%zu scroll=%zu rows=%zu cmd=\"%s\" prog=%zu msg=%s\n",
+    //
+    // `shown` is what the response line actually paints, which is NOT the programmer's
+    // last message: after a mouse-completed Delete the success text goes into
+    // session.response while the programmer still holds "needs the console". Tracing only
+    // programmer.last_message made a working delete look like a window that lies.
+    std::fprintf(stderr,
+                 "state: sel=%zu scroll=%zu rows=%zu cmd=\"%s\" prog=%zu msg=%s "
+                 "shown=%s shown_ok=%d\n",
                  browser.selection(), browser.scroll(), browser.rows().size(),
                  line.text().c_str(), programmer.value_count(),
-                 programmer.last_message().c_str());
+                 programmer.last_message().c_str(),
+                 session.response != nullptr ? session.response : "",
+                 session.response_ok ? 1 : 0);
   };
 
   redraw();
