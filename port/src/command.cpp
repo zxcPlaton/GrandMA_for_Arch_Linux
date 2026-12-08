@@ -1,0 +1,1129 @@
+#include "gma2port/command.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+
+namespace gma2port {
+
+namespace {
+
+std::string lower(std::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  for (const char c : s) {
+    const auto u = static_cast<unsigned char>(c);
+    out.push_back(u < 0x80 ? static_cast<char>(std::tolower(u)) : c);
+  }
+  return out;
+}
+
+struct Token {
+    std::string text;
+    bool is_number = false;
+    bool is_quoted = false;
+    long number = 0;
+    // Exact value for decimal tokens (fade/delay seconds). `number` is the
+    // truncated integer and stays the selector value.
+    double real = 0.0;
+};
+
+bool tokenize(const std::string& line, std::vector<Token>& out, std::string& error) {
+  std::size_t i = 0;
+  while (i < line.size()) {
+    const char c = line[i];
+    if (c == ' ' || c == '\t') {
+      ++i;
+      continue;
+    }
+    if (c == '"') {
+      // Quoted label: take everything up to the closing quote.
+      const std::size_t start = ++i;
+      while (i < line.size() && line[i] != '"')
+        ++i;
+      if (i >= line.size()) {
+        error = "unterminated quote";
+        return false;
+      }
+      Token t;
+      t.text = line.substr(start, i - start);
+      t.is_quoted = true;
+      out.push_back(std::move(t));
+      ++i;
+      continue;
+    }
+    const std::size_t start = i;
+    while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '"')
+      ++i;
+    Token t;
+    t.text = line.substr(start, i - start);
+    // A number may be a whole selector number or a decimal time such as 2.5.
+    // Requiring all-digits would silently reject "Fade 2.5", which is exactly
+    // the form a console user types for a fade time.
+    const bool numeric = !t.text.empty() &&
+                         std::any_of(t.text.begin(), t.text.end(), [](char ch) {
+                           return std::isdigit(static_cast<unsigned char>(ch)) != 0;
+                         }) &&
+                         std::all_of(t.text.begin(), t.text.end(), [](char ch) {
+                           return std::isdigit(static_cast<unsigned char>(ch)) != 0 || ch == '.';
+                         }) &&
+                         std::count(t.text.begin(), t.text.end(), '.') <= 1;
+    if (numeric) {
+      t.is_number = true;
+      // `real` is the true value: selectors read `number`, timings read `real`.
+      const double d = std::strtod(t.text.c_str(), nullptr);
+      if (d >= 0.0 && d <= 1000000.0) {
+        t.real = d;
+        t.number = static_cast<long>(d);
+      } else {
+        t.is_number = false;
+      }
+    }
+    out.push_back(std::move(t));
+  }
+  return true;
+}
+
+ObjectKind kind_from_word(const std::string& w) {
+  if (w == "fixture" || w == "fixtures")
+    return ObjectKind::Fixture;
+  if (w == "channel" || w == "channels")
+    return ObjectKind::Channel;
+  if (w == "cue" || w == "cues")
+    return ObjectKind::Cue;
+  if (w == "sequence" || w == "sequences" || w == "seq")
+    return ObjectKind::Sequence;
+  if (w == "executor" || w == "executors" || w == "exec")
+    return ObjectKind::Executor;
+  if (w == "group" || w == "groups")
+    return ObjectKind::Group;
+  if (w == "preset" || w == "presets")
+    return ObjectKind::Preset;
+  return ObjectKind::None;
+}
+
+// Parses `1 Thru 5 + 8` starting at index i. Stops at the first token that is
+// not part of the list, so callers can continue with `At` etc.
+bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
+                       std::vector<NumberRange>& ranges, std::string& error) {
+  bool any = false;
+  bool expect_number = true;
+  while (i < toks.size()) {
+    const Token& t = toks[i];
+    const std::string w = lower(t.text);
+    if (t.is_number) {
+      if (!expect_number) {
+        // Two numbers in a row: the second should have had `+` or `Thru`.
+        error = "expected + or Thru before " + t.text;
+        return false;
+      }
+      NumberRange r;
+      r.from = static_cast<int>(t.number);
+      r.to = r.from;
+      // Look ahead for `Thru <n>`.
+      if (i + 2 < toks.size() && lower(toks[i + 1].text) == "thru" &&
+          toks[i + 2].is_number) {
+        r.to = static_cast<int>(toks[i + 2].number);
+        if (r.to < r.from) {
+          error = "Thru range runs backwards";
+          return false;
+        }
+        i += 3;
+      } else {
+        ++i;
+      }
+      ranges.push_back(r);
+      any = true;
+      expect_number = false;
+      continue;
+    }
+    if (w == "thru") {
+      error = "Thru needs a number on both sides";
+      return false;
+    }
+    if (w == "+" || w == "and") {
+      if (expect_number) {
+        error = "expected a number after +";
+        return false;
+      }
+      expect_number = true;
+      ++i;
+      continue;
+    }
+    break; // some other keyword: the list is finished
+  }
+  if (expect_number && any) {
+    error = "trailing + with no number";
+    return false;
+  }
+  return true;
+}
+
+// Attribute names the command line accepts after a selector. Deliberately closed
+// rather than "any word": a typo like `At 50 Colur` must be refused, not silently
+// stored under a name nothing ever outputs. The closed set is the built-in ten plus
+// whatever the loaded show declares, so it stays closed while still describing a rig
+// this binary has never seen.
+// The show's own attribute names, active for the duration of a parse. A function-
+// local static rather than a global so it stays inside this translation unit, and a
+// pointer rather than a vector so switching vocabulary never copies 233 strings.
+const std::vector<std::string>*& active_vocabulary_slot() {
+  static const std::vector<std::string>* slot = nullptr;
+  return slot;
+}
+
+const std::vector<std::string>& active_attribute_names() {
+  static const std::vector<std::string> kEmpty;
+  const auto* p = active_vocabulary_slot();
+  return p == nullptr ? kEmpty : *p;
+}
+
+// Installs a show's vocabulary and restores the previous one on destruction. The
+// restore matters: without it a single parse with a show loaded would leave that
+// show's names accepted forever, so a misspelled attribute would stop being an error
+// long after the show it belonged to was gone.
+class AttributeVocabularyScope {
+public:
+  explicit AttributeVocabularyScope(const std::vector<std::string>& names)
+      : previous_(active_vocabulary_slot()) {
+    active_vocabulary_slot() = names.empty() ? nullptr : &names;
+  }
+  ~AttributeVocabularyScope() { active_vocabulary_slot() = previous_; }
+  AttributeVocabularyScope(const AttributeVocabularyScope&) = delete;
+  AttributeVocabularyScope& operator=(const AttributeVocabularyScope&) = delete;
+
+private:
+  const std::vector<std::string>* previous_ = nullptr;
+};
+
+bool is_attribute_name(const std::string& word) {
+  // The built-in ten are the port's guess at one rig. A show brings its own names
+  // (measured 233/210/238 across three real shows, each different), so the parser
+  // consults the active vocabulary as well. Recognising a name only lets it parse;
+  // whether any fixture has it is still the patch's decision.
+  if (word == "dim" || word == "red" || word == "green" || word == "blue" ||
+      word == "white" || word == "colour" || word == "color" ||
+      word == "pan" || word == "tilt")
+    return true;
+  const auto& names = active_attribute_names();
+  // The show stores names upper-case (GOBO1, STROBEINTENSITY) while the command line
+  // is compared in lower case, so the comparison must fold case. A plain find()
+  // silently matched nothing, which made the whole vocabulary inert.
+  for (const auto& n : names) {
+    if (n.size() == word.size() && lower(n) == word)
+      return true;
+  }
+  return false;
+}
+
+// Parses an At value: `50`, `Full`, `Zero`, `+10`, `-10`, `50%`.
+bool parse_at_value(const std::vector<Token>& toks, std::size_t& i, AtValue& at,
+                    std::string& error) {
+  if (i >= toks.size()) {
+    error = "At needs a value";
+    return false;
+  }
+  const std::string w = lower(toks[i].text);
+  if (w == "full") {
+    at.mode = AtMode::Full;
+    at.percent = 100.0;
+    ++i;
+    return true;
+  }
+  if (w == "zero" || w == "0") {
+    at.mode = AtMode::Zero;
+    at.percent = 0.0;
+    ++i;
+    return true;
+  }
+
+  std::string text = toks[i].text;
+  AtMode mode = AtMode::Absolute;
+  if (!text.empty() && (text.front() == '+' || text.front() == '-')) {
+    mode = text.front() == '+' ? AtMode::RelativeAdd : AtMode::RelativeSub;
+    text.erase(text.begin());
+  }
+  if (!text.empty() && text.back() == '%')
+    text.pop_back();
+  if (text.empty()) {
+    error = "At needs a value";
+    return false;
+  }
+  char* end = nullptr;
+  const double v = std::strtod(text.c_str(), &end);
+  if (end == nullptr || *end != '\0') {
+    error = "At value is not a number: " + toks[i].text;
+    return false;
+  }
+  if (v < 0.0 || v > 100.0) {
+    error = "At value out of range 0..100";
+    return false;
+  }
+  at.mode = mode;
+  at.percent = v;
+  ++i;
+  return true;
+}
+
+} // namespace
+
+// Defined below; declared here so the error-kind invariant in parse_command()
+// is applied in exactly one place.
+Command parse_command_inner(const std::string& line);
+
+std::vector<int> Selector::numbers() const {
+  std::vector<int> out;
+  for (const auto& r : ranges)
+    for (int n = r.from; n <= r.to; ++n)
+      out.push_back(n);
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
+const char* object_kind_name(ObjectKind kind) {
+  switch (kind) {
+  case ObjectKind::Fixture:
+    return "Fixture";
+  case ObjectKind::Channel:
+    return "Channel";
+  case ObjectKind::Cue:
+    return "Cue";
+  case ObjectKind::Sequence:
+    return "Sequence";
+  case ObjectKind::Executor:
+    return "Executor";
+  case ObjectKind::Group:
+    return "Group";
+  case ObjectKind::Preset:
+    return "Preset";
+  case ObjectKind::Macro:
+    return "Macro";
+  case ObjectKind::None:
+    break;
+  }
+  return "";
+}
+
+Command parse_command(const std::string& line) {
+  Command cmd = parse_command_inner(line);
+  // Invariant enforced in one place instead of at every early return: a command
+  // that reports an error must never also present a success kind. Without this,
+  // `Store` with no destination was reported as CommandKind::Store plus an
+  // error, and a caller checking only the kind would treat it as done.
+  if (!cmd.error.empty())
+    cmd.kind = CommandKind::Invalid;
+  return cmd;
+}
+
+Command parse_command(const std::string& line,
+                      const std::vector<std::string>& known_attributes) {
+  // Installs the show's vocabulary for the duration of this parse, then restores the
+  // previous one. A scoped swap rather than a parameter threaded through every rule:
+  // the attribute check sits deep inside the At rules, and passing a list down 800
+  // lines of parser would mean touching every signature for one lookup.
+  AttributeVocabularyScope scope(known_attributes);
+  return parse_command(line);
+}
+
+Command parse_command_inner(const std::string& line) {
+  Command cmd;
+  cmd.raw = line;
+
+  std::vector<Token> toks;
+  std::string error;
+  if (!tokenize(line, toks, error)) {
+    cmd.error = error;
+    return cmd;
+  }
+  if (toks.empty()) {
+    cmd.kind = CommandKind::Empty;
+    return cmd;
+  }
+
+  const std::string head = lower(toks[0].text);
+  std::size_t i = 0;
+
+  if (head == "clear" || head == "clr") {
+    cmd.kind = CommandKind::Clear;
+    return cmd;
+  }
+  if (head == "help" || head == "?") {
+    cmd.kind = CommandKind::Help;
+    return cmd;
+  }
+  // Bare `Fade 2.5` / `Delay 1` set the timing the next Store records. The
+  // console also accepts these with a selector (`Cue 3 Fade 2`), but acting on
+  // an existing cue's timing is not implemented, so only the bare form is
+  // accepted here rather than accepting and ignoring the selector.
+  if (head == "fade" || head == "delay") {
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = toks[0].text + " needs a number of seconds";
+      return cmd;
+    }
+    const double seconds = toks[i].real;
+    if (seconds < 0.0) {
+      cmd.error = toks[0].text + " cannot be negative";
+      return cmd;
+    }
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = CommandKind::Timing;
+    cmd.timing_seconds = seconds;
+    cmd.label = head;
+    return cmd;
+  }
+  // Speed master: a rate multiplier for the effect layer. Requires an explicit
+  // factor; a bare `Speed` would have to guess between "show me" and "reset to 1",
+  // so it is refused instead of guessed.
+  if (head == "macro") {
+    cmd.kind = CommandKind::Macro;
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Macro needs a number, e.g. Macro 1";
+      return cmd;
+    }
+    cmd.target.kind = ObjectKind::Macro;
+    cmd.target.ranges.clear();
+    NumberRange r;
+    r.from = static_cast<int>(toks[i].number);
+    r.to = r.from;
+    cmd.target.ranges.push_back(r);
+    ++i;
+    if (i < toks.size()) {
+      if (!toks[i].is_quoted) {
+        cmd.error = "Macro: the command to store must be quoted";
+        return cmd;
+      }
+      cmd.label = toks[i].text;
+      ++i;
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+  // Art-Net discovery: `Nodes [host[:port]] [timeout_ms]`. The address form accepts a
+  // port because a test -- and a rig with a forwarded port -- cannot answer on 6454.
+  if (head == "nodes" || head == "discover") {
+    cmd.kind = CommandKind::Nodes;
+    ++i;
+    if (i < toks.size() && !toks[i].is_number) {
+      cmd.path = toks[i].text; // host, optionally host:port
+      ++i;
+    }
+    if (i < toks.size()) {
+      if (!toks[i].is_number) {
+        cmd.error = "Nodes: expected a timeout in milliseconds, got " + toks[i].text;
+        return cmd;
+      }
+      cmd.timing_seconds = toks[i].real;
+      ++i;
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+  if (head == "invert") {
+    // Invert Pan|Tilt for the selected fixtures, or for named ones. The axis must be
+    // named: guessing which one the user meant would silently mirror the wrong axis,
+    // and a mirrored tilt on a mover is very hard to diagnose from the desk.
+    ++i;
+    if (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "pan")
+        cmd.invert_pan = true;
+      else if (w == "tilt")
+        cmd.invert_tilt = true;
+      else if (w == "both") {
+        cmd.invert_pan = true;
+        cmd.invert_tilt = true;
+      }
+    }
+    if (!cmd.invert_pan && !cmd.invert_tilt) {
+      cmd.error = "Invert takes Pan, Tilt or Both";
+      return cmd;
+    }
+    ++i;
+    // Optional explicit fixture list after the axis: `Invert Pan Fixture 1 Thru 4`.
+    if (i < toks.size()) {
+      const ObjectKind k = kind_from_word(lower(toks[i].text));
+      if (k != ObjectKind::Fixture) {
+        cmd.error = "Invert: expected Fixture <n> after the axis";
+        return cmd;
+      }
+      ++i;
+      cmd.target.kind = ObjectKind::Fixture;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Invert: needs a fixture number";
+        return cmd;
+      }
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = CommandKind::Invert;
+    return cmd;
+  }
+  if (head == "highlight") {
+    // `Highlight` toggles; `Highlight On` / `Highlight Off` are explicit. A bare
+    // toggle is what the console's Highlight key does, so it must not require an
+    // argument.
+    ++i;
+    cmd.kind = CommandKind::Highlight;
+    cmd.highlight_on = true;
+    if (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "on") {
+        cmd.highlight_on = true;
+        cmd.highlight_explicit = true;
+      } else if (w == "off") {
+        cmd.highlight_on = false;
+        cmd.highlight_explicit = true;
+      } else {
+        cmd.error = "Highlight takes On or Off, not " + toks[i].text;
+        return cmd;
+      }
+      ++i;
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+  if (head == "speed") {
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Speed needs a factor, e.g. Speed 2";
+      return cmd;
+    }
+    const double factor = toks[i].real;
+    if (factor <= 0.0) {
+      cmd.error = "Speed must be positive";
+      return cmd;
+    }
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = CommandKind::Speed;
+    cmd.speed_factor = factor;
+    return cmd;
+  }
+  if (head == "off") {
+    cmd.kind = CommandKind::Off;
+    ++i;
+    if (i < toks.size()) {
+      const ObjectKind k = kind_from_word(lower(toks[i].text));
+      if (k == ObjectKind::None) {
+        cmd.error = "Off: unknown object type " + toks[i].text;
+        return cmd;
+      }
+      cmd.target.kind = k;
+      ++i;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Off needs an object number";
+        return cmd;
+      }
+    }
+    return cmd;
+  }
+  if (head == "go" || head == "goto") {
+    const bool is_goto = head == "goto";
+    cmd.kind = is_goto ? CommandKind::Goto : CommandKind::Go;
+    ++i;
+    // `Go` with nothing after it acts on the current executor.
+    if (i >= toks.size())
+      return cmd;
+    const ObjectKind k = kind_from_word(lower(toks[i].text));
+    if (k == ObjectKind::None) {
+      // `Goto 5` means Cue 5.
+      if (is_goto && toks[i].is_number) {
+        cmd.target.kind = ObjectKind::Cue;
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+          return cmd;
+        return cmd;
+      }
+      cmd.error = std::string(is_goto ? "Goto" : "Go") + ": unknown object type " +
+                  toks[i].text;
+      return cmd;
+    }
+    cmd.target.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = std::string(is_goto ? "Goto" : "Go") + " needs a number";
+      return cmd;
+    }
+    // `Go Sequence 2 Cue 1` names both. `Go Sequence 3` on its own is also valid
+    // on the console and means "next cue of sequence 3", so a missing Cue is kept
+    // as a sequence target rather than rejected.
+    if (cmd.target.kind == ObjectKind::Sequence && i < toks.size()) {
+      const ObjectKind k1 = kind_from_word(lower(toks[i].text));
+      if (k1 != ObjectKind::Cue) {
+        cmd.error = std::string(is_goto ? "Goto" : "Go") +
+                    " Sequence must be followed by Cue, not " + toks[i].text;
+        return cmd;
+      }
+      ++i;
+      cmd.container.kind = ObjectKind::Sequence;
+      cmd.container.ranges = cmd.target.ranges;
+      cmd.target = Selector{};
+      cmd.target.kind = ObjectKind::Cue;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = std::string(is_goto ? "Goto" : "Go") + " Sequence needs a Cue number";
+        return cmd;
+      }
+    }
+    if (i < toks.size()) {
+      cmd.error = std::string(is_goto ? "Goto" : "Go") + ": unexpected trailing " +
+                  toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+  // Copy/Move use the console's `Copy Cue 1 At Cue 2` form: source first, then
+  // `At`, then the destination. Without `At` the destination would be ambiguous,
+  // so it is required rather than guessed.
+  if (head == "copy" || head == "move") {
+    cmd.kind = (head == "copy") ? CommandKind::Copy : CommandKind::Move;
+    ++i;
+    const ObjectKind k = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
+                                           : ObjectKind::None;
+    if (k == ObjectKind::None) {
+      cmd.error = toks[0].text + ": expected an object, e.g. " + toks[0].text +
+                  " Cue 1 At Cue 2";
+      return cmd;
+    }
+    cmd.container.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error))
+      return cmd;
+    if (cmd.container.ranges.empty()) {
+      cmd.error = toks[0].text + " needs a source number";
+      return cmd;
+    }
+    if (i >= toks.size() || lower(toks[i].text) != "at") {
+      cmd.error = toks[0].text + " needs 'At' before the destination";
+      return cmd;
+    }
+    ++i;
+    const ObjectKind k2 = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
+                                            : ObjectKind::None;
+    if (k2 == ObjectKind::None) {
+      cmd.error = toks[0].text + ": expected a destination object";
+      return cmd;
+    }
+    if (k2 != k) {
+      cmd.error = toks[0].text + ": source and destination must be the same type";
+      return cmd;
+    }
+    cmd.target.kind = k2;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = toks[0].text + " needs a destination number";
+      return cmd;
+    }
+    return cmd;
+  }
+  if (head == "delete") {
+    cmd.kind = CommandKind::Delete;
+    ++i;
+    if (i >= toks.size()) {
+      cmd.error = "Delete needs an object";
+      return cmd;
+    }
+    const ObjectKind k = kind_from_word(lower(toks[i].text));
+    if (k == ObjectKind::None) {
+      cmd.error = "Delete: unknown object type " + toks[i].text;
+      return cmd;
+    }
+    cmd.target.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "Delete needs a number";
+      return cmd;
+    }
+    return cmd;
+  }
+  // Save / Load take a path. Quoted or bare both work, because a console user
+  // types a path without ceremony and a path may contain no spaces.
+  // `Patch Fixture 1 At Universe 2 Address 10`. Every part is required: a patch
+  // needs a fixture, a universe and an address, and guessing any of them would put
+  // a fixture on channels nobody asked for.
+  if (head == "patch") {
+    cmd.kind = CommandKind::Patch;
+    ++i;
+    const ObjectKind k =
+        (i < toks.size()) ? kind_from_word(lower(toks[i].text)) : ObjectKind::None;
+    if (k != ObjectKind::Fixture) {
+      cmd.error = "Patch: expected 'Patch Fixture <n> At Universe <u> Address <a>'";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Patch: expected a fixture number";
+      return cmd;
+    }
+    if (toks[i].number < 1) {
+      cmd.error = "Patch: fixture numbers start at 1";
+      return cmd;
+    }
+    cmd.target.kind = ObjectKind::Fixture;
+    cmd.target.ranges.push_back(
+        NumberRange{static_cast<int>(toks[i].number), static_cast<int>(toks[i].number)});
+    ++i;
+    if (i >= toks.size() || lower(toks[i].text) != "at") {
+      cmd.error = "Patch: expected 'At Universe <u> Address <a>'";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || lower(toks[i].text) != "universe") {
+      cmd.error = "Patch: expected 'Universe' after At";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Patch: expected a universe number";
+      return cmd;
+    }
+    if (toks[i].number < 1 || toks[i].number > 65535) {
+      cmd.error = "Patch: universe must be 1..65535";
+      return cmd;
+    }
+    cmd.patch_universe = static_cast<std::uint16_t>(toks[i].number);
+    ++i;
+    if (i >= toks.size() || lower(toks[i].text) != "address") {
+      cmd.error = "Patch: expected 'Address <a>' after the universe";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Patch: expected an address";
+      return cmd;
+    }
+    if (toks[i].number < 1 || toks[i].number > 512) {
+      cmd.error = "Patch: address must be 1..512";
+      return cmd;
+    }
+    cmd.patch_address = static_cast<std::uint16_t>(toks[i].number);
+    ++i;
+    // Optional footprint: a real fixture occupies several channels, and assuming
+    // one would let the next fixture be patched into the middle of it.
+    if (i < toks.size() && lower(toks[i].text) == "footprint") {
+      ++i;
+      if (i >= toks.size() || !toks[i].is_number) {
+        cmd.error = "Patch: expected a footprint";
+        return cmd;
+      }
+      if (toks[i].number < 1 || toks[i].number > 512) {
+        cmd.error = "Patch: footprint must be 1..512";
+        return cmd;
+      }
+      cmd.patch_footprint = static_cast<std::uint16_t>(toks[i].number);
+      ++i;
+    }
+    // Optional type: names the fixture's channel layout so attributes land on real
+    // channels. Without it a multi-channel fixture can only light channel 1.
+    if (i < toks.size() && lower(toks[i].text) == "type") {
+      ++i;
+      if (i >= toks.size()) {
+        cmd.error = "Patch: expected a fixture type after Type";
+        return cmd;
+      }
+      cmd.patch_type = toks[i].text;
+      ++i;
+    }
+    if (i < toks.size()) {
+      cmd.error = "Patch: unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+  if (head == "effect") {
+    cmd.kind = CommandKind::Effect;
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Effect needs a number, e.g. Effect 1 Period 2 Fixture 1 Thru 4";
+      return cmd;
+    }
+    cmd.effect_number = static_cast<int>(toks[i].number);
+    ++i;
+    bool have_period = false, have_fixtures = false;
+    while (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "period" || w == "width" || w == "base" || w == "phase") {
+        const std::string key = w;
+        ++i;
+        if (i >= toks.size() || !toks[i].is_number) {
+          cmd.error = "Effect " + key + " needs a number";
+          return cmd;
+        }
+        const double v = toks[i].real;
+        ++i;
+        if (key == "period") {
+          // A zero or negative period has no meaning and would make the sampler
+          // divide by zero, so it is rejected instead of clamped silently.
+          if (v <= 0.0) {
+            cmd.error = "Effect Period must be greater than 0";
+            return cmd;
+          }
+          cmd.effect_period = v;
+          have_period = true;
+        } else if (key == "width") {
+          cmd.effect_width = v;
+        } else if (key == "base") {
+          cmd.effect_base = v;
+        } else if (key == "phase") {
+          cmd.effect_phase = v;
+        } else {
+          cmd.effect_phase = v;
+        }
+        continue;
+      }
+      if (w == "form") {
+        // `Effect 1 Form Sin` -- the waveform name is a word, not a number.
+        ++i;
+        if (i >= toks.size()) {
+          cmd.error = "Effect Form needs a name";
+          return cmd;
+        }
+        // Advance past the name as well. Reading it without ++i made the word be
+        // taken as the value and then re-read as the next token, so every
+        // `Form Sin` failed with "unexpected sin".
+        cmd.effect_form = toks[i].text;
+        ++i;
+        continue;
+      }
+      if (w == "fixture" || w == "fixtures") {
+        ++i;
+        std::vector<NumberRange> ranges;
+        if (!parse_number_list(toks, i, ranges, cmd.error))
+          return cmd;
+        if (ranges.empty()) {
+          cmd.error = "Effect Fixture needs a number";
+          return cmd;
+        }
+        Selector s;
+        s.kind = ObjectKind::Fixture;
+        s.ranges = ranges;
+        for (int n : s.numbers())
+          cmd.effect_fixtures.push_back(n);
+        have_fixtures = true;
+        continue;
+      }
+      cmd.error = "Effect: unexpected " + toks[i].text;
+      return cmd;
+    }
+    // An effect with no fixtures would have nothing to move and would still
+    // appear in the effect list, which looks like it works.
+    if (!have_fixtures) {
+      cmd.error = "Effect needs at least one Fixture";
+      return cmd;
+    }
+    if (!have_period)
+      cmd.effect_period = 1.0; // a stated default, not a hidden one
+    return cmd;
+  }
+  if (head == "save" || head == "load") {
+    ++i;
+    if (i >= toks.size()) {
+      cmd.error = toks[0].text + " needs a file path";
+      return cmd;
+    }
+    cmd.path = toks[i].text;
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = (head == "save") ? CommandKind::Save : CommandKind::Load;
+    return cmd;
+  }
+  // Assign Executor N Sequence M. Both numbers are required: an assignment without
+  // a target sequence has no meaning, and guessing one would move an executor the
+  // operator did not ask about.
+  if (head == "assign") {
+    cmd.kind = CommandKind::Assign;
+    ++i;
+    const ObjectKind k = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
+                                          : ObjectKind::None;
+    if (k != ObjectKind::Executor) {
+      cmd.error = "Assign: expected Executor, e.g. Assign Executor 1 Sequence 2";
+      return cmd;
+    }
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "Assign: Executor needs a number";
+      return cmd;
+    }
+    cmd.target.kind = ObjectKind::Executor;
+    const ObjectKind k2 = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
+                                            : ObjectKind::None;
+    if (k2 != ObjectKind::Sequence) {
+      cmd.error = "Assign: Executor must be followed by Sequence";
+      return cmd;
+    }
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Assign: Sequence needs a number";
+      return cmd;
+    }
+    cmd.assign_sequence = static_cast<int>(toks[i].number);
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = "Assign: unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+  if (head == "label") {
+    cmd.kind = CommandKind::Label;
+    ++i;
+    if (i >= toks.size()) {
+      cmd.error = "Label needs an object";
+      return cmd;
+    }
+    const ObjectKind k = kind_from_word(lower(toks[i].text));
+    if (k == ObjectKind::None) {
+      cmd.error = "Label: unknown object type " + toks[i].text;
+      return cmd;
+    }
+    cmd.target.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "Label needs a number";
+      return cmd;
+    }
+    if (i >= toks.size() || !toks[i].is_quoted) {
+      cmd.error = "Label needs a quoted name";
+      return cmd;
+    }
+    cmd.label = toks[i].text;
+    return cmd;
+  }
+  if (head == "store" || head == "update") {
+    cmd.kind = head == "store" ? CommandKind::Store : CommandKind::Update;
+    const std::string verb = head == "store" ? "Store" : "Update";
+    ++i;
+    if (i >= toks.size()) {
+      // Hyper-literal reading of the console: Store/Update with nothing named is
+      // not supported here, so say so instead of inventing a destination.
+      cmd.error = verb + " needs a destination, e.g. " + verb + " Cue 1";
+      return cmd;
+    }
+    const ObjectKind k0 = kind_from_word(lower(toks[i].text));
+    if (k0 == ObjectKind::None) {
+      cmd.error = "Store: unknown object type " + toks[i].text;
+      return cmd;
+    }
+    ++i;
+    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error))
+      return cmd;
+    if (cmd.container.ranges.empty()) {
+      cmd.error = "Store needs a number";
+      return cmd;
+    }
+    cmd.container.kind = k0;
+    // Optional `Block` may appear right after the destination number, before any
+    // nested object. It is checked first because `Block` is not an object kind, and
+    // the nested-object branch would reject it as one.
+    if (i < toks.size() && lower(toks[i].text) == "block") {
+      cmd.block = true;
+      ++i;
+    }
+    // Optional nested object: `Store Sequence 1 Cue 2`.
+    if (i < toks.size()) {
+      const ObjectKind k1 = kind_from_word(lower(toks[i].text));
+      if (k1 == ObjectKind::None) {
+        cmd.error = "Store: unexpected " + toks[i].text;
+        return cmd;
+      }
+      ++i;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Store: nested object needs a number";
+        return cmd;
+      }
+      cmd.target.kind = k1;
+    }
+    // `Block` is also accepted after a nested destination, so `Store Sequence 1 Cue 2
+    // Block` works as an operator would write it.
+    if (i < toks.size() && lower(toks[i].text) == "block") {
+      cmd.block = true;
+      ++i;
+    }
+    if (i < toks.size()) {
+      cmd.error = "Store: unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+
+  // Object selector, possibly followed by At: `Fixture 1 Thru 5 At 50`.
+  const ObjectKind kind = kind_from_word(head);
+  if (kind != ObjectKind::None) {
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "expected an object number after " + toks[0].text;
+      return cmd;
+    }
+    cmd.target.kind = kind;
+    if (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "at") {
+        ++i;
+        // The attribute may come before or after the value: `At Red Full` and
+        // `At 50 Red` are both things a user types. The attribute is consumed first
+        // when it leads, because `Red` is not a number and parsing it as a value
+        // would reject the whole command.
+        if (i < toks.size() && !toks[i].is_number &&
+            is_attribute_name(lower(toks[i].text))) {
+          cmd.attribute = lower(toks[i].text);
+          ++i;
+        }
+        if (!parse_at_value(toks, i, cmd.at, cmd.error))
+          return cmd;
+        cmd.kind = CommandKind::SetAt;
+        // `At 0 Thru 100`: align values across the selection. The `Thru` form is
+        // distinct from a fixture range because it follows the value, and treating it
+        // as a selector would silently change what is selected.
+        if (i < toks.size() && lower(toks[i].text) == "thru") {
+          ++i;
+          AtValue hi;
+          if (!parse_at_value(toks, i, hi, cmd.error))
+            return cmd;
+          if (hi.mode != AtMode::Absolute) {
+            cmd.error = "Align: the upper value must be a plain number";
+            return cmd;
+          }
+          cmd.align = true;
+          cmd.align_to = hi.percent;
+        }
+        // `At 50 Red`: the attribute trails the dimmer level.
+        if (cmd.attribute.empty() && i < toks.size() && !toks[i].is_number &&
+            is_attribute_name(lower(toks[i].text))) {
+          cmd.attribute = lower(toks[i].text);
+          ++i;
+          if (i < toks.size()) {
+            if (!parse_at_value(toks, i, cmd.at, cmd.error))
+              return cmd;
+          }
+        }
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        return cmd;
+      }
+      // `<selector> Fade 2.5` / `<selector> Delay 1` set the timing a cue stores.
+      if (w == "fade" || w == "delay") {
+        ++i;
+        if (i >= toks.size() || !toks[i].is_number) {
+          cmd.error = toks[i - 1].text + " needs a number of seconds";
+          return cmd;
+        }
+        const double seconds = toks[i].real;
+        if (seconds < 0.0) {
+          cmd.error = toks[i - 1].text + " cannot be negative";
+          return cmd;
+        }
+        ++i;
+        cmd.kind = CommandKind::Timing;
+        cmd.timing_seconds = seconds;
+        // Which timing was given is carried in label, so the runtime can tell
+        // Fade from Delay without adding a second field.
+        cmd.label = w;
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        return cmd;
+      }
+      // `Cue 3 Trigger Time 5` sets how the cue starts. Only for a cue selector: a
+      // trigger on a bare selection would be a setting with nothing to attach to.
+      if (w == "trigger") {
+        if (cmd.target.kind != ObjectKind::Cue) {
+          cmd.error = "Trigger needs a cue, e.g. Cue 3 Trigger Time 5";
+          return cmd;
+        }
+        ++i;
+        if (i >= toks.size()) {
+          cmd.error = "Trigger takes Go, Time or Follow";
+          return cmd;
+        }
+        const std::string mode = lower(toks[i].text);
+        if (mode == "go")
+          cmd.trigger = CueTrigger::Go;
+        else if (mode == "time")
+          cmd.trigger = CueTrigger::Time;
+        else if (mode == "follow")
+          cmd.trigger = CueTrigger::Follow;
+        else {
+          cmd.error = "Trigger takes Go, Time or Follow, not " + toks[i].text;
+          return cmd;
+        }
+        ++i;
+        // Go needs no interval; Time and Follow do, and a missing one is refused
+        // rather than treated as zero, because a silent zero makes a chain fire all
+        // at once -- which looks like every cue being skipped.
+        if (cmd.trigger != CueTrigger::Go) {
+          if (i >= toks.size() || !toks[i].is_number) {
+            cmd.error = "Trigger " + toks[i - 1].text + " needs seconds";
+            return cmd;
+          }
+          if (toks[i].real < 0.0) {
+            cmd.error = "Trigger time cannot be negative";
+            return cmd;
+          }
+          cmd.trigger_time = toks[i].real;
+          ++i;
+        }
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        cmd.kind = CommandKind::Trigger;
+        cmd.set_trigger = true;
+        return cmd;
+      }
+      cmd.error = "unexpected " + toks[i].text;
+      return cmd;
+    }
+    cmd.kind = CommandKind::Select;
+    return cmd;
+  }
+
+  cmd.error = "unknown command: " + toks[0].text;
+  return cmd;
+}
+
+} // namespace gma2port

@@ -1,0 +1,268 @@
+#pragma once
+#include "gma2port/browser.hpp"
+#include "gma2/cue_levels.hpp"
+#include "gma2port/command_line.hpp"
+#include "gma2port/executor.hpp"
+#include "gma2port/input.hpp"
+#include "gma2port/programmer.hpp"
+#include "gma2port/surface.hpp"
+#include "gma2port/theme.hpp"
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// ExecutorBank is included, not forward-declared: the renderer calls its members,
+// and a forward declaration only compiled because a cast hid the incomplete type.
+class Console;
+
+// One entry in the show / pool listings shown by the port.
+struct PoolItem {
+    std::string number;
+    std::string name;
+    bool active = false;
+};
+
+struct ShowSummary {
+    std::string file;
+    std::string version;
+    std::string show_name;
+    std::size_t objects = 0;
+    std::size_t text_fields = 0;
+    std::vector<PoolItem> stations;  // read from DB_NETWORK_CONFIG
+    std::vector<PoolItem> sequences; // read from the recovered object tree
+    std::vector<PoolItem> cues;      // DB_CUE records under sequences
+    // Real pool contents, read from the show rather than drawn as decoration.
+    std::vector<PoolItem> presets;  // class 45
+    std::vector<PoolItem> fixtures; // class 57
+    std::size_t tree_nodes = 0;
+    std::size_t tree_depth = 0;
+    // The recovered sequence/cue hierarchy itself, so the interactive browser
+    // filters real show data instead of re-parsed strings.
+    std::vector<gma2::SequenceEntry> hierarchy;
+    // Stored levels and positions, decoded from the cue bodies and resolved to DMX
+    // addresses: sequence -> cues -> (address, value). Empty when the show could not be
+    // decoded, and the loader then installs cues with timing and no picture rather than
+    // inventing one.
+    std::map<std::size_t, std::vector<gma2::CueLevels>> levels;
+    // True when every decoded cue is trusted. A cue is untrusted when two of its own
+    // records resolve to one address; those cues are refused individually, so one bad
+    // cue does not darken a show.
+    bool levels_reliable = false;
+    std::size_t untrusted_cues = 0;
+    // Real attribute names from the show's own attribute table (class 33), in the
+    // order the console stores them: DIM, STROBEINTENSITY, DIMMERCURVE, PAN, TILT,
+    // ... Measured 233 of them in mean girls, 210 in theatre_demo_show, 238 in
+    // surpriz -- each show different, which is why they are read rather than written
+    // into the source.
+    std::vector<std::string> attribute_names;
+    // Channel number inside its fixture (0-based) -> the attribute that channel drives,
+    // as a name taken from attribute_names.
+    //
+    // The link was the last missing piece and it is a 0-based INDEX: a channel record
+    // carries it at +36. Proven where the index does NOT equal the channel position,
+    // which rules out coincidence: the 10-channel mover at addresses 12..17 in mean
+    // girls maps through indices 28,29,30,32,33,34 and lands exactly on
+    // GOBO1, GOBO1_POS, GOBO1OFFSET, GOBO2, GOBO2_POS, GOBO2WHEELOFFSET -- a
+    // coherent gobo wheel in hardware order. theatre_demo_show fixture 1 gives
+    // DIM, DIM2, DIMMERCURVE, ND, PAN, TILT, DIST the same way.
+    //
+    // Keyed by (fixture, channel offset) rather than by DMX address because the same
+    // address in another universe is a different channel, and a patch change must not
+    // silently repoint an attribute.
+    std::map<std::pair<int, int>, std::string> channel_attributes;
+};
+
+// Everything the window draws that is not derived from the show file itself.
+struct SessionState {
+    const CommandLine* command = nullptr;
+    const Programmer* programmer = nullptr;
+    // Executor bank and console, when the window has them. Null keeps the
+    // previous layout, so offscreen screenshots of show data alone are unaffected.
+    const ExecutorBank* executors = nullptr;
+    const Console* console = nullptr;
+    // Name of the active output protocol, e.g. "art-net" or "sacn". Null when the
+    // console is silent; the status bar must not claim a protocol it is not using.
+    const char* protocol = nullptr;
+    // Received DMX, when the window listens. Null means the console only sends.
+    // The status bar shows the frame count so a user can tell "no rig connected"
+    // from "rig talking but nothing patched to it".
+    const DmxInput* input = nullptr;
+    // Universe the Setup view is working in. Patched cells and DMX-monitor clicks
+    // use this instead of a hardcoded universe 1, which made multi-universe rigs
+    // unpatchable by mouse.
+    std::uint16_t universe = 1;
+    // Result of the last command, as the window resolved it from the programmer and
+    // the console. The panel used to print the programmer's message alone, so an
+    // `Assign` that the console had just accepted still showed the programmer's
+    // "needs the console" refusal -- a success displayed as a failure.
+    const char* response = nullptr;
+    bool response_ok = true;
+    // First executor shown in the right column. A real show has 243 sequences; with
+    // 12 cells visible, 231 executors existed and could not be reached by mouse at
+    // all. Paging is how the console solves the same problem.
+    std::size_t executor_page = 0;
+    // Cells per executor page: two columns, and rows that fit are derived from the
+    // column height. Declared here so the window and the renderer agree.
+    static constexpr std::size_t kExecutorColumns = 2;
+    // Which function key is currently held down, or kNoFunctionKey. Used to invert the
+    // key while pressed, the way a backlit hard key lights on the desk: an operator needs
+    // to see the press register before the response line changes.
+    static constexpr std::size_t kNoFunctionKey = static_cast<std::size_t>(-1);
+    std::size_t pressed_function_key = kNoFunctionKey;
+};
+
+// Layout of the console window, measured from a real onPC capture:
+// title bar, left pool, right pool, viewport area, command line, status bar.
+class Ui {
+public:
+    explicit Ui(Theme t = {}) : t_(t) {}
+
+    // Renders the whole window into the surface. Must be called with the same
+    // width/height as the window so hit-testing below stays in sync.
+    void render(Surface& s, const ShowSummary& show, const Browser& browser,
+                const SessionState& session) const;
+
+    // Number of cue-browser rows the viewport can show at this window size.
+    // The window code uses it both for the drawing and for Page Up / Page Down,
+    // so the two can never disagree about the page height.
+    [[nodiscard]] int browser_rows(int width, int height) const;
+
+    // Hit-testing for the few clickable regions this port implements.
+    struct Rect {
+        int x = 0, y = 0, w = 0, h = 0;
+        bool contains(int px, int py) const {
+            return px >= x && py >= y && px < x + w && py < y + h;
+        }
+    };
+    Rect command_line(int width, int height) const;
+
+    // Function-key strip: the hard keys a grandMA operator presses instead of typing
+    // (Clear, Store, Go, Off, Delete, Copy, Move, Update, Full, Highlight). Typing
+    // "Clear" for the most common action on a desk is the difference between a port
+    // and a console.
+    //
+    // The rect is shared by the renderer and the mouse handler so a click can never
+    // land on a key that was not drawn.
+    [[nodiscard]] Rect function_key_rect(int width, int height, std::size_t index) const;
+    // Command a function key sends, e.g. "Clear". Null when the index is out of range,
+    // so a caller cannot invent a key that does not exist.
+    [[nodiscard]] static const char* function_key_command(std::size_t index);
+    // True when the key is a PREFIX that names an object next (Delete, Copy, Move, Store,
+    // Update). Pressing one sends nothing on its own: the word goes to the cursor and the
+    // user finishes the command, exactly as on a desk.
+    [[nodiscard]] static bool function_key_needs_object(std::size_t index);
+    [[nodiscard]] static std::size_t function_key_count();
+    void function_keys(Surface& s, int width, int height, const SessionState& session) const;
+
+    // Executor column geometry, shared by the renderer and the mouse handler so a
+    // click cannot hit a fader that was not drawn. Returns the rect of executor
+    // `index`, or an empty rect when the column does not exist.
+    [[nodiscard]] Rect executor_rect(int width, int height, std::size_t index) const;
+    // Executor cells that fit on one page at this window size. Derived from the same
+    // geometry executor_rect uses, so a page can never be a different size from what
+    // is drawn. A real show has 243 sequences and this window shows 12 cells, so
+    // without a page size the other 231 executors are unreachable.
+    [[nodiscard]] std::size_t executor_cells_per_page(int width, int height) const;
+    // How many pages the bank needs, minimum 1 so the label reads "1/1" rather than
+    // "0/0" for an empty bank. Takes the session because the bank size lives there.
+    [[nodiscard]] std::size_t executor_page_count(int width, int height,
+                                                  const SessionState& session) const;
+    // Converts a page-local cell index (what executor_rect and executor_at speak) into
+    // an absolute index into the bank. Kept explicit because the two spaces differ by
+    // exactly the page offset, and mixing them is how a click drives the wrong
+    // executor. Needs width/height because the page size depends on the window.
+    [[nodiscard]] std::size_t executor_absolute(std::size_t local, int width, int height,
+                                                const SessionState& session) const;
+    // Which executor's fader/button is at this point. -1 when none.
+    [[nodiscard]] int executor_at(int width, int height, int px, int py) const;
+    // Page arrows in the executor column header: -1 is the previous page, +1 the next.
+    // Returns an empty rect when that direction is unavailable, so the caller cannot
+    // step past the ends of the bank.
+    [[nodiscard]] Rect executor_page_button_rect(int width, int height, int delta,
+                                                 const SessionState& session) const;
+    // True when the point is inside the fader part (lower area) rather than the
+    // button part (upper). The window uses this to decide drag vs Go.
+    [[nodiscard]] bool point_in_fader(int width, int height, int px, int py) const;
+    // DMX channel (1-based) whose cell is at this point in the monitor, or 0. The
+    // monitor grid must have fixed geometry for this to exist: a layout that skipped
+    // dark rows would move cells under the cursor as levels changed, so clicking a
+    // channel would patch a different one than the user aimed at.
+    // Cell for one DMX channel in the monitor, in window coordinates. Empty when
+    // the monitor is too small to show that channel. Shared by drawing and hit
+    // testing so a click cannot land on a cell that was not drawn.
+    [[nodiscard]] Rect dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const;
+    [[nodiscard]] int dmx_channel_at(int width, int height, int px, int py) const;
+    // Universe selector buttons in the DMX monitor header. Returns -1 for "-", +1
+    // for "+", 0 when the point is neither. A universe you cannot change makes
+    // every patched cell in a multi-universe rig land on universe 1.
+    [[nodiscard]] int universe_button_at(int width, int height, int px, int py) const;
+    [[nodiscard]] Rect universe_button_rect(int width, int height, int delta) const;
+    // Index of the patch-table row at this point, or -1. The patch panel is drawn
+    // from a position that depends on what the show contains, so the hit test takes
+    // the same ShowSummary the renderer took. Deriving the position twice is how a
+    // click ends up on a row that was never drawn.
+    [[nodiscard]] int patch_row_at(int width, int height, int px, int py,
+                                   const ShowSummary& show, std::size_t row_count) const;
+    // Index of the fixture-type row at this point, or -1. Public like the other
+    // hit tests: the window handler is what turns a click into a command.
+    [[nodiscard]] int type_row_at(int width, int height, int px, int py) const;
+    // Row index in the cue browser at this point, or -1. Without this the browser could
+    // be scrolled with the keyboard but not selected with the mouse, so an operator who
+    // clicked a cue got nothing -- the keyboard path worked and hid the gap.
+    [[nodiscard]] int browser_row_at(int width, int height, int px, int py) const;
+    // Setup strip geometry, shared by the renderer and both hit tests. Public for
+    // the same reason executor_rect is: the tests assert that every drawn entry is
+    // reachable, which requires naming the geometry rather than guessing it.
+    [[nodiscard]] Rect dmx_panel_rect(int width, int height) const;
+    [[nodiscard]] Rect type_panel_rect(int width, int height) const;
+    [[nodiscard]] Rect type_row_rect(int x, int y, int w, int h, std::size_t index) const;
+    // Index into console->cues() at this point, or -1. Public because the window is
+    // what turns a click into a Go, and the list a user sees must be the list they
+    // can click.
+    [[nodiscard]] int stored_cue_at(int width, int height, int px, int py,
+                                    const SessionState& session) const;
+    // Rect of row `row` in the stored cue list, shared by drawing and hit testing so
+    // the two cannot disagree about where a row is.
+    [[nodiscard]] Rect stored_cue_row_rect(int width, int height, std::size_t row,
+                                           const SessionState& session) const;
+
+private:
+    void title_bar(Surface& s, const ShowSummary& show) const;
+    void status_bar(Surface& s, int width, int height, const ShowSummary& show,
+                    const Browser& browser, const SessionState& session) const;
+    void cue_browser(Surface& s, int x, int y, int w, const Browser& browser) const;
+    // Detail strip for the selected cue. Shows structural facts that are
+    // actually known (name, body size, parts, children) and says so plainly;
+    // it does not print fade/trigger values, whose property names are only
+    // filled at runtime in the original binary.
+    void cue_detail(Surface& s, int x, int y, int w, const Browser& browser) const;
+    // DMX monitor: the real bytes the sink would send for one universe, drawn as a
+    // channel grid. grandMA has this and an operator needs it -- without it there is
+    // no way to see whether a level reached the wire, only whether the programmer
+    // thinks it did.
+    void dmx_monitor(Surface& s, int x, int y, int w, int h,
+                     const SessionState& session) const;
+    // The implemented fixture types as a clickable list. A profile you can only
+    // reach by remembering `Type RGBW` is a type most users will never find.
+    void type_library(Surface& s, int x, int y, int w, int h) const;
+    [[nodiscard]] Rect patch_panel_rect(int width, int height, const ShowSummary& show,
+                                        std::size_t row_count) const;
+    void command_bar(Surface& s, int width, int height, const SessionState& session) const;
+    void programmer_panel(Surface& s, int x, int y, int w, int h,
+                          const SessionState& session) const;
+    void pool(Surface& s, int x, int y, int w, int h, const std::string& title,
+              const std::vector<PoolItem>& items) const;
+    void executor_column(Surface& s, int x, int y, int w, int h,
+                         const SessionState& session) const;
+    // The cues this session has stored, listed in the right column. The browser above
+    // reads the show file, so without this a user could store a cue and see no sign
+    // anywhere in the window that it exists.
+    void stored_cue_list(Surface& s, int x, int y, int w, int h,
+                         const SessionState& session) const;
+
+    Theme t_;
+};
+
+} // namespace gma2port

@@ -1,0 +1,232 @@
+// The cue level decoder's address chain was wrong three times before it was measured.
+// These tests pin the chain itself, so a future change that "simplifies" it fails here
+// instead of silently lighting the wrong channels on a stage.
+//
+// The chain: a level record's id is the DFS position of a DB_CHANNEL; that channel's
+// DB_FIXTURE ancestor holds a DB_SUBFIXTURE whose +32 is the block start; the address is
+// that start plus the channel's own DFS index inside the fixture.
+#include "gma2/cue_levels.hpp"
+#include "gma2/container.hpp"
+#include "gma2/tree.hpp"
+
+#include <cassert>
+#include <cstring>
+#include <iostream>
+#include <vector>
+
+namespace {
+
+// Minimal container the decoder reads from: bytes only, no file involved.
+struct Fixture {
+    gma2::Container container;
+    std::vector<gma2::TreeNode> roots;
+};
+
+void put_u32(gma2::Container& c, std::size_t pos, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i)
+        c.bytes[pos + static_cast<std::size_t>(i)] = static_cast<std::byte>((v >> (8 * i)) & 0xffu);
+}
+
+void put_f32(gma2::Container& c, std::size_t pos, float v) {
+    std::uint32_t raw = 0;
+    std::memcpy(&raw, &v, sizeof raw);
+    put_u32(c, pos, raw);
+}
+
+gma2::TreeNode make_node(std::uint32_t class_id, std::size_t payload, std::size_t length) {
+    gma2::TreeNode n;
+    n.record.class_id = class_id;
+    n.record.payload_offset = payload;
+    n.record.end_offset = payload + length;
+    return n;
+}
+
+// One fixture with a patched subfixture at `base` and `channels` channel children.
+// Returns the node; channel DFS positions continue the global id space.
+constexpr std::size_t kLevelFlags = 0x00002001u;
+
+} // namespace
+
+// A patched subfixture's +32 is the block start, and the first channel of the fixture
+// lands exactly on it. Getting the index base wrong by one puts every cue one channel
+// off, which looks like a working show on the wrong rig.
+void test_first_channel_lands_on_the_block_start() {
+    Fixture f;
+    f.container.bytes.assign(4096, std::byte{0});
+
+    auto fixture = make_node(45, 0, 16);
+    auto sub = make_node(46, 16, 288);
+    put_u32(f.container, 16 + 32, 100); // block start, 1-based
+    auto ch1 = make_node(47, 304, 68);
+    auto ch2 = make_node(47, 372, 68);
+    sub.children.push_back(ch1);
+    sub.children.push_back(ch2);
+    fixture.children.push_back(sub);
+
+    // One cue with two level records naming ids 0 and 1.
+    auto cue = make_node(95, 1000, 64 + 40);
+    put_u32(f.container, 1000 + 64, kLevelFlags);
+    put_u32(f.container, 1000 + 64 + 12, 0);
+    put_f32(f.container, 1000 + 64 + 16, 65.0f);
+    put_u32(f.container, 1000 + 64 + 20, kLevelFlags);
+    put_u32(f.container, 1000 + 64 + 20 + 12, 1);
+    put_f32(f.container, 1000 + 64 + 20 + 16, 70.0f);
+
+    auto sequence = make_node(93, 900, 4);
+    sequence.children.push_back(cue);
+    f.roots.push_back(fixture);
+    f.roots.push_back(sequence);
+
+    const auto d = gma2::decode_cue_levels(f.container, f.roots);
+    assert(d.sequences.size() == 1);
+    const auto& cues = d.sequences.at(1);
+    assert(cues.size() == 1);
+    const auto& levels = cues[0].levels;
+    assert(levels.size() == 2);
+    assert(levels[0].address == 100);
+    assert(levels[1].address == 101);
+    assert(levels[0].value == 65.0f);
+    assert(d.patched_channels == 2);
+    std::cout << "ok: first channel lands on the block start\n";
+}
+
+// A fixture with no subfixture has no patch anywhere in the file. Its channels must come
+// back unpatched and be skipped, never laid over a neighbouring block.
+// A fixture whose channels are unpatched must come back unpatched and be skipped, never
+// laid over a neighbouring block.
+//
+// This test used to assert that a fixture with no subfixture is unpatched *because* it
+// has no subfixture. Measurement disproved that: every multi-channel fixture stores its
+// own address per channel at +28 and has no subfixture at all. The real "patched
+// nowhere" marker is all ones in that field, which is what this test now sets.
+void test_an_unpatched_fixture_writes_nothing() {
+    Fixture f;
+    f.container.bytes.assign(4096, std::byte{0});
+
+    auto fixture = make_node(45, 0, 16);
+    auto channel = make_node(47, 16, 68); // bare channel, no subfixture
+    put_u32(f.container, 16 + 28, 0xffffffffu); // "patched nowhere"
+    fixture.children.push_back(channel);
+
+    auto cue = make_node(95, 1000, 64 + 20);
+    put_u32(f.container, 1000 + 64, kLevelFlags);
+    put_u32(f.container, 1000 + 64 + 12, 0);
+    put_f32(f.container, 1000 + 64 + 16, 100.0f);
+
+    auto sequence = make_node(93, 900, 4);
+    sequence.children.push_back(cue);
+    f.roots.push_back(fixture);
+    f.roots.push_back(sequence);
+
+    const auto d = gma2::decode_cue_levels(f.container, f.roots);
+    assert(d.unpatched_channels == 1);
+    assert(d.patched_channels == 0);
+    const auto& levels = d.sequences.at(1)[0].levels;
+    assert(levels.empty());
+    assert(d.sequences.at(1)[0].trusted);
+    std::cout << "ok: an unpatched fixture writes nothing\n";
+}
+
+// An all-ones subfixture address means "patched nowhere". Reading it as a number lands
+// on 65535, and every channel of that fixture collapses onto one wrapped address.
+void test_an_unset_subfixture_address_is_not_an_address() {
+    Fixture f;
+    f.container.bytes.assign(4096, std::byte{0});
+
+    auto fixture = make_node(45, 0, 16);
+    auto sub = make_node(46, 16, 288);
+    put_u32(f.container, 16 + 32, 0xffffffffu);
+    sub.children.push_back(make_node(47, 304, 68));
+    fixture.children.push_back(sub);
+
+    f.roots.push_back(fixture);
+    const auto d = gma2::decode_cue_levels(f.container, f.roots);
+    assert(d.unpatched_channels == 1);
+    assert(d.patched_channels == 0);
+    std::cout << "ok: an unset subfixture address is not an address\n";
+}
+
+// Two records inside ONE cue claiming one address must untrust that cue, and only that
+// cue. Counting collisions across the whole show was wrong: different cues legally touch
+// the same channel.
+void test_a_collision_inside_one_cue_untrusts_only_that_cue() {
+    Fixture f;
+    f.container.bytes.assign(4096, std::byte{0});
+
+    auto fixture = make_node(45, 0, 16);
+    auto sub = make_node(46, 16, 288);
+    put_u32(f.container, 16 + 32, 10);
+    sub.children.push_back(make_node(47, 304, 68)); // id 0 -> address 10
+    sub.children.push_back(make_node(47, 372, 68)); // id 1 -> address 11
+    fixture.children.push_back(sub);
+
+    // Cue 1: two records for id 0 and id 1 -- no collision, trusted.
+    auto good = make_node(95, 1000, 64 + 40);
+    put_u32(f.container, 1000 + 64, kLevelFlags);
+    put_u32(f.container, 1000 + 64 + 12, 0);
+    put_f32(f.container, 1000 + 64 + 16, 50.0f);
+    put_u32(f.container, 1000 + 64 + 20, kLevelFlags);
+    put_u32(f.container, 1000 + 64 + 20 + 12, 1);
+
+    // Cue 2: id 0 twice -- the same address claimed twice, untrusted.
+    auto bad = make_node(95, 2000, 64 + 40);
+    put_u32(f.container, 2000 + 64, kLevelFlags);
+    put_u32(f.container, 2000 + 64 + 12, 0);
+    put_u32(f.container, 2000 + 64 + 20, kLevelFlags);
+    put_u32(f.container, 2000 + 64 + 20 + 12, 0);
+
+    auto sequence = make_node(93, 900, 4);
+    sequence.children.push_back(good);
+    sequence.children.push_back(bad);
+    f.roots.push_back(fixture);
+    f.roots.push_back(sequence);
+
+    const auto d = gma2::decode_cue_levels(f.container, f.roots);
+    const auto& cues = d.sequences.at(1);
+    assert(cues.size() == 2);
+    assert(cues[0].trusted);
+    assert(cues[1].trusted == false);
+    assert(d.untrusted_cues == 1);
+    assert(d.address_map_reliable == false);
+    // The trusted cue keeps its two distinct addresses, so the collision did not
+    // corrupt its neighbour.
+    assert(cues[0].levels.size() == 2);
+    std::cout << "ok: a collision inside one cue untrusts only that cue\n";
+}
+
+// A record whose id falls outside the channel table names nothing this show has.
+// Clamping it would write a value onto an unrelated address.
+void test_an_id_past_the_channel_table_is_ignored() {
+    Fixture f;
+    f.container.bytes.assign(4096, std::byte{0});
+
+    auto fixture = make_node(45, 0, 16);
+    auto sub = make_node(46, 16, 288);
+    put_u32(f.container, 16 + 32, 5);
+    sub.children.push_back(make_node(47, 304, 68));
+    fixture.children.push_back(sub);
+
+    auto cue = make_node(95, 1000, 64 + 20);
+    put_u32(f.container, 1000 + 64, kLevelFlags);
+    put_u32(f.container, 1000 + 64 + 12, 999); // one channel exists, id 999 does not
+    put_f32(f.container, 1000 + 64 + 16, 100.0f);
+
+    auto sequence = make_node(93, 900, 4);
+    sequence.children.push_back(cue);
+    f.roots.push_back(fixture);
+    f.roots.push_back(sequence);
+
+    const auto d = gma2::decode_cue_levels(f.container, f.roots);
+    assert(d.sequences.at(1)[0].levels.empty());
+    std::cout << "ok: an id past the channel table is ignored\n";
+}
+
+int main() {
+    test_first_channel_lands_on_the_block_start();
+    test_an_unpatched_fixture_writes_nothing();
+    test_an_unset_subfixture_address_is_not_an_address();
+    test_a_collision_inside_one_cue_untrusts_only_that_cue();
+    test_an_id_past_the_channel_table_is_ignored();
+    std::cout << "all cue level decoder tests passed\n";
+    return 0;
+}

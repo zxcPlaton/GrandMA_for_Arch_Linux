@@ -1,0 +1,950 @@
+#include "gma2port/output.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/executor.hpp"
+#include "gma2port/show_summary.hpp"
+#include "gma2port/show_load.hpp"
+#include "gma2port/input.hpp"
+#include "gma2port/ui.hpp"
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+// Loads what the port can honestly show from a real show file: summary data,
+// station names from DB_NETWORK_CONFIG and the object class list.
+struct AppWindow {
+  Display* dpy = nullptr;
+  Window win = 0;
+  GC gc = nullptr;
+  XImage* img = nullptr;
+  int width = 0;
+  int height = 0;
+  // WM_DELETE_WINDOW atom, so the close button is answered rather than ignored.
+  Atom wm_delete = 0;
+};
+
+bool create(AppWindow& w, int width, int height) {
+  w.dpy = XOpenDisplay(nullptr);
+  if (!w.dpy) {
+    std::fprintf(stderr, "cannot open X display\n");
+    return false;
+  }
+  const int screen = DefaultScreen(w.dpy);
+  w.win = XCreateSimpleWindow(w.dpy, RootWindow(w.dpy, screen), 0, 0,
+                              static_cast<unsigned>(width), static_cast<unsigned>(height), 0,
+                              BlackPixel(w.dpy, screen), BlackPixel(w.dpy, screen));
+  XStoreName(w.dpy, w.win, "grandMA2 onPC (native port)");
+  // Ask the window manager to send WM_DELETE_WINDOW instead of killing our connection.
+  // Without this the close button did nothing at all: the protocol was never advertised
+  // and ClientMessage was never selected, so a window could only be closed by killing
+  // the process -- and Esc, which a grandMA operator reaches for constantly, quit the
+  // program outright (see the key handling below).
+  w.wm_delete = XInternAtom(w.dpy, "WM_DELETE_WINDOW", False);
+  XSetWMProtocols(w.dpy, w.win, &w.wm_delete, 1);
+  XSelectInput(w.dpy, w.win, ExposureMask | KeyPressMask | StructureNotifyMask |
+               ButtonPressMask | ButtonReleaseMask | PointerMotionMask);
+  w.gc = XCreateGC(w.dpy, w.win, 0, nullptr);
+
+  // A 32-bit image in the server's native byte order lets us blit the same
+  // pixel buffer the UI renders into.
+  Visual* visual = DefaultVisual(w.dpy, screen);
+  const int depth = DefaultDepth(w.dpy, screen);
+  w.img = XCreateImage(w.dpy, visual, static_cast<unsigned>(depth), ZPixmap, 0, nullptr,
+                       static_cast<unsigned>(width), static_cast<unsigned>(height), 32, 0);
+  if (!w.img) {
+    std::fprintf(stderr, "cannot create X image\n");
+    return false;
+  }
+  w.img->data = static_cast<char*>(std::calloc(static_cast<std::size_t>(w.img->bytes_per_line) *
+                                                   static_cast<std::size_t>(height),
+                                               1));
+  if (!w.img->data) {
+    std::fprintf(stderr, "cannot allocate image buffer\n");
+    return false;
+  }
+  w.width = width;
+  w.height = height;
+  XMapWindow(w.dpy, w.win);
+  XSync(w.dpy, 0);
+  // Print the window id: some compositors (WSLg's Weston, for one) do not list
+  // client windows under the root, so the id is needed to capture the frame.
+  std::fprintf(stderr, "window-id: 0x%lx\n", static_cast<unsigned long>(w.win));
+  return true;
+}
+
+// Blits the surface into the X image. X wants 0x00RRGGBB on little-endian
+// TrueColor visuals, which is exactly what Surface stores.
+void present(AppWindow& w, const gma2port::Surface& s) {
+  const auto* src = s.data();
+  for (int y = 0; y < w.height; ++y) {
+    auto* row = reinterpret_cast<std::uint32_t*>(w.img->data +
+                                                 static_cast<std::size_t>(y) * w.img->bytes_per_line);
+    for (int x = 0; x < w.width; ++x)
+      row[x] = src[static_cast<std::size_t>(y) * static_cast<std::size_t>(w.width) +
+                   static_cast<std::size_t>(x)];
+  }
+  XPutImage(w.dpy, w.win, w.gc, w.img, 0, 0, 0, 0,
+            static_cast<unsigned>(w.width), static_cast<unsigned>(w.height));
+  XFlush(w.dpy);
+}
+
+void usage() {
+  std::printf("gma2-port -- native grandMA2 onPC port (no Wine)\n\n"
+              "  gma2-port <show file>              open a show in the window\n"
+              "  gma2-port --check <show>           print what would be shown, no window\n"
+              "  gma2-port --artnet host[:port[:universe]] <show>\n"
+              "                                    emit Art-Net while playing cues\n"
+              "  gma2-port --dmx-in [artnet|sacn][:port] <show>\n"
+              "                                    receive DMX and show it in the status bar\n\n"
+              "The window is drawn with Xlib only: no toolkit, no Wine, no GPU.\n"
+              "Without --artnet the console is silent and sends no DMX.\n");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    usage();
+    return 2;
+  }
+  bool check_only = false;
+  std::string path;
+  std::string artnet_host = "127.0.0.1";
+  std::uint16_t artnet_port = 6454;
+  std::uint16_t artnet_universe = 0;
+  bool artnet_on = false;
+  bool sacn_on = false;
+  // Incoming DMX. Separate from the output options: a console can listen, talk, or
+  // both, and conflating them would make `--dmx-in` accidentally start output.
+  bool dmx_in_on = false;
+  bool dmx_in_sacn = false;
+  std::uint16_t dmx_in_port = 6454;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--help" || a == "-h") {
+      usage();
+      return 0;
+    } else if (a == "--dmx-in") {
+      // --dmx-in [artnet|sacn][:port]. Art-Net on 6454 and sACN on 5568 are the
+      // defaults because those are the ports a sender will use.
+      dmx_in_on = true;
+      std::string spec = (i + 1 < argc && argv[i + 1][0] != '-') ? argv[++i] : "artnet";
+      const auto colon = spec.find(':');
+      std::string proto = colon == std::string::npos ? spec : spec.substr(0, colon);
+      if (proto == "sacn") {
+        dmx_in_sacn = true;
+        dmx_in_port = 5568;
+      } else if (proto == "artnet") {
+        dmx_in_port = 6454;
+      } else {
+        std::fprintf(stderr, "dmx-in: unknown protocol '%s'\n", proto.c_str());
+        return 2;
+      }
+      if (colon != std::string::npos) {
+        const std::string p = spec.substr(colon + 1);
+        if (!p.empty())
+          dmx_in_port = static_cast<std::uint16_t>(std::stoi(p));
+      }
+    } else if (a == "--check") {
+      check_only = true;
+    } else if (a == "--sacn" && i + 1 < argc) {
+      // Same parser, different wire format. Port defaults to the E1.31 port.
+      sacn_on = true;
+      artnet_port = 5568;
+      ++i;
+      artnet_host = argv[i];
+      artnet_on = true;
+    } else if (a == "--artnet" && i + 1 < argc) {
+      // --artnet host:port:universe  (port and universe optional)
+      std::string spec = argv[++i];
+      const auto c1 = spec.find(':');
+      if (c1 != std::string::npos) {
+        artnet_host = spec.substr(0, c1);
+        const auto c2 = spec.find(':', c1 + 1);
+        const std::string p = spec.substr(c1 + 1, c2 == std::string::npos ? std::string::npos
+                                                                        : c2 - c1 - 1);
+        if (!p.empty())
+          artnet_port = static_cast<std::uint16_t>(std::stoi(p));
+        if (c2 != std::string::npos)
+          artnet_universe = static_cast<std::uint16_t>(std::stoi(spec.substr(c2 + 1)));
+      } else {
+        artnet_host = spec;
+      }
+      artnet_on = true;
+    } else {
+      path = a;
+    }
+  }
+  if (path.empty()) {
+    usage();
+    return 2;
+  }
+
+  gma2port::ShowSummary summary;
+  try {
+    summary = gma2port::load_summary(path);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "error: %s\n", e.what());
+    return 1;
+  }
+
+  if (check_only) {
+    std::printf("file:    %s\nversion: %s\nshow:    %s\nobjects: %zu\ntext:    %zu\n",
+                summary.file.c_str(), summary.version.c_str(), summary.show_name.c_str(),
+                summary.objects, summary.text_fields);
+    std::printf("stations:  %zu\nsequences: %zu\ncues:      %zu\ntree:      %zu nodes, depth %zu\n",
+                summary.stations.size(), summary.sequences.size(), summary.cues.size(),
+                summary.tree_nodes, summary.tree_depth);
+    // Dump the browser rows so the interactive view's content can be verified
+    // without a display: the same Browser class feeds the window.
+    gma2port::Browser browser;
+    browser.load(summary.hierarchy);
+    std::printf("browser rows: %zu\n", browser.rows().size());
+    for (const auto& r : browser.rows()) {
+      std::printf("  %*s%s  %s\n", r.indent * 2, "", r.key.c_str(), r.label.c_str());
+    }
+    return 0;
+  }
+
+  const int width = 1280;
+  const int height = 800;
+  AppWindow win;
+  if (!create(win, width, height))
+    return 1;
+
+  gma2port::Ui ui;
+  gma2port::Surface surface(width, height);
+  gma2port::Browser browser;
+  browser.load(summary.hierarchy);
+  // Double-click detection for the cue browser. A real console runs a cue on a tap,
+  // and a single click here only selects; without this the browser was a list you
+  // could browse and not play. Time is taken from the event, not from a clock call,
+  // so a slow frame cannot turn two separate clicks into a run.
+  Time last_browser_click = 0;
+  std::size_t last_browser_row = static_cast<std::size_t>(-1);
+  constexpr unsigned long kDoubleClickMs = 400;
+  gma2port::CommandLine line;
+  gma2port::Programmer programmer;
+
+  // The output stage: null unless --artnet was given, so running the port cannot
+  // silently start broadcasting to a rig the user did not ask for.
+  std::shared_ptr<gma2port::OutputSink> output;
+  if (artnet_on) {
+    output = sacn_on ? gma2port::make_sacn_sink(artnet_host, artnet_port)
+                     : gma2port::make_artnet_sink(artnet_host, artnet_port, artnet_universe);
+    if (!output->ok()) {
+      std::fprintf(stderr, "error: %s: socket unavailable\n", output->protocol());
+      return 1;
+    }
+    std::fprintf(stderr, "%s: %s:%u universe %u\n", output->protocol(),
+                 artnet_host.c_str(), static_cast<unsigned>(artnet_port),
+                 static_cast<unsigned>(artnet_universe));
+  }
+  gma2port::Console console(output);
+
+  const auto now_seconds = []() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  };
+
+  gma2port::SessionState session;
+  session.command = &line;
+  session.programmer = &programmer;
+
+  // One executor per sequence, as the console assigns by default, so a loaded
+  // show is immediately playable from the right-hand column.
+  gma2port::ExecutorBank bank;
+  {
+    std::vector<std::string> labels;
+    labels.reserve(summary.sequences.size());
+    for (const auto& it : summary.sequences)
+      labels.push_back(it.name);
+    bank.assign_sequences(labels);
+  }
+  // Cues from the show file go into the console before any executor is pressed.
+  // Without this every Go on a loaded show answered "cue 1 does not exist": the
+  // executor pointed at a sequence the console had never heard of, so a real show
+  // loaded and displayed perfectly and could not be started.
+  //
+  // Levels: the record encoding is decoded, but the indirection from a cue record to
+  // the channel it changes is not established, so the decoder reports its address map
+  // unreliable and the loader writes nothing. The warning is deliberate -- a dark
+  // stage the operator knows about is workable, a silently wrong picture is not.
+  const std::size_t loaded_cues = gma2port::load_cues_into(console, summary);
+  if (loaded_cues > 0)
+    std::fprintf(stderr, "cues-loaded: %zu\n", loaded_cues);
+  if (loaded_cues > 0 && !summary.levels_reliable)
+    std::fprintf(stderr,
+                 "cues-levels: %zu of the decoded cues were refused (two records landing on "
+                 "one address); the trusted cues were loaded\n",
+                 summary.untrusted_cues);
+  // The show's own patch, so the Setup grid shows the addresses the rig actually
+  // uses instead of an empty table. Only fixtures the file really patches are added:
+  // a mostly-unpatched show reports a small number, which is information, not an
+  // error, and the operator can still patch by hand.
+  {
+    const std::size_t patched = gma2port::load_patch_from(summary, console.patch());
+    if (patched > 0)
+      std::fprintf(stderr, "patch-loaded: %zu fixtures\n", patched);
+    // Which attribute each channel drives, from the show's own attribute table.
+    // Loaded after the patch because the fixture numbers come from it, so the two
+    // cannot disagree about which fixture a channel belongs to. Without this the port
+    // could read 233 attribute names and still send `At Gobo1` nowhere.
+    std::map<std::pair<int, int>, std::string> chan_attrs;
+    const std::size_t linked =
+        gma2port::load_channel_attributes(summary, console.patch(), chan_attrs);
+    for (const auto& [key, name] : chan_attrs)
+      console.patch().set_channel_attribute(key.first, key.second, name);
+    if (linked > 0)
+      std::fprintf(stderr, "channel-attributes: %zu linked\n", linked);
+  }
+  session.executors = &bank;
+  session.console = &console;
+  // Hand the same bank to the console so `Assign` and Save/Load act on the executors
+  // the window draws, not on a second copy.
+  console.set_executors(&bank);
+  // The protocol name comes from the sink itself, so the status bar cannot claim
+  // Art-Net while the sACN sink is the one sending.
+  session.protocol = output ? output->protocol() : nullptr;
+  // Received DMX. Declared before the window loop so the loop can drain it; owned
+  // here rather than globally so its socket closes with the app.
+  std::unique_ptr<gma2port::DmxInput> dmx_in;
+  if (dmx_in_on) {
+    if (dmx_in_sacn) {
+      auto rx = std::make_unique<gma2port::SacnReceiver>(dmx_in_port);
+      if (!rx->ok())
+        std::fprintf(stderr, "dmx-in: %s\n", rx->error().c_str());
+      dmx_in = std::move(rx);
+    } else {
+      auto rx = std::make_unique<gma2port::ArtNetReceiver>(dmx_in_port);
+      if (!rx->ok())
+        std::fprintf(stderr, "dmx-in: %s\n", rx->error().c_str());
+      dmx_in = std::move(rx);
+    }
+    session.input = dmx_in.get();
+  }
+  // Universe the Setup view works in. Mutable so the header buttons can move it;
+  // it is the same number the DMX grid draws and patch clicks use.
+  session.universe = 1;
+  // Resolved response of the last command, kept here so the response line shows what
+  // actually happened. Printing only the programmer's message displayed a refusal
+  // for commands the console had just accepted.
+  std::string response_text;
+  int dragging_executor = -1;
+  // Executor currently held with Shift (Flash). -1 when nothing is held, so a
+  // stray ButtonRelease cannot restore the wrong executor.
+  int flashing_executor = -1;
+
+  // Redraws the whole frame. Every state change funnels through here so the
+  // window can never show rows that disagree with the browser's selection.
+  const auto redraw = [&]() {
+    browser.ensure_visible(ui.browser_rows(win.width, win.height));
+    ui.render(surface, summary, browser, session);
+    present(win, surface);
+    // State trace on stderr: navigation and command effects can be checked from
+    // outside the process instead of inferred from pixels.
+    std::fprintf(stderr, "state: sel=%zu scroll=%zu rows=%zu cmd=\"%s\" prog=%zu msg=%s\n",
+                 browser.selection(), browser.scroll(), browser.rows().size(),
+                 line.text().c_str(), programmer.value_count(),
+                 programmer.last_message().c_str());
+  };
+
+  redraw();
+
+  bool running = true;
+  // For the tick trace: the last picture printed and when it was printed, so the
+  // log records changes and a once-a-second heartbeat instead of 40 lines a second.
+  std::map<int, double> last_logged;
+  double last_log = 0.0;
+  while (running) {
+    // Wait for input, but never longer than one frame interval: a fade has to
+    // keep emitting while the window is idle, and a blocking XNextEvent would
+    // freeze the output exactly when a cue is playing.
+    constexpr int kFrameMs = 25; // 40 frames per second
+    int fd = ConnectionNumber(win.dpy);
+    fd_set fds;
+    FD_ZERO(&fds);
+    FD_SET(fd, &fds);
+    timeval tv{};
+    tv.tv_sec = 0;
+    tv.tv_usec = kFrameMs * 1000;
+    const int ready = ::select(fd + 1, &fds, nullptr, nullptr, &tv);
+
+    // Drive the fade and push a frame every pass. Sending only when something is
+    // fading was wrong for a light desk: after a snap cue finished, needs_frame()
+    // went false and the loop stopped emitting, so the rig held whatever frame it
+    // last received with no way for the operator to tell how stale it was. A real
+    // console streams continuously. The cost is one 530-byte datagram per frame
+    // interval, and the benefit is that the wire always matches the picture.
+    //
+    // `trigger_pending()` is included because a sequence waiting on a Time or Follow
+    // trigger advances only inside tick(); leaving it out froze such a sequence.
+    {
+      const bool animating =
+          console.fade_running() || console.needs_frame() || console.trigger_pending();
+      const auto values = console.tick(now_seconds(), output != nullptr);
+      const auto now_s = now_seconds();
+      // Log on change or once a second, not 40 times: a trace nobody can read is not
+      // evidence, and writing stderr at frame rate skews the frame rate itself.
+      if (animating || values != last_logged || now_s - last_log >= 1.0) {
+        last_logged = values;
+        last_log = now_s;
+        std::fprintf(stderr,
+                     "tick: t=%.3f frames=%llu running=%d progress=%.3f values=%zu\n",
+                     now_s, static_cast<unsigned long long>(console.frames_sent()),
+                     console.fade_running() ? 1 : 0, console.fade_progress(now_s),
+                     values.size());
+      }
+      // Repaint only when the picture moved; an idle window still streams to the
+      // wire, but repainting an unchanged frame is pure flicker.
+      if (animating)
+        redraw();
+    }
+    // Drain received DMX each pass. poll() is non-blocking, so an idle rig costs one
+    // failed recv() and nothing else. Only redraw when a frame actually arrived:
+    // repainting every 25 ms for an unchanged counter is pure window flicker.
+    if (dmx_in != nullptr) {
+      const std::size_t got = dmx_in->poll();
+      if (got > 0) {
+        // Logged so reception is observable from outside the window: a status-bar
+        // counter alone cannot be read from a headless run, and "the socket opened"
+        // is not evidence that a frame was ever accepted.
+        std::fprintf(stderr, "dmx-in: accepted=%zu total=%llu rejected=%llu\n", got,
+                     static_cast<unsigned long long>(dmx_in->frames_received()),
+                     static_cast<unsigned long long>(dmx_in->frames_rejected()));
+        redraw();
+      }
+    }
+
+    if (ready <= 0)
+      continue; // timeout: loop to emit the next frame
+    while (XPending(win.dpy) > 0) {
+      XEvent ev;
+      XNextEvent(win.dpy, &ev);
+      switch (ev.type) {
+    case ClientMessage:
+      // The close button. Checked against the atom we advertised rather than assuming
+      // any ClientMessage is a close: a window manager or toolkit may send others.
+      if (ev.xclient.message_type == XInternAtom(win.dpy, "WM_PROTOCOLS", False) &&
+          static_cast<Atom>(ev.xclient.data.l[0]) == win.wm_delete) {
+        running = false;
+      }
+      break;
+    case Expose:
+      present(win, surface);
+      break;
+    case ConfigureNotify:
+      if (ev.xconfigure.width != win.width || ev.xconfigure.height != win.height) {
+        win.width = ev.xconfigure.width;
+        win.height = ev.xconfigure.height;
+        // Recreate the image for the new size, then redraw.
+        if (win.img && win.img->data) {
+          XDestroyImage(win.img);
+          win.img = nullptr;
+        }
+        win.img = XCreateImage(win.dpy, DefaultVisual(win.dpy, DefaultScreen(win.dpy)),
+                               static_cast<unsigned>(DefaultDepth(win.dpy, DefaultScreen(win.dpy))),
+                               ZPixmap, 0, nullptr, static_cast<unsigned>(win.width),
+                               static_cast<unsigned>(win.height), 32, 0);
+        if (!win.img)
+          break;
+        win.img->data = static_cast<char*>(std::calloc(
+            static_cast<std::size_t>(win.img->bytes_per_line) * static_cast<std::size_t>(win.height), 1));
+        surface = gma2port::Surface(win.width, win.height);
+        redraw();
+      }
+      break;
+    case KeyPress: {
+      const KeySym ks = XLookupKeysym(&ev.xkey, 0);
+      const int page = ui.browser_rows(win.width, win.height);
+
+      // Typing goes to the command line. This is the console's primary input, so
+      // printable characters are inserted verbatim rather than triggering
+      // navigation shortcuts.
+      char buf[8] = {};
+      KeySym sym_ignored = 0;
+      const int n = XLookupString(&ev.xkey, buf, sizeof buf - 1, &sym_ignored, nullptr);
+      std::fprintf(stderr, "key: code=%u state=0x%x ks=0x%lx n=%d b0=%d\n",
+                   static_cast<unsigned>(ev.xkey.keycode),
+                   static_cast<unsigned>(ev.xkey.state), static_cast<unsigned long>(ks), n,
+                   n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
+
+      if (ks == XK_Escape) {
+        // Esc is the Clear key on a grandMA, not an exit. Until this change it quit the
+        // program outright -- an operator clearing the programmer lost the whole show,
+        // which is the single most expensive way this port could differ from the real
+        // console. Quitting moved to Ctrl+Q and to the window close button.
+        const auto parsed = gma2port::parse_command("Clear", summary.attribute_names);
+        auto applied = programmer.apply(parsed);
+        const auto console_result = console.apply(parsed, programmer);
+        if (!console_result.message.empty()) {
+          applied.ok = console_result.ok;
+          applied.message = console_result.message;
+        }
+        response_text = applied.message;
+        session.response = response_text.c_str();
+        session.response_ok = applied.ok;
+        redraw();
+      } else if (ks == XK_q && (ev.xkey.state & ControlMask) != 0) {
+        // The conventional quit. Checked before the printable-character path so a
+        // Ctrl+Q never lands in the command line as a stray character.
+        running = false;
+      } else if (ks == XK_h && line.text().empty()) {
+        // H is the console's Highlight key. Restricted to an empty command line so
+        // typing a word containing h is never swallowed by a shortcut.
+        const auto parsed = gma2port::parse_command("Highlight", summary.attribute_names);
+        auto applied = programmer.apply(parsed);
+        const auto console_result = console.apply(parsed, programmer);
+        if (!console_result.message.empty()) {
+          applied.ok = console_result.ok;
+          applied.message = console_result.message;
+        }
+        response_text = applied.message;
+        session.response = response_text.c_str();
+        session.response_ok = applied.ok;
+        redraw();
+      } else if (ks == XK_Return || ks == XK_KP_Enter) {
+        const std::string submitted = line.text();
+        line.submit(submitted);
+        const auto parsed = gma2port::parse_command(submitted, summary.attribute_names);
+        auto applied = programmer.apply(parsed);
+        // Keep the programmer's own answer: `applied` is overwritten below with the
+        // console's, and the stale-refusal check needs the original.
+        const bool programmer_refused = !applied.ok;
+        // Timing/Store/Go are the console's business: the programmer cannot
+        // store or play back. Use its answer when it actually handled the verb.
+        const auto console_result = console.apply(parsed, programmer);
+        if (!console_result.message.empty()) {
+          applied.ok = console_result.ok;
+          applied.message = console_result.message;
+        }
+        std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
+                     applied.ok ? 1 : 0, applied.message.c_str());
+        // The programmer answers every verb it does not own with "needs the console".
+        // When the console then handles that verb, that refusal is stale and must not
+        // survive into last_message(): it is what the state trace prints, so a command
+        // that worked looked like a failed one.
+        if (!console_result.message.empty() && console_result.ok && programmer_refused)
+          programmer.clear_last_message();
+        response_text = applied.message;
+        session.response = response_text.c_str();
+        session.response_ok = applied.ok;
+        redraw();
+      } else if (ks == XK_BackSpace) {
+        line.backspace();
+        redraw();
+      } else if (ks == XK_Delete) {
+        line.delete_forward();
+        redraw();
+      } else if (ks == XK_Left) {
+        line.move_left();
+        redraw();
+      } else if (ks == XK_Right) {
+        line.move_right();
+        redraw();
+      } else if (ks == XK_Up) {
+        // Up/Down walk command history when a command is being typed, and move
+        // the cue browser when the command line is empty. Without this split the
+        // console's own history keys would fight the show browser.
+        if (line.empty()) {
+          browser.move(-1);
+        } else {
+          line.history_prev();
+        }
+        redraw();
+      } else if (ks == XK_Down) {
+        if (line.empty()) {
+          browser.move(1);
+        } else {
+          line.history_next();
+        }
+        redraw();
+      } else if (ks == XK_Page_Up) {
+        browser.move_page(-page);
+        redraw();
+      } else if (ks == XK_Page_Down) {
+        browser.move_page(page);
+        redraw();
+      } else if (ks == XK_Home) {
+        line.move_home();
+        redraw();
+      } else if (ks == XK_End) {
+        line.move_end();
+        redraw();
+      } else if (ks == XK_Tab) {
+        // Tab filters the cue browser by the typed text: a small, honest
+        // convenience that does not pretend to be the console's full syntax
+        // completion.
+        browser.set_filter(line.text());
+        redraw();
+      } else if (n > 0 && buf[0] >= 0x20 && buf[0] != 0x7F) {
+        line.insert(std::string(buf, static_cast<std::size_t>(n)));
+        redraw();
+      }
+      break;
+    }
+    case ButtonPress: {
+      // Function keys come first: they occupy their own strip, but a future layout change
+      // must not let an overlap swallow them, and a hard key is the most common click on
+      // the desk.
+      {
+        bool handled = false;
+        for (std::size_t i = 0; i < gma2port::Ui::function_key_count(); ++i) {
+          const auto r = ui.function_key_rect(win.width, win.height, i);
+          if (r.w == 0 || !r.contains(ev.xbutton.x, ev.xbutton.y))
+            continue;
+          const char* cmd = gma2port::Ui::function_key_command(i);
+          if (cmd == nullptr)
+            break;
+          if (gma2port::Ui::function_key_needs_object(i)) {
+            // A prefix key: put the word at the cursor and let the user name the object.
+            // Sending "Delete" alone could only ever produce "Delete needs an object",
+            // which is what the first version of this strip did -- a key that looks
+            // broken rather than one that starts a command.
+            line.insert(std::string(cmd) + " ");
+            session.pressed_function_key = i;
+            std::fprintf(stderr, "fn-key: %s (prefix, line='%s')\n", cmd,
+                         line.text().c_str());
+            redraw();
+            handled = true;
+            break;
+          }
+          const auto parsed =
+              gma2port::parse_command(cmd, summary.attribute_names);
+          auto applied = programmer.apply(parsed);
+          const auto console_result = console.apply(parsed, programmer);
+          if (!console_result.message.empty()) {
+            applied.ok = console_result.ok;
+            applied.message = console_result.message;
+          }
+          response_text = applied.message;
+          session.response = response_text.c_str();
+          session.response_ok = applied.ok;
+          session.pressed_function_key = i;
+          std::fprintf(stderr, "fn-key: %s -> ok=%d %s\n", cmd, applied.ok ? 1 : 0,
+                       applied.message.c_str());
+          redraw();
+          handled = true;
+          break;
+        }
+        if (handled)
+          break;
+      }
+      // Page arrows first: they sit in the executor header, which overlaps the first
+      // cell's rect. Checking executors before the arrows meant pressing ">" ran the
+      // executor underneath instead of turning the page.
+      {
+        bool paged = false;
+        for (const int d : {-1, 1}) {
+          const auto r = ui.executor_page_button_rect(win.width, win.height, d, session);
+          if (r.w == 0 || !r.contains(ev.xbutton.x, ev.xbutton.y))
+            continue;
+          const std::size_t pages =
+              ui.executor_page_count(win.width, win.height, session);
+          if (d < 0 && session.executor_page > 0)
+            --session.executor_page;
+          else if (d > 0 && session.executor_page + 1 < pages)
+            ++session.executor_page;
+          std::fprintf(stderr, "executor-page: %zu/%zu\n", session.executor_page + 1,
+                       pages);
+          paged = true;
+          break;
+        }
+        if (paged) {
+          redraw();
+          break;
+        }
+      }
+      // Executor column next: a click there must not also select a browser row.
+      const int ex = ui.executor_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+      if (ex >= 0) {
+        // `ex` is page-local: it names a CELL on screen, not an entry in the bank.
+        // Everything below must use the absolute index or a click on page 7 drives
+        // executive 1 again. This conversion is the whole point of keeping the two
+        // spaces explicitly named.
+        const std::size_t local = static_cast<std::size_t>(ex);
+        const std::size_t idx = ui.executor_absolute(
+            local, win.width, win.height, session);
+        if (idx >= bank.size()) {
+          redraw();
+          break;
+        }
+        if (ui.point_in_fader(win.width, win.height, ev.xbutton.x, ev.xbutton.y)) {
+          // In the fader track: the click sets the level from the track geometry.
+          const auto r = ui.executor_rect(win.width, win.height, local);
+          const int btn_h = r.h / 3;
+          const int track_y = r.y + btn_h + 4;
+          const int track_h = r.h - btn_h - 10;
+          const double rel = static_cast<double>(track_y + track_h - ev.xbutton.y) /
+                             static_cast<double>(track_h);
+          bank.set_fader(idx, rel);
+          // The fader must actually scale output. Before this the bank level was
+          // drawn and logged while the frame sent stayed at the unscaled cue
+          // output, so a fader at 0 still lit the rig.
+          console.set_sequence_master(
+              idx < bank.size() ? bank.executors()[idx].sequence : 1, bank.fader(idx));
+          dragging_executor = static_cast<int>(idx);
+          std::fprintf(stderr, "fader: exec=%zu level=%.2f\n", idx, bank.fader(idx));
+        } else {
+          // In the button area: Go that executor's sequence. The hard-coded
+          // "Go Cue 1" meant every executor went to cue 1 of sequence 1, so a
+          // click on executor 5 started the wrong sequence.
+          auto& e = const_cast<gma2port::Executor&>(bank.executors()[idx]);
+          e.button_on = true;
+          // Shift-click is the console's Flash: temporary full while held. Without
+          // a modifier there was no way to reach Flash at all, even though the
+          // bank implements it.
+          if ((ev.xbutton.state & ShiftMask) != 0) {
+            bank.set_flash(idx, true);
+            flashing_executor = static_cast<int>(idx);
+            console.set_sequence_master(e.sequence, bank.fader(idx));
+            std::fprintf(stderr, "flash: exec=%zu seq=%d level=1.00\n", idx, e.sequence);
+          } else {
+            const auto r = console.apply(
+                gma2port::parse_command("Go Sequence " + std::to_string(e.sequence) +
+                                        " Cue 1", summary.attribute_names),
+                programmer);
+            std::fprintf(stderr, "go: exec=%zu seq=%d ok=%d %s\n", idx, e.sequence,
+                         r.ok ? 1 : 0, r.message.c_str());
+          }
+        }
+        redraw();
+        break;
+      }
+
+      // Clicking a patch row selects that fixture: the Setup grid is how a console is
+      // patched, and a patch table nobody can click is a picture. Selection goes
+      // through the command layer so the click and a typed `Fixture n` agree.
+      {
+        const std::size_t patch_rows = console.patch().entries().size();
+        const int prow =
+            ui.patch_row_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y, summary,
+                            patch_rows);
+        if (prow >= 0 && static_cast<std::size_t>(prow) < patch_rows) {
+          const auto& entry = console.patch().entries()[static_cast<std::size_t>(prow)];
+          const auto sel = console.apply(
+              gma2port::parse_command("Fixture " + std::to_string(entry.fixture), summary.attribute_names),
+              programmer);
+          std::fprintf(stderr, "patch-click: fixture=%d ok=%d\n", entry.fixture,
+                       sel.ok ? 1 : 0);
+          redraw();
+          break;
+        }
+      }
+
+      // Clicking a stored cue runs it. The list is only useful if it is also a
+      // control surface: reading cue numbers and then typing them by hand would make
+      // the panel decoration.
+      {
+        const int crow =
+            ui.stored_cue_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y, session);
+        if (crow >= 0) {
+          const auto& cues = console.cues();
+          if (static_cast<std::size_t>(crow) < cues.size()) {
+            const auto& c = cues[static_cast<std::size_t>(crow)];
+            const auto go = console.apply(
+                gma2port::parse_command("Go Sequence " + std::to_string(c.sequence) +
+                                        " Cue " + std::to_string(c.number), summary.attribute_names),
+                programmer);
+            response_text = go.message;
+            session.response = response_text.c_str();
+            session.response_ok = go.ok;
+            std::fprintf(stderr, "cue-click: seq=%d cue=%d ok=%d msg=%s\n", c.sequence,
+                         c.number, go.ok ? 1 : 0, go.message.c_str());
+            redraw();
+            break;
+          }
+        }
+      }
+
+      // Universe -/+ in the DMX header. Clamped to the protocol's usable range so
+      // the label can never show a universe that no packet can address.
+      {
+        const int step =
+            ui.universe_button_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (step != 0) {
+          const int next = static_cast<int>(session.universe) + step;
+          if (next >= 1 && next <= 65535) {
+            session.universe = static_cast<std::uint16_t>(next);
+            std::fprintf(stderr, "universe: %u\n", static_cast<unsigned>(session.universe));
+          }
+          redraw();
+          break;
+        }
+      }
+
+      // Clicking a DMX cell patches the selected fixture at that address: this is
+      // the actual Setup workflow (pick a fixture, pick an address). It goes through
+      // the command layer so a mouse patch and a typed `Patch Fixture ...` produce
+      // identical state, including the footprint and type checks.
+      {
+        const int ch = ui.dmx_channel_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (ch > 0) {
+          const auto& sel = programmer.selection();
+          if (sel.empty()) {
+            std::fprintf(stderr, "dmx-click: channel=%d no fixture selected\n", ch);
+          } else {
+            const int fixture = sel.front();
+            const auto r = console.apply(
+                gma2port::parse_command(
+                    "Patch Fixture " + std::to_string(fixture) + " At Universe " +
+                    std::to_string(session.universe) + " Address " + std::to_string(ch), summary.attribute_names),
+                programmer);
+            std::fprintf(stderr, "dmx-click: u=%u channel=%d fixture=%d ok=%d %s\n",
+                         static_cast<unsigned>(session.universe), ch, fixture,
+                         r.ok ? 1 : 0, r.message.c_str());
+          }
+          redraw();
+          break;
+        }
+      }
+
+      // Clicking a fixture type assigns it to the selected fixture. Typing `Type
+      // RGBW` requires knowing the name exists; a list makes the implemented types
+      // discoverable instead of folklore. Assignment goes through the command layer
+      // so a click and a typed Patch agree, including the footprint check.
+      {
+        const int trow = ui.type_row_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (trow >= 0) {
+          const auto& profiles = gma2port::all_profiles();
+          if (static_cast<std::size_t>(trow) < profiles.size()) {
+            const std::string& type = profiles[static_cast<std::size_t>(trow)].name;
+            const auto& sel = programmer.selection();
+            if (sel.empty()) {
+              std::fprintf(stderr, "type-click: %s no fixture selected\n", type.c_str());
+            } else {
+              const int fixture = sel.front();
+              // Keep the existing address: changing the type must not silently
+              // move the fixture, only re-shape what it occupies from there.
+              const auto* entry = console.patch().find(fixture);
+              const std::string at =
+                  entry != nullptr ? " At Universe " + std::to_string(entry->universe) +
+                                         " Address " + std::to_string(entry->address)
+                                   : std::string();
+              const auto r = console.apply(
+                  gma2port::parse_command("Patch Fixture " + std::to_string(fixture) +
+                                          at + " Type " + type, summary.attribute_names),
+                  programmer);
+              std::fprintf(stderr, "type-click: type=%s fixture=%d ok=%d %s\n", type.c_str(),
+                           fixture, r.ok ? 1 : 0, r.message.c_str());
+            }
+          }
+          redraw();
+          break;
+        }
+      }
+
+      // Clicking a row selects it. The row is derived from the same geometry
+      // the renderer used, so a click cannot select a row that is not drawn.
+      const int vis = ui.browser_rows(win.width, win.height);
+      if (vis > 0) {
+        // Shared geometry, not a local copy of the numbers. This block previously read
+        // `24 + 8 + 16` while the renderer used `title_bar(26) + gap(2) + 8 + 16`, so
+        // the click origin was 4px above the drawn rows -- a third of a 13px row. Near
+        // the top of the list a click selected the row ABOVE the one drawn under the
+        // cursor, which looks like the browser ignoring clicks.
+        const int row = ui.browser_row_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (row >= 0) {
+          {
+            const auto idx = browser.scroll() + static_cast<std::size_t>(row);
+            if (idx < browser.rows().size()) {
+              browser.set_selection(idx);
+              // Two clicks on the same row inside the window = run that cue. A real
+              // console plays on a tap; here a single click still only selects, so
+              // browsing never starts something by accident. A sequence header is
+              // not a cue, so it is skipped rather than starting cue 1 silently.
+              const bool same_row = (idx == last_browser_row);
+              const bool in_time =
+                  (ev.xbutton.time - last_browser_click) <= kDoubleClickMs;
+              const auto& rr = browser.rows()[idx];
+              if (same_row && in_time && !rr.is_sequence) {
+                // The show's own position numbers, converted to the console's
+                // 1-based sequence numbering by +1: the same mapping the executor
+                // bank and the loader use, so all three agree.
+                const int seq = static_cast<int>(rr.sequence_index) + 1;
+                const int cue = static_cast<int>(rr.cue_index) + 1;
+                const auto res = console.apply(
+                    gma2port::parse_command("Go Sequence " + std::to_string(seq) +
+                                            " Cue " + std::to_string(cue), summary.attribute_names),
+                    programmer);
+                response_text = res.message;
+                session.response = response_text.c_str();
+                session.response_ok = res.ok;
+                std::fprintf(stderr, "cue-run: seq=%d cue=%d ok=%d %s\n", seq, cue,
+                             res.ok ? 1 : 0, res.message.c_str());
+                last_browser_click = 0; // a third click starts a fresh pair
+              } else {
+                last_browser_click = ev.xbutton.time;
+              }
+              last_browser_row = idx;
+              redraw();
+            }
+          }
+        }
+      }
+      break;
+    }
+    case ButtonRelease:
+      dragging_executor = -1;
+      // Clear the function-key highlight. A key left inverted after the mouse button came
+      // up would read as latched, and an operator would press it again to "release" it.
+      if (session.pressed_function_key != gma2port::SessionState::kNoFunctionKey) {
+        session.pressed_function_key = gma2port::SessionState::kNoFunctionKey;
+        redraw();
+      }
+      // Releasing a held Flash restores the fader the user had and re-applies it
+      // to that sequence. A button that stayed "on" would leave the executor
+      // latched at full, which is the opposite of what Flash means.
+      if (flashing_executor >= 0) {
+        const auto idx = static_cast<std::size_t>(flashing_executor);
+        bank.set_flash(idx, false);
+        if (idx < bank.size()) {
+          const int seq = bank.executors()[idx].sequence;
+          console.set_sequence_master(seq, bank.fader(idx));
+        }
+        std::fprintf(stderr, "flash-off: exec=%zu level=%.2f\n", idx, bank.fader(idx));
+        flashing_executor = -1;
+        redraw();
+      }
+      break;
+    case MotionNotify:
+      // Dragging a fader updates its level continuously, which is how a real
+      // fader is used; a single click alone would be unusable.
+      if (dragging_executor >= 0) {
+        const auto idx = static_cast<std::size_t>(dragging_executor);
+        const auto r = ui.executor_rect(win.width, win.height, idx);
+        if (r.w != 0) {
+          const int btn_h = r.h / 3;
+          const int track_y = r.y + btn_h + 4;
+          const int track_h = r.h - btn_h - 10;
+          const double rel = static_cast<double>(track_y + track_h - ev.xmotion.y) /
+                             static_cast<double>(track_h);
+          bank.set_fader(idx, rel);
+          console.set_sequence_master(
+              idx < bank.size() ? bank.executors()[idx].sequence : 1, bank.fader(idx));
+          redraw();
+        }
+      }
+      break;
+    default:
+      break;
+      }
+    }
+  }
+
+  if (win.img && win.img->data)
+    XDestroyImage(win.img);
+  XFreeGC(win.dpy, win.gc);
+  XDestroyWindow(win.dpy, win.win);
+  XCloseDisplay(win.dpy);
+  return 0;
+}

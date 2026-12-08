@@ -1,0 +1,47 @@
+#include "gma2/container.hpp"
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <span>
+#include <stdexcept>
+#include <zlib.h>
+namespace {
+void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
+template<class F> void rejects(F action){bool failed=false;try{action();}catch(const std::exception&){failed=true;}require(failed,"Invalid input unexpectedly accepted");}
+std::vector<std::byte> make_header(std::uint32_t version){
+ std::vector<std::byte> b{std::byte{'M'},std::byte{'A'},std::byte{' '},std::byte{'D'},std::byte{'A'},std::byte{'T'},std::byte{'A'},std::byte{0}};
+ for(unsigned i=0;i<4;i++)b.push_back(static_cast<std::byte>((version>>(8*i))&255));
+ return b;
+}
+void write(const std::filesystem::path& file,std::span<const std::byte> b){std::ofstream out(file,std::ios::binary);out.write(reinterpret_cast<const char*>(b.data()),static_cast<std::streamsize>(b.size()));require(static_cast<bool>(out),"Fixture write failed");}
+void gzip(const std::filesystem::path& file,std::span<const std::byte> b){gzFile f=gzopen(file.c_str(),"wb");require(f!=nullptr,"gzopen failed");const int count=gzwrite(f,b.data(),static_cast<unsigned>(b.size()));const int close=gzclose(f);require(count==static_cast<int>(b.size())&&close==Z_OK,"Fixture gzip failed");}
+}
+int main(){
+ const auto dir=std::filesystem::temp_directory_path()/("gma2-container-tests-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+ std::filesystem::create_directory(dir);
+ try{
+  auto modern=make_header(0x03093f0bU);
+  auto v=gma2::parse_header(modern);require(v.text()=="3.9.63.11"&&!v.legacy_encoding,"Modern version mismatch");
+  auto legacy=make_header((2U<<16U)|963U);v=gma2::parse_header(legacy);require(v.text()=="2.9.63.0"&&v.legacy_encoding,"Legacy normalization mismatch");
+  for(std::size_t i=0;i<12;i++)rejects([&]{(void)gma2::parse_header(std::span(modern).first(i));});
+  auto bad=modern;bad[7]=std::byte{1};rejects([&]{(void)gma2::parse_header(bad);});
+  modern.resize(65548,std::byte{42});
+  write(dir/"plain",modern);gzip(dir/"valid.gz",modern);
+  const auto plain=gma2::read_container(dir/"plain"),packed=gma2::read_container(dir/"valid.gz");
+  require(!plain.gzip&&packed.gzip,"Compression detection mismatch");
+  require(plain.bytes==modern&&packed.bytes==modern,"Container bytes not preserved");
+  require(packed.version.text()=="3.9.63.11","Version differs after gzip decode");
+  rejects([&]{(void)gma2::read_container(dir/"valid.gz",modern.size()-1);});
+  rejects([&]{(void)gma2::read_container(dir/"plain",modern.size()-1);});
+  rejects([&]{(void)gma2::read_container(dir/"plain",11);});
+  rejects([&]{(void)gma2::read_container(dir/"missing");});
+  auto bytes=std::vector<char>(std::filesystem::file_size(dir/"valid.gz"));
+  {std::ifstream in(dir/"valid.gz",std::ios::binary);in.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));}
+  bytes[bytes.size()-8]^=1;
+  write(dir/"bad-crc.gz",std::as_bytes(std::span(bytes)));
+  rejects([&]{(void)gma2::read_container(dir/"bad-crc.gz");});
+  bytes.resize(bytes.size()/2);write(dir/"truncated.gz",std::as_bytes(std::span(bytes)));
+  rejects([&]{(void)gma2::read_container(dir/"truncated.gz");});
+  std::filesystem::remove_all(dir);std::cout<<"Container tests passed: modern/legacy header, truncated/invalid header, raw/gzip byte preservation, limits, missing file, CRC and truncation\n";return 0;
+ }catch(const std::exception& e){std::filesystem::remove_all(dir);std::cerr<<e.what()<<'\n';return 1;}
+}

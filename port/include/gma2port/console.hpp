@@ -1,0 +1,286 @@
+    #pragma once
+#include "gma2port/output.hpp"
+#include "gma2port/command.hpp"
+#include "gma2port/effect.hpp"
+#include "gma2port/executor.hpp"
+#include "gma2port/fade.hpp"
+#include "gma2port/patch.hpp"
+#include "gma2port/programmer.hpp"
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// Attribute levels stored in a cue, keyed by (fixture, attribute). Kept next to
+// `values` rather than inside it because a colour level is not a dimmer level:
+// storing one in the other map would overwrite the fixture's intensity.
+using CueAttributes = std::map<std::pair<int, std::string>, double>;
+
+// A cue the port itself stored: a snapshot of the programmer plus its timing.
+struct StoredCue {
+    int sequence = 1;
+    int number = 1;
+    std::map<int, double> values;
+    // Raw DMX addresses, 1-based, bypassing the patch table. A show file stores
+    // channel levels as DMX addresses, not fixture numbers: nothing in it says
+    // "fixture 101 dimmer". Putting those addresses into `values` made the console
+    // look them up as fixture numbers, find nothing in the patch, and emit a fully
+    // dark frame while the cues, the patch and the fade were all correct. Measured:
+    // theatre_demo_show, Go cue 2, universe 1 nonzero = 0.
+    //
+    // Kept separate rather than merged into `values` because the two key spaces are
+    // different, and silently interchangeable only until the first show where they
+    // disagree -- which is every real show.
+    std::map<int, double> channels;
+    // Colour/position levels. Without this a cue stored only the dimmer, so every
+    // colour command was silently discarded at Store.
+    CueAttributes attributes;
+    FadeTiming timing;
+    // Name set by `Label`. Empty means the cue has no stored label, which the
+    // console shows as a bare cue number.
+    std::string label;
+    // True for a block cue: this cue holds the whole stage picture, not a delta. The
+    // stored values are already absolute either way; the flag records the intent so a
+    // reloaded show and an operator can tell the two apart.
+    bool block = false;
+};
+
+// The running console: cues, a playhead, a fade, and an output.
+//
+// This is the smallest thing that can honestly be called a console rather than a
+// show viewer: it stores what the programmer holds, advances on Go, moves values
+// over the cue's fade time, and pushes frames out as Art-Net.
+//
+// What it is not: no effects beyond a single LFO layer, no show saving in the
+// grandMA format, no MA-Net/sACN/timecode.
+class Console {
+public:
+    // `output` may be null, in which case frames are computed and counted but not
+    // sent. That keeps the timing behaviour testable with no network at all.
+    // Takes any OutputSink, so Art-Net and sACN share the cue engine instead of
+    // each needing its own copy of the fade and patch logic.
+    explicit Console(std::shared_ptr<OutputSink> output = nullptr);
+
+    // Applies a parsed command. Timing commands (Fade/Delay) set the values the
+    // next Store records; they do not change the playhead.
+    struct Result {
+        bool ok = false;
+        std::string message;
+    };
+    // Non-const programmer: saving and loading must carry groups and presets, which
+    // live in the programmer because it owns the selection. A const parameter forced
+    // them to be silently dropped from the show file.
+    [[nodiscard]] Result apply(const Command& cmd, Programmer& programmer);
+
+    // Advances the fade to `now` and emits one frame. Call this from the UI loop.
+    // Returns the values currently on output.
+    std::map<int, double> tick(double now, bool emit = true);
+
+    [[nodiscard]] const std::map<int, double>& output_values() const {
+        return last_output_;
+    }
+    // The DMX bytes the sink would send for universe `universe`, computed through the
+    // same percent_to_dmx_patched the sinks use. A DMX monitor that re-derived
+    // levels from percentages would show values that could disagree with the wire,
+    // which defeats the point of a monitor.
+    [[nodiscard]] std::vector<std::uint8_t> dmx_frame(std::uint16_t universe) const;
+    [[nodiscard]] const std::vector<StoredCue>& cues() const { return cues_; }
+    [[nodiscard]] int current_cue() const { return playhead_; }
+    // Sequence the playhead is in. Needed so an executor knows which sequence it is
+    // playing: without it every executor button fired `Go Cue 1` regardless of the
+    // sequence it was assigned to.
+    [[nodiscard]] int current_sequence() const { return playhead_sequence_; }
+
+    // The state a sequence is currently holding, after tracking: every fixture any
+    // cue in that sequence has touched, at its latest value. Exposed because tracking
+    // is invisible otherwise, and "why is that fixture lit" is the question an
+    // operator actually asks when it goes wrong.
+    [[nodiscard]] const std::map<int, double>& tracked_values(int sequence) const;
+
+    // Master level applied to the cue output, 0..1, as an executor fader does.
+    // 1.0 means "no scaling". The fader scales what the fade engine computes
+    // before it reaches the sink, so a fader at 0 really is darkness and not just
+    // a drawn bar.
+    void set_master(double level);
+    // A sequence's own master from its executor fader. Separate from the grand
+    // master so executor 3's fader cannot dim every other sequence.
+    void set_sequence_master(int sequence, double level);
+    // Speed master for the effect layer: a multiplier on effect time. 1.0 is the
+    // authored speed, 2.0 twice as fast, 0.5 half speed. Zero is refused rather than
+    // treated as "stopped", because holding an effect still is a separate feature and
+    // silently freezing motion would look like a broken effect.
+    void set_effect_speed(double factor);
+    [[nodiscard]] double effect_speed() const { return effect_speed_; }
+    // The effect clock, for tests and the status bar. It advances by the scaled frame
+    // delta, not by wall-clock time.
+    [[nodiscard]] double effect_clock() const { return effect_clock_; }
+    [[nodiscard]] double master() const { return master_; }
+    [[nodiscard]] bool highlight_on() const { return highlight_on_; }
+    [[nodiscard]] bool fade_running() const {
+        for (const auto& [seq, f] : seats_) {
+            static_cast<void>(seq);
+            if (f.running())
+                return true;
+        }
+        return false;
+    }
+    [[nodiscard]] double fade_progress(double now) const {
+        double best = 1.0;
+        for (const auto& [seq, f] : seats_) {
+            static_cast<void>(seq);
+            best = std::min(best, f.progress(now));
+        }
+        return best;
+    }
+    [[nodiscard]] std::uint64_t frames_sent() const {
+        return output_ ? output_->frames_sent() : frames_computed_;
+    }
+    // True when something changed that has not reached the wire yet: a stored cue,
+    // a Go, a programmer edit, or a patch. The UI loop emits on this even when no
+    // fade is running, so a snap cue actually sends a frame.
+    [[nodiscard]] bool needs_frame() const { return dirty_ || effects_active(); }
+    // A running effect is motion: it has to be re-sampled every frame or it stands
+    // still. It previously set neither a fade nor a dirty flag, so an effect only
+    // advanced when some other command forced a frame -- on a rig it looked frozen.
+    [[nodiscard]] bool effects_active() const { return effects_.size() != 0; }
+    // True while a cue in this sequence is waiting on a Time or Follow trigger. The
+    // frame loop must keep running or the trigger can never fire: the advance happens
+    // in tick(), and a loop that stops ticking because nothing is fading leaves the
+    // sequence frozen forever. This is the same failure the effect layer had.
+    [[nodiscard]] bool trigger_pending() const;
+    [[nodiscard]] const std::string& last_message() const { return last_message_; }
+
+    // Timing the next Store will record, as set by Fade/Delay.
+    [[nodiscard]] const FadeTiming& pending_timing() const { return pending_timing_; }
+
+    // Effects are layered on top of the cue output each frame. Exposed so the
+    // command line and tests can add one without a second engine instance.
+    [[nodiscard]] EffectEngine& effects() { return effects_; }
+    [[nodiscard]] const EffectEngine& effects() const { return effects_; }
+
+    // Puts a cue into the store directly. Used when restoring a saved show: the
+    // Store command path goes through the programmer, which has no values yet at
+    // load time. An existing cue with the same sequence and number is replaced.
+    void put_cue(const StoredCue& cue);
+
+    // Looks up one cue by sequence and number, or null. Public because loading a show
+    // and testing the result both need to ask "did this cue actually arrive, with the
+    // timing the file carried" -- and checking that through the cue list means
+    // re-implementing the same search outside the class.
+    [[nodiscard]] const StoredCue* find_cue(int sequence, int number) const;
+
+    // Editing operations. They return the number of cues affected so the caller
+    // can report a real count instead of a cheerful acknowledgement. Each refuses
+    // to act on a cue that does not exist.
+    [[nodiscard]] std::size_t delete_cue(int sequence, int number);
+    [[nodiscard]] std::size_t copy_cue(int sequence, int from, int to, bool move);
+    [[nodiscard]] bool label_cue(int sequence, int number, const std::string& label);
+
+    // Patch table. Fixtures are patched to real universe/address pairs so output
+    // addresses the right channels instead of assuming fixture N is channel N,
+    // which is wrong for every real show.
+    [[nodiscard]] PatchTable& patch() { return patch_; }
+    [[nodiscard]] const PatchTable& patch() const { return patch_; }
+
+    // Executor bank the `Assign` command edits. Optional: a front end that shows no
+    // executors (the offscreen renderer, most tests) leaves it null and Assign then
+    // reports that honestly instead of pretending to have moved something.
+    void set_executors(ExecutorBank* bank) { executors_ = bank; }
+    [[nodiscard]] ExecutorBank* executors() const { return executors_; }
+
+    // Macros: named sequences of commands, stored as the text the user typed and
+    // re-parsed when run. Re-parsing is deliberate: one representation cannot drift
+    // from what the command line accepts.
+    [[nodiscard]] const std::map<int, std::vector<std::string>>& macros() const {
+        return macros_;
+    }
+    // Appends one command to macro `number`.
+    void append_macro(int number, const std::string& command);
+    // Runs macro `number`. Returns the number of commands that succeeded, and false
+    // when the macro does not exist or hit a failure. Refuses to recurse into itself:
+    // a macro that calls itself would otherwise loop until the process dies.
+    [[nodiscard]] Result run_macro(int number, Programmer& programmer);
+
+private:
+    Result store(const Command& cmd, const Programmer& programmer);
+    // Merges the programmer into an existing cue instead of replacing it, keeping
+    // that cue's own timing. Rejecting nothing here would let Update invent a cue.
+    Result update(const Command& cmd, const Programmer& programmer);
+    Result go(int cue_number, double now);
+    // Sequence-aware Go: a cue number is only unique inside its sequence.
+    Result go(int sequence, int cue_number, double now);
+
+    std::vector<StoredCue> cues_;
+    PatchTable patch_;
+    // Raw channel levels from `Channel n At v`, kept apart from fixtures because
+    // they address the wire directly instead of going through the patch.
+    std::map<int, double> channels_;
+    // Per-attribute levels staged by the programmer, forwarded to the sink.
+    AttributeLevels attributes_;
+    std::shared_ptr<OutputSink> output_;
+    // One fade engine per sequence, so two sequences can play at once. Keyed by
+    // sequence number; created on first use.
+    std::map<int, FadeEngine> seats_;
+    // Tracked state per sequence: the accumulated picture after the last Go. A cue
+    // stores only what it changes, so playing cue 2 must keep cue 1's untouched
+    // fixtures alive. Replacing the state with just the cue's own values is what
+    // makes every cue a blackout of everything it does not mention.
+    std::map<int, std::map<int, double>> tracked_;
+    // Raw DMX tracking, per sequence, keyed by 1-based address. A show cue carries
+    // addresses, so its picture is tracked here and not in `tracked_`, which is keyed
+    // by fixture number. Mixing the two is what made every loaded show play dark.
+    std::map<int, std::map<int, double>> tracked_channels_;
+    std::map<int, AttributeLevels> tracked_attrs_;
+    // Attribute fades, one per sequence, so colour moves over the cue's fade time
+    // instead of snapping at the start while the dimmer creeps.
+    std::map<int, AttributeFadeEngine> attr_seats_;
+    // Per-sequence master from its executor fader, 0..1.
+    std::map<int, double> masters_;
+    // Last frame handed to the caller, for output_values().
+    std::map<int, double> last_output_;
+    EffectEngine effects_;
+    // Optional executor bank, used only by Assign. Null when the front end shows no
+    // executors.
+    ExecutorBank* executors_ = nullptr;
+    // Macros, keyed by number. Commands are kept as text.
+    std::map<int, std::vector<std::string>> macros_;
+    // Macros currently running, so a self-call is caught instead of recursing. A
+    // depth counter would also work but would allow a whole chain of loops; naming
+    // the running macro makes the refusal say which one.
+    std::vector<int> running_macros_;
+    FadeTiming pending_timing_;
+    int playhead_ = 0;
+    int playhead_sequence_ = 1;
+    // Executor master, 0..1. Scales cue output before it reaches the sink.
+    double master_ = 1.0;
+    // Effect time multiplier and the accumulated effect clock. The clock is summed
+    // per tick rather than computed as `now * speed` because changing the speed
+    // mid-run must not teleport the phase, which is what scaling wall-clock does.
+    double effect_speed_ = 1.0;
+    double effect_clock_ = 0.0;
+    // Highlight. `highlight_selection_` is captured when the key is pressed rather
+    // than read live from the programmer each frame, because the programmer's
+    // selection keeps changing while the highlight stays on -- reading it live would
+    // make the highlighted set wander as the operator edits.
+    bool highlight_on_ = false;
+    std::vector<int> highlight_selection_;
+    // When each sequence's current cue started and finished fading, for the Time and
+    // Follow triggers. Without these a trigger would be a stored setting nothing acts
+    // on -- the cue list would claim a cue follows and the desk would sit there.
+    std::map<int, double> cue_started_;
+    std::map<int, double> cue_finished_;
+    std::uint64_t frames_computed_ = 0;
+    // Set when an edit or a Go changed what should be on the wire. A snap cue
+    // finishes its fade immediately, so without this flag nothing would ever be
+    // sent for it: the UI only emits while a fade is running.
+    bool dirty_ = true;
+    std::string last_message_;
+    bool has_clock_ = false;
+    double last_now_ = 0.0;
+};
+
+} // namespace gma2port
