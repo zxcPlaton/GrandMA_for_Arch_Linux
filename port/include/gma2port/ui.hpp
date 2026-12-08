@@ -53,13 +53,25 @@ struct ShowSummary {
     std::size_t untrusted_cues = 0;
     // Real attribute names from the show's own attribute table (class 33), in the
     // order the console stores them: DIM, STROBEINTENSITY, DIMMERCURVE, PAN, TILT,
-    // ... Measured 233 of them in mean girls.
-    //
-    // These are the show's own vocabulary, not the port's guesses. The hand-written
-    // profiles in fixture_profile.cpp are a fallback for a show that carries no
-    // attribute table; on any real show the names come from here, which is what lets
-    // the same code work on a rig with a different layout instead of only on ours.
+    // ... Measured 233 of them in mean girls, 210 in theatre_demo_show, 238 in
+    // surpriz -- each show different, which is why they are read rather than written
+    // into the source.
     std::vector<std::string> attribute_names;
+    // Channel number inside its fixture (0-based) -> the attribute that channel drives,
+    // as a name taken from attribute_names.
+    //
+    // The link was the last missing piece and it is a 0-based INDEX: a channel record
+    // carries it at +36. Proven where the index does NOT equal the channel position,
+    // which rules out coincidence: the 10-channel mover at addresses 12..17 in mean
+    // girls maps through indices 28,29,30,32,33,34 and lands exactly on
+    // GOBO1, GOBO1_POS, GOBO1OFFSET, GOBO2, GOBO2_POS, GOBO2WHEELOFFSET -- a
+    // coherent gobo wheel in hardware order. theatre_demo_show fixture 1 gives
+    // DIM, DIM2, DIMMERCURVE, ND, PAN, TILT, DIST the same way.
+    //
+    // Keyed by (fixture, channel offset) rather than by DMX address because the same
+    // address in another universe is a different channel, and a patch change must not
+    // silently repoint an attribute.
+    std::map<std::pair<int, int>, std::string> channel_attributes;
 };
 
 // Everything the window draws that is not derived from the show file itself.

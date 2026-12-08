@@ -168,6 +168,11 @@ constexpr std::size_t kSubfixtureAddress = 32;
 // A channel's own DMX address, 0-based. Present on channels that hang directly off
 // a fixture; measured contiguous across every multi-channel fixture in mean girls.
 constexpr std::size_t kChannelAddress = 28;
+// A channel's attribute, as a 0-based index into the show's attribute table (class
+// 33). Proven where the index differs from the channel's own position: the
+// 10-channel mover at addresses 12..17 in mean girls maps through 28,29,30,32,33,34
+// to GOBO1, GOBO1_POS, GOBO1OFFSET, GOBO2, GOBO2_POS, GOBO2WHEELOFFSET.
+constexpr std::size_t kChannelAttributeIndex = 36;
 
 } // namespace
 
@@ -280,6 +285,77 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
       ++added;
   }
   return added;
+}
+
+std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable& patch,
+                                    std::map<std::pair<int, int>, std::string>& out) {
+  const auto container = gma2::read_container(summary.file);
+  const auto roots = gma2::build_tree(container);
+  if (summary.attribute_names.empty())
+    return 0; // no attribute table in this show; nothing to link
+
+  // Channels are grouped by the fixture's STARTING DMX ADDRESS, because that is the
+  // only identity the patch and the tree share: the patch numbers fixtures by
+  // ascending address, so an address maps back to exactly one fixture number. Using
+  // the walk index instead would link attributes to a different fixture than the one
+  // the operator addresses.
+  std::map<std::uint32_t, int> fixture_of_address;
+  for (const auto& e : patch.entries())
+    fixture_of_address.emplace(static_cast<std::uint32_t>(e.address), e.fixture);
+
+  std::size_t linked = 0;
+  std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
+    if (n.record.class_id == kFixtureClass) {
+      // The fixture's own block start, from whichever shape it used.
+      std::uint32_t base = 0;
+      for (const auto& child : n.children) {
+        if (child.record.class_id == kSubfixtureClass) {
+          const auto raw =
+              word_at(container.bytes, child.record.payload_offset + kSubfixtureAddress);
+          if (raw != 0 && raw != 0xffffffffu) {
+            base = raw & 0xffffu;
+            break;
+          }
+        }
+      }
+      if (base == 0) {
+        for (const auto& child : n.children) {
+          if (child.record.class_id != kChannelClass)
+            continue;
+          const auto raw =
+              word_at(container.bytes, child.record.payload_offset + kChannelAddress);
+          if (raw != 0xffffffffu) {
+            base = raw + 1;
+            break;
+          }
+        }
+      }
+      const auto fit = fixture_of_address.find(base);
+      if (fit != fixture_of_address.end()) {
+        const int fixture = fit->second;
+        int offset = 0;
+        for (const auto& child : n.children) {
+          if (child.record.class_id != kChannelClass)
+            continue;
+          const auto index =
+              word_at(container.bytes, child.record.payload_offset + kChannelAttributeIndex);
+          if (index < summary.attribute_names.size()) {
+            out[std::make_pair(fixture, offset)] = summary.attribute_names[index];
+            ++linked;
+          }
+          ++offset;
+        }
+      }
+      for (const auto& child : n.children)
+        walk(child);
+      return;
+    }
+    for (const auto& child : n.children)
+      walk(child);
+  };
+  for (const auto& r : roots)
+    walk(r);
+  return linked;
 }
 
 } // namespace gma2port

@@ -249,8 +249,17 @@ int main(int argc, char** argv) {
   // showed a blank patch panel even for a show with 66 patched fixtures. The live
   // window loaded the patch and the offscreen renderer did not, which is exactly the
   // kind of divergence the shared-summary design was meant to prevent.
-  if (summary.file != "demo show")
+  if (summary.file != "demo show") {
     gma2port::load_patch_from(summary, console.patch());
+    // The same channel -> attribute link the live window builds, so a rendered frame
+    // and the window cannot disagree about which channel an attribute drives.
+    std::map<std::pair<int, int>, std::string> chan_attrs;
+    const std::size_t linked =
+        gma2port::load_channel_attributes(summary, console.patch(), chan_attrs);
+    for (const auto& [key, name] : chan_attrs)
+      console.patch().set_channel_attribute(key.first, key.second, name);
+    std::printf("channel-attributes: %zu linked\n", linked);
+  }
   {
     // Replay through the console so the rendered frame and the console agree.
     gma2port::Programmer replay;

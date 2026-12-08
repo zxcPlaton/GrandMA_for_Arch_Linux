@@ -2,7 +2,9 @@
 #include "gma2port/fixture_profile.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <utility>
 
 namespace gma2port {
 
@@ -72,6 +74,30 @@ void PatchTable::set_type(int fixture, std::string type) {
 std::string PatchTable::type_of(int fixture) const {
   const auto it = types_.find(fixture);
   return it == types_.end() ? std::string() : it->second;
+}
+
+void PatchTable::set_channel_attribute(int fixture, int offset, std::string name) {
+  if (name.empty() || offset < 0)
+    return;
+  channel_attributes_[std::make_pair(fixture, offset)] = std::move(name);
+}
+
+int PatchTable::channel_of_attribute(int fixture, const std::string& attribute) const {
+  // Case-folded because the show stores GOBO1 and a user types `Gobo1`. A
+  // case-sensitive comparison would find nothing and the level would land on the
+  // dimmer instead -- a wrong channel rather than a visible error.
+  auto fold = [](std::string s) {
+    for (char& c : s)
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+  };
+  const std::string want = fold(attribute);
+  for (int offset = 0; offset < 512; ++offset) {
+    const auto it = channel_attributes_.find(std::make_pair(fixture, offset));
+    if (it != channel_attributes_.end() && fold(it->second) == want)
+      return offset;
+  }
+  return -1;
 }
 
 // Pan/tilt mirroring. Both bits are cleared when neither axis is inverted, so a
@@ -159,6 +185,20 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     const PatchEntry* e = patch.find(fixture);
     if (e == nullptr || e->universe != universe)
       continue;
+    // The show's own channel -> attribute map wins over any built-in profile.
+    //
+    // This is the difference between a port that describes one rig and one that
+    // describes the theatre in front of it: a show-loaded fixture carries no type
+    // name (measured: type_of is empty for every show fixture), so before this the
+    // attribute loop skipped them all and `At Gobo1 50` reached no channel at all.
+    // Now the offset comes from the file's own attribute index.
+    const int show_off = patch.channel_of_attribute(fixture, attribute);
+    if (show_off >= 0) {
+      const std::size_t addr = static_cast<std::size_t>(e->address) - 1 +
+                               static_cast<std::size_t>(show_off);
+      write(addr, percent);
+      continue;
+    }
     const std::string ftype = patch.type_of(fixture);
     if (ftype.empty())
       continue;

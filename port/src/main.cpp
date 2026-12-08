@@ -286,6 +286,17 @@ int main(int argc, char** argv) {
     const std::size_t patched = gma2port::load_patch_from(summary, console.patch());
     if (patched > 0)
       std::fprintf(stderr, "patch-loaded: %zu fixtures\n", patched);
+    // Which attribute each channel drives, from the show's own attribute table.
+    // Loaded after the patch because the fixture numbers come from it, so the two
+    // cannot disagree about which fixture a channel belongs to. Without this the port
+    // could read 233 attribute names and still send `At Gobo1` nowhere.
+    std::map<std::pair<int, int>, std::string> chan_attrs;
+    const std::size_t linked =
+        gma2port::load_channel_attributes(summary, console.patch(), chan_attrs);
+    for (const auto& [key, name] : chan_attrs)
+      console.patch().set_channel_attribute(key.first, key.second, name);
+    if (linked > 0)
+      std::fprintf(stderr, "channel-attributes: %zu linked\n", linked);
   }
   session.executors = &bank;
   session.console = &console;

@@ -1,7 +1,9 @@
 #pragma once
 #include "gma2port/ui.hpp"
 #include "gma2port/patch.hpp"
+#include <map>
 #include <string>
+#include <utility>
 
 namespace gma2port {
 
@@ -22,5 +24,19 @@ namespace gma2port {
 // therefore means "this show is mostly unpatched", which is information, not a
 // failure.
 std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch);
+
+// Fills `out` with which attribute each channel of each fixture drives, keyed by
+// (fixture number, 0-based channel offset inside the fixture).
+//
+// This is the link that makes a show's own vocabulary usable: without it the port can
+// read 233 attribute names and still not know that channel 5 of a mover is GOBO1. The
+// index lives in the channel record at +36 and refers to the show's attribute table
+// (class 33), which ShowSummary::attribute_names carries.
+//
+// `patch` must already be filled by load_patch_from(): the fixture numbers are read
+// from it rather than recomputed, so the two cannot disagree about which fixture a
+// channel belongs to.
+std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable& patch,
+                                    std::map<std::pair<int, int>, std::string>& out);
 
 } // namespace gma2port

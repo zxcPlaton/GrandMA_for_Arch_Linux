@@ -49,6 +49,21 @@ public:
     void set_type(int fixture, std::string type);
     [[nodiscard]] std::string type_of(int fixture) const;
     [[nodiscard]] const std::map<int, std::string>& types() const { return types_; }
+
+    // Which attribute a fixture's channel drives, by 0-based channel offset inside the
+    // fixture, e.g. (fixture 2, offset 4) -> "GOBO1".
+    //
+    // The names come from the show's own attribute table, so a rig whose channel
+    // layout this binary has never seen still resolves correctly -- that is the whole
+    // point. A fixture with no entry falls back to the built-in profiles, which keeps
+    // a hand-patched fixture working.
+    void set_channel_attribute(int fixture, int offset, std::string name);
+    // Channel offset that drives `attribute`, or -1. Compared case-insensitively
+    // because the show stores GOBO1 while a user types `Gobo1`.
+    [[nodiscard]] int channel_of_attribute(int fixture, const std::string& attribute) const;
+    [[nodiscard]] std::size_t channel_attribute_count() const {
+        return channel_attributes_.size();
+    }
     [[nodiscard]] std::size_t size() const { return entries_.size(); }
     [[nodiscard]] const std::vector<PatchEntry>& entries() const { return entries_; }
 
@@ -85,6 +100,8 @@ public:
 private:
     std::vector<PatchEntry> entries_;
     std::map<int, std::string> types_;
+    // (fixture, channel offset) -> attribute name, from the show's attribute table.
+    std::map<std::pair<int, int>, std::string> channel_attributes_;
     // Bit 1 = pan inverted, bit 2 = tilt inverted. A struct would read better but
     // would need an operator== for the map; a byte is enough and cannot disagree
     // with itself.

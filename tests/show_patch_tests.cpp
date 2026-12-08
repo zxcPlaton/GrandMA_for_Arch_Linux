@@ -109,6 +109,47 @@ int main() {
     }
     std::cout << "ok: no show means no invented attribute names\n";
 
+    // The channel -> attribute link. The show's attribute table gives names, but a name
+    // is useless until it is tied to a channel; before this the port could read 233
+    // names and still send `At Gobo1 50` to no channel at all, because a show-loaded
+    // fixture carries no type name for the built-in profiles to work from.
+    {
+        gma2port::PatchTable linked;
+        gma2port::PatchEntry f;
+        f.fixture = 2;
+        f.universe = 1;
+        f.address = 9;
+        f.footprint = 10;
+        linked.set(f);
+        // The real layout of mean girls fixture 2, read from the file's own indices:
+        // offset 4 is GOBO1, not a profile's guess at "red".
+        linked.set_channel_attribute(2, 4, "GOBO1");
+        linked.set_channel_attribute(2, 5, "GOBO1_POS");
+        linked.set_channel_attribute(2, 7, "GOBO2");
+
+        if (linked.channel_of_attribute(2, "GOBO1") != 4) {
+            std::printf("FAIL: GOBO1 did not resolve to offset 4\n");
+            return 1;
+        }
+        // Case-folded: the show stores GOBO1, a user types Gobo1. A case-sensitive
+        // lookup silently found nothing and put the level on the dimmer.
+        if (linked.channel_of_attribute(2, "Gobo1") != 4) {
+            std::printf("FAIL: attribute lookup is not case-insensitive\n");
+            return 1;
+        }
+        if (linked.channel_of_attribute(2, "GOBO2") != 7) {
+            std::printf("FAIL: GOBO2 did not resolve to offset 7\n");
+            return 1;
+        }
+        // An attribute the fixture does not have must report -1, never offset 0: 0 is
+        // a real channel (the dimmer) and guessing it would light the wrong thing.
+        if (linked.channel_of_attribute(2, "GOBO9") != -1) {
+            std::printf("FAIL: an unknown attribute did not report -1\n");
+            return 1;
+        }
+        std::cout << "ok: channel attributes resolve by name, case-insensitively\n";
+    }
+
     std::cout << "all show patch tests passed\n";
     return 0;
 }
