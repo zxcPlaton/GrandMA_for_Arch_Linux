@@ -456,14 +456,17 @@ void Ui::numpad(Surface& s, int width, int height, const SessionState& session) 
     if (r.w <= 0 || r.h <= 0)
       continue;
     const bool pressed = session.pressed_numpad_key == i;
-    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2,
-                pressed ? t_.accent : t_.panel);
+    // Measured: on a real desk the keypad is DARK with a thin orange-grey outline, not a grid of
+    // filled grey tiles. rgb(48,48,48) is 0.71% of the original frame and was 9.7% of this port
+    // because every key was filled with it. A key is a hole you press, so the body is black.
+    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, pressed ? t_.accent : t_.well);
+    s.frame_rect(r.x, r.y, r.w, r.h, pressed ? t_.accent : t_.accent_dim);
     // Centred, because a keypad is read by position and a left-aligned digit in a wide
     // cell makes the columns look ragged.
     const char* label = kNumpadKeys[i];
     const int tw = s.text_width(label, 1);
     s.text(r.x + (r.w - tw) / 2, r.y + (r.h - 7) / 2, label,
-           pressed ? t_.panel : t_.text, 1);
+           pressed ? t_.well : t_.text, 1);
   }
 }
 
@@ -481,8 +484,7 @@ void Ui::function_keys(Surface& s, int width, int height,
     // can tell which layer they are about to press into. A silent layer change means
     // pressing "GOTO" and getting "CLEAR".
     const bool lit = pressed || (is_shift && session.shift_layer);
-    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2,
-                lit ? t_.accent : t_.panel);
+    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, lit ? t_.accent : t_.well);
     s.frame_rect(r.x, r.y, r.w, r.h, lit ? t_.accent : t_.accent_dim);
     s.text_centered(r.x, r.y + (r.h - 7) / 2, r.w,
                     function_key_label(i, session.shift_layer),
@@ -599,8 +601,8 @@ void Ui::cue_detail(Surface& s, int x, int y, int w, const Browser& browser) con
   if (cue == nullptr)
     return; // a sequence header is selected: no cue facts to state
 
-  s.fill_rect(x, y, w, kCueDetailHeight, t_.panel_dark);
-  s.frame_rect(x, y, w, kCueDetailHeight, t_.panel);
+  s.fill_rect(x, y, w, kCueDetailHeight, t_.well);
+  s.frame_rect(x, y, w, kCueDetailHeight, t_.frame);
 
   int ty = y + 6;
   s.text(x + 6, ty, "CUE", t_.accent, 1);
@@ -633,8 +635,11 @@ void Ui::cue_detail(Surface& s, int x, int y, int w, const Browser& browser) con
 
 void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
               const std::vector<PoolItem>& items) const {
-  s.fill_rect(x, y, w, h, t_.panel_dark);
-  s.frame_rect(x, y, w, h, t_.panel);
+  // Measured on a real onPC: a pool's body is black and its header is a solid orange bar. The port
+  // filled the whole block with (40,40,40), which made the left column read as a grey sidebar --
+  // that single colour was 34% of the frame against 0.14% on the real desk.
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
   // Header of a pool is the orange accent bar.
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
   s.text(x + 5, y + 5, title, t_.well, 1);
@@ -646,7 +651,9 @@ void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
       break;
     const auto& it = items[i];
     const bool even = (i % 2) == 0;
-    s.fill_rect(x + 1, row_y, w - 2, row_h, even ? t_.panel_dark : t_.background);
+    // Alternating rows are (26,26,26) and black, not two greys: a list on a dark desk is read by
+    // the text, and a block of grey behind it competes with the values.
+    s.fill_rect(x + 1, row_y, w - 2, row_h, even ? t_.background : t_.well);
     const std::string line = it.number + " " + it.name;
     s.text(x + 5, row_y + 4, line, it.active ? t_.accent : t_.text_dim, 1);
     row_y += row_h;
@@ -662,8 +669,8 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
     return;
   const auto frame = session.console->dmx_frame(session.universe);
 
-  s.fill_rect(x, y, w, h, t_.panel_dark);
-  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
   // The header names the universe actually shown, so the view cannot be mistaken
   // for universe 1 while it is drawing another one.
@@ -709,8 +716,11 @@ constexpr int kPatchRowH = 13;
 
 void Ui::patch_table(Surface& s, int x, int y, int w, int h,
                      const SessionState& session) const {
-  s.fill_rect(x, y, w, h, t_.panel_dark);
-  s.frame_rect(x, y, w, h, t_.panel);
+  // Black body with the orange header, matching the real desk. This table is the one thing an
+  // operator checks before anything else, and on the original it is white text on black, not grey
+  // on grey.
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
   s.fill_rect(x + 1, y + 1, w - 2, kPatchHeaderH - 1, t_.accent_dark);
   s.text(x + 5, y + 5, "PATCH", t_.well, 1);
   if (session.console == nullptr) {
@@ -958,8 +968,8 @@ int Ui::dmx_channel_at(int width, int height, int px, int py) const {
 
 void Ui::type_library(Surface& s, int x, int y, int w, int h,
                       const ShowSummary& show) const {
-  s.fill_rect(x, y, w, h, t_.panel_dark);
-  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
   s.text(x + 5, y + 5, "FIXTURE TYPES", t_.well, 1);
 
@@ -972,7 +982,7 @@ void Ui::type_library(Surface& s, int x, int y, int w, int h,
       const auto r = type_row_rect(x, y, w, h, static_cast<std::size_t>(i));
       if (r.h == 0)
         break;
-      s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.panel_dark : t_.background);
+      s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.background : t_.well);
       s.text(r.x + 5, r.y + 3, show.fixture_types[static_cast<std::size_t>(i)], t_.text_dim, 1);
     }
     if (static_cast<std::size_t>(rows) < show.fixture_types.size()) {
@@ -987,7 +997,7 @@ void Ui::type_library(Surface& s, int x, int y, int w, int h,
     const auto r = type_row_rect(x, y, w, h, i);
     if (r.h == 0)
       break;
-    s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.panel_dark : t_.background);
+    s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.background : t_.well);
     // Name and channel count: the count is what tells a user which type fits the
     // fixture in their hand, and it comes from the profile, not from a comment.
     s.text(r.x + 5, r.y + 3,
@@ -1065,8 +1075,8 @@ void Ui::effect_panel(Surface& s, int x, int y, int w, int h, const SessionState
   // view: the real numbers, not a decoration.
   if (session.console == nullptr || h < 30)
     return;
-  s.fill_rect(x, y, w, h, t_.panel_dark);
-  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
   const auto& effects = session.console->effects().effects();
   s.text(x + 5, y + 3, "EFFECTS " + std::to_string(effects.size()), t_.accent, 1);
   if (effects.empty()) {
@@ -1246,17 +1256,24 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     const bool focused = i == session.focus_window;
     const auto type = session.windows[i];
 
-    // Cell frame. The focused window gets the accent border, which is the only way a user can
-    // tell which window a command will act on.
-    s.fill_rect(cell.x, cell.y, cell.w, cell.h, t_.panel_dark);
-    s.frame_rect(cell.x, cell.y, cell.w, cell.h, focused ? t_.accent : t_.panel);
+    // Cell frame. Measured on the real onPC (Screenshot_284, 1919x1145): the body of a window is
+    // BLACK -- rgb(0,0,0) is 42% of the whole screen -- the frame line is rgb(80,80,80), and the
+    // title bar is the rgb(26,26,26) background, not a lighter grey. The port filled every window
+    // with (40,40,40) panel grey, which is why it read as a settings dialog instead of a lighting
+    // console: on a real desk the windows are dark holes full of channel values, and only the
+    // chrome is grey.
+    s.fill_rect(cell.x, cell.y, cell.w, cell.h, t_.well);
+    s.frame_rect(cell.x, cell.y, cell.w, cell.h, focused ? t_.accent : t_.frame);
 
     // Title bar: number, type and the show name for the windows that read the file. The number is
-    // what `Window 3 Cue` and the click handler both address, so it has to be on screen.
-    s.fill_rect(title.x, title.y, title.w, title.h,
-                focused ? t_.accent_dark : t_.panel);
+    // what `Window 3 Cue` and the click handler both address, so it has to be on screen. The focused
+    // window's title stays (26,26,26) with an accent underline rather than a solid orange block,
+    // which is what the measurement showed: rgb(130,98,13) on the top edge, not a filled bar.
+    s.fill_rect(title.x, title.y, title.w, title.h, t_.background);
     std::string label = std::to_string(i + 1) + "  " + window_type_name(static_cast<std::size_t>(type));
-    s.text(title.x + 4, title.y + 4, label, focused ? t_.text : t_.text_dim, 1);
+    s.text(title.x + 4, title.y + 4, label, focused ? t_.accent : t_.text_dim, 1);
+    if (focused)
+      s.fill_rect(title.x, title.y + title.h - 1, title.w, 1, t_.accent);
 
     // Body. Every type draws real session or show data; a body that printed "not implemented"
     // would be honest but useless, and one that printed sample numbers would be a lie.
@@ -1508,8 +1525,11 @@ bool Ui::point_in_fader(int width, int height, int px, int py) const {
 
 void Ui::executor_column(Surface& s, int x, int y, int w, int h,
                          const SessionState& session) const {
-  s.fill_rect(x, y, w, h, t_.panel_dark);
-  s.frame_rect(x, y, w, h, t_.panel);
+  // Black body, orange header: the same measurement as the pools. The executor bank on a real desk
+  // is a column of dark cells, and the only light on it is the orange of a running button and the
+  // filled part of a fader.
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
   // Page label: with a 243-sequence show and 12 cells, "EXECUTORS" alone says nothing
   // about which twelve are on screen. The number is the only way to know that the

@@ -12,6 +12,9 @@ struct Theme {
     std::uint32_t panel = 0x303030;      // (48,48,48)  panel faces
     std::uint32_t panel_dark = 0x282828; // (40,40,40)  inset areas
     std::uint32_t well = 0x000000;       // (0,0,0)     screens and inputs
+    // (80,80,80) is the window frame line measured on a real onPC; it is the only grey that
+    // separates one window from the next, and it is much brighter than the (40,40,40) faces.
+    std::uint32_t frame = 0x505050;
 
     // grandMA accent: the orange used for the active/selected state
     std::uint32_t accent = 0xE8A901;      // (232,169,1)
