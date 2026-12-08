@@ -19,6 +19,9 @@ struct NativeSaveReport {
     // Cues the source file does not contain AND that cannot be added: either their sequence has
     // no existing cue whose payload could be copied, or the insertion was refused.
     std::size_t cues_not_in_file = 0;
+    // Cues present in the file but absent from the caller's list, i.e. deleted in the console.
+    // Only non-zero when the caller passes `delete_missing = true`.
+    std::size_t cues_deleted = 0;
     std::size_t levels_written = 0;
     // A level the decoder showed in the cue but whose record could not be rewritten.
     std::size_t levels_missing = 0;
@@ -36,12 +39,19 @@ struct NativeSaveReport {
 // nothing. Records cannot be added or removed, so a cue that the source file does not already
 // contain is counted in `cues_not_in_file` and not invented.
 //
+// `delete_missing` removes cues that exist in the file but not in `cues`. It exists as a separate
+// flag, and defaults to false, because the operation can destroy data: a caller that passes a
+// PARTIAL list (one sequence, or only the cues it happened to touch) would silently erase every
+// cue it did not mention. The console passes true because it loads the whole show first --
+// measured on mean girls: installed=314, decoded in file=314, sequences where the console holds
+// fewer cues than the file = 0.
+//
 // Returns false with a reason on I/O or format failure. Reads its own output back and compares
 // every written level, because a writer that reports success on bytes nobody can decode would
 // be worse than refusing.
 [[nodiscard]] bool save_show_native(const std::string& source_path,
                                     const std::string& target_path,
                                     const std::vector<StoredCue>& cues, std::string& error,
-                                    NativeSaveReport& report);
+                                    NativeSaveReport& report, bool delete_missing = false);
 
 } // namespace gma2port

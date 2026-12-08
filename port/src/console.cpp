@@ -866,7 +866,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                            kNativeSuffix) == 0;
       if (wants_native && !source_show_.empty()) {
         NativeSaveReport report;
-        if (!save_show_native(source_show_, cmd.path, cues_, error, report))
+        // delete_missing = true: the console holds the WHOLE show (measured on mean girls --
+        // 314 installed, 314 decoded in file, 0 sequences short), so a cue the console does not
+        // know about was deleted by the operator and must not come back on reload.
+        if (!save_show_native(source_show_, cmd.path, cues_, error, report, true))
           return {false, "Save: " + error};
         if (report.levels_wrong_after_write != 0)
           return {false, "Save: " + std::to_string(report.levels_wrong_after_write) +
@@ -874,6 +877,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         last_message_ = "Saved " + std::to_string(report.cues_written) + " cue(s), " +
                         std::to_string(report.levels_verified) + " level(s) verified in " +
                         cmd.path;
+        if (report.cues_added != 0)
+          last_message_ += ", " + std::to_string(report.cues_added) + " added";
+        if (report.cues_deleted != 0)
+          last_message_ += ", " + std::to_string(report.cues_deleted) + " deleted";
         if (report.cues_not_in_file != 0)
           last_message_ += ", " + std::to_string(report.cues_not_in_file) +
                            " cue(s) not in the file (adding records is not supported)";
