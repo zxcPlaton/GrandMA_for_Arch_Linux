@@ -503,6 +503,38 @@ void test_patch_table_has_rows_and_hit_tests_them() {
   std::cout << "ok: patch table rows are real and hit-testable\n";
 }
 
+// The patch table must be usable, not just readable: the row a click lands on has to name the
+// fixture that row was drawn for. A row index that is off by one patches the wrong fixture, and
+// on a real rig that is a light on the wrong channel.
+void test_patch_table_row_names_the_same_fixture_it_drew() {
+  gma2port::Ui ui;
+  ui.set_view(gma2port::SessionState::View::Setup);
+
+  // Patch three fixtures with distinct addresses, through the table's own API.
+  gma2port::PatchTable patch;
+  for (int i = 1; i <= 3; ++i) {
+    gma2port::PatchEntry e;
+    e.fixture = i * 10;
+    e.universe = 1;
+    e.address = static_cast<std::uint16_t>(i * 100);
+    assert(patch.set(e));
+  }
+  // entries() is the order the renderer walks, so the row index must index into it directly.
+  const auto& entries = patch.entries();
+  assert(entries.size() == 3);
+
+  const int w = 1280, h = 800;
+  const auto panel = ui.patch_table_rect(w, h);
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    // The middle of the row the renderer would paint for entry i.
+    const int y = panel.y + 16 + 3 + static_cast<int>(i) * 13 + 6;
+    const int row = ui.patch_table_row_at(w, h, panel.x + 20, y);
+    assert(row == static_cast<int>(i));
+    assert(entries[static_cast<std::size_t>(row)].fixture == static_cast<int>(i + 1) * 10);
+  }
+  std::cout << "ok: patch table row names its own fixture\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -520,6 +552,7 @@ int main() {
   test_panels_stop_above_the_bottom_strips();
   test_setup_view_gives_the_grid_the_viewport();
   test_patch_table_has_rows_and_hit_tests_them();
+  test_patch_table_row_names_the_same_fixture_it_drew();
   std::cout << "all surface tests passed\n";
   return 0;
 }

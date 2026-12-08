@@ -880,6 +880,28 @@ int main(int argc, char** argv) {
         }
       }
 
+      // Clicking a row of the patch table selects that fixture. Selecting from the table is
+      // how a patcher works: you find the fixture by number or type in the list, click it, then
+      // act. Without this the table could only be read, not used, and a user would have to type
+      // `Fixture 41` for a row already under the cursor.
+      if (session.view == gma2port::SessionState::View::Setup) {
+        const int prow = ui.patch_table_row_at(win.width, win.height, ev.xbutton.x,
+                                              ev.xbutton.y);
+        if (prow >= 0 && console.patch().entries().size() > static_cast<std::size_t>(prow)) {
+          const int fixture = console.patch().entries()[static_cast<std::size_t>(prow)].fixture;
+          // Through the command layer, so a click and `Fixture 41` produce identical state.
+          const auto r = programmer.apply(gma2port::parse_command(
+              "Fixture " + std::to_string(fixture), summary.attribute_names));
+          std::fprintf(stderr, "patch-row: row=%d fixture=%d ok=%d %s\n", prow, fixture,
+                       r.ok ? 1 : 0, r.message.c_str());
+          response_text = r.ok ? "Selected fixture " + std::to_string(fixture) : r.message;
+          session.response = response_text.c_str();
+          session.response_ok = r.ok;
+          redraw();
+          break;
+        }
+      }
+
       // Universe -/+ in the DMX header. Clamped to the protocol's usable range so
       // the label can never show a universe that no packet can address.
       {
