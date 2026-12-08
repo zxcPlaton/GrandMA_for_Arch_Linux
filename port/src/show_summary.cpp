@@ -109,6 +109,9 @@ constexpr std::uint32_t kFixtureClass = 45;
 constexpr std::uint32_t kSubfixtureClass = 46;
 constexpr std::uint32_t kChannelClass = 47;
 constexpr std::size_t kSubfixtureAddress = 32;
+// A channel's own DMX address, 0-based. Present on channels that hang directly off
+// a fixture; measured contiguous across every multi-channel fixture in mean girls.
+constexpr std::size_t kChannelAddress = 28;
 
 } // namespace
 
@@ -139,6 +142,31 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
         }
       }
     }
+
+    // Second patch shape, found later and used by every multi-channel fixture: the
+    // channels hang directly off the fixture with no subfixture at all, and each
+    // channel carries its own 0-based DMX address at +28. Measured on mean girls:
+    // 66 fixtures, and the address run is always contiguous (8..17, 18..31, ...).
+    // Without this path those fixtures were reported as unpatched, which is why the
+    // port could only ever drive dimmers.
+    std::size_t direct_channels = 0;
+    std::uint32_t direct_first = 0;
+    bool direct_ok = false;
+    for (const auto& child : n.children) {
+      if (child.record.class_id != kChannelClass)
+        continue;
+      const auto raw = word_at(container.bytes, child.record.payload_offset + kChannelAddress);
+      if (raw == 0xffffffffu)
+        continue;
+      if (direct_channels == 0) {
+        direct_first = raw;
+        direct_ok = true;
+      }
+      ++direct_channels;
+    }
+    if (base == 0 && direct_ok)
+      base = direct_first + 1; // stored 0-based, the table is 1-based
+
     if (base == 0)
       return; // no patch in the file for this fixture; do not invent one
 

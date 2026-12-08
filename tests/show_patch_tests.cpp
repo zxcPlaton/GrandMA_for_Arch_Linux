@@ -4,15 +4,27 @@
 // would light the wrong channels, which is the one failure mode a light desk cannot
 // afford.
 //
+// affirmative.
+//
+// Two patch shapes exist in the file and both are needed:
+//
+//   1. dimmers: one subfixture per fixture, block start at subfixture +32
+//   2. multi-channel fixtures: channels hang directly off the fixture with no
+//      subfixture at all, and each channel carries its own 0-based address at +28
+//
+// Shape 2 was missing for a long time and is the reason the port could only ever
+// drive dimmers. It is pinned by measurement rather than by a synthetic container:
+// on mean girls the resulting patch is contiguous (1..8, 9..18, 19..32, ...) with no
+// gaps, and on theatre_demo_show it ends exactly at channel 416 (fx74 -> a410 fp7).
+// A wrong chain cannot produce a gap-free run across 33 and 66 fixtures.
+//
 // The chain under test is the same one the cue level decoder uses, so a cue's address
 // and the patch table cannot disagree.
 #include "gma2port/patch.hpp"
 #include "gma2port/show_summary.hpp"
 
 #include <cstdio>
-#include <fstream>
 #include <iostream>
-#include <string>
 
 int main() {
     // A show file is a gzipped container; building one here is out of scope for a unit
