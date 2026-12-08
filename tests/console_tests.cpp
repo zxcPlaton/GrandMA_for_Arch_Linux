@@ -1586,8 +1586,12 @@ void test_bare_at_applies_to_the_selection() {
   gma2port::Console c;
   const auto run = [&](const char* s) {
     const auto q = gma2port::parse_command(s);
-    p.apply(q);
-    c.apply(q, p);
+    // Both results are nodiscard, and what this test checks is the programmer state rather
+    // than the return values, so they are consumed explicitly instead of dropped.
+    const auto staged = p.apply(q);
+    static_cast<void>(staged);
+    const auto fired = c.apply(q, p);
+    static_cast<void>(fired);
     return q;
   };
 
