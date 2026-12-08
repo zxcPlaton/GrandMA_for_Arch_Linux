@@ -184,10 +184,21 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     if (channels == 0)
       return;
 
-    // The fixture number is its 1-based position in the walk, which is what the
-    // operator types and what the pools show.
+    // The fixture number is its 1-based position among the PATCHED fixtures, not its
+    // position in the tree walk. Walking produced gaps -- fx1, fx2, fx3, fx5, fx7 --
+    // because an unpatched fixture consumed a number and left a hole. An operator
+    // never sees a hole: the console numbers the handles it actually has, so a show
+    // with 66 patched fixtures presents 66 consecutive handles, and the number typed
+    // and the number stored must name the same fixture.
+    //
+    // What is NOT recovered: the console's exact handle numbering. For mean girls the
+    // real handles start at 101, and that number is stored nowhere in a fixture
+    // record. Measured: no dword equal to 101 anywhere in any of the 174 fixture
+    // payloads (full payload, not a prefix) nor in the 8 header words before each, and
+    // no ascending number table anywhere in the file. The number is computed, so the
+    // honest choice is dense 1-based numbering plus this note, not a claimed field.
     PatchEntry entry;
-    entry.fixture = static_cast<int>(fixtures);
+    entry.fixture = static_cast<int>(added) + 1;
     entry.universe = 1;
     entry.address = static_cast<std::uint16_t>(base);
     entry.footprint = static_cast<std::uint16_t>(channels > 512 ? 512 : channels);

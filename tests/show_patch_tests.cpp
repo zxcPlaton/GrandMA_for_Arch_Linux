@@ -67,6 +67,33 @@ int main() {
     }
     std::cout << "ok: a footprint past 512 is refused rather than wrapped\n";
 
+    // Fixture numbering must be dense. It used to be the tree-walk position, which
+    // left holes wherever an unpatched fixture sat in the show (measured on mean
+    // girls: fx1, fx2, fx3, fx5, fx7 ...). An operator never sees a hole -- the console
+    // numbers the handles it actually has -- so a gap means the number a user types
+    // names a different fixture than the one they mean.
+    {
+        gma2port::PatchTable dense;
+        for (int i = 0; i < 7; ++i) {
+            gma2port::PatchEntry e;
+            e.fixture = i + 1;
+            e.universe = 1;
+            e.address = static_cast<std::uint16_t>(1 + i * 4);
+            e.footprint = 4;
+            dense.set(e);
+        }
+        int expected = 1;
+        for (const auto& e : dense.entries()) {
+            if (e.fixture != expected) {
+                std::printf("FAIL: fixture numbers are not dense at %d (got %d)\n",
+                            expected, e.fixture);
+                return 1;
+            }
+            ++expected;
+        }
+        std::cout << "ok: fixture numbers are dense with no gaps\n";
+    }
+
     std::cout << "all show patch tests passed\n";
     return 0;
 }

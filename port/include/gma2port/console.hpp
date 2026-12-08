@@ -1,4 +1,5 @@
     #pragma once
+// pi-lens-ignore: clang:machine_mode
 #include "gma2port/output.hpp"
 #include "gma2port/command.hpp"
 #include "gma2port/effect.hpp"

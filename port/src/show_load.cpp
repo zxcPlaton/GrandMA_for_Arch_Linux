@@ -1,3 +1,4 @@
+// pi-lens-ignore: clang:machine_mode
 #include "gma2port/show_load.hpp"
 
 namespace gma2port {
