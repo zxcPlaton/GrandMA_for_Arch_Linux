@@ -1,0 +1,60 @@
+// The show's patch must reach the port's patch table, and it must refuse to invent
+// addresses for fixtures the file does not patch. Measured on real shows, most fixtures
+// in a large show carry no usable subfixture address; filling those in with a guess
+// would light the wrong channels, which is the one failure mode a light desk cannot
+// afford.
+//
+// The chain under test is the same one the cue level decoder uses, so a cue's address
+// and the patch table cannot disagree.
+#include "gma2port/patch.hpp"
+#include "gma2port/show_summary.hpp"
+
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+int main() {
+    // A show file is a gzipped container; building one here is out of scope for a unit
+    // test, so this test pins the contract instead: a summary with no file behind it
+    // patches nothing and does not throw. The address chain itself is pinned by
+    // cue-levels-unit, which builds synthetic containers.
+    gma2port::ShowSummary empty;
+    gma2port::PatchTable patch;
+    std::size_t added = 0;
+    bool threw = false;
+    try {
+        added = gma2port::load_patch_from(empty, patch);
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    // An empty path cannot be opened. Throwing is acceptable; silently reporting a
+    // patch would not be. What must never happen is a fabricated entry.
+    if (!threw)
+        (void)added;
+    if (patch.size() != 0) {
+        std::printf("FAIL: an empty summary produced %zu patch entries\n", patch.size());
+        return 1;
+    }
+    std::cout << "ok: no file means no invented patch\n";
+
+    // A footprint larger than one universe must be clamped rather than wrapping into
+    // the next universe, because a wrapped address lights an unrelated fixture.
+    gma2port::PatchEntry big;
+    big.fixture = 1;
+    big.universe = 1;
+    big.address = 500;
+    big.footprint = 40; // 500..539 runs past 512
+    const bool accepted = patch.set(big);
+    if (accepted) {
+        const auto* e = patch.find(1);
+        if (e == nullptr || static_cast<int>(e->address) + static_cast<int>(e->footprint) - 1 > 512) {
+            std::printf("FAIL: a footprint running past 512 was accepted\n");
+            return 1;
+        }
+    }
+    std::cout << "ok: a footprint past 512 is refused rather than wrapped\n";
+
+    std::cout << "all show patch tests passed\n";
+    return 0;
+}

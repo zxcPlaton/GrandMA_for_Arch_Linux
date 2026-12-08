@@ -278,6 +278,15 @@ int main(int argc, char** argv) {
                  "cues-levels: %zu of the decoded cues were refused (two records landing on "
                  "one address); the trusted cues were loaded\n",
                  summary.untrusted_cues);
+  // The show's own patch, so the Setup grid shows the addresses the rig actually
+  // uses instead of an empty table. Only fixtures the file really patches are added:
+  // a mostly-unpatched show reports a small number, which is information, not an
+  // error, and the operator can still patch by hand.
+  {
+    const std::size_t patched = gma2port::load_patch_from(summary, console.patch());
+    if (patched > 0)
+      std::fprintf(stderr, "patch-loaded: %zu fixtures\n", patched);
+  }
   session.executors = &bank;
   session.console = &console;
   // Hand the same bank to the console so `Assign` and Save/Load act on the executors

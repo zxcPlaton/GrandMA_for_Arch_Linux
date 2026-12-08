@@ -3,6 +3,8 @@
 #include "gma2/show_file.hpp"
 #include "gma2/tree.hpp"
 
+#include <cstring>
+#include <functional>
 #include <set>
 #include <string>
 
@@ -91,6 +93,82 @@ ShowSummary load_summary(const std::string& path) {
   out.fixtures = collect_names(57);
 
   return out;
+}
+
+namespace {
+
+std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t pos) {
+  std::uint32_t v = 0;
+  for (int i = 0; i < 4; ++i)
+    v |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[pos + static_cast<std::size_t>(i)]))
+         << (8 * i);
+  return v;
+}
+
+constexpr std::uint32_t kFixtureClass = 45;
+constexpr std::uint32_t kSubfixtureClass = 46;
+constexpr std::uint32_t kChannelClass = 47;
+constexpr std::size_t kSubfixtureAddress = 32;
+
+} // namespace
+
+std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
+  // The same chain the cue level decoder uses, so a cue's address and the patch
+  // table cannot disagree: fixture -> its first patched subfixture's +32 -> block
+  // start, and each channel occupies start + its DFS index inside the fixture.
+  const auto container = gma2::read_container(summary.file);
+  const auto roots = gma2::build_tree(container);
+
+  std::size_t fixtures = 0;
+  std::size_t added = 0;
+  std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
+    if (n.record.class_id != kFixtureClass) {
+      for (const auto& child : n.children)
+        walk(child);
+      return;
+    }
+    ++fixtures;
+    std::uint32_t base = 0;
+    for (const auto& child : n.children) {
+      if (child.record.class_id == kSubfixtureClass) {
+        const auto raw = word_at(container.bytes, child.record.payload_offset + kSubfixtureAddress);
+        // All ones means "patched nowhere", not address 65535.
+        if (raw != 0 && raw != 0xffffffffu) {
+          base = raw & 0xffffu;
+          break;
+        }
+      }
+    }
+    if (base == 0)
+      return; // no patch in the file for this fixture; do not invent one
+
+    std::size_t channels = 0;
+    std::function<void(const gma2::TreeNode&)> count = [&](const gma2::TreeNode& m) {
+      if (m.record.class_id == kChannelClass) {
+        ++channels;
+        return;
+      }
+      for (const auto& y : m.children)
+        count(y);
+    };
+    for (const auto& child : n.children)
+      count(child);
+    if (channels == 0)
+      return;
+
+    // The fixture number is its 1-based position in the walk, which is what the
+    // operator types and what the pools show.
+    PatchEntry entry;
+    entry.fixture = static_cast<int>(fixtures);
+    entry.universe = 1;
+    entry.address = static_cast<std::uint16_t>(base);
+    entry.footprint = static_cast<std::uint16_t>(channels > 512 ? 512 : channels);
+    if (patch.set(entry))
+      ++added;
+  };
+  for (const auto& r : roots)
+    walk(r);
+  return added;
 }
 
 } // namespace gma2port
