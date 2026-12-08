@@ -742,7 +742,7 @@ void Ui::type_library(Surface& s, int x, int y, int w, int h,
   // mean girls defines 15 types including Phantom 130 Spot and Cyan 8000XE, and listing DIMMER
   // instead would be a lie the patcher cannot see past.
   if (!show.fixture_types.empty()) {
-    const int rows = (h - 16) / 12;
+    const int rows = type_row_count(h);
     for (int i = 0; i < rows && static_cast<std::size_t>(i) < show.fixture_types.size(); ++i) {
       const auto r = type_row_rect(x, y, w, h, static_cast<std::size_t>(i));
       if (r.h == 0)
@@ -783,16 +783,27 @@ Ui::Rect Ui::type_row_rect(int x, int y, int w, int h, std::size_t index) const 
 }
 
 int Ui::type_row_at(int width, int height, int px, int py) const {
+  // The hit test must describe what was DRAWN. type_library() draws the show's own type table
+  // when the show has one, and only falls back to all_profiles() otherwise -- so this used to
+  // report a row of a list that was not on screen. Measured in the live window: clicking the 4th
+  // row of theatre_demo_show's table assigned "WASH", the 4th built-in profile, because the two
+  // lists were being indexed with the same number.
   const auto p = type_panel_rect(width, height);
-  const auto& profiles = all_profiles();
-  for (std::size_t i = 0; i < profiles.size(); ++i) {
-    const auto r = type_row_rect(p.x, p.y, p.w, p.h, i);
+  const auto rows = type_row_count(p.h);
+  for (int i = 0; i < rows; ++i) {
+    const auto r = type_row_rect(p.x, p.y, p.w, p.h, static_cast<std::size_t>(i));
     if (r.h == 0)
       return -1;
     if (r.contains(px, py))
-      return static_cast<int>(i);
+      return i;
   }
   return -1;
+}
+
+// How many type rows the panel actually paints. One formula, used by the renderer and by the hit
+// test, because two copies of this arithmetic is how a click lands on a row that is not there.
+int Ui::type_row_count(int panel_h) const {
+  return (panel_h - 16) / 12;
 }
 
 int Ui::browser_row_at(int width, int height, int px, int py) const {

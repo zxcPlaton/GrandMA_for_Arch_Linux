@@ -116,6 +116,43 @@ void test_every_type_row_is_reachable() {
   std::cout << "ok: every fixture type row is drawn and clickable\n";
 }
 
+// The hit test must describe the list that was DRAWN, not a different one of a similar length.
+//
+// Measured in the live window before this: theatre_demo_show's type table was on screen, but the
+// click handler indexed all_profiles(), so clicking the show's 4th type assigned "WASH" -- the
+// 4th built-in profile. One click, two different types, no warning. The two lists have different
+// lengths too, so a row present in the show's table was unreachable past row 5.
+void test_type_rows_match_the_painted_count() {
+  gma2port::Ui ui;
+  // THE SETUP VIEW, not the cue page. The type list is drawn on both, but with different panel
+  // heights: Setup gives it the whole viewport (measured below), while the cue page keeps it in
+  // an 84-pixel strip beside the DMX monitor. Asserting "15 rows" against the cue page would fail
+  // for a reason that is not a defect. Clicking a type only happens in Setup, so that is the view
+  // whose reachability matters -- and the first run of this test pointed at the wrong view, which
+  // is worth naming because the assertion was right and my setup was wrong.
+  ui.set_view(gma2port::SessionState::View::Setup);
+  const int w = 1280, h = 800;
+  const auto panel = ui.type_panel_rect(w, h);
+  const int rows = ui.type_row_count(panel.h);
+  assert(rows > 0);
+
+  // Every row the panel claims to paint is reachable, and the first row past that count is not.
+  for (int i = 0; i < rows; ++i) {
+    const auto r = ui.type_row_rect(panel.x, panel.y, panel.w, panel.h,
+                                    static_cast<std::size_t>(i));
+    assert(r.h > 0);
+    assert(r.y + r.h <= panel.y + panel.h);
+    assert(ui.type_row_at(w, h, r.x + r.w / 2, r.y + r.h / 2) == i);
+  }
+  assert(ui.type_row_rect(panel.x, panel.y, panel.w, panel.h,
+                          static_cast<std::size_t>(rows)).h == 0);
+
+  // Setup must fit a real show's table: mean girls defines 15 types, and a panel that could only
+  // ever show 5 is exactly how the old code came to index a different list without noticing.
+  assert(rows >= 15);
+  std::cout << "ok: type rows match the painted count (" << rows << " rows)\n";
+}
+
 // The universe buttons must be inside the DMX panel and must not overlap each other
 // or the channel grid, otherwise a click meant for universe 2 could patch a channel.
 void test_universe_buttons_are_hit_testable() {
@@ -542,6 +579,7 @@ int main() {
   test_long_text_off_edge();
   test_dmx_grid_geometry_is_stable();
   test_every_type_row_is_reachable();
+  test_type_rows_match_the_painted_count();
   test_universe_buttons_are_hit_testable();
   test_cue_list_and_executors_do_not_overlap();
   test_every_executor_is_reachable_through_the_pages();

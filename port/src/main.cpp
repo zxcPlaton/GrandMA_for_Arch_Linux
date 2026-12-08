@@ -951,9 +951,38 @@ int main(int argc, char** argv) {
       {
         const int trow = ui.type_row_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
         if (trow >= 0) {
+          // What was DRAWN at that row, resolved the same way type_library() resolves it: the
+          // show's own table first, all_profiles() only when the show has none. Reading the
+          // built-in list regardless assigned "WASH" when the operator clicked the show's
+          // "Strobe" -- one click, two different types, no warning.
           const auto& profiles = gma2port::all_profiles();
-          if (static_cast<std::size_t>(trow) < profiles.size()) {
-            const std::string& type = profiles[static_cast<std::size_t>(trow)].name;
+          std::string type;
+          bool assignable = true;
+          if (!summary.fixture_types.empty()) {
+            if (static_cast<std::size_t>(trow) < summary.fixture_types.size()) {
+              type = summary.fixture_types[static_cast<std::size_t>(trow)];
+              // A type the show defines but whose channel list has not been decoded cannot be
+              // assigned: there is no footprint or attribute map behind it. Refusing is the only
+              // honest answer -- the alternative is to patch it as some other type and let the
+              // operator discover that at the console.
+              assignable = false;
+              for (const auto& p : profiles)
+                if (p.name == type) {
+                  assignable = true;
+                  break;
+                }
+            } else {
+              type.clear();
+            }
+          } else if (static_cast<std::size_t>(trow) < profiles.size()) {
+            type = profiles[static_cast<std::size_t>(trow)].name;
+          }
+          if (!type.empty() && !assignable) {
+            std::fprintf(stderr,
+                         "type-click: type=%s is defined by the show but its channels are not "
+                         "decoded, so it cannot be assigned\n",
+                         type.c_str());
+          } else if (!type.empty()) {
             const auto& sel = programmer.selection();
             if (sel.empty()) {
               std::fprintf(stderr, "type-click: %s no fixture selected\n", type.c_str());

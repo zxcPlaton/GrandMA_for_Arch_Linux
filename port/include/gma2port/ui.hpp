@@ -271,6 +271,10 @@ public:
     // Index of the fixture-type row at this point, or -1. Public like the other
     // hit tests: the window handler is what turns a click into a command.
     [[nodiscard]] int type_row_at(int width, int height, int px, int py) const;
+    // Number of rows the type panel actually paints. Public so the renderer, the hit test and
+    // the click handler read ONE formula instead of three copies of `(h - 16) / 12` -- the
+    // duplication is how a click came to report a row that was never drawn.
+    [[nodiscard]] int type_row_count(int panel_h) const;
     // Row index in the cue browser at this point, or -1. Without this the browser could
     // be scrolled with the keyboard but not selected with the mouse, so an operator who
     // clicked a cue got nothing -- the keyboard path worked and hid the gap.
