@@ -14,11 +14,17 @@ url="https://github.com/zxcPlaton/GrandMA_for_Arch_Linux"
 license=('MIT')
 depends=('libx11' 'zlib' 'gcc-libs')
 makedepends=('cmake' 'gcc' 'ninja')
-source=("$pkgname-$pkgver.tar.gz")
+source=("$pkgname-$pkgver.tar.gz::https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/archive/refs/heads/main.tar.gz")
 sha256sums=('SKIP')
 
+# The upstream archive unpacks to GrandMA_for_Arch_Linux-main, not $pkgname-$pkgver.
+# Without this the build ran in an empty directory and makepkg reported a cmake error
+# that named nothing useful.
+_srcdir="GrandMA_for_Arch_Linux-main"
+
 build() {
-  cmake -S "$pkgname-$pkgver" -B build \
+  cd "$srcdir/$_srcdir"
+  cmake -S . -B build \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -G Ninja
@@ -28,9 +34,11 @@ build() {
 check() {
   # The test suite is part of the package build: shipping a binary whose own
   # assertions fail would be worse than not shipping it.
+  cd "$srcdir/$_srcdir"
   ctest --test-dir build --output-on-failure
 }
 
 package() {
+  cd "$srcdir/$_srcdir"
   DESTDIR="$pkgdir" cmake --install build
 }

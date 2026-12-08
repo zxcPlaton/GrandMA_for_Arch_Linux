@@ -176,6 +176,16 @@ target_link_libraries(surface-tests PRIVATE gma2port_ui)
 target_compile_options(surface-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME surface-unit COMMAND surface-tests)
 
+# Argument parsing, tested through the REAL binary. The defects it guards lived in main()'s
+# own loop, so a unit test of a helper would have passed while the shipped program still
+# rejected what its own desktop entry sends. Runs only when a show is supplied, because
+# the launcher form needs a real file to open.
+if(GMA2_TEST_SHOW)
+  add_test(NAME cli-args
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_args_test.sh
+                   $<TARGET_FILE:gma2-port> ${GMA2_TEST_SHOW})
+endif()
+
 # Installation: the port plus its show-inspection tool. The offscreen renderer and
 # the test binaries are development artifacts and are not installed.
 include(GNUInstallDirs)

@@ -112,10 +112,6 @@ void usage() {
 } // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 2) {
-    usage();
-    return 2;
-  }
   bool check_only = false;
   std::string path;
   std::string artnet_host = "127.0.0.1";
@@ -156,14 +152,21 @@ int main(int argc, char** argv) {
       }
     } else if (a == "--check") {
       check_only = true;
-    } else if (a == "--sacn" && i + 1 < argc) {
+    } else if (a == "--sacn") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "--sacn needs a host\n");
+        return 2;
+      }
       // Same parser, different wire format. Port defaults to the E1.31 port.
       sacn_on = true;
       artnet_port = 5568;
-      ++i;
-      artnet_host = argv[i];
+      artnet_host = argv[++i];
       artnet_on = true;
-    } else if (a == "--artnet" && i + 1 < argc) {
+    } else if (a == "--artnet") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "--artnet needs host[:port[:universe]]\n");
+        return 2;
+      }
       // --artnet host:port:universe  (port and universe optional)
       std::string spec = argv[++i];
       const auto c1 = spec.find(':');
@@ -180,7 +183,34 @@ int main(int argc, char** argv) {
         artnet_host = spec;
       }
       artnet_on = true;
+    } else if (a == "--open") {
+      // What the desktop entry uses. Separate from a bare argument so that a mistyped
+      // option can never be mistaken for a file name.
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "--open needs a show path\n");
+        return 2;
+      }
+      if (!path.empty()) {
+        std::fprintf(stderr, "two show paths given: '%s' and '%s'\n", path.c_str(), argv[i + 1]);
+        return 2;
+      }
+      path = argv[++i];
+    } else if (!a.empty() && a[0] == '-') {
+      // An unknown option must say so. Handling it as a plain argument reported
+      // "cannot open --atnet" and sent the user hunting for a show that was never asked
+      // for. Two concrete consequences found by reading the parse loop:
+      //   - `--artnet` as the last argument (no value) fell through to this branch, so
+      //     "show file not found" blamed the wrong thing;
+      //   - a typo looked like a missing file instead of an unknown option.
+      std::fprintf(stderr, "unknown option '%s' (try --help)\n", a.c_str());
+      return 2;
     } else {
+      // Several bare paths is a mistake; silently taking the last one opens a show the
+      // operator did not name.
+      if (!path.empty()) {
+        std::fprintf(stderr, "two show paths given: '%s' and '%s'\n", path.c_str(), a.c_str());
+        return 2;
+      }
       path = a;
     }
   }

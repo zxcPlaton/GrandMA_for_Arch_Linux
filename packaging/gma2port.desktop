@@ -2,7 +2,7 @@
 Type=Application
 Name=grandMA2 onPC (native port)
 Comment=Native lighting console compatible with grandMA2 show files
-Exec=gma2-port %f
+Exec=gma2-port --open %f
 Icon=gma2port
 Terminal=false
 Categories=AudioVideo;Graphics;
