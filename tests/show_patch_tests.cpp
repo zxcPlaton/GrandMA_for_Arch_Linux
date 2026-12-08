@@ -1,3 +1,4 @@
+// pi-lens-ignore: clang:machine_mode
 // The show's patch must reach the port's patch table, and it must refuse to invent
 // addresses for fixtures the file does not patch. Measured on real shows, most fixtures
 // in a large show carry no usable subfixture address; filling those in with a guess

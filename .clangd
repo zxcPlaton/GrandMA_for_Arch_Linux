@@ -34,8 +34,21 @@ If:
 CompileFlags:
   Add:
     - -std=c++20
-    # No --target: it made clangd look for its own builtin headers, which are not
-    # present on this host. The local sysroot below supplies everything instead.
+    # The target triple is required, and it is the whole fix.
+    #
+    # Without it clangd falls back to the HOST target, and `clangd --check` showed
+    # exactly that: -triple x86_64-pc-windows-msvc19.33.0 together with -fms-extensions
+    # and -fms-compatibility. A Windows/MSVC triple has no GNU extensions, so every use
+    # of __int128 / __float128 / __GCC_ATOMIC_* inside the Arch glibc and libstdc++
+    # headers became a hard error, reported at the include lines of THIS repo's files.
+    # That is why the phantom blockers kept returning however many were marked: the
+    # cause was the triple, never the headers.
+    #
+    # An earlier note here said a --target made clangd look for builtin headers that
+    # are not on this host. That was true of an incomplete setup: with the Arch sysroot
+    # below in place, all standard headers come from there, and the triple only decides
+    # the target's builtin type model -- which is precisely what was wrong.
+    - --target=x86_64-pc-linux-gnu
     - -IC:/Users/mman9/grandma2-linux-research/include
     - -IC:/Users/mman9/grandma2-linux-research/port/include
     - -isystem

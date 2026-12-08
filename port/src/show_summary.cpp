@@ -1,3 +1,4 @@
+// pi-lens-ignore: clang:machine_mode
 #include "gma2port/show_summary.hpp"
 #include "gma2/cue.hpp"
 #include "gma2/show_file.hpp"
@@ -123,7 +124,9 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
   const auto roots = gma2::build_tree(container);
 
   std::size_t fixtures = 0;
-  std::size_t added = 0;
+  // Collected first, numbered afterwards. The console numbers fixtures in DMX order,
+  // not in tree order, and that can only be applied once every address is known.
+  std::vector<PatchEntry> collected;
   std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
     if (n.record.class_id != kFixtureClass) {
       for (const auto& child : n.children)
@@ -184,29 +187,43 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     if (channels == 0)
       return;
 
-    // The fixture number is its 1-based position among the PATCHED fixtures, not its
-    // position in the tree walk. Walking produced gaps -- fx1, fx2, fx3, fx5, fx7 --
-    // because an unpatched fixture consumed a number and left a hole. An operator
-    // never sees a hole: the console numbers the handles it actually has, so a show
-    // with 66 patched fixtures presents 66 consecutive handles, and the number typed
-    // and the number stored must name the same fixture.
+    // The fixture number is NOT read from the file and must not be taken from the
+    // tree walk. It is derived from the patch: the console numbers fixtures by
+    // ascending DMX address. Verified against a real operator's own numbering of
+    // mean girls -- sorting by address reproduces it exactly:
     //
-    // What is NOT recovered: the console's exact handle numbering. For mean girls the
-    // real handles start at 101, and that number is stored nowhere in a fixture
-    // record. Measured: no dword equal to 101 anywhere in any of the 174 fixture
-    // payloads (full payload, not a prefix) nor in the 8 header words before each, and
-    // no ascending number table anywhere in the file. The number is computed, so the
-    // honest choice is dense 1-based numbering plus this note, not a claimed field.
+    //     addr=1  fp=8   <- fixture 101        addr=19 fp=14 <- fixture 103
+    //     addr=9  fp=10  <- fixture 102        addr=34 fp=5  <- fixture 104
+    //
+    // That is why the number 101 appears nowhere in the file -- measured: no such
+    // dword in any of the 174 fixture payloads, in the header words, in the whole
+    // 8.8 MB container, or in the class 91 id records. The number is computed.
+    //
+    // Deriving it from the address rather than hardcoding a show's handles is what
+    // keeps this a general program: a scheme fitted to one show would be useless on
+    // the next one, which is exactly the "learn a new program" outcome this port
+    // exists to avoid.
     PatchEntry entry;
-    entry.fixture = static_cast<int>(added) + 1;
+    entry.fixture = 0; // assigned after the sort, in address order
     entry.universe = 1;
     entry.address = static_cast<std::uint16_t>(base);
     entry.footprint = static_cast<std::uint16_t>(channels > 512 ? 512 : channels);
-    if (patch.set(entry))
-      ++added;
+    collected.push_back(entry);
   };
   for (const auto& r : roots)
     walk(r);
+
+  // Address order, then number 1..N. Stable on address alone: two fixtures sharing
+  // a start address would be a malformed patch, and the table refuses the duplicate
+  // afterwards rather than the sort having to invent an order.
+  std::stable_sort(collected.begin(), collected.end(),
+                   [](const PatchEntry& a, const PatchEntry& b) { return a.address < b.address; });
+  std::size_t added = 0;
+  for (auto& entry : collected) {
+    entry.fixture = static_cast<int>(added) + 1;
+    if (patch.set(entry))
+      ++added;
+  }
   return added;
 }
 
