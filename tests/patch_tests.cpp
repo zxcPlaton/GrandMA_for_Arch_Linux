@@ -290,6 +290,10 @@ void test_inverted_pan_mirrors_show_channel_fixtures() {
   frame = gma2port::percent_to_dmx_patched(values, patch, 1, attrs);
   assert(frame[pan_addr] == 64);
   assert(frame[tilt_addr] == 191);
+
+  // Print, like every other test in this file. Without it a passing run and a test that
+  // was never called produce identical output, which is how a removed call goes unnoticed.
+  std::cout << "ok: inverted pan mirrors show-loaded fixtures too\n";
 }
 
 void test_inverted_pan_mirrors_the_wire_only() {
