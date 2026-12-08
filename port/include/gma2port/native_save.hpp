@@ -1,0 +1,44 @@
+#pragma once
+#include "gma2port/console.hpp"
+
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// What a native save actually did. Counts are reported rather than summarised into a
+// boolean because "0 cues written" and "0 levels written" mean very different things, and a
+// cheerful "saved" over a file that received nothing is the failure this type exists to
+// prevent.
+struct NativeSaveReport {
+    std::size_t cues_written = 0;
+    // Cues the source file does not contain. Adding a cue needs an insertion, which the
+    // native writer cannot do yet, so these are counted and named in the reply instead of
+    // being dropped silently.
+    std::size_t cues_not_in_file = 0;
+    std::size_t levels_written = 0;
+    // A level the decoder showed in the cue but whose record could not be rewritten.
+    std::size_t levels_missing = 0;
+    // Levels re-read from the written file and found equal to what was asked for.
+    std::size_t levels_verified = 0;
+    // Levels re-read and found different. Non-zero means the writer is broken and the caller
+    // must report a failure, not a save.
+    std::size_t levels_wrong_after_write = 0;
+};
+
+// Saves the running console's cues back into grandMA2's own show format.
+//
+// `source_path` is the show the cues came from: this writer edits that file (its envelope, the
+// absolute endpoints and each cue level are all writable) rather than building one from
+// nothing. Records cannot be added or removed, so a cue that the source file does not already
+// contain is counted in `cues_not_in_file` and not invented.
+//
+// Returns false with a reason on I/O or format failure. Reads its own output back and compares
+// every written level, because a writer that reports success on bytes nobody can decode would
+// be worse than refusing.
+[[nodiscard]] bool save_show_native(const std::string& source_path,
+                                    const std::string& target_path,
+                                    const std::vector<StoredCue>& cues, std::string& error,
+                                    NativeSaveReport& report);
+
+} // namespace gma2port

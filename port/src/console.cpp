@@ -1,5 +1,6 @@
 #include "gma2port/console.hpp"
 #include "gma2port/artnet.hpp"
+#include "gma2port/native_save.hpp"
 #include "gma2port/show_save.hpp"
 #include "gma2port/fixture_profile.hpp"
 #include "gma2port/discovery.hpp"
@@ -820,6 +821,28 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         sp.attributes = preset.attributes;
         saved.presets[number] = std::move(sp);
       }
+      // A `.show.gz` target is grandMA2's own format. Writing it is only possible because the
+      // envelope is byte-reversible and each cue level is a fixed 20-byte record, so this edits
+      // the file the show was loaded from instead of building one. Records cannot be added, so
+      // it reports what it could not represent rather than pretending a full save.
+      const bool wants_native = cmd.path.size() > 9 &&
+                                cmd.path.compare(cmd.path.size() - 9, 9, ".show.gz") == 0;
+      if (wants_native && !source_show_.empty()) {
+        NativeSaveReport report;
+        if (!save_show_native(source_show_, cmd.path, cues_, error, report))
+          return {false, "Save: " + error};
+        if (report.levels_wrong_after_write != 0)
+          return {false, "Save: " + std::to_string(report.levels_wrong_after_write) +
+                             " level(s) did not match after writing"};
+        last_message_ = "Saved " + std::to_string(report.cues_written) + " cue(s), " +
+                        std::to_string(report.levels_verified) + " level(s) verified in " +
+                        cmd.path;
+        if (report.cues_not_in_file != 0)
+          last_message_ += ", " + std::to_string(report.cues_not_in_file) +
+                           " cue(s) not in the file (adding records is not supported)";
+        return {true, last_message_};
+      }
+
       if (!save_show(cmd.path, saved, error))
         return {false, "Save: " + error};
       last_message_ = "Saved " + std::to_string(saved.cues.size()) + " cue(s) to " + cmd.path;

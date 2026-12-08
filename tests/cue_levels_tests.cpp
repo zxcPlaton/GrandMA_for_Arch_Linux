@@ -221,12 +221,82 @@ void test_an_id_past_the_channel_table_is_ignored() {
     std::cout << "ok: an id past the channel table is ignored\n";
 }
 
+// A level write must change the value and NOTHING else. A level record is a fixed 20 bytes, so
+// this is the one write in the whole format that cannot move an endpoint -- and the check that
+// proves it is that no byte outside the value field changed.
+void test_a_level_write_changes_only_the_value() {
+    auto f = Fixture{};
+    f.container.bytes.assign(400, std::byte{0});
+    // Two level records in a cue whose payload starts at 0.
+    put_u32(f.container, 64, 0x00002001u);
+    put_u32(f.container, 64 + 12, 7);
+    put_f32(f.container, 64 + 16, 10.0f);
+    put_u32(f.container, 84, 0x00002001u);
+    put_u32(f.container, 84 + 12, 9);
+    put_f32(f.container, 84 + 16, 20.0f);
+
+    const auto before = f.container.bytes;
+
+    const auto written = gma2::write_cue_level(f.container, 0, 220, 7, 55.5f);
+    assert(written == 1);
+
+    // Every changed byte is inside the first record's value field. The count is NOT asserted as
+    // four: 10.0f and 55.5f share their low bytes, so only two bytes actually differ. Asserting
+    // four made this test blame working code -- the fixture assumed a different value pair than
+    // the one written.
+    std::size_t changed = 0;
+    for (std::size_t i = 0; i < before.size(); ++i)
+        if (before[i] != f.container.bytes[i]) {
+            ++changed;
+            assert(i >= 64 + 16 && i < 64 + 20);
+        }
+    assert(changed >= 1);
+    assert(changed <= 4);
+
+    // The other record is untouched.
+    assert(std::memcmp(&before[84], &f.container.bytes[84], 20) == 0);
+    std::cout << "ok: a level write touches only the value bytes\n";
+}
+
+// The scan must stop at the cue's own end. Bounding it by the container instead made a real
+// write land in a neighbouring cue and report success.
+void test_a_level_write_stays_inside_its_own_cue() {
+    auto f = Fixture{};
+    f.container.bytes.assign(400, std::byte{0});
+    // Record for id 7 sits AFTER the cue's declared end of 84 bytes.
+    put_u32(f.container, 100, 0x00002001u);
+    put_u32(f.container, 100 + 12, 7);
+    put_f32(f.container, 100 + 16, 10.0f);
+
+    const auto before = f.container.bytes;
+    const auto written = gma2::write_cue_level(f.container, 0, 84, 7, 99.0f);
+    assert(written == 0);
+    assert(std::memcmp(before.data(), f.container.bytes.data(), before.size()) == 0);
+    std::cout << "ok: a level write never reaches past its own cue\n";
+}
+
+// A range that names no record must not invent one: the count is the honest answer.
+void test_a_level_write_reports_when_the_id_is_absent() {
+    auto f = Fixture{};
+    f.container.bytes.assign(200, std::byte{0});
+    put_u32(f.container, 64, 0x00002001u);
+    put_u32(f.container, 64 + 12, 7);
+    put_f32(f.container, 64 + 16, 10.0f);
+
+    const auto written = gma2::write_cue_level(f.container, 0, 200, 8, 99.0f);
+    assert(written == 0);
+    std::cout << "ok: a missing id writes nothing\n";
+}
+
 int main() {
     test_first_channel_lands_on_the_block_start();
     test_an_unpatched_fixture_writes_nothing();
     test_an_unset_subfixture_address_is_not_an_address();
     test_a_collision_inside_one_cue_untrusts_only_that_cue();
     test_an_id_past_the_channel_table_is_ignored();
+    test_a_level_write_changes_only_the_value();
+    test_a_level_write_stays_inside_its_own_cue();
+    test_a_level_write_reports_when_the_id_is_absent();
     std::cout << "all cue level decoder tests passed\n";
     return 0;
 }

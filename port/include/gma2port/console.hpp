@@ -154,6 +154,13 @@ public:
     [[nodiscard]] bool trigger_pending() const;
     [[nodiscard]] const std::string& last_message() const { return last_message_; }
 
+    // The file the cues were loaded from, if any. Needed to save back into grandMA2's own
+    // format: that writer edits the file it was given (the envelope, every endpoint and each
+    // cue level are writable, but records cannot be added), so without a source file there is
+    // nothing to edit and the save must fall back to the port's own format rather than pretend.
+    void set_source_show(std::string path) { source_show_ = std::move(path); }
+    [[nodiscard]] const std::string& source_show() const { return source_show_; }
+
     // Timing the next Store will record, as set by Fade/Delay.
     [[nodiscard]] const FadeTiming& pending_timing() const { return pending_timing_; }
 
@@ -279,6 +286,9 @@ private:
     // sent for it: the UI only emits while a fade is running.
     bool dirty_ = true;
     std::string last_message_;
+    // Source show file, so a save can edit it in grandMA2's own format. Empty means no source,
+    // and the save then uses the port's own format.
+    std::string source_show_;
     bool has_clock_ = false;
     double last_now_ = 0.0;
 };

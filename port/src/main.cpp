@@ -280,6 +280,10 @@ int main(int argc, char** argv) {
   // unreliable and the loader writes nothing. The warning is deliberate -- a dark
   // stage the operator knows about is workable, a silently wrong picture is not.
   const std::size_t loaded_cues = gma2port::load_cues_into(console, summary);
+  // Remember which file the cues came from. Without this a save can only write the port's own
+  // format, because the native writer edits the source file rather than building one -- the
+  // feature would then sit in the binary and be unreachable from the desk.
+  console.set_source_show(path);
   if (loaded_cues > 0)
     std::fprintf(stderr, "cues-loaded: %zu\n", loaded_cues);
   if (loaded_cues > 0 && !summary.levels_reliable)
