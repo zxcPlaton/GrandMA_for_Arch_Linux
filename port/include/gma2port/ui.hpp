@@ -9,6 +9,7 @@
 #include "gma2port/sheet_options.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
+#include "gma2port/window_layout.hpp"
 #include <cstdint>
 #include <array>
 #include <map>
@@ -270,6 +271,17 @@ struct SessionState {
     StoreOptions store_options;
     int dialog_selected_row = 0;
     std::size_t dialog_window = kNoWindow;
+
+    // ---- window move/resize drag (§A2) --------------------------------------------------
+    //
+    // The frames themselves live in a WindowLayout inside the window's own main(), because they are
+    // per-run geometry rather than show state. What the SESSION carries is the gesture: which window
+    // is being dragged, in which mode, and where the press landed. Keeping it here means the press,
+    // the motion and the release all agree about what is moving.
+    int drag_window = -1;
+    DragMode drag_mode = DragMode::Idle;
+    int drag_press_x = 0;
+    int drag_press_y = 0;
 };
 
 // Layout of the console window, measured from a real onPC capture:

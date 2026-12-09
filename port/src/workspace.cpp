@@ -692,7 +692,19 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
                        const std::string& response, bool response_ok,
                        const ExecutorView* executors, std::size_t exec_count,
                        const char* const* window_titles, std::size_t window_count,
-                       std::size_t focused_window) {
+                       std::size_t focused_window, const Rect* window_frames) {
+    // A window draws at its own frame when one was supplied, so a window the user dragged stays
+    // where it was put. With no frames the even grid is used, which keeps every existing offscreen
+    // screenshot byte-identical.
+    const auto frame_of = [&](std::size_t i) -> Rect {
+        if (window_frames != nullptr && !window_frames[i].empty())
+            return window_frames[i];
+        const Rect t_ = window_title_rect(width, height, t, i, window_count);
+        if (t_.empty())
+            return Rect{};
+        const Rect area = window_area_rect(width, height, t);
+        return Rect{t_.x, area.y, t_.w, area.y + area.h - area.y};
+    };
     const Rect content = content_of(width, height, t);
     s.fill_rect(0, t.title_bar, content.w, content.h, t.background);
 
@@ -728,10 +740,14 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
 
     // --- working windows --------------------------------------------------------------
     for (std::size_t i = 0; i < window_count; ++i) {
-        draw_window_title(s, window_title_rect(width, height, t, i, window_count), t,
+        const Rect f = frame_of(i);
+        if (f.empty())
+            continue;
+        const int th = std::max(12, std::min(24, f.h / 12));
+        draw_window_title(s, Rect{f.x, f.y, f.w, th}, t,
                           window_titles != nullptr ? window_titles[i] : "", i == focused_window);
         // The body is filled dark here; render_window() paints the contents over it.
-        const Rect body = window_body_rect(width, height, t, i, window_count);
+        const Rect body{f.x, f.y + th + 1, f.w, f.h - th - 1};
         if (!body.empty()) {
             s.fill_rect(body.x, body.y, body.w, body.h, t.well);
             s.frame_rect(body.x, body.y, body.w, body.h, t.frame);

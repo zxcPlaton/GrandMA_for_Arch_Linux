@@ -145,7 +145,11 @@ public:
                        const std::string& command_text, const std::string& response,
                        bool response_ok, const ExecutorView* executors, std::size_t exec_count,
                        const char* const* window_titles, std::size_t window_count,
-                       std::size_t focused_window);
+                       std::size_t focused_window,
+                       // Optional per-window frames from WindowLayout. When null the even grid is
+                       // used, which keeps every existing offscreen screenshot unchanged; when
+                       // present a window draws where the user actually dragged it.
+                       const Rect* window_frames = nullptr);
 };
 
 } // namespace gma2port

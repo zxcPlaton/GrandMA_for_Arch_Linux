@@ -159,7 +159,8 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                          const gma2port::ShowSummary& summary, const gma2port::Browser& browser,
                          const gma2port::SessionState& session, const std::string& command_text,
                          std::size_t focused_window, std::size_t active_tab,
-                         std::size_t active_layer) {
+                         std::size_t active_layer,
+                         const gma2port::WindowLayout* window_frames = nullptr) {
   using gma2port::Theme;
   const Theme t = ui.theme();
   const int w = s.width();
@@ -242,9 +243,18 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
   }
 
   const std::string resp = session.response != nullptr ? session.response : "";
+  // Window frames, when the caller has them. `frame(i)` falls back to the grid for a missing one, so
+  // an offscreen render without frames is unchanged.
+  static gma2port::Rect frame_buf[gma2port::SessionState::kWindowCells];
+  const gma2port::Rect* frames_ptr = nullptr;
+  if (window_frames != nullptr) {
+    for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i)
+      frame_buf[i] = window_frames->frame(i).rect();
+    frames_ptr = frame_buf;
+  }
   gma2port::Workspace::render(s, w, h, t, active_tab, active_layer, enc, 4, command_text, resp,
                               session.response_ok, execs, per, titles, shown,
-                              focused_window < shown ? focused_window : 0);
+                              focused_window < shown ? focused_window : 0, frames_ptr);
 
   // The view switcher must CHANGE THE SCREEN, or it is a key that reports a state nobody sees.
   // Masters, Extern and the numbered screens replace the working area with their own content; the
@@ -313,8 +323,12 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
     const auto type = session.windows[i];
     if (type == gma2port::SessionState::WindowType::Empty)
       continue;
-    const gma2port::Rect body =
-        gma2port::Workspace::window_body_rect(w, h, t, slot, shown);
+    const gma2port::Rect body = (frames_ptr != nullptr && !frame_buf[slot].empty())
+                                    ? gma2port::Rect{frame_buf[slot].x,
+                                                     frame_buf[slot].y + 18,
+                                                     frame_buf[slot].w,
+                                                     frame_buf[slot].h - 18}
+                                    : gma2port::Workspace::window_body_rect(w, h, t, slot, shown);
     if (!body.empty())
       ui.render_window(s, body.x, body.y, body.w, body.h, type, summary, browser, session, 0);
     ++slot;
@@ -674,6 +688,10 @@ int main(int argc, char** argv) {
   gma2port::SessionState session;
   session.command = &line;
   session.programmer = &programmer;
+  // Per-run window geometry: each working window has a real frame, so it can be moved and resized
+  // (§A2). Rebuilt whenever the visible window count changes, because the default layout is a grid.
+  gma2port::WindowLayout window_frames;
+  std::size_t window_frames_for = 0;
 
   // One executor per sequence, as the console assigns by default, so a loaded
   // show is immediately playable from the right-hand column.
@@ -767,9 +785,19 @@ int main(int argc, char** argv) {
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
     browser.ensure_visible(ui.browser_rows(win.width, win.height));
+    // Keep the frames in step with the visible window count. A new window, a `Window n DMX` or a
+    // deleted one changes the count, and the default layout is a grid over that count.
+    {
+      const std::size_t shown_now = visible_window_count(session);
+      if (shown_now != window_frames_for) {
+        const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+        window_frames.reset(area.x, area.y, area.w, area.h, shown_now);
+        window_frames_for = shown_now;
+      }
+    }
     draw_console_layout(surface, ui, summary, browser, session, line.text(),
                         session.focus_window, session.active_attribute_tab,
-                        session.active_value_layer);
+                        session.active_value_layer, &window_frames);
     present(win, surface);
     // State trace on stderr: navigation and command effects can be checked from
     // outside the process instead of inferred from pixels.
@@ -1320,6 +1348,36 @@ int main(int argc, char** argv) {
         // 6 while the renderer drew 3, so every window_body_rect derived below was a different
         // rectangle from the one on screen -- the dialog's own tabs reported as "outside".
         const std::size_t shown = visible_window_count(session);
+        // Move/resize gestures are checked FIRST, before anything that could focus or break. They
+        // were placed below the window-focus test, and that test broke out of the handler, so a
+        // press on a title only ever focused the window and the drag never started -- the gesture
+        // existed in code and was unreachable from the mouse.
+        {
+          const int grip = 12;
+          const int grip_hit = window_frames.corner_at(mx, my, grip);
+          if (grip_hit >= 0) {
+            session.drag_window = grip_hit;
+            session.drag_mode = gma2port::DragMode::Resize;
+            session.drag_press_x = mx;
+            session.drag_press_y = my;
+            std::fprintf(stderr, "window-drag: cell=%d mode=resize start\n", grip_hit + 1);
+            redraw();
+            break;
+          }
+          // A press on the title starts a MOVE. A click without movement still reaches the type
+          // menu, which is handled on release.
+          const int title_win = window_frames.title_at(mx, my, 18);
+          if (title_win >= 0) {
+            session.focus_window = static_cast<std::size_t>(title_win);
+            session.drag_window = title_win;
+            session.drag_mode = gma2port::DragMode::Move;
+            session.drag_press_x = mx;
+            session.drag_press_y = my;
+            std::fprintf(stderr, "window-drag: cell=%d mode=move start\n", title_win + 1);
+            redraw();
+            break;
+          }
+        }
         const int win_hit = Workspace::window_at(win.width, win.height, th, shown, mx, my);
         // The yellow BALL on a window title opens that window's Sheet Options. Checked BEFORE the
         // general window hit test, because the ball sits inside the title rectangle: testing the
@@ -1551,41 +1609,6 @@ int main(int argc, char** argv) {
             redraw();
             break;
           }
-        }
-      }
-      // Window cells first. A click anywhere in a cell focuses it, exactly as grabbing a window's
-      // title bar does on the desk, and a click specifically on the title opens the type menu.
-      // This has to run before the encoders and the keypad for the obvious reason: the cells sit
-      // above those strips, so a click that reached them would mean the cell test is wrong.
-      {
-        const auto hit = ui.window_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
-        if (hit != gma2port::SessionState::kNoWindow) {
-          const bool title_hit =
-              ui.window_title_rect(win.width, win.height, hit)
-                  .contains(ev.xbutton.x, ev.xbutton.y);
-          session.focus_window = hit;
-          // A click on the TITLE is a window action and stops here. A click on the BODY only moves
-          // focus and then falls through, because the body contains controls of its own (patch
-          // table rows, DMX cells, the executor bank) that must still receive the click. Breaking
-          // on every cell click would have swallowed all of them -- a window is a frame, not a
-          // button.
-          if (title_hit) {
-            const int row = ui.window_menu_row_at(win.width, win.height, ev.xbutton.x,
-                                                  ev.xbutton.y);
-            if (row >= 0) {
-              gma2port::SessionState::WindowType type;
-              const char* name = gma2port::Ui::window_type_name(static_cast<std::size_t>(row));
-              if (name != nullptr &&
-                  gma2port::Ui::window_type_from_name(name, type)) {
-                session.windows[hit] = type;
-                std::fprintf(stderr, "window-menu: cell=%zu type=%s\n", hit + 1, name);
-              }
-            }
-            std::fprintf(stderr, "window-focus: cell=%zu title=1\n", hit + 1);
-            redraw();
-            break;
-          }
-          std::fprintf(stderr, "window-focus: cell=%zu title=0\n", hit + 1);
         }
       }
       // Encoders next: they sit above the keypad and act on the selection, so a click
@@ -2083,6 +2106,32 @@ int main(int argc, char** argv) {
     }
     case ButtonRelease:
       dragging_executor = -1;
+      // A window drag ends here. If the pointer never moved, the press was a CLICK on the title, so
+      // the type menu still works: a drag gesture must not have cost the user the menu.
+      if (session.drag_window >= 0) {
+        const int cell = session.drag_window;
+        const bool moved = std::abs(ev.xbutton.x - session.drag_press_x) > 3 ||
+                           std::abs(ev.xbutton.y - session.drag_press_y) > 3;
+        if (!moved && session.drag_mode == gma2port::DragMode::Move) {
+          const int row = ui.window_menu_row_at(win.width, win.height, ev.xbutton.x,
+                                                ev.xbutton.y);
+          if (row >= 0) {
+            gma2port::SessionState::WindowType type;
+            const char* name = gma2port::Ui::window_type_name(static_cast<std::size_t>(row));
+            if (name != nullptr && gma2port::Ui::window_type_from_name(name, type)) {
+              session.windows[static_cast<std::size_t>(cell)] = type;
+              std::fprintf(stderr, "window-menu: cell=%d type=%s\n", cell + 1, name);
+            }
+          }
+        }
+        const int dx = ev.xbutton.x - session.drag_press_x;
+        const int dy = ev.xbutton.y - session.drag_press_y;
+        std::fprintf(stderr, "window-drag: cell=%d end dx=%d dy=%d moved=%d\n", cell + 1, dx, dy,
+                     moved ? 1 : 0);
+        session.drag_window = -1;
+        session.drag_mode = gma2port::DragMode::Idle;
+        redraw();
+      }
       // Clear the function-key highlight. A key left inverted after the mouse button came
       // up would read as latched, and an operator would press it again to "release" it.
       if (session.pressed_function_key != gma2port::SessionState::kNoFunctionKey) {
@@ -2109,6 +2158,18 @@ int main(int argc, char** argv) {
       }
       break;
     case MotionNotify:
+      // Moving or resizing a working window (§A2). Absolute from the press point, so a fast drag and
+      // a slow one land in the same place.
+      if (session.drag_window >= 0 && session.drag_mode != gma2port::DragMode::Idle) {
+        const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+        window_frames.apply_drag(static_cast<std::size_t>(session.drag_window), session.drag_mode,
+                                 session.drag_press_x, session.drag_press_y,
+                                 ev.xmotion.x - session.drag_press_x,
+                                 ev.xmotion.y - session.drag_press_y,
+                                 area, 18, 12);
+        redraw();
+        break;
+      }
       // Dragging a fader updates its level continuously, which is how a real
       // fader is used; a single click alone would be unusable.
       if (dragging_executor >= 0) {
