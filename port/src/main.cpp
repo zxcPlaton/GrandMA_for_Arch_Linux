@@ -2208,6 +2208,27 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "channel: hide empty -> %d\n", cv != 0 ? 1 : 0);
                   }
                 }
+                // §A4: Link Mode decides WHICH executor the Sequence Executor Sheet follows. The model
+                // (SessionState::cue_sheet_link + gma2port::cue_sheet_sequence) already existed and the
+                // choice row was already drawn; nothing wrote the choice into it, so the sheet always
+                // behaved as Link Selected whatever the operator picked.
+                if (sk == gma2port::SheetKind::SequenceExec) {
+                  if (std::string(ctl.label) == "Link Mode") {
+                    const int lv = st.value(st.active_tab, static_cast<std::size_t>(row));
+                    const int clamped = (lv < 0 || lv > 2) ? 0 : lv;
+                    session.cue_sheet_link =
+                        clamped == 0 ? gma2port::SessionState::CueSheetLink::Selected
+                        : clamped == 1 ? gma2port::SessionState::CueSheetLink::NotLinked
+                                       : gma2port::SessionState::CueSheetLink::LastGo;
+                    const char* nm = session.cue_sheet_link == gma2port::SessionState::CueSheetLink::Selected
+                                         ? "Link Selected"
+                                     : session.cue_sheet_link ==
+                                               gma2port::SessionState::CueSheetLink::NotLinked
+                                         ? "Not Linked"
+                                         : "Link Last Go";
+                    std::fprintf(stderr, "sheet: Link Mode -> %s\n", nm);
+                  }
+                }
               }
               redraw();
               break;
