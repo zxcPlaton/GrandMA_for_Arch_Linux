@@ -1081,6 +1081,26 @@ int main(int argc, char** argv) {
             accepted = false;
             msg = std::string("Trig must be Go, Time or Follow (got \"") + value + "\")";
           }
+          // WRITE THE VALUE BACK. A cell editor that only reports what it would write is decoration;
+          // §B1 says editing a cell edits the object. Only the Name column is backed by a console API
+          // today (label_cue); the others are reported as not-yet-writable rather than silently
+          // claiming a change that never reached the cue.
+          bool wrote_back = false;
+          if (accepted && col == gma2port::CueColumn::Name) {
+            const auto& cue = summary.cues[static_cast<std::size_t>(session.edit_row)];
+            // The sheet's row number is a display number like "3.7"; the cue's own number is the part
+            // after the dot.
+            int seq_no = 0, cue_no = 0;
+            const auto dot = cue.number.find('.');
+            seq_no = std::atoi(cue.number.substr(0, dot).c_str());
+            cue_no = dot == std::string::npos ? 0 : std::atoi(cue.number.substr(dot + 1).c_str());
+            wrote_back = console.label_cue(seq_no, cue_no, value);
+            if (!wrote_back)
+              accepted = false;
+            msg += wrote_back ? " (written)" : " (no such cue)";
+          } else if (accepted) {
+            msg += " (not written back yet)";
+          }
           session.response = msg.c_str();
           response_text = msg;
           session.response_ok = accepted;
