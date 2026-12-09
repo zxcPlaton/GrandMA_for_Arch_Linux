@@ -1621,6 +1621,44 @@ int main(int argc, char** argv) {
         // 6 while the renderer drew 3, so every window_body_rect derived below was a different
         // rectangle from the one on screen -- the dialog's own tabs reported as "outside".
         const std::size_t shown = visible_window_count(session);
+        // The YELLOW BALL on a window title opens that window's Sheet Options (§A1). Checked BEFORE
+        // the move/resize gestures: the ball lives INSIDE the title band, so a press on it started a
+        // window MOVE and broke out of the handler -- the ball existed, was drawn, and could never be
+        // clicked. The live log proved it: clicks on the ball produced "window-drag: mode=move start"
+        // and no "workspace: sheet options" line at all.
+        {
+          const int ball = Workspace::window_options_ball_at(win.width, win.height, th, shown, mx, my);
+          if (ball >= 0) {
+            std::size_t slot = 0;
+            for (std::size_t i = 0; i < SessionState::kWindowCells && slot < shown; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty)
+                continue;
+              if (slot == static_cast<std::size_t>(ball)) {
+                const char* t2 = nullptr;
+                switch (session.windows[i]) {
+                case SessionState::WindowType::FixtureSheet: t2 = "FIXTURE SHEET"; break;
+                case SessionState::WindowType::ChannelSheet: t2 = "CHANNEL SHEET"; break;
+                case SessionState::WindowType::CueSheet: t2 = "CUE SHEET"; break;
+                case SessionState::WindowType::Dmx: t2 = "DMX"; break;
+                default: break;
+                }
+                gma2port::SheetKind sk2{};
+                if (t2 != nullptr && gma2port::sheet_kind_from_title(t2, sk2)) {
+                  session.sheet_options[i].reset(sk2);
+                  session.sheet_options_window = i;
+                  std::fprintf(stderr, "workspace: sheet options cell %zu (%s)\n", i,
+                               gma2port::sheet_kind_name(sk2));
+                  redraw();
+                  break;
+                }
+                std::fprintf(stderr, "workspace: cell %zu is not a sheet, no sheet options\n", i);
+                break;
+              }
+              ++slot;
+            }
+            break;
+          }
+        }
         // Move/resize gestures are checked FIRST, before anything that could focus or break. They
         // were placed below the window-focus test, and that test broke out of the handler, so a
         // press on a title only ever focused the window and the drag never started -- the gesture
@@ -1801,13 +1839,33 @@ int main(int argc, char** argv) {
                 session.sheet_options_window = SessionState::kNoWindow;
                 std::fprintf(stderr, "sheet: window %zu deleted (cell now empty)\n", cell);
                 break;
-              case gma2port::SheetAction::SaveToDefault:
-              case gma2port::SheetAction::LoadFromDefault:
-                // Defaults per sheet TYPE are not modelled yet. Saying "saved" would claim a
-                // default that nothing stores, so the reply says what is true.
-                std::fprintf(stderr, "sheet: %s not implemented (per-type defaults)\n",
-                             act == 0 ? "save to default" : "load from default");
+              case gma2port::SheetAction::SaveToDefault: {
+                // §A1 Save to Default: store THIS instance's values as the standard for its sheet TYPE.
+                // The store is per type, so two Fixture Sheets can still differ while sharing one
+                // saved default -- exactly what "applies to the current instance" plus "standard for
+                // this kind of window" together mean.
+                auto& opts = session.sheet_options[cell];
+                const bool saved = opts.save_to_default();
+                if (saved)
+                  std::fprintf(stderr, "sheet: saved %s defaults\n",
+                               gma2port::sheet_kind_name(opts.kind()));
+                else
+                  std::fprintf(stderr, "sheet: nothing to save as default\n");
                 break;
+              }
+              case gma2port::SheetAction::LoadFromDefault: {
+                // §A1 Load from Default. Refused when no default was ever saved for this type:
+                // reporting "loaded" while nothing was stored is the fake success the spec forbids.
+                auto& opts = session.sheet_options[cell];
+                const bool loaded = opts.load_from_default();
+                if (loaded)
+                  std::fprintf(stderr, "sheet: loaded %s defaults\n",
+                               gma2port::sheet_kind_name(opts.kind()));
+                else
+                  std::fprintf(stderr, "sheet: no %s default was ever saved\n",
+                               gma2port::sheet_kind_name(opts.kind()));
+                break;
+              }
               }
               redraw();
               break;

@@ -240,6 +240,45 @@ int main() {
         std::printf("ok: on a 238px window the dialog fits inside it (x=%d w=%d)\n", l.x, l.w);
     }
 
+    // --- A1: Load from Default refuses when nothing was ever saved -------------------------
+    // The honesty case. Reporting "loaded" for a default nothing stored is a fake success.
+    {
+        SheetOptionsState d;
+        d.reset(SheetKind::Dmx);
+        assert(!SheetOptionsState::has_default(SheetKind::Dmx));
+        assert(!d.load_from_default());
+        std::printf("ok: Load from Default refuses when no default exists\n");
+    }
+
+    // --- A1: Save to Default then Load from Default round-trips into ANOTHER instance -------
+    {
+        SheetOptionsState a;
+        a.reset(SheetKind::Fixture);
+        // Tab 2 is Display, control 0 is Sheet Style (Horizontal/Vertical).
+        assert(a.set_value(2, 0, 1));
+        assert(a.save_to_default());
+        assert(SheetOptionsState::has_default(SheetKind::Fixture));
+
+        SheetOptionsState b;
+        b.reset(SheetKind::Fixture);
+        assert(b.value(2, 0) == 0); // a fresh instance starts from the documented default
+        assert(b.load_from_default());
+        assert(b.value(2, 0) == 1); // the saved value arrives
+        std::printf("ok: Save to Default / Load from Default round-trips across instances\n");
+    }
+
+    // --- an instance with no values cannot erase the type's saved default ------------------
+    {
+        SheetOptionsState empty;
+        assert(!empty.save_to_default()); // never reset(), so there is nothing to save
+        assert(SheetOptionsState::has_default(SheetKind::Fixture));
+        SheetOptionsState c;
+        c.reset(SheetKind::Fixture);
+        assert(c.load_from_default());
+        assert(c.value(2, 0) == 1);
+        std::printf("ok: an empty instance cannot erase the type's saved default\n");
+    }
+
     std::printf("all sheet options tests passed\n");
     return 0;
 }

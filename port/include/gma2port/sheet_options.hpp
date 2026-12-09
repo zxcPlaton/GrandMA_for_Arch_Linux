@@ -110,16 +110,33 @@ class SheetOptionsState {
     bool set_value(std::size_t tab, std::size_t control, int v);
     [[nodiscard]] SheetKind kind() const { return kind_; }
     [[nodiscard]] std::size_t tab_count() const { return tab_count_; }
+    // Storage caps. Public because the per-type default store (§A1) holds the SAME shape, and a second
+    // copy of these two numbers is how a saved default would silently truncate.
+    static constexpr std::size_t kMaxTabs = 8;
+    static constexpr std::size_t kMaxControls = 40;
     // Which tab is showing in the dialog for this instance.
     std::size_t active_tab = 0;
+
+    // ---- Save to Default / Load from Default (§A1) ----------------------------------
+    //
+    // The defaults belong to the sheet TYPE, not to this instance: that is the whole point of
+    // "save these as the standard for this kind of window". The store is process-wide and keyed by
+    // SheetKind, so two Fixture Sheets can differ while still sharing one saved default.
+    //
+    // SaveToDefault returns false when the instance has NO values to save (an unknown kind), so a
+    // caller cannot report "saved" for something nothing stored.
+    bool save_to_default();
+    // LoadFromDefault returns false when no default has ever been saved for this kind, which is a
+    // real state and must not be reported as "loaded": there is nothing to load.
+    bool load_from_default();
+    // Whether a default exists for `kind`. Needed so the UI can be honest about the button.
+    [[nodiscard]] static bool has_default(SheetKind kind);
 
   private:
     SheetKind kind_ = SheetKind::Fixture;
     std::size_t tab_count_ = 0;
     // values_[tab][control]. Flat-ish storage with a fixed per-tab cap keeps this simple and avoids
     // a map whose missing key would read as a lie (0) instead of "not set".
-    static constexpr std::size_t kMaxTabs = 8;
-    static constexpr std::size_t kMaxControls = 40;
     std::array<std::array<int, kMaxControls>, kMaxTabs> values_{};
 };
 

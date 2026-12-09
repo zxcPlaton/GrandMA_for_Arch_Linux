@@ -341,6 +341,51 @@ bool SheetOptionsState::set_value(std::size_t tab, std::size_t control, int v) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// per-type defaults (§A1)
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// One saved default per sheet TYPE. A fixed array indexed by SheetKind, with a "set" flag so an
+// unsaved kind is distinguishable from one whose saved values happen to be all zero -- reporting
+// "loaded" when nothing was ever saved is exactly the fake success the spec forbids.
+struct SavedDefault {
+    bool present = false;
+    std::size_t tab_count = 0;
+    std::array<std::array<int, SheetOptionsState::kMaxControls>, SheetOptionsState::kMaxTabs> values{};
+};
+
+// An accessor rather than a global object: a global would need an out-of-line definition and this
+// keeps the state in one place without a static-init order question.
+SavedDefault& saved(SheetKind kind) {
+    static std::array<SavedDefault, 4> all{};
+    const std::size_t i = static_cast<std::size_t>(kind);
+    return all[i < all.size() ? i : 0];
+}
+
+} // namespace
+
+bool SheetOptionsState::save_to_default() {
+    if (tab_count_ == 0)
+        return false; // nothing to save; a caller must not report success
+    SavedDefault& d = saved(kind_);
+    d.present = true;
+    d.tab_count = tab_count_;
+    d.values = values_;
+    return true;
+}
+
+bool SheetOptionsState::load_from_default() {
+    const SavedDefault& d = saved(kind_);
+    if (!d.present)
+        return false; // no default was ever saved: "loaded" would be a lie
+    values_ = d.values;
+    return true;
+}
+
+bool SheetOptionsState::has_default(SheetKind kind) { return saved(kind).present; }
+
+// ---------------------------------------------------------------------------------------------
 // geometry
 // ---------------------------------------------------------------------------------------------
 
