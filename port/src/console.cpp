@@ -104,6 +104,23 @@ bool Console::label_cue(int sequence, int number, const std::string& label) {
   return true;
 }
 
+bool Console::set_cue_timing(int sequence, int number, const std::string& field, double seconds) {
+  const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.sequence == sequence && c.number == number;
+  });
+  if (it == cues_.end())
+    return false;
+  if (field == "fade")
+    it->timing.fade = seconds;
+  else if (field == "delay")
+    it->timing.delay = seconds;
+  else if (field == "trigger_time")
+    it->timing.trigger_time = seconds;
+  else
+    return false; // an unknown field is refused, not written to the wrong one
+  return true;
+}
+
 // Sequence-aware lookup. A cue number is only unique inside its sequence, so the
 // previous number-only lookup returned the first cue 1 it found and made
 // `Go Sequence 2 Cue 1` play sequence 1's cue instead.

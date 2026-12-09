@@ -355,6 +355,35 @@ void test_label_cue() {
   std::cout << "ok: Label names a cue and refuses a missing one\n";
 }
 
+// set_cue_timing is what the Sequence Executor Sheet's Fade/Delay cells write through (§B1): the
+// editor must reach the cue, and must refuse a field the FadeTiming model does not have rather than
+// storing a value nothing reads.
+void test_set_cue_timing() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Store Cue 1");
+  assert(h.console.cues().size() == 1);
+
+  assert(h.console.set_cue_timing(1, 1, "fade", 2.5));
+  assert(h.console.cues()[0].timing.fade.has_value());
+  assert(*h.console.cues()[0].timing.fade == 2.5);
+
+  assert(h.console.set_cue_timing(1, 1, "delay", 1.25));
+  assert(*h.console.cues()[0].timing.delay == 1.25);
+
+  // Out Fade / Out Delay are drawn in the sheet but NOT modelled here, so they must be refused. A
+  // successful-looking write to a field the fade engine never reads is exactly what this refuses.
+  assert(!h.console.set_cue_timing(1, 1, "out_fade", 9.0));
+  assert(!h.console.set_cue_timing(1, 1, "out_delay", 9.0));
+  assert(!h.console.set_cue_timing(1, 1, "nonsense", 9.0));
+  // The refusals must not have touched the values that do exist.
+  assert(*h.console.cues()[0].timing.fade == 2.5);
+
+  // A cue that does not exist is refused, so the sheet cannot claim a change to nothing.
+  assert(!h.console.set_cue_timing(9, 9, "fade", 1.0));
+  std::cout << "ok: set_cue_timing writes fade/delay and refuses unmodelled fields\n";
+}
+
 // `Patch Fixture 1 At Universe 1 Address 10` must reach the console's table.
 void test_patch_command() {
   Harness h;
@@ -1726,6 +1755,7 @@ int main() {
   test_move_cue();
   test_copy_requires_at();
   test_label_cue();
+  test_set_cue_timing();
   test_patch_command();
   test_end_to_end_over_sacn();
   test_channel_layer_reaches_udp();

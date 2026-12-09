@@ -1082,22 +1082,45 @@ int main(int argc, char** argv) {
             msg = std::string("Trig must be Go, Time or Follow (got \"") + value + "\")";
           }
           // WRITE THE VALUE BACK. A cell editor that only reports what it would write is decoration;
-          // §B1 says editing a cell edits the object. Only the Name column is backed by a console API
-          // today (label_cue); the others are reported as not-yet-writable rather than silently
-          // claiming a change that never reached the cue.
+          // §B1 says editing a cell edits the object. The sheet's row key is split into its sequence
+          // and cue numbers once, here, because "3.7" is the sheet's display format and neither part
+          // is a cue number on its own.
+          const auto& cue_row = summary.cues[static_cast<std::size_t>(session.edit_row)];
+          const auto dot = cue_row.number.find('.');
+          const int seq_no = std::atoi(cue_row.number.substr(0, dot).c_str());
+          const int cue_no = dot == std::string::npos ? 0 : std::atoi(cue_row.number.substr(dot + 1).c_str());
+          // Which FadeTiming field this column writes, or nullptr when the column is not a timing one.
+          const char* timing_field = col == gma2port::CueColumn::Fade         ? "fade"
+                                     : col == gma2port::CueColumn::Delay      ? "delay"
+                                     : col == gma2port::CueColumn::TrigTime   ? "trigger_time"
+                                                                              : nullptr;
+          // Out Fade / Out Delay are DRAWN (the show carries them) but not writable: the fade engine
+          // has no such member, so accepting a value would store it where nothing reads it.
+          const bool out_col = col == gma2port::CueColumn::OutFade ||
+                               col == gma2port::CueColumn::OutDelay;
           bool wrote_back = false;
           if (accepted && col == gma2port::CueColumn::Name) {
-            const auto& cue = summary.cues[static_cast<std::size_t>(session.edit_row)];
-            // The sheet's row number is a display number like "3.7"; the cue's own number is the part
-            // after the dot.
-            int seq_no = 0, cue_no = 0;
-            const auto dot = cue.number.find('.');
-            seq_no = std::atoi(cue.number.substr(0, dot).c_str());
-            cue_no = dot == std::string::npos ? 0 : std::atoi(cue.number.substr(dot + 1).c_str());
             wrote_back = console.label_cue(seq_no, cue_no, value);
             if (!wrote_back)
               accepted = false;
             msg += wrote_back ? " (written)" : " (no such cue)";
+          } else if (accepted && timing_field != nullptr) {
+            // A time must parse as a number. Refusing "abc" is the difference between an editor and a
+            // box that silently turns bad input into zero seconds.
+            char* endp = nullptr;
+            const double secs = std::strtod(value.c_str(), &endp);
+            if (endp == nullptr || *endp != '\0' || value.empty()) {
+              accepted = false;
+              msg += " (not a number of seconds)";
+            } else {
+              wrote_back = console.set_cue_timing(seq_no, cue_no, timing_field, secs);
+              if (!wrote_back)
+                accepted = false;
+              msg += wrote_back ? " (written)" : " (no such cue)";
+            }
+          } else if (accepted && out_col) {
+            accepted = false;
+            msg += " (Out Fade/Delay are not modelled in this port)";
           } else if (accepted) {
             msg += " (not written back yet)";
           }

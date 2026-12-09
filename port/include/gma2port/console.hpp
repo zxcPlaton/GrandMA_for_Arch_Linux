@@ -199,6 +199,12 @@ public:
     [[nodiscard]] std::size_t delete_cue(int sequence, int number);
     [[nodiscard]] std::size_t copy_cue(int sequence, int from, int to, bool move);
     [[nodiscard]] bool label_cue(int sequence, int number, const std::string& label);
+    // Sets one timing value on a cue. `field` is "fade", "delay" or "trigger_time" -- the three the
+    // FadeTiming model actually has. Out Fade and Out Delay are NOT modelled in this port (the show
+    // file carries them, but the fade engine does not use them), so asking for one returns false
+    // rather than writing a value nothing reads.
+    [[nodiscard]] bool set_cue_timing(int sequence, int number, const std::string& field,
+                                      double seconds);
 
     // Releases one sequence's influence on the output, which is what `Off Executor N`
     // does. The sequence stops contributing; its cues, its fader and its assignment
