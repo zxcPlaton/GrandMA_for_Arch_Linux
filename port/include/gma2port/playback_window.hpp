@@ -1,0 +1,82 @@
+// Playback window types (A8).
+//
+// grandMA2 has THREE separate window types here, and the spec is explicit that merging them into one
+// "universal Playback table" is wrong:
+//
+//   Playback Big      large cells, a group per block
+//   Playback Small    the same data at a smaller cell size
+//   Action Buttons    buttons without faders, with a Direct Action switch
+//
+// They differ in what a cell DOES, not only in how big it is drawn, so they are three types rather
+// than one type with a zoom factor. Collapsing them would give the Action Buttons a fader and the
+// Playback Big a Direct Action toggle, neither of which exists on the desk.
+//
+// The spec also forbids giving every cell an unconditional Go: on Action Buttons with Direct Action
+// OFF a cell is for reading state and reaching settings, and pressing it must NOT start the executor.
+#ifndef GMA2PORT_PLAYBACK_WINDOW_HPP
+#define GMA2PORT_PLAYBACK_WINDOW_HPP
+
+#include <cstddef>
+#include <string>
+
+namespace gma2port {
+
+enum class PlaybackWindowKind { PlaybackBig, PlaybackSmall, ActionButtons };
+constexpr std::size_t kPlaybackWindowKindCount = 3;
+const char* playback_window_name(PlaybackWindowKind k);
+
+// Channel Faders modes (A8). These decide whether the channel faders of the show are shown at all.
+enum class ChannelFaderMode { Auto, Forced, Never };
+constexpr std::size_t kChannelFaderModeCount = 3;
+const char* channel_fader_mode_name(ChannelFaderMode m);
+
+// Fader Executors and Button Executors each choose their own page source.
+enum class PageSource { Floating, SelectPage };
+constexpr std::size_t kPageSourceCount = 2;
+const char* page_source_name(PageSource p);
+
+// Executor groups are shown in blocks of five (A8: "Группы исполнителей разделены на блоки по 5").
+constexpr std::size_t kExecutorBlockSize = 5;
+
+// Per-window settings. Playback Big and Playback Small hold the same settings; Action Buttons adds
+// Direct Action and does not use the fader modes.
+struct PlaybackWindowSettings {
+    ChannelFaderMode channel_faders = ChannelFaderMode::Auto;
+    PageSource fader_page_source = PageSource::Floating;
+    PageSource button_page_source = PageSource::Floating;
+    // Only meaningful for a fixed page source. 1-based, like the page a user types.
+    int fader_page = 1;
+    int button_page = 1;
+    // Action Buttons only. False = cells report state and open settings; true = a press runs the
+    // assigned action.
+    bool direct_action = false;
+};
+
+// True when a press on a cell of this kind actually runs something. This is the function that stops
+// "every cell gets a Go": on Action Buttons with Direct Action off, and on a fader cell, a press does
+// not start a sequence.
+bool playback_press_runs(PlaybackWindowKind kind, const PlaybackWindowSettings& s);
+
+// Which page a window's cells come from, resolving Floating to the live current page. Keeping this
+// in one place is what stops a Floating window from drawing one page and acting on another.
+int playback_effective_page(PlaybackWindowKind kind, const PlaybackWindowSettings& s,
+                            bool fader_executors, int current_page);
+
+// How many blocks of five the grid is divided into for `count` executors. Rounding UP, because a
+// partial block is still a block and dropping it would hide the last executors of the show.
+std::size_t playback_block_count(std::size_t count);
+
+// Settings that do not exist for a kind are REFUSED rather than silently stored: a Playback Small
+// window has no Direct Action, so setting one would be a value nobody reads.
+struct PlaybackSetResult {
+    bool ok = false;
+    std::string message;
+};
+PlaybackSetResult playback_set_channel_faders(PlaybackWindowKind kind, PlaybackWindowSettings& s,
+                                              ChannelFaderMode m);
+PlaybackSetResult playback_set_direct_action(PlaybackWindowKind kind, PlaybackWindowSettings& s,
+                                             bool on);
+
+} // namespace gma2port
+
+#endif

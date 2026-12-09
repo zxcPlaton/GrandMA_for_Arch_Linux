@@ -5,6 +5,7 @@
 #include "gma2port/font.hpp"
 #include "gma2port/setup_tree.hpp"
 #include "gma2port/cell_edit.hpp"
+#include "gma2port/playback_window.hpp"
 #include <cstdio>
 #include <cctype>
 #include <string>
@@ -261,7 +262,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 9; }
+std::size_t Ui::window_type_count() { return 12; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -274,6 +275,13 @@ const char* Ui::window_type_name(std::size_t index) {
   case 6: return "Patch";
   case 7: return "DMX";
   case 8: return "Network";
+  // A8: the three separate playback windows. Listed here as well because this function maps a
+  // window type INDEX to a name, and a missing entry returns nullptr -- which then lands in
+  // `std::string + const char*` and crashes. That is exactly what happened when these types were
+  // added: the window-title code appended a null pointer and the process died on open.
+  case 9: return "Playback Big";
+  case 10: return "Playback Small";
+  case 11: return "Action Buttons";
   default: return nullptr;
   }
 }
@@ -297,6 +305,11 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "patch") { out = SessionState::WindowType::Patch; return true; }
   if (key == "dmx" || key == "dmxmonitor") { out = SessionState::WindowType::Dmx; return true; }
   if (key == "network") { out = SessionState::WindowType::Network; return true; }
+  // A8: the three separate playback windows, reachable by name. No generic "playbackbig/small"
+  // collapse into Playback -- they are distinct types and each keeps its own settings.
+  if (key == "playbackbig") { out = SessionState::WindowType::PlaybackBig; return true; }
+  if (key == "playbacksmall") { out = SessionState::WindowType::PlaybackSmall; return true; }
+  if (key == "actionbuttons" || key == "actionbutton") { out = SessionState::WindowType::ActionButtons; return true; }
   return false;
 }
 
@@ -1361,6 +1374,14 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       else
         s.text(bx + 4, by + 4, "no executor bank", t_.text_dim, 1);
       break;
+    case SessionState::WindowType::PlaybackBig:
+    case SessionState::WindowType::PlaybackSmall:
+    case SessionState::WindowType::ActionButtons:
+      // A8: the three dedicated windows are drawn by render_window(), which knows their cell
+      // sizes and their per-kind behaviour. Delegating here keeps ONE implementation rather than
+      // a second, drifting copy in this layout pass.
+      render_window(s, bx, by, bw, bh, type, show, browser, session, 0);
+      break;
     case SessionState::WindowType::Setup: {
       // The Setup TREE, as the spec's section D transcribes it: four columns (Show, Console, User,
       // Network) with the documented entries in the documented order. This replaced four flat
@@ -1727,6 +1748,12 @@ int Ui::window_rows(int h, SessionState::WindowType type) const {
     return std::max(1, (h - 4) / 13);
   case SessionState::WindowType::Playback:
     return std::max(1, h / 40);
+  case SessionState::WindowType::PlaybackBig:
+    return std::max(1, h / 52);
+  case SessionState::WindowType::PlaybackSmall:
+    return std::max(1, h / 30);
+  case SessionState::WindowType::ActionButtons:
+    return std::max(1, h / 34);
   case SessionState::WindowType::Dmx:
     return std::max(1, h / 12);
   case SessionState::WindowType::Empty:
@@ -1762,6 +1789,50 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     else
       s.text(x + 6, y + 6, "no executor bank", t_.text_dim, 1);
     break;
+
+  // A8: three separate playback windows. Each draws its OWN kind, so the header names what the
+  // window is and a cell can behave differently -- an Action Buttons cell is not a fader cell.
+  case SessionState::WindowType::PlaybackBig:
+  case SessionState::WindowType::PlaybackSmall:
+  case SessionState::WindowType::ActionButtons: {
+    const auto kind = type == SessionState::WindowType::PlaybackBig
+                          ? gma2port::PlaybackWindowKind::PlaybackBig
+                      : type == SessionState::WindowType::PlaybackSmall
+                          ? gma2port::PlaybackWindowKind::PlaybackSmall
+                          : gma2port::PlaybackWindowKind::ActionButtons;
+    const int th = std::max(8, std::min(Theme::kLabelH, h / 8));
+    s.stroke_text_line(x + 6, y + 4, gma2port::playback_window_name(kind), t_.accent, th);
+    // The cell size is what actually differs between Big and Small. A single size for both would
+    // make the two window types identical pictures, which is the merge the spec forbids.
+    const int cell_h = kind == gma2port::PlaybackWindowKind::PlaybackBig
+                           ? 48
+                           : (kind == gma2port::PlaybackWindowKind::PlaybackSmall ? 26 : 30);
+    const int cols = std::max(1, (w - 8) / 74);
+    const std::size_t total = session.executors != nullptr ? 15 : 0;
+    std::size_t drawn = 0;
+    for (std::size_t i = 0; i < total; ++i) {
+      // Blocks of five: a visible gap between groups, as the desk draws them.
+      const int col = static_cast<int>(i) % cols;
+      const int row = static_cast<int>(i) / cols;
+      const int block_gap = static_cast<int>(i / gma2port::kExecutorBlockSize) * 3;
+      const int cx = x + 5 + col * 74;
+      const int cy = y + 16 + row * cell_h + block_gap;
+      if (cy + cell_h - 4 > y + h)
+        break;
+      s.frame_rect(cx, cy, 70, cell_h - 4, t_.frame);
+      // A fader window draws a level bar; Action Buttons has NO fader -- it draws a button body.
+      if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
+        const int bar_h = cell_h - 12;
+        s.fill_rect(cx + 3, cy + 3, 8, bar_h, t_.well);
+        s.fill_rect(cx + 3, cy + 3 + bar_h / 2, 8, bar_h / 2, t_.accent);
+      }
+      s.stroke_text_line(cx + 14, cy + 3, std::to_string(i + 1), t_.text, th);
+      ++drawn;
+    }
+    if (drawn == 0)
+      s.stroke_text_line(x + 6, y + 20, "no executors", t_.text_dim, th);
+    break;
+  }
 
   case SessionState::WindowType::FixtureSheet: {
     // Fixture number, patch address and level. `scroll` skips rows so a window shorter than the

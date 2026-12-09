@@ -214,6 +214,11 @@ struct SessionState {
         Patch,        // the patch table alone, full cell
         Dmx,          // the DMX monitor grid
         Network,      // protocol, universe, frames, nodes
+        // A8: three SEPARATE playback windows. Not one "Playback" with a size, because they differ
+        // in what a cell does: the Action Buttons have Direct Action, the fader windows have faders.
+        PlaybackBig,
+        PlaybackSmall,
+        ActionButtons,
     };
     // How many cells the screen is divided into: two columns by three rows. That is enough to
     // hold the windows an operator uses at once and, at 1280x800, still leaves every cell large

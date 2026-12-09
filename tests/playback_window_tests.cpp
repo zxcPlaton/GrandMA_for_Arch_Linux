@@ -1,0 +1,120 @@
+// Playback Big / Playback Small / Action Buttons (§A8).
+//
+// The spec is explicit that these are three window types and must not be merged into a "universal
+// Playback table", that Action Buttons additionally has Direct Action, and that a cell must not be
+// given an unconditional Go. These tests pin exactly those three claims.
+#include "gma2port/playback_window.hpp"
+#include <cassert>
+#include <cstdio>
+#include <string>
+
+using namespace gma2port;
+
+int main() {
+    // --- three distinct types, with the documented names ------------------------------------
+    {
+        assert(kPlaybackWindowKindCount == 3);
+        assert(std::string(playback_window_name(PlaybackWindowKind::PlaybackBig)) == "Playback Big");
+        assert(std::string(playback_window_name(PlaybackWindowKind::PlaybackSmall)) ==
+               "Playback Small");
+        assert(std::string(playback_window_name(PlaybackWindowKind::ActionButtons)) ==
+               "Action Buttons");
+        // They are genuinely different enumerators, not three names for one value.
+        assert(PlaybackWindowKind::PlaybackBig != PlaybackWindowKind::PlaybackSmall);
+        assert(PlaybackWindowKind::PlaybackSmall != PlaybackWindowKind::ActionButtons);
+        std::printf("ok: Playback Big/Small/Action Buttons are three distinct window types\n");
+    }
+
+    // --- Channel Faders has the three documented modes --------------------------------------
+    {
+        assert(kChannelFaderModeCount == 3);
+        assert(std::string(channel_fader_mode_name(ChannelFaderMode::Auto)) == "Channel Auto");
+        assert(std::string(channel_fader_mode_name(ChannelFaderMode::Forced)) == "Channels Forced");
+        assert(std::string(channel_fader_mode_name(ChannelFaderMode::Never)) == "Channels Never");
+        std::printf("ok: the three Channel Faders modes are named as documented\n");
+    }
+
+    // --- page source: Floating or Select Page -----------------------------------------------
+    {
+        assert(kPageSourceCount == 2);
+        assert(std::string(page_source_name(PageSource::Floating)) == "Floating");
+        assert(std::string(page_source_name(PageSource::SelectPage)) == "Select Page");
+
+        PlaybackWindowSettings s;
+        s.fader_page_source = PageSource::Floating;
+        // Floating follows the live page: what is shown is what is acted on.
+        assert(playback_effective_page(PlaybackWindowKind::PlaybackBig, s, true, 7) == 7);
+        // Select Page is FIXED, and must not follow the live page -- that is the whole difference.
+        s.fader_page_source = PageSource::SelectPage;
+        s.fader_page = 3;
+        assert(playback_effective_page(PlaybackWindowKind::PlaybackBig, s, true, 7) == 3);
+        std::printf("ok: Floating follows the current page and Select Page is fixed\n");
+    }
+
+    // --- Action Buttons follow the BUTTON page ----------------------------------------------
+    {
+        PlaybackWindowSettings s;
+        s.fader_page = 2;
+        s.button_page = 9;
+        s.button_page_source = PageSource::SelectPage;
+        assert(playback_effective_page(PlaybackWindowKind::ActionButtons, s, true, 1) == 9);
+        std::printf("ok: Action Buttons read the button page, not the fader page\n");
+    }
+
+    // --- blocks of five, rounding UP --------------------------------------------------------
+    {
+        assert(kExecutorBlockSize == 5);
+        assert(playback_block_count(0) == 0);
+        assert(playback_block_count(1) == 1);
+        assert(playback_block_count(5) == 1);
+        assert(playback_block_count(6) == 2);
+        assert(playback_block_count(15) == 3);
+        // The tail of a show must not disappear because it did not fill a block.
+        assert(playback_block_count(16) == 4);
+        std::printf("ok: executor groups fall into blocks of five, partial block kept\n");
+    }
+
+    // --- NO unconditional Go ----------------------------------------------------------------
+    {
+        PlaybackWindowSettings s;
+        // Action Buttons with Direct Action OFF: a press must NOT run anything.
+        s.direct_action = false;
+        assert(!playback_press_runs(PlaybackWindowKind::ActionButtons, s));
+        // With Direct Action ON a press runs the assigned action.
+        s.direct_action = true;
+        assert(playback_press_runs(PlaybackWindowKind::ActionButtons, s));
+        // A fader window's cell body is not a Go either, whatever Direct Action says.
+        s.direct_action = false;
+        assert(!playback_press_runs(PlaybackWindowKind::PlaybackBig, s));
+        assert(!playback_press_runs(PlaybackWindowKind::PlaybackSmall, s));
+        std::printf("ok: no cell gets an unconditional Go; Action Buttons needs Direct Action\n");
+    }
+
+    // --- settings that do not exist for a kind are REFUSED -----------------------------------
+    {
+        PlaybackWindowSettings s;
+        const auto a = playback_set_channel_faders(PlaybackWindowKind::ActionButtons, s,
+                                                   ChannelFaderMode::Never);
+        assert(!a.ok);
+        assert(!a.message.empty());
+        // And the refused setting did not leak into the struct.
+        assert(s.channel_faders == ChannelFaderMode::Auto);
+
+        const auto b = playback_set_direct_action(PlaybackWindowKind::PlaybackBig, s, true);
+        assert(!b.ok);
+        assert(!s.direct_action);
+
+        // The ones that DO exist work and report what they did.
+        const auto c = playback_set_channel_faders(PlaybackWindowKind::PlaybackSmall, s,
+                                                   ChannelFaderMode::Forced);
+        assert(c.ok);
+        assert(s.channel_faders == ChannelFaderMode::Forced);
+        const auto d = playback_set_direct_action(PlaybackWindowKind::ActionButtons, s, true);
+        assert(d.ok);
+        assert(s.direct_action);
+        std::printf("ok: Direct Action is refused on fader windows, fader modes on Action Buttons\n");
+    }
+
+    std::printf("all playback window tests passed\n");
+    return 0;
+}
