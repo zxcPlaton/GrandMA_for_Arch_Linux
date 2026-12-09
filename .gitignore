@@ -3,3 +3,7 @@ build/
 *.a
 *.show
 *.show.unpacked
+
+# Compiled probe binaries must never be published -- only sources.
+*.exe
+*.o
