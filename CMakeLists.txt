@@ -288,3 +288,9 @@ add_executable(playback-window-tests tests/playback_window_tests.cpp)
 target_link_libraries(playback-window-tests PRIVATE gma2port_ui)
 target_compile_options(playback-window-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME playback-window COMMAND playback-window-tests)
+
+# §F4: every hard key must perform its INTENDED action, not merely change pixels.
+add_executable(button-audit-tests tests/button_audit_tests.cpp)
+target_link_libraries(button-audit-tests PRIVATE gma2port_ui)
+target_compile_options(button-audit-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME button-audit COMMAND button-audit-tests)

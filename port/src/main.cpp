@@ -1571,9 +1571,19 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "console: %s -> line='%s'\n", label.c_str(),
                          line.text().c_str());
           } else {
-            // Execute: the whole command goes in and is submitted, exactly as if typed.
-            for (char ch : text)
-              line.insert(std::string(1, ch));
+            // Execute: the whole command goes in and is submitted, exactly as if typed. A key with
+            // EMPTY text is the desk's ENTER (Please): it submits what is ALREADY in the buffer and
+            // inserts nothing. Please used to carry the literal word "Please", so pressing it
+            // parsed the verb "please" and answered "unknown command: Please" -- an error message
+            // was the key's entire effect. Pressing it on an empty line is now inert, not an error.
+            if (!text.empty()) {
+              for (char ch : text)
+                line.insert(std::string(1, ch));
+            } else if (line.text().empty()) {
+              std::fprintf(stderr, "console: %s -> empty buffer, nothing to submit\n",
+                           label.c_str());
+              break;
+            }
             const auto parsed = gma2port::parse_command(line.text(), summary.attribute_names);
             auto applied = programmer.apply(parsed);
             const auto console_result = console.apply(parsed, programmer);

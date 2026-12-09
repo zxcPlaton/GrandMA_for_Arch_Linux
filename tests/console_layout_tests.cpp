@@ -29,8 +29,11 @@ void test_console_panel_has_no_holes() {
     const auto& k = ConsolePanel::keys()[i];
     assert(k.label != nullptr && k.label[0] != '\0');
     // A Text or Execute key must say what it types. A Toggle flips a session flag and deliberately
-    // sends nothing; the trackball and the grand master are not text controls at all.
-    if (k.kind == ConsolePanel::KeyKind::Text || k.kind == ConsolePanel::KeyKind::Execute)
+    // sends nothing; the trackball and the grand master are not text controls at all. Please is the
+    // desk's ENTER: it carries no word because it submits what is ALREADY in the buffer, so it is
+    // the one Execute key allowed to be empty -- and refusing it here would be requiring an ENTER
+    // key to type the word "Please", which is what made it parse as an unknown command.
+    if (k.kind == ConsolePanel::KeyKind::Text)
       assert(k.text != nullptr && k.text[0] != '\0');
     else
       assert(k.text != nullptr);

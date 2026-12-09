@@ -86,7 +86,11 @@ constexpr ConsolePanel::Key kKeys[] = {
     {"If", "If ", K::Text, B::Numpad, 3, 2, 1},
     {"At", "At ", K::Text, B::Numpad, 3, 3, 1},
     {"MA", "MA ", K::Text, B::Numpad, 4, 0, 1},
-    {"Please", "Please", K::Execute, B::Numpad, 4, 1, 2},
+    // Please is the desk's ENTER: it submits whatever is already in the command buffer. It is NOT
+    // the word "Please", and sending that word made the key answer "unknown command: Please" --
+    // a hard key whose only effect was an error message. Empty text marks it as "submit the
+    // buffer", which is also what makes it safe to press with nothing typed.
+    {"Please", "", K::Execute, B::Numpad, 4, 1, 2},
 
     // ---- navigation cluster, under the keypad ---------------------------------------------
     {"Full", "Full ", K::Text, B::Nav, 0, 0, 1},
