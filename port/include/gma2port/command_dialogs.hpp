@@ -150,9 +150,14 @@ DialogLayout dialog_layout(int host_x, int host_y, int host_w, int host_h);
 
 // The rows for a dialog, built from live state. An empty show gives headings only -- no invented
 // rows. `selected` marks the highlighted row for a given dialog.
+//
+// `assign_type` decides which object list the Assign dialog shows: §C2 says choosing a type opens the
+// list of objects that really exist, so the list must FOLLOW the choice. The default keeps Sequence
+// for callers that do not care.
 std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
                                    const Programmer* programmer, const UpdateOptions& update_opts,
-                                   const StoreOptions& store_opts);
+                                   const StoreOptions& store_opts,
+                                   AssignType assign_type = AssignType::Sequence);
 
 // What activating a dialog row does. A row that only highlights is not a choice: §C requires the
 // Store Method / Update target / Delete mode to actually change the command's behaviour.

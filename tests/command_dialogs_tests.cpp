@@ -258,9 +258,17 @@ int main() {
         StoreOptions so;
         // An empty show: the Assign object list must have no object rows at all.
         const auto a = dialog_rows(DialogKind::Assign, &c, &p, uo, so);
-        assert(a.size() == kAssignTypeCount + 1); // 7 types + the "Objects in show" heading
+        // 7 type rows + the "Objects in show" heading + an honest "none in this show" line. The
+        // count changed when the empty state started SAYING it was empty; what must stay true is
+        // that no OBJECT row is invented, which the label scan below checks.
+        assert(a.size() == kAssignTypeCount + 2);
         for (const auto& r : a)
             assert(r.label.find("Sequence ") == std::string::npos);
+        bool said_empty = false;
+        for (const auto& r : a)
+            if (r.heading && r.label == "none in this show")
+                said_empty = true;
+        assert(said_empty);
 
         // Populate and the object row appears.
         run(p, c, "Fixture 1 At 50");
@@ -272,6 +280,31 @@ int main() {
                 found = true;
         assert(found);
         std::printf("ok: Assign rows list the show's real objects, and none when it is empty\n");
+
+        // §C2: choosing a TYPE must change the object list. Before this, the list was hard-wired to
+        // Sequence, so the other six type rows were selectable and did nothing.
+        for (std::size_t i = 0; i < kAssignTypeCount; ++i) {
+            const auto t = static_cast<AssignType>(i);
+            const auto rows = dialog_rows(DialogKind::Assign, &c, &p, uo, so, t);
+            // Exactly the chosen type is marked selected -- not always Sequence.
+            std::size_t selected = 0;
+            std::string selected_label;
+            for (const auto& r : rows)
+                if (r.selected) {
+                    ++selected;
+                    selected_label = r.label;
+                }
+            assert(selected == 1);
+            assert(selected_label == assign_type_name(t));
+            // And the heading names the chosen type, so the list cannot silently stay on Sequence.
+            bool named = false;
+            for (const auto& r : rows)
+                if (r.heading && r.label.find(assign_type_name(t)) != std::string::npos &&
+                    r.label.find("Objects in show") != std::string::npos)
+                    named = true;
+            assert(named);
+        }
+        std::printf("ok: choosing an Assign type changes the selected row and the object list\n");
     }
 
     // --- Update dialog shows exactly the three documented areas -----------------------------

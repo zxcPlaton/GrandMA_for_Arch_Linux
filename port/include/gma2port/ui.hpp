@@ -295,6 +295,10 @@ struct SessionState {
     StoreOptions store_options;
     int dialog_selected_row = 0;
     std::size_t dialog_window = kNoWindow;
+    // §C2: which assignable TYPE the Assign dialog is showing. The spec says choosing a type opens
+    // the list of objects that really exist, so the object list must FOLLOW this choice. It was
+    // hard-wired to Sequence, which made the other six type rows select nothing.
+    AssignType assign_type = AssignType::Sequence;
 
     // ---- an open CELL EDITOR (§B1) ------------------------------------------------------
     //

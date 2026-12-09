@@ -270,26 +270,38 @@ DialogLayout dialog_layout(int host_x, int host_y, int host_w, int host_h) {
 
 std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
                                    const Programmer* programmer, const UpdateOptions& update_opts,
-                                   const StoreOptions& store_opts) {
+                                   const StoreOptions& store_opts, AssignType assign_type) {
     std::vector<DialogRow> rows;
     switch (kind) {
     case DialogKind::Closed:
         return rows;
     case DialogKind::Assign: {
         // Function / Options / Label: the documented assignable types, then the objects that
-        // actually exist for the chosen one.
+        // actually exist for the CHOSEN one. §C2: "Выбор типа открывает список реально
+        // существующих объектов". The list used to be hard-wired to Sequence, so the other six type
+        // rows were selectable but changed nothing.
         for (std::size_t i = 0; i < kAssignTypeCount; ++i) {
             const auto t = static_cast<AssignType>(i);
             DialogRow r;
             r.label = assign_type_name(t);
-            r.selected = (t == AssignType::Sequence);
+            r.selected = (t == assign_type);
             rows.push_back(r);
         }
         DialogRow sep;
         sep.heading = true;
-        sep.label = "Objects in show";
+        sep.label = std::string("Objects in show (") + assign_type_name(assign_type) + ")";
         rows.push_back(sep);
-        for (const auto& c : assign_choices(AssignType::Sequence, console, programmer)) {
+        const auto choices = assign_choices(assign_type, console, programmer);
+        if (choices.empty()) {
+            // An honest empty state rather than a decorative placeholder: the show really has no
+            // objects of this type, and saying so is different from showing a fake list.
+            DialogRow none;
+            none.heading = true;
+            none.label = "none in this show";
+            rows.push_back(none);
+            return rows;
+        }
+        for (const auto& c : choices) {
             DialogRow r;
             r.label = c.label;
             rows.push_back(r);

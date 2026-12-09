@@ -551,7 +551,8 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                        12);
 
     const auto rows = gma2port::dialog_rows(session.dialog, session.console, session.programmer,
-                                            session.update_options, session.store_options);
+                                            session.update_options, session.store_options,
+                                            session.assign_type);
     int y = lay.rows_top;
     int drawn = 0;
     for (std::size_t i = 0; i < rows.size() && drawn < lay.max_rows; ++i) {
@@ -1393,9 +1394,24 @@ int main(int argc, char** argv) {
               const bool same = session.dialog_selected_row == row;
               session.dialog_selected_row = row;
               if (same) {
+                // §C2: choosing a TYPE row switches the object list. The first kAssignTypeCount rows
+                // ARE the seven documented types, so the row index is the type index -- no label
+                // matching, which would break the moment a label is renamed.
+                if (session.dialog == DialogKind::Assign && row >= 0 &&
+                    static_cast<std::size_t>(row) < gma2port::kAssignTypeCount) {
+                  session.assign_type = static_cast<gma2port::AssignType>(row);
+                  response_text = std::string("Assign type ") +
+                                  gma2port::assign_type_name(session.assign_type);
+                  session.response = response_text.c_str();
+                  session.response_ok = true;
+                  std::fprintf(stderr, "dialog: assign type -> %s\n",
+                               gma2port::assign_type_name(session.assign_type));
+                  redraw();
+                  break;
+                }
                 const auto drs =
                     dialog_rows(session.dialog, &console, &programmer, session.update_options,
-                                session.store_options);
+                                session.store_options, session.assign_type);
                 const auto act = activate_dialog_row(
                     session.dialog, drs, static_cast<std::size_t>(row), session.update_options,
                     session.store_options);
