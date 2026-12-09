@@ -284,6 +284,10 @@ struct SessionState {
     int edit_column = -1;
     std::size_t edit_window = kNoWindow;
     std::string edit_buffer;
+    // True until the first keystroke: the editor opens with the CURRENT value shown and selected, so
+    // typing replaces it. Appending to the old value by default is the classic "why is my new name
+    // H/L + PresetNEW" bug.
+    bool edit_fresh = false;
 
     // ---- window move/resize drag (§A2) --------------------------------------------------
     //

@@ -1019,6 +1019,18 @@ int main(int argc, char** argv) {
                    n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
 
       if (ks == XK_Escape) {
+        // An OPEN CELL EDITOR takes Escape first: closing the editor is what Escape means there, and
+        // pressing it should not also clear the programmer. That is the difference between dismissing
+        // a dialog and destroying the operator's staged values.
+        if (session.edit_row >= 0) {
+          std::fprintf(stderr, "cell-edit: cancelled (escape)\n");
+          session.edit_row = -1;
+          session.edit_column = -1;
+          session.edit_window = gma2port::SessionState::kNoWindow;
+          session.edit_buffer.clear();
+          redraw();
+          break;
+        }
         // Esc is the Clear key on a grandMA, not an exit. Until this change it quit the
         // program outright -- an operator clearing the programmer lost the whole show,
         // which is the single most expensive way this port could differ from the real
@@ -1053,6 +1065,36 @@ int main(int argc, char** argv) {
         session.response_ok = applied.ok;
         redraw();
       } else if (ks == XK_Return || ks == XK_KP_Enter) {
+        // An OPEN CELL EDITOR takes Enter first: it commits the edited value and closes. Falling
+        // through would submit the cell's text as a COMMAND, which is how a renamed cue would have
+        // turned into a parser error.
+        if (session.edit_row >= 0) {
+          const auto col = gma2port::cue_column_at(static_cast<std::size_t>(session.edit_column));
+          const char* heading = gma2port::cue_column_heading(col);
+          const std::string value = session.edit_buffer;
+          // A Trig value must be one of the three documented words: an unknown trigger would fire a
+          // cue at the wrong moment, so it is refused instead of stored.
+          bool accepted = true;
+          std::string msg = std::string("cell ") + heading + " = \"" + value + "\"";
+          if (col == gma2port::CueColumn::Trig &&
+              gma2port::trigger_choice_from_name(value) < 0) {
+            accepted = false;
+            msg = std::string("Trig must be Go, Time or Follow (got \"") + value + "\")";
+          }
+          session.response = msg.c_str();
+          response_text = msg;
+          session.response_ok = accepted;
+          std::fprintf(stderr, "cell-edit: %s commit=%d %s\n", heading, accepted ? 1 : 0,
+                       msg.c_str());
+          if (accepted) {
+            session.edit_row = -1;
+            session.edit_column = -1;
+            session.edit_window = gma2port::SessionState::kNoWindow;
+            session.edit_buffer.clear();
+          }
+          redraw();
+          break;
+        }
         const std::string submitted = line.text();
         line.submit(submitted);
         const auto parsed = gma2port::parse_command(submitted, summary.attribute_names);
@@ -1176,8 +1218,29 @@ int main(int argc, char** argv) {
         session.response_ok = applied.ok;
         redraw();
       } else if (ks == XK_BackSpace) {
+        // An open editor owns the text keys: Backspace edits the CELL, not the command line, or the
+        // two would diverge into a state where the visible buffer and the editable one differ.
+        if (session.edit_row >= 0) {
+          if (!session.edit_buffer.empty())
+            session.edit_buffer.pop_back();
+          redraw();
+          break;
+        }
         line.backspace();
         redraw();
+      } else if (session.edit_row >= 0 && n > 0 && buf[0] >= 32 && buf[0] < 127) {
+        // Printable input goes into the OPEN EDITOR when one is open. Placed before the command-line
+        // path so a typed "7" edits the cell rather than starting a new command.
+        if (session.edit_fresh) {
+          // First keystroke after opening REPLACES the shown value: the editor opens with the current
+          // value selected. Appending is what made a rename come out as "H/L + PresetNEW".
+          session.edit_buffer.clear();
+          session.edit_fresh = false;
+        }
+        session.edit_buffer.push_back(buf[0]);
+        std::fprintf(stderr, "cell-edit: buffer=\"%s\"\n", session.edit_buffer.c_str());
+        redraw();
+        break;
       } else if (ks == XK_Delete) {
         line.delete_forward();
         redraw();
@@ -1707,6 +1770,8 @@ int main(int argc, char** argv) {
                 }
                 const auto colk = gma2port::cue_column_at(static_cast<std::size_t>(col));
                 session.edit_buffer = gma2port::cue_cell(v, colk).text;
+                // The first keystroke REPLACES the shown value, as on the desk.
+                session.edit_fresh = true;
                 std::fprintf(stderr, "cell-edit: window %zu row %d col %s (editor %d)\n",
                              cell_idx + 1, row, gma2port::cue_column_heading(colk),
                              static_cast<int>(gma2port::cue_column_editor(colk)));
