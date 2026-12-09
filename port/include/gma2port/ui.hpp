@@ -373,6 +373,9 @@ public:
     // not drawn at all then). Public because a click on a preset cell must resolve the same cell the
     // renderer drew -- a second copy of those numbers is how the wrong preset gets recalled.
     [[nodiscard]] Rect presets_pool_rect(int width, int height, const ShowSummary& show) const;
+    // The FIXTURES pool block, same rules. Its x depends on whether PRESETS is present, and both
+    // functions mirror render()'s own branch, so a click cannot land on a block nobody drew.
+    [[nodiscard]] Rect fixtures_pool_rect(int width, int height, const ShowSummary& show) const;
 
     // ---- The screen of windows -----------------------------------------------------
     //

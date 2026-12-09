@@ -180,6 +180,21 @@ Ui::Rect Ui::presets_pool_rect(int width, int height, const ShowSummary& show) c
   return {px, top + show_pool_h + t_.gap, pw, kPoolBlockH};
 }
 
+Ui::Rect Ui::fixtures_pool_rect(int width, int height, const ShowSummary& show) const {
+  static_cast<void>(height);
+  if (show.fixtures.empty())
+    return {}; // not drawn at all when the show has no fixtures
+  const int top = t_.title_bar + t_.gap;
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int show_pool_h = 90;
+  const int pw = (left_w - 2 * t_.gap) / 2;
+  // The FIXTURES block sits to the RIGHT of PRESETS in the same band. Its x depends on whether the
+  // presets block is present, which is EXACTLY what render() does -- so this branch mirrors it
+  // rather than assuming both exist.
+  const int px = show.presets.empty() ? t_.gap : t_.gap + pw + t_.gap;
+  return {px, top + show_pool_h + t_.gap, pw, kPoolBlockH};
+}
+
 Ui::Rect Ui::command_line(int width, int height) const {
   // Everything under the command row is subtracted here once -- status bar, function keys
   // and keypad. The command line, the response line and every panel above derive their

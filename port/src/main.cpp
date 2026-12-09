@@ -1402,6 +1402,61 @@ int main(int argc, char** argv) {
             }
           }
         }
+        // The FIXTURES pool: same command-context rule as PRESETS, but a fixture cell selects a
+        // fixture rather than recalling an object. Fixture selection goes through `Fixture N` so a
+        // click and a typed command produce identical Programmer state -- the same guarantee the
+        // Fixture Sheet click gives.
+        {
+          const auto frect = ui.fixtures_pool_rect(win.width, win.height, summary);
+          if (!frect.empty() && frect.contains(mx, my)) {
+            const auto flay = gma2port::pool_layout(frect.y, frect.h);
+            const int fitem =
+                gma2port::pool_item_at_point(flay, frect.y, summary.fixtures.size(), mx, my);
+            if (fitem >= 0) {
+              const auto& fx = summary.fixtures[static_cast<std::size_t>(fitem)];
+              const auto verb = gma2port::pending_verb_from_word(line.text());
+              const auto pc = gma2port::pool_click(gma2port::PoolKind::Fixture, verb, true);
+              // The show summary's fixture entries carry a NAME but no id (collect_names() has no
+              // fixture number to attach), so "Fixture " + fx.number built the empty command
+              // "Fixture " and the parser answered "expected an object number after Fixture". The
+              // patch table DOES hold real ids in the same display order; use that, and refuse
+              // rather than send a command with no number in it.
+              const auto& pentries = console.patch().entries();
+              const std::string fxid =
+                  !fx.number.empty()
+                      ? fx.number
+                      : (static_cast<std::size_t>(fitem) < pentries.size()
+                             ? std::to_string(pentries[static_cast<std::size_t>(fitem)].fixture)
+                             : std::string());
+              std::fprintf(stderr, "pool-click: fixture row %d (%s id=%s) verb=%d action=%d\n",
+                           fitem, fx.name.c_str(), fxid.c_str(), static_cast<int>(verb),
+                           static_cast<int>(pc.action));
+              if (pc.action == gma2port::PoolAction::Refused) {
+                response_text = pc.reason != nullptr ? pc.reason : "refused";
+                session.response_ok = false;
+              } else if (pc.action == gma2port::PoolAction::Select) {
+                if (fxid.empty()) {
+                  response_text = "this fixture has no number in the show";
+                  session.response_ok = false;
+                } else {
+                  // A fixture pool cell SELECTS that fixture; the encoders follow it.
+                  const auto r = programmer.apply(
+                      gma2port::parse_command("Fixture " + fxid, summary.attribute_names));
+                  response_text = r.ok ? "Fixture " + fxid + " selected (" +
+                                             std::to_string(programmer.selection().size()) + " in programmer)"
+                                       : r.message;
+                  session.response_ok = r.ok;
+                }
+              } else {
+                response_text = gma2port::pool_action_name(pc.action);
+                session.response_ok = true;
+              }
+              session.response = response_text.c_str();
+              redraw();
+              break;
+            }
+          }
+        }
         // The command dialog, when open, is the MOST modal thing on screen: it is drawn last, so a
         // click on it must be consumed here before anything underneath can see it. Checked before
         // the Sheet Options dialog for the same reason it is drawn after it.
