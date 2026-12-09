@@ -163,6 +163,12 @@ target_link_libraries(store-method-tests PRIVATE gma2port_ui)
 target_compile_options(store-method-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME store-method COMMAND store-method-tests)
 
+# Update lights only when there is something to update; Goto is not Go.
+add_executable(update-goto-tests tests/update_goto_tests.cpp)
+target_link_libraries(update-goto-tests PRIVATE gma2port_ui)
+target_compile_options(update-goto-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME update-goto COMMAND update-goto-tests)
+
 add_executable(executor-tests tests/executor_tests.cpp)
 target_link_libraries(executor-tests PRIVATE gma2port_ui)
 target_compile_options(executor-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)

@@ -115,6 +115,38 @@ const StoredCue* Console::find_cue(int sequence, int number) const {
   return nullptr;
 }
 
+// Which cues the programmer could actually update.
+//
+// The desk lights the Update key only when there is something to update, so the port needs the same
+// fact. A cue qualifies when it ALREADY HOLDS one of the fixtures or attributes the programmer is
+// holding -- that is the case Update would change. The comparison is on the fixture/attribute, NOT
+// on the level: cue 1 at 50 and a programmer at 30 is exactly the edit Update exists for, and
+// requiring equal values made the key dark precisely when a change was pending.
+//
+// A cue that shares no fixture with the programmer would not be touched, so it stays unlit rather
+// than offering itself for an update that would change nothing.
+std::vector<Console::UpdatableCue> Console::updatable_cues(const Programmer& programmer) const {
+  std::vector<UpdatableCue> result;
+  if (programmer.empty())
+    return result;
+  for (const auto& c : cues_) {
+    std::size_t matches = 0;
+    for (const auto& [fixture, percent] : programmer.raw_values()) {
+      static_cast<void>(percent);
+      if (c.values.find(fixture) != c.values.end())
+        ++matches;
+    }
+    for (const auto& [key, percent] : programmer.attributes()) {
+      static_cast<void>(percent);
+      if (c.attributes.find(key) != c.attributes.end())
+        ++matches;
+    }
+    if (matches > 0)
+      result.push_back(UpdatableCue{c.sequence, c.number, matches});
+  }
+  return result;
+}
+
 Console::Result Console::store(const Command& cmd, const Programmer& programmer) {
   // `Store Cue 3` or `Store Sequence 1 Cue 3`. The outer object, when given, is
   // the sequence; the inner one is the cue.
@@ -384,10 +416,10 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
   return {true, last_message_};
 }
 
-Console::Result Console::go(int sequence, int cue_number, double now) {
+Console::Result Console::go(int sequence, int cue_number, double now, const char* verb) {
   const StoredCue* cue = find_cue(sequence, cue_number);
   if (cue == nullptr) {
-    return {false, "Go: cue " + std::to_string(cue_number) + " in sequence " +
+    return {false, std::string(verb) + ": cue " + std::to_string(cue_number) + " in sequence " +
                        std::to_string(sequence) + " does not exist"};
   }
 
@@ -571,6 +603,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // executor branch above already turned the number into a sequence, so the "only cues" refusal
     // below must not fire for it.
     const bool executor_only = cmd.target.kind == ObjectKind::Executor;
+    // GOTO means "go to exactly this cue". It has no "advance" form: `Goto` with nothing named is
+    // an incomplete command, not a request for the next cue. Letting it fall through the advance
+    // branch below made `Goto Sequence 1` silently behave like `Go` -- the one thing Goto must not
+    // do. Refused here so the operator is told the argument is missing.
+    if (cmd.kind == CommandKind::Goto &&
+        (cmd.target.empty() || sequence_only || executor_only))
+      return {false, "Goto needs a cue number, e.g. Goto Cue 5 (use Go to advance)"};
     // Go with no number advances to the next cue after THIS sequence's playhead. Using the
     // shared playhead made `Go Sequence 2` search past sequence 1's position.
     const auto playhead_it = playheads_.find(seq);
@@ -588,11 +627,15 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (next == 0)
         return {false, "Go: no cue after " + std::to_string(seq_playhead) + " in sequence " +
                            std::to_string(seq)};
-      return go(seq, next, last_now_);
+      // Advancing to the next cue is GO's own behaviour and only Go can do it: a Goto that finds
+      // nothing must refuse, not slide to the following cue.
+      return go(seq, next, last_now_, "Go");
     }
     if (cmd.target.kind != ObjectKind::Cue)
       return {false, "Go: only cues can be triggered"};
-    return go(seq, cmd.target.ranges.front().from, last_now_);
+    // Name the verb the operator typed, so a failed Goto does not report itself as a Go.
+    return go(seq, cmd.target.ranges.front().from, last_now_,
+              cmd.kind == CommandKind::Goto ? "Goto" : "Go");
   }
   case CommandKind::Empty:
     return {true, {}};

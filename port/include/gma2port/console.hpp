@@ -180,6 +180,19 @@ public:
     // re-implementing the same search outside the class.
     [[nodiscard]] const StoredCue* find_cue(int sequence, int number) const;
 
+    // Cue numbers whose stored values already cover everything the programmer is holding, i.e.
+    // cues that `Update` would actually change. The desk LIGHTS the Update key when there is
+    // something to update, and that is a fact about the show and the programmer -- not a guess.
+    //
+    // Returned as (sequence, cue) pairs so a multi-sequence show cannot light Update for a cue in
+    // the wrong sequence. Empty means "nothing to update", which is what makes the key dark.
+    struct UpdatableCue {
+        int sequence = 1;
+        int number = 0;
+        std::size_t matches = 0; // how many staged fixtures the cue already holds
+    };
+    [[nodiscard]] std::vector<UpdatableCue> updatable_cues(const Programmer& programmer) const;
+
     // Editing operations. They return the number of cues affected so the caller
     // can report a real count instead of a cheerful acknowledgement. Each refuses
     // to act on a cue that does not exist.
@@ -232,7 +245,11 @@ private:
     Result update(const Command& cmd, const Programmer& programmer);
     Result go(int cue_number, double now);
     // Sequence-aware Go: a cue number is only unique inside its sequence.
-    Result go(int sequence, int cue_number, double now);
+    //
+    // `verb` names the command the operator actually typed ("Goto" or "Go"). Both share this
+    // path because the JUMP is the same, but a Goto that fails must not report itself as a Go:
+    // the operator typed Goto precisely because they wanted the named cue and nothing else.
+    Result go(int sequence, int cue_number, double now, const char* verb = "Go");
 
     std::vector<StoredCue> cues_;
     PatchTable patch_;
