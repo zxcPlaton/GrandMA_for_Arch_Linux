@@ -274,6 +274,30 @@ std::size_t cue_visible_columns(int sheet_w) {
     return kCueColumnCount;
 }
 
+bool cue_column_is_timing(CueColumn c) {
+    switch (c) {
+    case CueColumn::TrigTime:
+    case CueColumn::Fade:
+    case CueColumn::OutFade:
+    case CueColumn::Delay:
+    case CueColumn::OutDelay:
+        return true;
+    case CueColumn::Number:
+    case CueColumn::Name:
+    case CueColumn::Trig:
+    case CueColumn::Cmd:
+    case CueColumn::Info:
+        return false;
+    }
+    return false;
+}
+
+bool cue_cell_visible(bool hide_timing_countdown, CueColumn c) {
+    // Only timing cells are affected, and only when the switch is on. Everything else stays, so the row
+    // keeps its layout and a click cannot land in the column next door.
+    return !(hide_timing_countdown && cue_column_is_timing(c));
+}
+
 int cue_column_at_point(const CueColumnLayout& layout, int sheet_y, int px, int py) {
     if (py < sheet_y + layout.header_h)
         return -1;

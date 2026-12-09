@@ -2163,6 +2163,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
       for (std::size_t c = 0; c < shown_cols; ++c) {
         const auto col = gma2port::cue_column_at(c);
+        // §A4 Hide Timing Countdown: the timing VALUES are hidden, the columns stay. Both the header
+        // and the row read this rule, so a hidden value cannot leave a neighbour's cell under the
+        // wrong heading.
+        if (!gma2port::cue_cell_visible(session.cue_hide_timing, col))
+          continue;
         const auto cell = gma2port::cue_cell(v, col);
         // §B: the selected cell is highlighted, and it is the SAME cell the click handler recorded --
         // i is the index into show.cues, which is what sel_row stores.

@@ -2213,7 +2213,15 @@ int main(int argc, char** argv) {
                 // choice row was already drawn; nothing wrote the choice into it, so the sheet always
                 // behaved as Link Selected whatever the operator picked.
                 if (sk == gma2port::SheetKind::SequenceExec) {
-                  if (std::string(ctl.label) == "Link Mode") {
+                  const std::string slbl = ctl.label;
+                  const int sv = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  if (slbl == "Hide Timing Countdown") {
+                    session.cue_hide_timing = sv != 0;
+                    std::fprintf(stderr, "sheet: Hide Timing Countdown -> %d\n", sv != 0 ? 1 : 0);
+                  } else if (slbl == "Autoscroll") {
+                    session.cue_autoscroll = sv != 0;
+                    std::fprintf(stderr, "sheet: Autoscroll -> %d\n", sv != 0 ? 1 : 0);
+                  } else if (slbl == "Link Mode") {
                     const int lv = st.value(st.active_tab, static_cast<std::size_t>(row));
                     const int clamped = (lv < 0 || lv > 2) ? 0 : lv;
                     session.cue_sheet_link =

@@ -171,6 +171,15 @@ int cue_row_at_point(const CueColumnLayout& layout, int sheet_x, int sheet_y, in
 // overlapping them, which is what the console does too.
 std::size_t cue_visible_columns(int sheet_w);
 
+// §A4 Hide Timing Countdown: whether a column carries a TIMING value the switch hides.
+//
+// The switch HIDES THE VALUES, not the columns: a sheet whose timing columns vanished would renumber
+// every column to its right, so a click aimed at Name would land in Cmd. The desk greys the countdowns
+// out; it does not re-lay the row.
+[[nodiscard]] bool cue_column_is_timing(CueColumn c);
+// Whether the cell should be drawn at all under the switch.
+[[nodiscard]] bool cue_cell_visible(bool hide_timing_countdown, CueColumn c);
+
 // Formats a timing value the way the sheet shows it: seconds with at most three decimals, and an
 // empty string when the show did not store one. An absent time must NOT be drawn as 0.0, because
 // 0.0 is a real (instant) time.

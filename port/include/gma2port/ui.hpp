@@ -170,6 +170,10 @@ struct SessionState {
     // ("последовательность выбранного исполнителя, а не все cues всего шоу одновременно").
     enum class CueSheetLink { Selected, NotLinked, LastGo };
     CueSheetLink cue_sheet_link = CueSheetLink::Selected;
+    // §A4 Hide Timing Countdown / Autoscroll, read by the renderer through cue_cell_visible() so the
+    // switch and the picture cannot disagree.
+    bool cue_hide_timing = false;
+    bool cue_autoscroll = false;
     // The executor a Not Linked sheet is pinned to, or kNoExecutor.
     int cue_sheet_executor = kNoExecutor;
     // The executor whose Go was pressed most recently, for Link Last Go.

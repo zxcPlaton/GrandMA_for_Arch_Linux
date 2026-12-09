@@ -227,7 +227,8 @@ int main() {
         std::printf("ok: an absent fade is drawn empty and a real zero is '0.0'\n");
     }
 
-    std::printf("all cell edit tests passed\n");
+    // (the summary line is printed once, at the end: a second "all passed" here reported success for
+    // the half of the file that had already run, which is the kind of green that proves nothing)
     // --- Fixture Sheet row geometry (§B2) ---------------------------------------------------
     // A click selects the fixture under the pointer, so the row the click resolves must be the row
     // the renderer drew. Both use fixture_sheet_layout().
@@ -253,6 +254,36 @@ int main() {
         assert(tiny.max_rows == 0);
         assert(fixture_row_at_point(tiny, 300, 50, tiny.rows_top) == -1);
         std::printf("ok: Fixture Sheet rows hit-test from the same layout the renderer draws\n");
+    }
+
+    // --- Hide Timing Countdown (§A4) ----------------------------------------------------------
+    {
+        // Timing columns are Fade / Out Fade / Delay / Out Delay / Trig Time; the identifiers are not.
+        assert(cue_column_is_timing(CueColumn::Fade));
+        assert(cue_column_is_timing(CueColumn::OutFade));
+        assert(cue_column_is_timing(CueColumn::Delay));
+        assert(cue_column_is_timing(CueColumn::OutDelay));
+        assert(cue_column_is_timing(CueColumn::TrigTime));
+        assert(!cue_column_is_timing(CueColumn::Number));
+        assert(!cue_column_is_timing(CueColumn::Name));
+        assert(!cue_column_is_timing(CueColumn::Trig));
+        assert(!cue_column_is_timing(CueColumn::Cmd));
+        assert(!cue_column_is_timing(CueColumn::Info));
+
+        // Switch OFF: every cell is drawn, timing or not.
+        for (std::size_t i = 0; i < kCueColumnCount; ++i)
+            assert(cue_cell_visible(false, cue_column_at(i)));
+
+        // Switch ON: timing values go, and EVERYTHING ELSE STAYS. A column that disappeared would
+        // renumber the row and put a click on Name into Cmd.
+        for (std::size_t i = 0; i < kCueColumnCount; ++i) {
+            const auto col = cue_column_at(i);
+            const bool shown = cue_cell_visible(true, col);
+            assert(shown == !cue_column_is_timing(col));
+            if (!cue_column_is_timing(col))
+                assert(shown); // never hide a non-timing cell
+        }
+        std::printf("ok: Hide Timing Countdown hides timing values only, never the columns\n");
     }
 
     std::printf("all cell edit tests passed\n");
