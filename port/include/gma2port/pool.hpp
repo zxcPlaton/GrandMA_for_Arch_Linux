@@ -67,4 +67,21 @@ PoolClick pool_click(PoolKind kind, PendingVerb verb, bool has_objects);
 // Go buttons would be exactly the uniform fake the spec forbids.
 bool pool_kind_has_go(PoolKind k);
 
+// ---- pool cell geometry ---------------------------------------------------------------------
+//
+// A pool draws a 15px header and then one row per item at a fixed pitch. The click handler must use
+// the SAME numbers, or a click selects the row above the one under the pointer -- on a pool that
+// means recalling the wrong preset.
+struct PoolLayout {
+    int rows_top = 0; // first row's y
+    int row_h = 15;
+    int max_rows = 0;
+};
+PoolLayout pool_layout(int pool_y, int pool_h);
+
+// Item index at `py`, or -1 in the header, above the first row, below the last drawn row, or
+// outside the pool. `item_count` is how many items the pool actually holds.
+int pool_item_at_point(const PoolLayout& layout, int pool_y, std::size_t item_count, int px,
+                       int py);
+
 } // namespace gma2port

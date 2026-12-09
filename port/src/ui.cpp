@@ -167,6 +167,19 @@ Ui::Rect Ui::patch_panel_rect(int width, int height, const ShowSummary& show,
   return {t_.gap, y, left_w - t_.gap, h};
 }
 
+Ui::Rect Ui::presets_pool_rect(int width, int height, const ShowSummary& show) const {
+  static_cast<void>(height);
+  if (show.presets.empty())
+    return {}; // the pool is not drawn when the show has no presets, so there is nothing to click
+  const int top = t_.title_bar + t_.gap;
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int show_pool_h = 90;
+  const int px = t_.gap;
+  const int pw = (left_w - 2 * t_.gap) / 2;
+  // Same numbers as render(): first block under the SHOW pool, half the left column wide.
+  return {px, top + show_pool_h + t_.gap, pw, kPoolBlockH};
+}
+
 Ui::Rect Ui::command_line(int width, int height) const {
   // Everything under the command row is subtracted here once -- status bar, function keys
   // and keypad. The command line, the response line and every panel above derive their

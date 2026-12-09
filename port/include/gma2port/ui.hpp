@@ -362,8 +362,17 @@ public:
         bool contains(int px, int py) const {
             return px >= x && py >= y && px < x + w && py < y + h;
         }
+        // An empty rectangle is one that was never drawn. Same rule as surface.hpp's Rect, so a
+        // caller that tests .empty() gets the same answer from either type instead of "a negative
+        // width is drawable" on one of them.
+        [[nodiscard]] bool empty() const { return w <= 0 || h <= 0; }
     };
     Rect command_line(int width, int height) const;
+
+    // The PRESETS pool block on screen, or an empty rect when the show has no presets (the pool is
+    // not drawn at all then). Public because a click on a preset cell must resolve the same cell the
+    // renderer drew -- a second copy of those numbers is how the wrong preset gets recalled.
+    [[nodiscard]] Rect presets_pool_rect(int width, int height, const ShowSummary& show) const;
 
     // ---- The screen of windows -----------------------------------------------------
     //
@@ -588,6 +597,8 @@ private:
                           const SessionState& session) const;
     void pool(Surface& s, int x, int y, int w, int h, const std::string& title,
               const std::vector<PoolItem>& items) const;
+    // The executor column. Declared here because the renderer and the hit test both use it; it was
+    // dropped by a careless delete while adding presets_pool_rect, and the build caught it.
     void executor_column(Surface& s, int x, int y, int w, int h,
                          const SessionState& session) const;
     // The cues this session has stored, listed in the right column. The browser above

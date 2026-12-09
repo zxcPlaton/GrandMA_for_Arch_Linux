@@ -189,5 +189,29 @@ PoolClick pool_click(PoolKind kind, PendingVerb verb, bool has_objects) {
     out.reason = "unknown pending command";
     return out;
 }
+PoolLayout pool_layout(int pool_y, int pool_h) {
+    PoolLayout l;
+    // Identical to Ui::pool(): an 18px offset to the first row and a 15px pitch. Written here so a
+    // click cannot drift from the drawing.
+    l.rows_top = pool_y + 18;
+    l.row_h = 15;
+    const int usable = pool_y + pool_h - l.rows_top;
+    l.max_rows = usable <= 0 ? 0 : usable / l.row_h;
+    return l;
+}
+
+int pool_item_at_point(const PoolLayout& layout, int pool_y, std::size_t item_count, int px,
+                       int py) {
+    if (py < layout.rows_top)
+        return -1; // the orange header is not an item
+    const int row = (py - layout.rows_top) / layout.row_h;
+    if (row < 0 || row >= layout.max_rows)
+        return -1;
+    if (static_cast<std::size_t>(row) >= item_count)
+        return -1; // empty space below the last item is not an item
+    static_cast<void>(pool_y);
+    static_cast<void>(px);
+    return row;
+}
 
 } // namespace gma2port
