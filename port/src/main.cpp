@@ -791,7 +791,14 @@ int main(int argc, char** argv) {
       const std::size_t shown_now = visible_window_count(session);
       if (shown_now != window_frames_for) {
         const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
-        window_frames.reset(area.x, area.y, area.w, area.h, shown_now);
+        // Preserve the frames of windows that were already there: rebuilding the grid on every
+        // count change would throw away a window the user had just dragged, which is the visible
+        // symptom of "my windows jump back". Only the NEW windows get default frames.
+        gma2port::WindowLayout next;
+        next.reset(area.x, area.y, area.w, area.h, shown_now);
+        for (std::size_t i = 0; i < shown_now && i < window_frames_for; ++i)
+          next.set_frame(i, window_frames.frame(i).rect(), area);
+        window_frames = next;
         window_frames_for = shown_now;
       }
     }
@@ -1378,7 +1385,18 @@ int main(int argc, char** argv) {
             break;
           }
         }
-        const int win_hit = Workspace::window_at(win.width, win.height, th, shown, mx, my);
+        // The frame layout is the authority on where a window IS, so the hit test must use it too.
+        // Deriving the hit from the even grid while drawing from the frame meant a click below a
+        // dragged window still landed on it -- the same draw/hit disagreement this project has hit
+        // before. Falls back to the grid hit only when no frame was supplied.
+        const int win_hit = [&]() -> int {
+          // The frame layout is authoritative whenever it holds windows. A per-point fallback to the
+          // grid would undo it: below a 4/5-height frame the grid still reported a window, so a click
+          // on empty space focused window 1 instead of creating a new one.
+          if (window_frames.size() > 0)
+            return window_frames.body_at(mx, my);
+          return Workspace::window_at(win.width, win.height, th, shown, mx, my);
+        }();
         // The yellow BALL on a window title opens that window's Sheet Options. Checked BEFORE the
         // general window hit test, because the ball sits inside the title rectangle: testing the
         // window first would focus the window and swallow the click, which is exactly how the ball
@@ -1557,6 +1575,33 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "workspace: focus window %d\n", win_hit);
           redraw();
           break;
+        }
+        // A click on a part of the workspace with no window under it opens Create Basic Window
+        // (§A5). This is deliberately NOT a context menu: it creates a window, it does not offer
+        // Close/Move/Resize/Options. The rule that decides "empty" is the same tested function the
+        // layout uses, so the click target and the drawing cannot disagree.
+        {
+          const auto area = Workspace::window_area_rect(win.width, win.height, th);
+          if (is_empty_workspace(window_frames, area, mx, my)) {
+            // The next free CELL, because cells are the session's slot space; the visible SLOT is
+            // what the grid shows. Appending a window must not overwrite an existing one.
+            std::size_t free_cell = SessionState::kNoWindow;
+            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty) {
+                free_cell = i;
+                break;
+              }
+            }
+            if (free_cell != SessionState::kNoWindow) {
+              // A new window starts as a Fixture Sheet, which is the desk's basic window.
+              session.windows[free_cell] = SessionState::WindowType::FixtureSheet;
+              session.focus_window = free_cell;
+              std::fprintf(stderr, "workspace: create basic window in cell %zu\n", free_cell);
+              redraw();
+              break;
+            }
+            std::fprintf(stderr, "workspace: no free window cell\n");
+          }
         }
         // Mini Executor: three independent zones, as on the desk. The title opens the Assign
         // Menu, the middle opens the temporary sequence editor, and the keys below run their own
