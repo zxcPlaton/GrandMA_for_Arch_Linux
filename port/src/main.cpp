@@ -2077,7 +2077,26 @@ int main(int argc, char** argv) {
                   (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
                   std::fprintf(stderr, "sheet: '%s' -> %s\n", ctl.label, ctl.choices[next]);
                 } else {
-                  std::fprintf(stderr, "sheet: '%s' is an action, not a value\n", ctl.label);
+                  // §A5: a Button control is an ACTION. `Release All` was drawn and then only
+                  // logged "is an action, not a value" -- a key that exists, is clickable, and does
+                  // nothing. On the DMX sheet it releases the programmer, which is what the desk's
+                  // own Release All does.
+                  if (sk == gma2port::SheetKind::Dmx && std::string(ctl.label) == "Release All") {
+                    // Goes through the same parsed command the Clear key uses, so `Release All` and
+                    // the hardware Clear key cannot drift apart: one implementation, one effect.
+                    const auto rel = console.apply(gma2port::parse_command("Clear"), programmer);
+                    response_text =
+                        rel.ok ? "Release All: programmer released" : "Release All: " + rel.message;
+                    session.response = response_text.c_str();
+                    session.response_ok = rel.ok;
+                    std::fprintf(stderr, "sheet: Release All -> ok=%d\n", rel.ok ? 1 : 0);
+                  } else {
+                    response_text = std::string(ctl.label) + ": no backend in this port";
+                    session.response = response_text.c_str();
+                    session.response_ok = false;
+                    std::fprintf(stderr, "sheet: '%s' is an action with no backend, refused\n",
+                                 ctl.label);
+                  }
                 }
                 // §A5: the DMX sheet's display switches must reach the MODEL, not only the dialog's
                 // own stored value. Until this existed the four Show Additional variants, Absolute
