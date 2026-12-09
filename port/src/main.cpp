@@ -2242,6 +2242,21 @@ int main(int argc, char** argv) {
             };
 
             if (ehit.zone == Workspace::ExecutorZone::Title) {
+              // §F2: `Select` pending in the command line + a click on the executor SELECTS it. This
+              // is the desk's "Select + press executor" gesture. It changes the selected executor and
+              // emphatically does NOT start Go -- selecting and playing are different acts, and
+              // merging them is how "Select" became a play button in the original attempt.
+              if (gma2port::pending_verb_from_word(line.text()) ==
+                  gma2port::PendingVerb::Select) {
+                session.selected_executor = ehit.index;
+                line.set_text("");
+                response_text = "Select Executor " + std::to_string(number);
+                session.response = response_text.c_str();
+                session.response_ok = true;
+                std::fprintf(stderr, "workspace: select executor %d (no Go)\n", number);
+                redraw();
+                break;
+              }
               // The title band is the Assign Menu: it says what the executor IS. It does not
               // start anything, and it does not select.
               session.assign_executor = ehit.index;
