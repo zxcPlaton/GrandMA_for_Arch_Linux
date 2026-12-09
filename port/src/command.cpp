@@ -311,7 +311,12 @@ Command parse_command(const std::string& line) {
   // that reports an error must never also present a success kind. Without this,
   // `Store` with no destination was reported as CommandKind::Store plus an
   // error, and a caller checking only the kind would treat it as done.
-  if (!cmd.error.empty())
+  //
+  // Incomplete is the deliberate exception. A command waiting for its argument still carries a
+  // helpful message, but it is NOT invalid: the key press was understood and the desk is waiting
+  // for the next click. Flattening it to Invalid here is what made every bare Store/Copy/Delete
+  // print a parser error, which spec C8 forbids.
+  if (!cmd.error.empty() && cmd.kind != CommandKind::Incomplete)
     cmd.kind = CommandKind::Invalid;
   return cmd;
 }
@@ -663,6 +668,10 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Select;
     ++i;
     if (i >= toks.size()) {
+      // Pressing the key alone leaves the command WAITING for an object. The desk does not scold
+      // the operator here; it waits for the next click. Spec C8: an incomplete command is not an
+      // unknown command.
+      cmd.kind = CommandKind::Incomplete;
       cmd.error = "Select needs an object, e.g. Select Executor 201";
       return cmd;
     }
@@ -767,6 +776,8 @@ Command parse_command_inner(const std::string& line) {
     const ObjectKind k = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
                                            : ObjectKind::None;
     if (k == ObjectKind::None) {
+      // Copy / Move with no object: waiting for the source, not an invalid command.
+      cmd.kind = CommandKind::Incomplete;
       cmd.error = toks[0].text + ": expected an object, e.g. " + toks[0].text +
                   " Cue 1 At Cue 2";
       return cmd;
@@ -808,6 +819,7 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Delete;
     ++i;
     if (i >= toks.size()) {
+      cmd.kind = CommandKind::Incomplete;
       cmd.error = "Delete needs an object";
       return cmd;
     }
@@ -1054,6 +1066,7 @@ Command parse_command_inner(const std::string& line) {
     const ObjectKind k = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
                                           : ObjectKind::None;
     if (k != ObjectKind::Executor) {
+      cmd.kind = CommandKind::Incomplete;
       cmd.error = "Assign: expected Executor, e.g. Assign Executor 1 Sequence 2";
       return cmd;
     }
@@ -1088,6 +1101,7 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Label;
     ++i;
     if (i >= toks.size()) {
+      cmd.kind = CommandKind::Incomplete;
       cmd.error = "Label needs an object";
       return cmd;
     }
@@ -1116,8 +1130,9 @@ Command parse_command_inner(const std::string& line) {
     const std::string verb = head == "store" ? "Store" : "Update";
     ++i;
     if (i >= toks.size()) {
-      // Hyper-literal reading of the console: Store/Update with nothing named is
-      // not supported here, so say so instead of inventing a destination.
+      // Hyper-literal reading of the console: Store/Update with nothing named has no destination
+      // to act on yet, so the command WAITS rather than reporting an invalid command.
+      cmd.kind = CommandKind::Incomplete;
       cmd.error = verb + " needs a destination, e.g. " + verb + " Cue 1";
       return cmd;
     }

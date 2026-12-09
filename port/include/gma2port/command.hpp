@@ -40,6 +40,11 @@ struct AtValue {
 
 enum class CommandKind {
     Invalid,
+    // A command that is valid but still WAITING for its argument. The spec is explicit that pressing
+    // Store / Copy / Move / Delete alone must not immediately produce a parser error: an incomplete
+    // command is not an unknown command. A separate kind from Invalid because the command line must
+    // stay open and the key may be waiting for a click on a cell or an executor.
+    Incomplete,
     Empty,
     Clear,
     Off,

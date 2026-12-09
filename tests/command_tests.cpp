@@ -135,9 +135,7 @@ void test_negative_cases_are_explicit() {
       {"fixture 1 2"},           // two numbers without + / Thru
       {"fixture thru 5"},        // Thru without a left number
       {"fixture 1 thru 0"},      // backwards range
-      {"store"},                 // Store without destination
       {"store cue"},             // Store without number
-      {"delete"},                // Delete without object
       {"go sequence"},           // Go without number
       {"off flurb 1"},           // unknown object type
       {"fixture 1 at 50 extra"}, // trailing junk
@@ -149,6 +147,20 @@ void test_negative_cases_are_explicit() {
       std::printf("  not rejected: \"%s\"\n", c.line);
     CHECK(ok);
   }
+}
+
+// Spec C8: pressing Store / Delete / Copy / Move / Update alone leaves the command WAITING for its
+// object. That is NOT the same as an unknown command, so these must parse as Incomplete with a
+// helpful message -- deliberately excluded from the invalid list above.
+void test_waiting_verbs_are_incomplete_not_invalid() {
+  for (const char* line : {"store", "delete", "copy", "move", "update", "label", "assign",
+                           "select"}) {
+    const auto c = gma2port::parse_command(line);
+    CHECK(c.kind == gma2port::CommandKind::Incomplete);
+    CHECK(!c.error.empty()); // it still says what is missing
+  }
+  // A genuinely unknown verb stays invalid; the distinction must survive.
+  CHECK(gma2port::parse_command("frobnicate").kind == gma2port::CommandKind::Invalid);
 }
 
 void test_case_insensitive() {
@@ -223,6 +235,7 @@ int main() {
   test_go_goto();
   test_label_needs_quotes();
   test_negative_cases_are_explicit();
+  test_waiting_verbs_are_incomplete_not_invalid();
   test_case_insensitive();
   test_raw_is_preserved();
   test_decimal_timing_accepted();

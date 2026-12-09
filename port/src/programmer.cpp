@@ -579,6 +579,12 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};
     break;
+  case CommandKind::Incomplete:
+    // Not an error. The verb was understood and is waiting for its argument, so the programmer
+    // does nothing yet but must not report failure: `ok` stays true and the message explains what
+    // is missing. Spec C8: an incomplete command is not an unknown command.
+    r = {true, cmd.error};
+    break;
   }
   last_message_ = r.message;
   last_ok_ = r.ok;

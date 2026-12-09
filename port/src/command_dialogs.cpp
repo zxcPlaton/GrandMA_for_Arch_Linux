@@ -1,0 +1,366 @@
+#include "gma2port/command_dialogs.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <string>
+
+namespace gma2port {
+
+const char* assign_type_name(AssignType t) {
+    switch (t) {
+    case AssignType::Empty:
+        return "Empty";
+    case AssignType::Sequence:
+        return "Sequence";
+    case AssignType::GroupMaster:
+        return "Group Master";
+    case AssignType::SpecialMaster:
+        return "Special Master";
+    case AssignType::Effect:
+        return "Effect";
+    case AssignType::Macro:
+        return "Macro";
+    case AssignType::Timer:
+        return "Timer";
+    }
+    return "";
+}
+
+const char* button_function_name(ButtonFunction f) {
+    switch (f) {
+    case ButtonFunction::Go:
+        return "Go";
+    case ButtonFunction::GoBack:
+        return "GoBack";
+    case ButtonFunction::Pause:
+        return "Pause";
+    case ButtonFunction::Off:
+        return "Off";
+    case ButtonFunction::Toggle:
+        return "Toggle";
+    case ButtonFunction::Flash:
+        return "Flash";
+    }
+    return "";
+}
+
+// Builds the list of objects that ACTUALLY EXIST for a given assignable type.
+//
+// The rule from the spec: "Выбор типа открывает список реально существующих объектов" and "списки
+// формируются из текущего состояния шоу, а не из статических примеров." So an empty show yields an
+// empty list. Nothing here invents a number to make the dialog look populated.
+std::vector<AssignChoice> assign_choices(AssignType type, const Console* console,
+                                        const Programmer* programmer) {
+    std::vector<AssignChoice> out;
+    switch (type) {
+    case AssignType::Empty:
+        // Deliberately empty: "Empty" is the option that assigns nothing.
+        return out;
+    case AssignType::Sequence: {
+        if (console == nullptr)
+            return out;
+        // Sequences are discovered from the stored cues, since that is what the console owns.
+        std::vector<int> seen;
+        for (const auto& c : console->cues()) {
+            if (std::find(seen.begin(), seen.end(), c.sequence) != seen.end())
+                continue;
+            seen.push_back(c.sequence);
+            out.push_back(AssignChoice{c.sequence, "Sequence " + std::to_string(c.sequence)});
+        }
+        std::sort(out.begin(), out.end(),
+                  [](const AssignChoice& a, const AssignChoice& b) { return a.number < b.number; });
+        return out;
+    }
+    case AssignType::GroupMaster: {
+        if (programmer == nullptr)
+            return out;
+        for (const auto& [number, fixtures] : programmer->groups()) {
+            out.push_back(AssignChoice{number, "Group " + std::to_string(number) + " (" +
+                                                  std::to_string(fixtures.size()) + ")"});
+        }
+        return out;
+    }
+    case AssignType::Effect: {
+        if (console == nullptr)
+            return out;
+        for (const auto& e : console->effects().effects()) {
+            out.push_back(AssignChoice{e.number, e.name.empty() ? "Effect " + std::to_string(e.number)
+                                                                : e.name});
+        }
+        return out;
+    }
+    case AssignType::Macro: {
+        if (console == nullptr)
+            return out;
+        for (const auto& [number, commands] : console->macros()) {
+            out.push_back(AssignChoice{number, "Macro " + std::to_string(number) + " (" +
+                                                  std::to_string(commands.size()) + ")"});
+        }
+        return out;
+    }
+    case AssignType::SpecialMaster:
+    case AssignType::Timer:
+        // Documented types whose pools this port does not model yet. Returning an empty list is
+        // the honest answer: the type exists in the menu, and it has nothing to offer because
+        // nothing of that kind has been created.
+        return out;
+    }
+    return out;
+}
+
+// ---- Update Menu ---------------------------------------------------------------------------
+
+UpdateMenu build_update_menu(const Console* console, const Programmer* programmer) {
+    UpdateMenu m;
+    if (console == nullptr || programmer == nullptr)
+        return m;
+
+    m.cues = console->updatable_cues(*programmer);
+    // `active` is exactly the condition that lights the key: at least one cue would change.
+    m.active = !m.cues.empty();
+
+    // Preset area: the programmer's own presets, which are what Update Preset could touch.
+    for (const auto& [number, preset] : programmer->presets()) {
+        m.presets.push_back(
+            AssignChoice{number, "Preset " + std::to_string(number) + " (" +
+                                     std::to_string(preset.values.size()) + ")"});
+    }
+    // Effect area: the console's effects.
+    for (const auto& e : console->effects().effects()) {
+        m.effects.push_back(AssignChoice{e.number, e.name.empty() ? "Effect " + std::to_string(e.number)
+                                                                  : e.name});
+    }
+    return m;
+}
+
+const char* preset_filter_name(PresetFilter f) {
+    switch (f) {
+    case PresetFilter::Selective:
+        return "Selective";
+    case PresetFilter::Global:
+        return "Global";
+    case PresetFilter::Universal:
+        return "Universal";
+    case PresetFilter::PresetTypeDefault:
+        return "Preset Type Default";
+    }
+    return "";
+}
+
+const char* executor_filter_name(ExecutorFilter f) {
+    switch (f) {
+    case ExecutorFilter::SelectedExecutorOnly:
+        return "Selected Executor only";
+    case ExecutorFilter::ExecutorsCalledByMe:
+        return "Executors Called By Me";
+    case ExecutorFilter::LastCalledExecutorOnly:
+        return "Last called Executor only";
+    case ExecutorFilter::AllPossibleExecutors:
+        return "All possible Executors";
+    }
+    return "";
+}
+
+const char* update_tracking_name(UpdateTracking t) {
+    switch (t) {
+    case UpdateTracking::TrackingUpdate:
+        return "Tracking update";
+    case UpdateTracking::CueOnly:
+        return "Update Cue Only";
+    case UpdateTracking::TrackingShield:
+        return "Update Tracking Shield";
+    }
+    return "";
+}
+
+// ---- Store Options -------------------------------------------------------------------------
+
+const char* store_data_source_name(StoreDataSource d) {
+    switch (d) {
+    case StoreDataSource::Prog:
+        return "Prog.";
+    case StoreDataSource::Output:
+        return "Output";
+    case StoreDataSource::DmxIn:
+        return "DMX In";
+    }
+    return "";
+}
+
+const char* store_use_selection_name(StoreUseSelection u) {
+    switch (u) {
+    case StoreUseSelection::Active:
+        return "Active";
+    case StoreUseSelection::AllForSelected:
+        return "All for selected";
+    case StoreUseSelection::ActiveForSelected:
+        return "Active for selected";
+    case StoreUseSelection::All:
+        return "All";
+    case StoreUseSelection::Look:
+        return "Look";
+    }
+    return "";
+}
+
+// ---- Delete Cue ----------------------------------------------------------------------------
+
+const char* delete_cue_mode_name(DeleteCueMode m) {
+    switch (m) {
+    case DeleteCueMode::Normal:
+        return "Normal";
+    case DeleteCueMode::CueOnly:
+        return "Cue Only";
+    }
+    return "";
+}
+
+// ---- incomplete vs unknown -----------------------------------------------------------------
+
+bool verb_awaits_arguments(const std::string& verb) {
+    // The verbs that take an object argument. Pressing the key alone must leave the command line
+    // waiting (as the desk does) rather than print "unknown command".
+    static const char* const kWaiting[] = {"store", "copy",  "move",   "delete", "update",
+                                           "goto",  "label", "assign", "select", "off"};
+    std::string lower = verb;
+    for (char& c : lower)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* v : kWaiting)
+        if (lower == v)
+            return true;
+    return false;
+}
+
+const char* dialog_kind_title(DialogKind k) {
+    switch (k) {
+    case DialogKind::None:
+        return "";
+    case DialogKind::Assign:
+        return "Assign Menu";
+    case DialogKind::Update:
+        return "Update Menu";
+    case DialogKind::StoreOptions:
+        return "Store Options";
+    case DialogKind::DeleteCue:
+        return "Delete Cue";
+    }
+    return "";
+}
+
+DialogLayout dialog_layout(int host_x, int host_y, int host_w, int host_h) {
+    DialogLayout l;
+    // A dialog must FIT its own host. A comfortable minimum overriding the host size is how an
+    // earlier Sheet Options dialog became 320px wide inside a 238px window, at x=-36 off-screen.
+    l.w = host_w - 16;
+    if (l.w < 60)
+        l.w = host_w;
+    l.h = host_h - 16;
+    if (l.h < 40)
+        l.h = host_h;
+    l.x = host_x + (host_w - l.w) / 2;
+    l.y = host_y + (host_h - l.h) / 2;
+    l.row_h = 16;
+    l.rows_top = l.y + 26; // title band
+    const int bottom = l.y + l.h - 6;
+    l.max_rows = (bottom - l.rows_top) / l.row_h;
+    if (l.max_rows < 0)
+        l.max_rows = 0;
+    return l;
+}
+
+std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
+                                   const Programmer* programmer, const UpdateOptions& update_opts,
+                                   const StoreOptions& store_opts) {
+    std::vector<DialogRow> rows;
+    switch (kind) {
+    case DialogKind::None:
+        return rows;
+    case DialogKind::Assign: {
+        // Function / Options / Label: the documented assignable types, then the objects that
+        // actually exist for the chosen one.
+        for (std::size_t i = 0; i < kAssignTypeCount; ++i) {
+            const auto t = static_cast<AssignType>(i);
+            DialogRow r;
+            r.label = assign_type_name(t);
+            r.selected = (t == AssignType::Sequence);
+            rows.push_back(r);
+        }
+        DialogRow sep;
+        sep.heading = true;
+        sep.label = "Objects in show";
+        rows.push_back(sep);
+        for (const auto& c : assign_choices(AssignType::Sequence, console, programmer)) {
+            DialogRow r;
+            r.label = c.label;
+            rows.push_back(r);
+        }
+        return rows;
+    }
+    case DialogKind::Update: {
+        const auto m = build_update_menu(console, programmer);
+        DialogRow cue_h;
+        cue_h.heading = true;
+        cue_h.label = "Cue";
+        rows.push_back(cue_h);
+        for (const auto& c : m.cues) {
+            DialogRow r;
+            r.label = "Cue " + std::to_string(c.number);
+            r.value = std::to_string(c.matches) + " fixtures";
+            rows.push_back(r);
+        }
+        DialogRow pre_h;
+        pre_h.heading = true;
+        pre_h.label = "Preset";
+        rows.push_back(pre_h);
+        for (const auto& c : m.presets) {
+            DialogRow r;
+            r.label = c.label;
+            rows.push_back(r);
+        }
+        DialogRow eff_h;
+        eff_h.heading = true;
+        eff_h.label = "Effect";
+        rows.push_back(eff_h);
+        for (const auto& c : m.effects) {
+            DialogRow r;
+            r.label = c.label;
+            rows.push_back(r);
+        }
+        DialogRow opt_h;
+        opt_h.heading = true;
+        opt_h.label = "Options";
+        rows.push_back(opt_h);
+        rows.push_back(DialogRow{"Preset filter", preset_filter_name(update_opts.preset_filter)});
+        rows.push_back(DialogRow{"Executor filter", executor_filter_name(update_opts.executor_filter)});
+        rows.push_back(DialogRow{"Tracking", update_tracking_name(update_opts.tracking)});
+        rows.push_back(DialogRow{"Original content only", update_opts.original_only ? "On" : "Off"});
+        return rows;
+    }
+    case DialogKind::StoreOptions: {
+        rows.push_back(DialogRow{"Data Source", store_data_source_name(store_opts.data_source)});
+        rows.push_back(
+            DialogRow{"Use Selection", store_use_selection_name(store_opts.use_selection)});
+        rows.push_back(DialogRow{"Presets", store_opts.presets ? "On" : "Off"});
+        rows.push_back(DialogRow{"Store Filter", store_opts.store_filter ? "On" : "Off"});
+        rows.push_back(DialogRow{"If not empty", store_opts.if_not_empty ? "On" : "Off"});
+        return rows;
+    }
+    case DialogKind::DeleteCue: {
+        DialogRow h;
+        h.heading = true;
+        h.label = "Delete method";
+        rows.push_back(h);
+        DialogRow n;
+        n.label = delete_cue_mode_name(DeleteCueMode::Normal);
+        n.selected = true;
+        rows.push_back(n);
+        DialogRow c;
+        c.label = delete_cue_mode_name(DeleteCueMode::CueOnly);
+        rows.push_back(c);
+        return rows;
+    }
+    }
+    return rows;
+}
+
+} // namespace gma2port

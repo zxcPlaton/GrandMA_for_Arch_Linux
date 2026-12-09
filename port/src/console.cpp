@@ -1197,6 +1197,12 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   default:
     // Everything else is handled by the programmer, or refused there. Saying so
     // here as well would double-report.
+    //
+    // Incomplete is the exception: the verb was understood and is only waiting for its argument, so
+    // the console must not report failure. It does nothing, and the programmer reports the waiting
+    // message. Spec C8.
+    if (cmd.kind == CommandKind::Incomplete)
+      return {true, {}};
     return {false, {}};
   }
 }
