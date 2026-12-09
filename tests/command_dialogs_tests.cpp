@@ -10,6 +10,7 @@
 // same lists fill in when the show gains the objects.
 #include "gma2port/command.hpp"
 #include "gma2port/command_dialogs.hpp"
+#include <set>
 #include "gma2port/console.hpp"
 #include "gma2port/programmer.hpp"
 #include <array>
@@ -391,6 +392,49 @@ int main() {
         assert(dres.effect == DialogEffect::Close);
         assert(!dres.message.empty());
         std::printf("ok: dialog rows activate, cycle options and refuse headings\n");
+    }
+
+    // --- §C2: the Assign Menu's four header buttons exist, are laid out, and are clickable --------
+    {
+        // Exactly the four the spec lists, in its order, and no invented ones.
+        assert(dialog_header_button_count(DialogKind::Assign) == 4);
+        assert(std::string(dialog_header_button_label(DialogKind::Assign, 0)) ==
+               "Save Default Assignment");
+        assert(std::string(dialog_header_button_label(DialogKind::Assign, 1)) ==
+               "Load Default Assignment");
+        assert(std::string(dialog_header_button_label(DialogKind::Assign, 2)) == "Change Screen");
+        assert(std::string(dialog_header_button_label(DialogKind::Assign, 3)) == "Close");
+        // Out of range is nullptr, not a wrapped entry.
+        assert(dialog_header_button_label(DialogKind::Assign, 4) == nullptr);
+
+        // Dialogs whose headers the spec does NOT describe must offer none: inventing buttons is the
+        // thing §A and §D forbid.
+        for (auto k : {DialogKind::Update, DialogKind::StoreOptions, DialogKind::DeleteCue,
+                       DialogKind::Closed})
+            assert(dialog_header_button_count(k) == 0);
+
+        // Layout: four distinct, non-overlapping buttons inside the dialog, none clipped by its edge.
+        const auto lay = dialog_layout(0, 0, 600, 400);
+        std::set<int> xs;
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto r = dialog_header_button_rect(lay, i);
+            assert(r.w > 0 && r.h > 0);
+            assert(r.x >= lay.x && r.x + r.w <= lay.x + lay.w);
+            xs.insert(r.x);
+            // Round trip: each button answers itself at its own centre.
+            assert(dialog_header_button_at(lay, DialogKind::Assign, r.x + r.w / 2,
+                                           r.y + r.h / 2) == static_cast<int>(i));
+        }
+        assert(xs.size() == 4); // four buttons that share one x are one button
+
+        // A point outside every button is not a button click, and a dialog with no header buttons
+        // answers nothing even where they would be.
+        assert(dialog_header_button_at(lay, DialogKind::Assign, lay.x + lay.w / 2,
+                                       lay.y + lay.h - 4) == -1);
+        assert(dialog_header_button_at(lay, DialogKind::Update, lay.x + 6,
+                                       lay.header_buttons_top + 4) == -1);
+        std::printf("ok: the Assign Menu has the four documented header buttons, laid out and "
+                    "clickable\n");
     }
 
     std::printf("all command dialog tests passed\n");

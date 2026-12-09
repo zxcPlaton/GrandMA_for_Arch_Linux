@@ -549,6 +549,27 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
     s.frame_rect(lay.x, lay.y, lay.w, lay.h, t.accent);
     s.stroke_text_line(lay.x + 6, lay.y + 6, gma2port::dialog_kind_title(session.dialog), t.accent,
                        12);
+    // §C2: the documented header buttons. Drawn through the SAME geometry the hit test uses, so a
+    // button that is painted is a button that answers. Before this the Assign Menu had no visible way
+    // out at all -- only Escape, which the spec does not offer.
+    {
+      const std::size_t hb = gma2port::dialog_header_button_count(session.dialog);
+      for (std::size_t i = 0; i < hb; ++i) {
+        const auto r = gma2port::dialog_header_button_rect(lay, i);
+        if (r.w <= 0)
+          continue;
+        s.fill_rect(r.x, r.y, r.w, r.h, t.panel);
+        s.frame_rect(r.x, r.y, r.w, r.h, t.frame);
+        const char* label = gma2port::dialog_header_button_label(session.dialog, i);
+        if (label != nullptr) {
+          // Clip rather than overrun the neighbouring button.
+          std::string text = label;
+          while (!text.empty() && gma2port::stroke_text_width(text, 8) > r.w - 4)
+            text.pop_back();
+          s.stroke_text_line(r.x + 2, r.y + 2, text, t.text, 8);
+        }
+      }
+    }
 
     const auto rows = gma2port::dialog_rows(session.dialog, session.console, session.programmer,
                                             session.update_options, session.store_options,
@@ -1487,6 +1508,33 @@ int main(int argc, char** argv) {
           const int dh = win.height - 60 - th.status_bar - 8;
           const auto lay = dialog_layout(dx0, dy0, dw, dh);
           if (mx >= lay.x && mx < lay.x + lay.w && my >= lay.y && my < lay.y + lay.h) {
+            // §C2: the header buttons come FIRST. They live in their own band above the rows, so a
+            // click there must not fall through to row 0 -- which would activate a command while the
+            // user was aiming at Close.
+            const int hbi = gma2port::dialog_header_button_at(lay, session.dialog, mx, my);
+            if (hbi >= 0) {
+              const char* hbl = gma2port::dialog_header_button_label(
+                  session.dialog, static_cast<std::size_t>(hbi));
+              const std::string label = hbl != nullptr ? hbl : "";
+              std::fprintf(stderr, "dialog: header button %d (%s)\n", hbi, label.c_str());
+              if (label == "Close") {
+                session.dialog = gma2port::DialogKind::Closed;
+                session.dialog_selected_row = 0;
+                session.assign_executor = gma2port::SessionState::kNoExecutor;
+                response_text = "Assign Menu closed";
+                session.response = response_text.c_str();
+                session.response_ok = true;
+              } else {
+                // The other three have no backend yet. Say so by NAME instead of pretending the press
+                // did something: a header button that silently ignores a click is the decorative
+                // control the spec rejects.
+                response_text = label + ": not implemented in this port";
+                session.response = response_text.c_str();
+                session.response_ok = false;
+              }
+              redraw();
+              break;
+            }
             // Row selection, using the same geometry the renderer uses.
             const int row = (my - lay.rows_top) / lay.row_h;
             if (my >= lay.rows_top && row >= 0 && row < lay.max_rows) {

@@ -14,6 +14,7 @@
 // an empty list rather than a plausible-looking sample.
 #include "gma2port/console.hpp"
 #include "gma2port/programmer.hpp"
+#include "gma2port/surface.hpp"
 
 #include <string>
 #include <vector>
@@ -143,7 +144,23 @@ struct DialogLayout {
     int row_h = 16;
     int rows_top = 0;   // first row's y
     int max_rows = 0;   // how many rows fit
+    // §C2: the dialog's HEADER BUTTONS, laid out in the title band. The Assign Menu documents four
+    // (Save Default Assignment / Load Default Assignment / Change Screen / Close) and they were not
+    // drawn at all, so the only way out was Escape -- which the spec does not offer.
+    // Geometry lives here so the renderer and the hit test cannot disagree.
+    int header_h = 22;
+    int header_buttons_top = 0;
+    int header_button_w = 0;
 };
+
+// Number of header buttons a dialog shows (0 for dialogs whose header documents none).
+std::size_t dialog_header_button_count(DialogKind k);
+// Label of header button `i`, or nullptr when out of range.
+const char* dialog_header_button_label(DialogKind k, std::size_t i);
+// Rectangle of header button `i`. Empty when the dialog has none or `i` is out of range.
+[[nodiscard]] Rect dialog_header_button_rect(const DialogLayout& l, std::size_t i);
+// Index of the header button at a point, or -1.
+[[nodiscard]] int dialog_header_button_at(const DialogLayout& l, DialogKind k, int px, int py);
 
 // Fits inside `host` (the workspace area), never outside it.
 DialogLayout dialog_layout(int host_x, int host_y, int host_w, int host_h);

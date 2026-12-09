@@ -247,6 +247,42 @@ const char* dialog_kind_title(DialogKind k) {
     return "";
 }
 
+std::size_t dialog_header_button_count(DialogKind k) {
+    // Only the Assign Menu documents header buttons in the spec (§C2). The other dialogs' headers are
+    // not described, and inventing buttons for them is what §A/§D warn against.
+    return k == DialogKind::Assign ? 4u : 0u;
+}
+
+const char* dialog_header_button_label(DialogKind k, std::size_t i) {
+    if (k != DialogKind::Assign)
+        return nullptr;
+    // §C2's own list, in its own order.
+    static const char* const kAssignHeader[] = {
+        "Save Default Assignment", "Load Default Assignment", "Change Screen", "Close"};
+    return i < 4 ? kAssignHeader[i] : nullptr;
+}
+
+gma2port::Rect dialog_header_button_rect(const DialogLayout& l, std::size_t i) {
+    if (l.header_button_w <= 0)
+        return {};
+    // Four buttons across the title band, each a quarter of the dialog's width.
+    const int bw = l.header_button_w;
+    const int bx = l.x + 4 + static_cast<int>(i) * bw;
+    if (bx + bw > l.x + l.w)
+        return {};
+    return gma2port::Rect{bx, l.header_buttons_top, bw - 2, l.header_h - 6};
+}
+
+int dialog_header_button_at(const DialogLayout& l, DialogKind k, int px, int py) {
+    const std::size_t n = dialog_header_button_count(k);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto r = dialog_header_button_rect(l, i);
+        if (r.w > 0 && r.contains(px, py))
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
 DialogLayout dialog_layout(int host_x, int host_y, int host_w, int host_h) {
     DialogLayout l;
     // A dialog must FIT its own host. A comfortable minimum overriding the host size is how an
@@ -260,9 +296,14 @@ DialogLayout dialog_layout(int host_x, int host_y, int host_w, int host_h) {
     l.x = host_x + (host_w - l.w) / 2;
     l.y = host_y + (host_h - l.h) / 2;
     l.row_h = 16;
-    l.rows_top = l.y + 26; // title band
+    // §C2 header buttons get their OWN band under the title, so the dialog name and the buttons do
+    // not fight for the same 22 pixels (they overlapped when the buttons first went in).
+    l.header_h = 22;
+    l.header_buttons_top = l.y + 20;
+    l.header_button_w = std::max(1, (l.w - 8) / 4);
+    l.rows_top = l.y + 42; // title band + header-button band
     const int bottom = l.y + l.h - 6;
-    l.max_rows = (bottom - l.rows_top) / l.row_h;
+    l.max_rows = (l.rows_top <= bottom) ? (bottom - l.rows_top) / l.row_h : 0;
     if (l.max_rows < 0)
         l.max_rows = 0;
     return l;
