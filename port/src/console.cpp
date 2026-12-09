@@ -21,8 +21,44 @@ void Console::put_cue(const StoredCue& cue) {
     cues_.push_back(cue);
 }
 
-std::size_t Console::delete_cue(int sequence, int number) {
-  const auto before = cues_.size();
+std::size_t Console::release_sequence(int sequence) {
+  // Every tracker a sequence can hold: the dimmer fade, the tracked fixture picture, the
+  // tracked raw channels, the tracked attributes, the attribute fade, and the cue-start /
+  // cue-finish clocks that drive Time and Follow triggers.
+  //
+  // Off removes ALL of them. Stopping only the fade engine would leave the tracked picture
+  // in place, so the sequence would look released while its values kept reaching the wire --
+  // which is the exact "Off does nothing" failure this fixes.
+  std::size_t released = 0;
+  released += seats_.erase(sequence);
+  released += attr_seats_.erase(sequence);
+  released += tracked_.erase(sequence);
+  released += tracked_channels_.erase(sequence);
+  released += tracked_attrs_.erase(sequence);
+  released += cue_started_.erase(sequence);
+  released += cue_finished_.erase(sequence);
+  // The sequence master is deliberately KEPT. Off releases the playback, it does not reset
+  // the fader: pulling Off on an executor and then pressing Go again should resume at the
+  // level the operator set, not at whatever the fader happened to be before.
+  //
+  // The POSITION is kept too, but marked stalled: a released sequence that is Go'd again starts
+  // from its FIRST cue, not from "the cue after the one it stopped on". Before this, Off left the
+  // playhead at cue 1, and the next Go searched for a cue AFTER 1, found none, and reported "no
+  // cue after 1" -- so an executor could be stopped and never started again without a Goto.
+  if (released != 0) {
+    playheads_[sequence] = 0;
+    dirty_ = true;
+  }
+  return released;
+}
+
+bool Console::sequence_active(int sequence) const {
+  return seats_.count(sequence) != 0 || tracked_channels_.count(sequence) != 0 ||
+         tracked_.count(sequence) != 0 || attr_seats_.count(sequence) != 0 ||
+         tracked_attrs_.count(sequence) != 0;
+}
+
+std::size_t Console::delete_cue(int sequence, int number) {  const auto before = cues_.size();
   cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
                              [&](const StoredCue& c) {
                                return c.sequence == sequence && c.number == number;
@@ -342,6 +378,7 @@ Console::Result Console::go(int sequence, int cue_number, double now) {
   attr_seats_[sequence].start(attr_target, now);
   playhead_ = cue_number;
   playhead_sequence_ = sequence;
+  playheads_[sequence] = cue_number;
   // Remember when this cue started and when its fade will be done, so a Time or
   // Follow trigger on the next cue has a reference. Both are needed: a Time chain is
   // measured from the start, a Follow chain from the finish, and using one for the
@@ -466,19 +503,22 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     else if (cmd.target.kind == ObjectKind::Sequence && !cmd.target.ranges.empty())
       seq = cmd.target.ranges.front().from;
     const bool sequence_only = cmd.target.kind == ObjectKind::Sequence;
-    // Go with no number advances to the next cue after the playhead.
+    // Go with no number advances to the next cue after THIS sequence's playhead. Using the
+    // shared playhead made `Go Sequence 2` search past sequence 1's position.
+    const auto playhead_it = playheads_.find(seq);
+    const int seq_playhead = playhead_it != playheads_.end() ? playhead_it->second : 0;
     if (cmd.target.empty() || sequence_only) {
       int next = 0;
       for (const auto& c : cues_) {
         if (c.sequence != seq)
           continue;
-        if (c.number > playhead_) {
+        if (c.number > seq_playhead) {
           next = c.number;
           break;
         }
       }
       if (next == 0)
-        return {false, "Go: no cue after " + std::to_string(playhead_) + " in sequence " +
+        return {false, "Go: no cue after " + std::to_string(seq_playhead) + " in sequence " +
                            std::to_string(seq)};
       return go(seq, next, last_now_);
     }
@@ -985,10 +1025,52 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                          : " with " + std::to_string(saved.patches.size()) + " patch entr(y/ies)");
     return {true, last_message_};
   }
+  case CommandKind::Off: {
+    // `Off Executor N` releases that executor's sequence and nothing else. It used to fall
+    // into the programmer branch below and do exactly what a Select does, so every Off key
+    // on the desk reported success while the rig kept playing -- the no-op that a reply of
+    // ok=1 was hiding.
+    //
+    // Without an executor the command is `Off` alone, which releases the sequence the
+    // playhead is in; the console has no "off everything" form and inventing one here would
+    // be a blackout key nobody asked for.
+    //
+    // An executor NUMBER is not a sequence number. `Off Executor 201` releases the sequence
+    // executor 201 is assigned to, which is the whole point of Off being per-executor: taking
+    // the number as a sequence released sequence 201, found nothing, and reported
+    // "was not running" while the real sequence kept playing.
+    int sequence = playhead_sequence_;
+    if (cmd.target.kind == ObjectKind::Executor) {
+      if (cmd.target.ranges.empty())
+        return {false, "Off Executor needs a number"};
+      const int executor_number = cmd.target.ranges.front().from;
+      sequence = 0;
+      if (executors_ != nullptr) {
+        // Executors are numbered from 1; the bank's first slot is 201 in the operator's
+        // numbering, which is the window's convention. Accept both so a typed `Off Executor 1`
+        // and a clicked cell 201 mean their own slot.
+        const std::size_t index = executor_number >= 201
+                                      ? static_cast<std::size_t>(executor_number - 201)
+                                      : static_cast<std::size_t>(executor_number - 1);
+        if (index < executors_->size())
+          sequence = executors_->sequence_of(index);
+      }
+      if (sequence <= 0)
+        return {false, "Off Executor " + std::to_string(executor_number) +
+                           ": no sequence assigned"};
+    }
+    const std::size_t released = release_sequence(sequence);
+    last_message_ = released == 0
+                        ? "Off Sequence " + std::to_string(sequence) + ": was not running"
+                        : "Off Sequence " + std::to_string(sequence);
+    // A release that changed nothing is still a successful command: Off on an executor that
+    // is already off is legal, and reporting it as an error would be wrong. The message says
+    // which case it was, so the operator is not left guessing.
+    return {true, last_message_};
+  }
   case CommandKind::Select:
   case CommandKind::SetAt:
   case CommandKind::Clear:
-  case CommandKind::Off:
     // Only sequence 1's seat follows the programmer, which is what a bare
     // `Fixture 1 At 50` means: programming is not a playback head.
     seats_[1].set_values(programmer.raw_values());
@@ -1043,7 +1125,10 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
 bool Console::trigger_pending() const {
   for (const auto& [seq, started] : cue_started_) {
     static_cast<void>(started);
-    const auto* cur = find_cue(seq, playhead_);
+    // This sequence's OWN position: a shared playhead made a trigger chain in sequence 2
+    // look up sequence 1's cue numbers.
+    const auto ph = playheads_.find(seq);
+    const auto* cur = ph != playheads_.end() ? find_cue(seq, ph->second) : nullptr;
     if (cur == nullptr)
       continue;
     const auto* next = find_cue(seq, cur->number + 1);
@@ -1077,7 +1162,10 @@ std::map<int, double> Console::tick(double now, bool emit) {
     // Bound the walk: a malformed show could otherwise chain forever inside one tick
     // and hang the window.
     for (int guard = 0; guard < 512; ++guard) {
-      const auto* cur = find_cue(seq, playhead_);
+      // This sequence's OWN position: a shared playhead made a trigger chain in sequence 2
+    // look up sequence 1's cue numbers.
+    const auto ph = playheads_.find(seq);
+    const auto* cur = ph != playheads_.end() ? find_cue(seq, ph->second) : nullptr;
       if (cur == nullptr)
         break;
       const auto* next = find_cue(seq, cur->number + 1);

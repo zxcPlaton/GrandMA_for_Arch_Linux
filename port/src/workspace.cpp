@@ -1,59 +1,88 @@
+// The working half of the console.
+//
+// Every band and every control rectangle is computed by a function in this file, and the renderer
+// calls those same functions. Drawing and hit-testing cannot disagree because there is only one
+// arithmetic path -- the earlier version computed the tabs twice and they responded where they were
+// not painted.
 #include "gma2port/workspace.hpp"
 #include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <cstdio>
+#include <string>
 
 namespace gma2port {
-
 namespace {
 
-// Vertical slices of the workspace, as fractions of its height.
-//
-// These are the proportions the desk uses, and they are the reason the window area gets most of
-// the room: an operator watches values, not chrome. Measured against the reference capture, the
-// tab strip and the layer row are each about one key high, the encoder row about two, the command
-// line one, and the executor grid the bottom fifth.
-constexpr double kTabRowFrac = 0.052;
-constexpr double kLayerRowFrac = 0.046;
-constexpr double kEncoderRowFrac = 0.105;
-constexpr double kCommandFrac = 0.062;
-constexpr double kExecutorFrac = 0.185;
+// The eight attribute groups on the desk, spelled out in full. They used to be abbreviated to a
+// single letter because the stroke font had no lowercase, which is exactly the bug that made the
+// interface unreadable.
+const char* const kTabs[Workspace::kTabCount] = {"Dimmer", "Position", "Gobo",     "Color",
+                                                 "Beam",   "Focus",    "Control", "Shapers"};
 
-// Padding inside the workspace, so nothing touches the window edge.
-int pad(const Theme& t) { return t.gap * 2; }
+const char* const kLayers[Workspace::kLayerCount] = {"Value Layer", "Eff.Layer", "Value",
+                                                     "Fade",        "Delay",     "Align Off",
+                                                     "MAtricks",    "Special"};
 
-int slice_top(const Rect& ws, double from_frac) {
-    return ws.y + static_cast<int>(static_cast<double>(ws.h) * from_frac);
-}
+// The bar under the tabs. The first entry is the group name and is drawn differently, which is why
+// it is index 0 rather than a separate field.
+const char* const kAttributeBar[] = {"Dimmer", "Value Layer", "Eff.Layer", "Value", "Fade",
+                                     "Delay",  "Align Off",   "MAtricks",  "Special Dialog"};
+
+constexpr std::size_t kAttrBarCount = sizeof(kAttributeBar) / sizeof(kAttributeBar[0]);
+
+// Height of the tab strip and the layer strip, as fractions of the content height. Kept out of the
+// band constants because they sit INSIDE the attribute band.
+constexpr double kTabStripFrac = 0.050;
+constexpr double kLayerStripFrac = 0.044;
 
 } // namespace
 
-// --- tabs ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------
+// bands
+// ---------------------------------------------------------------------------------------------
 
-const char* Workspace::tab_label(std::size_t i) {
-    static const char* labels[kTabCount] = {"Dimmer", "Position", "Gobo",  "Color",
-                                            "Beam",   "Focus",    "Control", "Shapers"};
-    return i < kTabCount ? labels[i] : nullptr;
+namespace {
+Rect content_of(int width, int height, const Theme& t) {
+    return ConsolePanel::workspace_rect(width, height, t);
 }
+Rect attr_band(int width, int height, const Theme& t) {
+    return band_rect(content_of(width, height, t), 0.0, Theme::kAttrBand);
+}
+Rect window_band(int width, int height, const Theme& t) {
+    return band_rect(content_of(width, height, t), Theme::kAttrBand, Theme::kWindowBand);
+}
+Rect command_band(int width, int height, const Theme& t) {
+    return band_rect(content_of(width, height, t), Theme::kAttrBand + Theme::kWindowBand,
+                     Theme::kCommandBand);
+}
+Rect exec_band(int width, int height, const Theme& t) {
+    return band_rect(content_of(width, height, t),
+                     Theme::kAttrBand + Theme::kWindowBand + Theme::kCommandBand,
+                     Theme::kExecBand);
+}
+Rect exec_key_band(int width, int height, const Theme& t) {
+    return band_rect(content_of(width, height, t),
+                     Theme::kAttrBand + Theme::kWindowBand + Theme::kCommandBand +
+                         Theme::kExecBand,
+                     Theme::kExecKeyBand);
+}
+} // namespace
+
+// ---------------------------------------------------------------------------------------------
+// attribute tabs
+// ---------------------------------------------------------------------------------------------
+
+const char* Workspace::tab_label(std::size_t i) { return i < kTabCount ? kTabs[i] : ""; }
 
 Rect Workspace::tab_rect(int width, int height, const Theme& t, std::size_t i) {
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    if (ws.empty() || i >= kTabCount)
-        return {};
-    const int p = pad(t);
-    const int x0 = ws.x + p;
-    const int y = slice_top(ws, 0) + p;
-    const int h = static_cast<int>(static_cast<double>(ws.h) * kTabRowFrac) - p;
-    if (h <= 2)
-        return {};
-    const int w_avail = ws.w - 2 * p;
-    const int cw = w_avail / static_cast<int>(kTabCount);
-    if (cw <= 2)
-        return {};
-    return Rect{x0 + static_cast<int>(i) * cw, y, cw - t.gap, h};
+    if (i >= kTabCount)
+        return Rect{};
+    const Rect band = attr_band(width, height, t);
+    const int strip_h = std::max(14, static_cast<int>(band.h * kTabStripFrac));
+    const int sw = band.w / static_cast<int>(kTabCount);
+    const int gap = std::max(1, sw / 40);
+    return Rect{band.x + static_cast<int>(i) * sw + gap / 2, band.y + 1, sw - gap, strip_h - 2};
 }
 
 int Workspace::tab_at(int width, int height, const Theme& t, int px, int py) {
@@ -65,28 +94,34 @@ int Workspace::tab_at(int width, int height, const Theme& t, int px, int py) {
     return -1;
 }
 
-// --- layers -------------------------------------------------------------------------
-
-const char* Workspace::layer_label(std::size_t i) {
-    static const char* labels[kLayerCount] = {"Value Layer", "Eff.Layer", "Value", "Fade",
-                                              "Delay",       "Align",     "MAtricks", "Special"};
-    return i < kLayerCount ? labels[i] : nullptr;
+Rect Workspace::attribute_bar_rect(int width, int height, const Theme& t) {
+    const Rect band = attr_band(width, height, t);
+    const int tab_h = std::max(14, static_cast<int>(band.h * kTabStripFrac));
+    const int bar_h = std::max(12, static_cast<int>(band.h * kLayerStripFrac));
+    return Rect{band.x + 1, band.y + tab_h + 1, band.w - 2, bar_h};
 }
 
+std::size_t Workspace::kAttributeBarCount() { return kAttrBarCount; }
+
+const char* Workspace::attribute_bar_label(std::size_t i) {
+    return i < kAttrBarCount ? kAttributeBar[i] : "";
+}
+
+// ---------------------------------------------------------------------------------------------
+// layer buttons
+// ---------------------------------------------------------------------------------------------
+
+const char* Workspace::layer_label(std::size_t i) { return i < kLayerCount ? kLayers[i] : ""; }
+
 Rect Workspace::layer_rect(int width, int height, const Theme& t, std::size_t i) {
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    if (ws.empty() || i >= kLayerCount)
-        return {};
-    const int p = pad(t);
-    const int y = slice_top(ws, kTabRowFrac) + p / 2;
-    const int h = static_cast<int>(static_cast<double>(ws.h) * kLayerRowFrac) - p;
-    if (h <= 2)
-        return {};
-    const int w_avail = ws.w - 2 * p;
-    const int cw = w_avail / static_cast<int>(kLayerCount);
-    if (cw <= 2)
-        return {};
-    return Rect{ws.x + p + static_cast<int>(i) * cw, y, cw - t.gap, h};
+    if (i >= kLayerCount)
+        return Rect{};
+    const Rect bar = attribute_bar_rect(width, height, t);
+    if (bar.empty())
+        return Rect{};
+    const int sw = bar.w / static_cast<int>(kLayerCount);
+    const int gap = std::max(1, sw / 40);
+    return Rect{bar.x + static_cast<int>(i) * sw + gap / 2, bar.y, sw - gap, bar.h};
 }
 
 int Workspace::layer_at(int width, int height, const Theme& t, int px, int py) {
@@ -98,26 +133,37 @@ int Workspace::layer_at(int width, int height, const Theme& t, int px, int py) {
     return -1;
 }
 
-// --- encoders -----------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------
+// encoders
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+// The encoder band is whatever vertical room is left in the attribute band below the two strips.
+Rect encoder_zone(int width, int height, const Theme& t) {
+    const Rect band = attr_band(width, height, t);
+    const Rect bar = Workspace::attribute_bar_rect(width, height, t);
+    const int top = bar.y + bar.h + 2;
+    const int bottom = band.y + band.h;
+    return Rect{band.x, top, band.w, bottom > top ? bottom - top : 0};
+}
+} // namespace
 
 Rect Workspace::encoder_rect(int width, int height, const Theme& t, std::size_t i) {
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    if (ws.empty() || i >= kEncoderCount)
-        return {};
-    const int p = pad(t);
-    const int y0 = slice_top(ws, kTabRowFrac + kLayerRowFrac) + p / 2;
-    const int h = static_cast<int>(static_cast<double>(ws.h) * kEncoderRowFrac) - p;
-    if (h <= 8)
-        return {};
-    const int w_avail = ws.w - 2 * p;
-    const int cw = w_avail / static_cast<int>(kEncoderCount);
-    if (cw <= 8)
-        return {};
-    // A knob is a circle, so its rect is square and centred in its column. A wide knob would be
-    // an oval, which is not a control anyone recognises.
-    const int side = std::min(cw - t.gap, h);
-    const int cx = ws.x + p + static_cast<int>(i) * cw + cw / 2;
-    return Rect{cx - side / 2, y0 + (h - side) / 2, side, side};
+    if (i >= kEncoderCount)
+        return Rect{};
+    const Rect zone = encoder_zone(width, height, t);
+    if (zone.empty())
+        return Rect{};
+    // The knob gets the lower part of the zone; the label panel sits above it.
+    const int label_h = std::max(12, zone.h / 4);
+    const int knob_h = std::max(0, zone.h - label_h - 2);
+    const int col_w = zone.w / static_cast<int>(kEncoderCount);
+
+    // The knob is a circle, so it is sized by the smaller of the two dimensions it has room for.
+    const int diameter = std::max(0, std::min(knob_h, col_w - 8));
+    const int cx = zone.x + static_cast<int>(i) * col_w + col_w / 2;
+    const int cy = zone.y + label_h + 2 + knob_h / 2;
+    return Rect{cx - diameter / 2, cy - diameter / 2, diameter, diameter};
 }
 
 int Workspace::encoder_at(int width, int height, const Theme& t, int px, int py) {
@@ -125,14 +171,13 @@ int Workspace::encoder_at(int width, int height, const Theme& t, int px, int py)
         const Rect r = encoder_rect(width, height, t, i);
         if (r.empty())
             continue;
-        // Circular hit test, not a rectangle: a click in the corner of a knob's bounding box is
-        // not a click on the knob, and treating it as one makes the surrounding controls
-        // unreachable.
-        const double cx = static_cast<double>(r.x) + static_cast<double>(r.w) / 2.0;
-        const double cy = static_cast<double>(r.y) + static_cast<double>(r.h) / 2.0;
-        const double dx = static_cast<double>(px) - cx;
-        const double dy = static_cast<double>(py) - cy;
-        const double radius = static_cast<double>(r.w) / 2.0;
+        // Circular test: a square bounding box would let the knob swallow the gap beside it, which
+        // is how an encoder eats another encoder's click at small sizes.
+        const double cx = static_cast<double>(r.x) + r.w / 2.0;
+        const double cy = static_cast<double>(r.y) + r.h / 2.0;
+        const double dx = px - cx;
+        const double dy = py - cy;
+        const double radius = static_cast<double>(std::min(r.w, r.h)) / 2.0;
         if (dx * dx + dy * dy <= radius * radius)
             return static_cast<int>(i);
     }
@@ -140,111 +185,118 @@ int Workspace::encoder_at(int width, int height, const Theme& t, int px, int py)
 }
 
 int Workspace::encoder_direction(int width, int height, const Theme& t, int px, int py) {
-    const int idx = encoder_at(width, height, t, px, py);
-    if (idx < 0)
+    const int i = encoder_at(width, height, t, px, py);
+    if (i < 0)
         return 0;
-    const Rect r = encoder_rect(width, height, t, static_cast<std::size_t>(idx));
+    const Rect r = encoder_rect(width, height, t, static_cast<std::size_t>(i));
     return px < r.x + r.w / 2 ? -1 : 1;
 }
 
-Rect Workspace::encoder_precision_rect(int width, int height, const Theme& t, std::size_t i) {
-    const Rect enc = encoder_rect(width, height, t, i);
-    if (enc.empty())
-        return {};
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    const int p = pad(t);
-    const int w_avail = ws.w - 2 * p;
-    const int cw = w_avail / static_cast<int>(kEncoderCount);
-    const int bw = std::max(28, cw / 2);
-    const int bh = std::max(10, static_cast<int>(static_cast<double>(ws.h) * 0.018));
-    const int cx = ws.x + p + static_cast<int>(i) * cw + cw / 2;
-    return Rect{cx - bw / 2, enc.y + enc.h + 2, bw, bh};
+Rect Workspace::encoder_label_rect(int width, int height, const Theme& t, std::size_t i) {
+    if (i >= kEncoderCount)
+        return Rect{};
+    const Rect zone = encoder_zone(width, height, t);
+    if (zone.empty())
+        return Rect{};
+    const int label_h = std::max(12, zone.h / 4);
+    const int col_w = zone.w / static_cast<int>(kEncoderCount);
+    const int gap = std::max(1, col_w / 16);
+    return Rect{zone.x + static_cast<int>(i) * col_w + gap, zone.y, col_w - 2 * gap, label_h};
 }
 
-// --- windows ------------------------------------------------------------------------
+Rect Workspace::encoder_precision_rect(int width, int height, const Theme& t, std::size_t i) {
+    // The Normal/Fine/Ultra switch lives in the label panel, right-aligned, so it travels with the
+    // attribute it applies to instead of floating in a strip of its own.
+    const Rect label = encoder_label_rect(width, height, t, i);
+    if (label.empty())
+        return Rect{};
+    const int sw = std::max(24, label.w * 2 / 5);
+    return Rect{label.x + label.w - sw - 1, label.y + 1, sw, label.h - 2};
+}
+
+int Workspace::encoder_precision_at(int width, int height, const Theme& t, int px, int py) {
+    for (std::size_t i = 0; i < kEncoderCount; ++i) {
+        const Rect r = encoder_precision_rect(width, height, t, i);
+        if (r.empty() || !r.contains(px, py))
+            continue;
+        // Three equal zones across the switch.
+        const int third = std::max(1, r.w / 3);
+        const int which = (px - r.x) / third;
+        return static_cast<int>(i) * 10 + std::min(2, std::max(0, which));
+    }
+    return -1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// the window area
+// ---------------------------------------------------------------------------------------------
 
 Rect Workspace::window_area_rect(int width, int height, const Theme& t) {
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    if (ws.empty())
-        return {};
-    const int p = pad(t);
-    const int y0 = slice_top(ws, kTabRowFrac + kLayerRowFrac + kEncoderRowFrac) + p / 2;
-    const int y1 = slice_top(ws, 1.0 - kCommandFrac - kExecutorFrac) - p / 2;
-    if (y1 <= y0)
-        return {};
-    return Rect{ws.x + p, y0, ws.w - 2 * p, y1 - y0};
+    const Rect band = window_band(width, height, t);
+    return Rect{band.x + 1, band.y + 1, band.w - 2, band.h - 2};
 }
 
 Rect Workspace::window_title_rect(int width, int height, const Theme& t, std::size_t index,
                                   std::size_t count) {
+    if (count == 0 || index >= count)
+        return Rect{};
     const Rect area = window_area_rect(width, height, t);
-    if (area.empty() || count == 0 || index >= count)
-        return {};
-    // Windows are laid out in a single row of equal columns. That is the console's default screen
-    // configuration and it keeps every window reachable; overlapping windows would need a
-    // compositor this renderer does not have.
-    const int cw = area.w / static_cast<int>(count);
-    if (cw <= 4)
-        return {};
-    const int th = std::max(12, area.h / 14);
-    return Rect{area.x + static_cast<int>(index) * cw, area.y, cw - t.gap, th};
+    if (area.empty())
+        return Rect{};
+    const int col_w = area.w / static_cast<int>(count);
+    const int gap = std::max(1, col_w / 60);
+    const int title_h = std::max(12, std::min(24, area.h / 12));
+    return Rect{area.x + static_cast<int>(index) * col_w + gap, area.y, col_w - 2 * gap, title_h};
 }
 
 Rect Workspace::window_body_rect(int width, int height, const Theme& t, std::size_t index,
                                  std::size_t count) {
     const Rect title = window_title_rect(width, height, t, index, count);
+    if (title.empty())
+        return Rect{};
     const Rect area = window_area_rect(width, height, t);
-    if (title.empty() || area.empty())
-        return {};
-    const int y = title.y + title.h;
     const int bottom = area.y + area.h;
-    if (bottom <= y)
-        return {};
-    return Rect{title.x, y, title.w, bottom - y};
+    return Rect{title.x, title.y + title.h + 1, title.w, bottom - (title.y + title.h + 1)};
 }
 
 int Workspace::window_at(int width, int height, const Theme& t, std::size_t count, int px, int py) {
     for (std::size_t i = 0; i < count; ++i) {
-        const Rect b = window_body_rect(width, height, t, i, count);
-        if (!b.empty() && b.contains(px, py))
+        const Rect body = window_body_rect(width, height, t, i, count);
+        if (body.empty())
+            continue;
+        // The whole column counts as the window, title included, so a click on a title focuses it.
+        const Rect title = window_title_rect(width, height, t, i, count);
+        if (body.contains(px, py) || title.contains(px, py))
             return static_cast<int>(i);
     }
     return -1;
 }
 
-// --- command line --------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------
+// the command line
+// ---------------------------------------------------------------------------------------------
 
 Rect Workspace::command_rect(int width, int height, const Theme& t) {
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    if (ws.empty())
-        return {};
-    const int p = pad(t);
-    const int y0 = slice_top(ws, 1.0 - kCommandFrac - kExecutorFrac) + p / 2;
-    const int y1 = slice_top(ws, 1.0 - kExecutorFrac) - p / 2;
-    if (y1 <= y0)
-        return {};
-    return Rect{ws.x + p, y0, ws.w - 2 * p, y1 - y0};
+    const Rect band = command_band(width, height, t);
+    return Rect{band.x + 1, band.y, band.w - 2, std::max(20, band.h)};
 }
 
-// --- executors -----------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------
+// the executor grid
+// ---------------------------------------------------------------------------------------------
 
 Rect Workspace::executor_cell_rect(int width, int height, const Theme& t, std::size_t i) {
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    if (ws.empty() || i >= kExecutorCells)
-        return {};
-    const int p = pad(t);
-    const int y0 = slice_top(ws, 1.0 - kExecutorFrac) + p / 2;
-    // The bottom eighth of the executor band is the row of keys under the cells.
-    const int band_h = static_cast<int>(static_cast<double>(ws.h) * kExecutorFrac) - p;
-    const int key_h = std::max(10, band_h / 4);
-    const int cell_h = band_h - key_h - t.gap;
-    if (cell_h <= 4)
-        return {};
-    const int w_avail = ws.w - 2 * p;
-    const int cw = w_avail / static_cast<int>(kExecutorCells);
-    if (cw <= 4)
-        return {};
-    return Rect{ws.x + p + static_cast<int>(i) * cw, y0, cw - t.gap, cell_h};
+    if (i >= kExecutorCells)
+        return Rect{};
+    const Rect band = exec_band(width, height, t);
+    if (band.empty())
+        return Rect{};
+    const int col = static_cast<int>(i % kExecutorCols);
+    const int row = static_cast<int>(i / kExecutorCols);
+    const int cw = band.w / static_cast<int>(kExecutorCols);
+    const int ch = band.h / static_cast<int>(kExecutorRows);
+    const int gap = std::max(1, std::min(4, cw / 24));
+    return Rect{band.x + col * cw + gap, band.y + row * ch + gap, cw - 2 * gap, ch - 2 * gap};
 }
 
 int Workspace::executor_cell_at(int width, int height, const Theme& t, int px, int py) {
@@ -258,193 +310,334 @@ int Workspace::executor_cell_at(int width, int height, const Theme& t, int px, i
 
 Rect Workspace::executor_key_rect(int width, int height, const Theme& t, std::size_t i,
                                   std::size_t key) {
+    if (i >= kExecutorCells || key > 1)
+        return Rect{};
     const Rect cell = executor_cell_rect(width, height, t, i);
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    if (cell.empty() || ws.empty() || key >= 2)
-        return {};
-    const int y = cell.y + cell.h + t.gap;
-    const int band_h = static_cast<int>(static_cast<double>(ws.h) * kExecutorFrac) - pad(t);
-    const int key_h = static_cast<int>(static_cast<double>(cell.y) + static_cast<double>(cell.h)
-                                       + static_cast<double>(t.gap) + static_cast<double>(band_h)
-                                       - static_cast<double>(cell.y)) - cell.h - t.gap;
-    const int h = std::min(std::max(10, key_h), std::max(10, band_h / 4));
-    const int half = cell.w / 2;
-    return Rect{cell.x + static_cast<int>(key) * half, y, half - 1, h};
+    const Rect band = exec_key_band(width, height, t);
+    if (cell.empty() || band.empty())
+        return Rect{};
+    const int ch = band.h / 2;
+    const int cw = cell.w / 2;
+    return Rect{cell.x + static_cast<int>(key) * cw, band.y + static_cast<int>(i / kExecutorCols) * ch,
+                cw - 1, ch - 1};
 }
 
+// ---------------------------------------------------------------------------------------------
+// drawing
+// ---------------------------------------------------------------------------------------------
 
-// --- drawing ------------------------------------------------------------------------
+namespace {
 
-void Workspace::render(Surface& s, int width, int height, const Theme& t,
-                       std::size_t active_tab, std::size_t active_layer,
-                       const EncoderView* encoders, std::size_t encoder_count,
-                       const std::string& command_text, const std::string& response,
-                       bool response_ok, const ExecutorView* executors, std::size_t exec_count,
+void draw_tab(Surface& s, const Rect& r, const Theme& t, const char* label, bool active) {
+    if (r.empty())
+        return;
+    const int radius = std::min(4, std::min(r.w, r.h) / 2);
+    // Black face with a light GREEN hairline for every tab; the chosen one gets a grey-green fill
+    // and a yellow label. That is the arrangement on the desk, and the earlier solid green fill was
+    // wrong in both colour and weight.
+    s.rounded_rect(r.x, r.y, r.w, r.h, radius, active ? t.tab_selected : 0x000000);
+    s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.tab_outline, 1);
+
+    const std::string text = label;
+    int th = std::max(9, std::min(Theme::kKeyTextH, r.h - 4));
+    while (th > 8 && stroke_text_width(text, th) > r.w - 6)
+        --th;
+    const int tw = stroke_text_width(text, th);
+    stroke_text(s, r.x + (r.w - tw) / 2, r.y + (r.h - th) / 2, text,
+                active ? t.key_text_lit : t.text, th);
+}
+
+void draw_bar_button(Surface& s, const Rect& r, const Theme& t, const char* label, bool active,
+                     bool is_title) {
+    if (r.empty())
+        return;
+    if (is_title) {
+        s.fill_rect(r.x, r.y, r.w, r.h, t.panel_dark);
+        stroke_text(s, r.x + 3, r.y + (r.h - 11) / 2, label, t.accent, 11);
+        return;
+    }
+    const int radius = std::min(4, std::min(r.w, r.h) / 2);
+    s.rounded_rect(r.x, r.y, r.w, r.h, radius, active ? t.tab_selected : t.key_face);
+    s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 1);
+    const std::string text = label;
+    int th = std::max(8, std::min(Theme::kSmallLabelH + 2, r.h - 4));
+    while (th > 7 && stroke_text_width(text, th) > r.w - 4)
+        --th;
+    const int tw = stroke_text_width(text, th);
+    stroke_text(s, r.x + (r.w - tw) / 2, r.y + (r.h - th) / 2, text,
+                active ? t.key_text_lit : t.key_text, th);
+}
+
+// An encoder: gold rim, dark inner cap, radial gradient, two concentric rings and four small
+// triangular pointers. This is the control that most said "not a console" when it was a flat grey
+// disc with a dot on it.
+void draw_encoder(Surface& s, const Rect& r, const Theme& t, int value, bool active) {
+    if (r.empty())
+        return;
+    const float cx = static_cast<float>(r.x) + static_cast<float>(r.w) / 2.0f;
+    const float cy = static_cast<float>(r.y) + static_cast<float>(r.h) / 2.0f;
+    const float radius = static_cast<float>(std::min(r.w, r.h)) / 2.0f;
+
+    s.disc(cx, cy, radius, 0x0A0A0A);
+    s.ring(cx, cy, radius, 2.0f, active ? t.accent : t.accent_dark);
+
+    const float inner = radius * 0.80f;
+    // Radial gradient: brighter in the middle so the cap reads as raised.
+    const int steps = std::max(6, static_cast<int>(radius));
+    for (int i = steps; i >= 1; --i) {
+        const float f = static_cast<float>(i) / static_cast<float>(steps);
+        const std::uint32_t c = blend(0x050505, 0x4A4A4A, static_cast<int>(230.0f * (1.0f - f)));
+        s.disc(cx, cy, inner * f, c);
+    }
+    s.ring(cx, cy, inner, 1.0f, t.accent_dim);
+    s.ring(cx, cy, inner * 0.62f, 1.0f, 0x3A3A3A);
+    s.ring(cx, cy, inner * 0.30f, 1.0f, 0x2A2A2A);
+
+    // The value as an arc is not available in this primitive set, so the ring's lit quadrant is
+    // drawn as a short thick arc made of segments -- it still shows "where the knob is".
+    const int segs = 24;
+    const int lit = value * segs / 255;
+    for (int i = 0; i < lit; ++i) {
+        const double a0 = -1.5707963 + (static_cast<double>(i) / segs) * 6.2831853;
+        const double a1 = -1.5707963 + (static_cast<double>(i + 1) / segs) * 6.2831853;
+        s.thick_line(cx + static_cast<float>(std::cos(a0)) * (inner + 1.5f),
+                     cy + static_cast<float>(std::sin(a0)) * (inner + 1.5f),
+                     cx + static_cast<float>(std::cos(a1)) * (inner + 1.5f),
+                     cy + static_cast<float>(std::sin(a1)) * (inner + 1.5f), 2.0f, t.accent);
+    }
+
+    // Four small pointers at the cardinal points.
+    const float base = radius * 0.98f;
+    const float tip = radius * 0.86f;
+    const float half = radius * 0.10f;
+    for (int i = 0; i < 4; ++i) {
+        const float dx = i == 0 ? 0.0f : (i == 1 ? 1.0f : (i == 2 ? 0.0f : -1.0f));
+        const float dy = i == 0 ? -1.0f : (i == 1 ? 0.0f : (i == 2 ? 1.0f : 0.0f));
+        const float px = -dy, py = dx;
+        s.thick_line(cx + px * half + dx * tip, cy + py * half + dy * tip, cx + dx * base,
+                     cy + dy * base, 1.0f, t.accent);
+        s.thick_line(cx - px * half + dx * tip, cy - py * half + dy * tip, cx + dx * base,
+                     cy + dy * base, 1.0f, t.accent);
+        s.thick_line(cx + px * half + dx * tip, cy + py * half + dy * tip, cx - px * half + dx * tip,
+                     cy - py * half + dy * tip, 1.0f, t.accent);
+    }
+}
+
+void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const Theme& t,
+                        const char* name, int value, int mode) {
+    if (r.empty())
+        return;
+    s.fill_rect(r.x, r.y, r.w, r.h, 0x0A0A0A);
+    s.frame_rect(r.x, r.y, r.w, r.h, t.accent_dark);
+
+    // The attribute name on the left, the value right-aligned on the same line -- a console shows
+    // both at once, and the value is what an operator actually watches.
+    const std::string label = name != nullptr ? name : "";
+    int th = std::max(9, std::min(Theme::kKeyTextH, r.h - 2));
+    while (th > 8 && stroke_text_width(label, th) + 28 > r.w)
+        --th;
+    stroke_text(s, r.x + 2, r.y + (r.h - th) / 2, label, t.text, th);
+
+    // The value sits under the name when there is room; the name is what identifies the knob, the
+    // value is what the operator is actually watching.
+    if (r.h >= 24) {
+        const std::string val = std::to_string(value);
+        stroke_text(s, r.x + 2, r.y + r.h - 12, val, t.accent, 10);
+    }
+
+    if (!precision.empty()) {
+        // Normal / Fine / Ultra, drawn as three zones with the current one lit.
+        static const char* const modes[3] = {"N", "F", "U"};
+        const int third = std::max(1, precision.w / 3);
+        for (int i = 0; i < 3; ++i) {
+            const int zx = precision.x + i * third;
+            const bool on = (mode == i);
+            s.fill_rect(zx, precision.y, third, precision.h, on ? t.accent_dim : 0x000000);
+            s.frame_rect(zx, precision.y, third, precision.h, on ? t.accent : t.accent_dim);
+            stroke_text(s, zx + (third - stroke_text_width(modes[i], 9)) / 2,
+                        precision.y + (precision.h - 9) / 2, modes[i],
+                        on ? t.key_text_lit : t.text_dim, 9);
+        }
+    }
+}
+
+void draw_window_title(Surface& s, const Rect& r, const Theme& t, const char* label, bool focused) {
+    if (r.empty())
+        return;
+    // Saturated navy, not pale grey-blue.
+    s.fill_rect(r.x, r.y, r.w, r.h, t.title_blue);
+    s.frame_rect(r.x, r.y, r.w, r.h, focused ? t.accent_dark : 0x24466E);
+
+    // The little yellow round indicator every grandMA2 window title carries on its left.
+    const int dot = std::max(6, std::min(10, r.h - 4));
+    s.disc(static_cast<float>(r.x + 3 + dot / 2), static_cast<float>(r.y + r.h / 2),
+           static_cast<float>(dot) / 2.0f, t.accent);
+    s.ring(static_cast<float>(r.x + 3 + dot / 2), static_cast<float>(r.y + r.h / 2),
+           static_cast<float>(dot) / 2.0f, 1.0f, t.accent_dark);
+
+    const std::string text = label != nullptr ? label : "";
+    int th = std::max(9, std::min(Theme::kKeyTextH, r.h - 4));
+    const int avail = r.w - dot - 12;
+    while (th > 8 && stroke_text_width(text, th) > avail)
+        --th;
+    stroke_text(s, r.x + dot + 8, r.y + (r.h - th) / 2, text, t.title_blue_text, th);
+}
+
+void draw_executor(Surface& s, const Rect& r, const Theme& t, const Workspace::ExecutorView& e) {
+    if (r.empty())
+        return;
+    const int radius = std::min(4, std::min(r.w, r.h) / 2);
+    s.rounded_rect(r.x, r.y, r.w, r.h, radius, 0x0A0A0A);
+    s.rounded_frame(r.x, r.y, r.w, r.h, radius, e.running ? t.accent : t.accent_dark, 1);
+
+    // number, label, cue, then a level bar along the bottom. Four things, four places -- the
+    // earlier single tall cell showed only a percentage.
+    const std::string num = e.number != nullptr ? e.number : "";
+    stroke_text(s, r.x + 3, r.y + 2, num, e.running ? t.key_text_lit : t.text, 13);
+
+    const std::string label = e.label != nullptr ? e.label : "";
+    if (!label.empty()) {
+        int th = 11;
+        while (th > 8 && stroke_text_width(label, th) > r.w - 6)
+            --th;
+        stroke_text(s, r.x + 3, r.y + 16, label, t.text_dim, th);
+    }
+
+    const std::string cue = e.cue != nullptr ? e.cue : "";
+    if (!cue.empty())
+        stroke_text(s, r.x + 3, r.y + 28, cue, t.title_blue_text, 10);
+
+    const int bar_h = std::max(4, r.h / 12);
+    const int bar_y = r.y + r.h - bar_h - 2;
+    s.fill_rect(r.x + 2, bar_y, r.w - 4, bar_h, 0x000000);
+    const int lit = (r.w - 4) * std::max(0, std::min(100, e.level)) / 100;
+    s.fill_rect(r.x + 2, bar_y, lit, bar_h, t.accent_dark);
+}
+
+} // namespace
+
+void Workspace::render(Surface& s, int width, int height, const Theme& t, std::size_t active_tab,
+                       std::size_t active_layer, const EncoderView* encoders,
+                       std::size_t encoder_count, const std::string& command_text,
+                       const std::string& response, bool response_ok,
+                       const ExecutorView* executors, std::size_t exec_count,
                        const char* const* window_titles, std::size_t window_count,
                        std::size_t focused_window) {
-    const Rect ws = ConsolePanel::workspace_rect(width, height, t);
-    if (ws.empty())
-        return;
-    s.fill_rect(ws.x, ws.y, ws.w, ws.h, t.background);
+    const Rect content = content_of(width, height, t);
+    s.fill_rect(0, t.title_bar, content.w, content.h, t.background);
 
-    // --- attribute tabs: green-outlined, the way the desk draws them ----------------
-    for (std::size_t i = 0; i < kTabCount; ++i) {
-        const Rect r = tab_rect(width, height, t, i);
-        if (r.empty())
-            break;
-        const bool lit = (i == active_tab);
-        s.key_face(r.x, r.y, r.w, r.h, 3, lit ? shade(t.tab_green, 10) : shade(t.panel_dark, 10),
-                   shade(t.tab_green, 55), lit ? t.tab_green_lit : t.tab_green, lit ? 2 : 1);
-        const int th = std::max(7, std::min(Theme::kLabelH, r.h - 4));
-        stroke_text_centered(s, r.x, r.y + (r.h - th) / 2, r.w, tab_label(i),
-                             lit ? t.text : t.text_dim, th);
-    }
+    // --- attribute tabs ---------------------------------------------------------------
+    for (std::size_t i = 0; i < kTabCount; ++i)
+        draw_tab(s, tab_rect(width, height, t, i), t, kTabs[i], i == active_tab);
 
-    // --- layer buttons -------------------------------------------------------------
-    for (std::size_t i = 0; i < kLayerCount; ++i) {
-        const Rect r = layer_rect(width, height, t, i);
-        if (r.empty())
-            break;
-        const bool lit = (i == active_layer);
-        s.key_face(r.x, r.y, r.w, r.h, 3, lit ? t.key_top : t.panel_dark,
-                   lit ? t.key_bottom : shade(t.panel_dark, 30),
-                   lit ? t.accent : t.key_outline, lit ? 2 : 1);
-        const int th = std::max(6, std::min(Theme::kSmallLabelH, r.h - 3));
-        stroke_text_centered(s, r.x, r.y + (r.h - th) / 2, r.w, layer_label(i),
-                             lit ? t.accent : t.text_dim, th);
-    }
-
-    // --- encoders: round knobs with a value ring and a highlight -------------------
-    for (std::size_t i = 0; i < kEncoderCount && i < encoder_count; ++i) {
-        const Rect r = encoder_rect(width, height, t, i);
-        if (r.empty())
-            break;
-        const float cx = static_cast<float>(r.x) + static_cast<float>(r.w) / 2.0f;
-        const float cy = static_cast<float>(r.y) + static_cast<float>(r.h) / 2.0f;
-        const float radius = static_cast<float>(r.w) / 2.0f;
-
-        // Socket, body, highlight: three layers is what makes a knob read as a solid object
-        // rather than a drawn circle.
-        s.disc(cx, cy, radius + 2.0f, shade(t.background, 60));
-        s.disc(cx, cy, radius, t.panel);
-        s.disc(cx, cy, radius * 0.86f, t.panel_dark);
-        s.disc(cx - radius * 0.30f, cy - radius * 0.34f, radius * 0.30f, tint(t.panel, 30));
-
-        // The value ring: the fraction of the knob that is lit. An encoder whose position is not
-        // visible is a knob you have to guess at.
-        const EncoderView& ev = encoders[i];
-        const int steps = 48;
-        const int lit = std::max(0, std::min(steps, ev.value * steps / 255));
-        for (int k = 0; k < lit; ++k) {
-            const float a0 = -3.14159265f * 0.5f +
-                             (3.14159265f * 2.0f) * static_cast<float>(k) /
-                                 static_cast<float>(steps);
-            const float a1 = a0 + (3.14159265f * 2.0f) / static_cast<float>(steps);
-            const float rr = radius * 0.96f;
-            s.thick_line(cx + std::cos(a0) * rr, cy + std::sin(a0) * rr,
-                         cx + std::cos(a1) * rr, cy + std::sin(a1) * rr, 2.5f, t.accent);
+    // --- the attribute bar: group name, then the buttons ------------------------------
+    const Rect bar = attribute_bar_rect(width, height, t);
+    if (!bar.empty()) {
+        // The group name takes a fixed share on the left, then the eight buttons divide the rest.
+        const int name_w = std::max(60, bar.w / 8);
+        draw_bar_button(s, Rect{bar.x, bar.y, name_w, bar.h}, t,
+                        active_tab < kTabCount ? kTabs[active_tab] : "", false, true);
+        const int rest = bar.w - name_w;
+        const int n = static_cast<int>(kAttrBarCount) - 1;
+        const int bw = rest / n;
+        for (int i = 1; i <= n; ++i) {
+            const bool on = static_cast<std::size_t>(i - 1) == active_layer;
+            draw_bar_button(s, Rect{bar.x + name_w + (i - 1) * bw, bar.y, bw - 1, bar.h}, t,
+                            kAttributeBar[i], on, false);
         }
+    }
 
-        // Attribute name above, precision below.
-        const int th = std::max(7, std::min(Theme::kLabelH, r.h / 4));
-        const std::string name = ev.attribute != nullptr ? ev.attribute : "";
-        stroke_text_centered(s, r.x - 20, r.y - th - 2, r.w + 40, name, t.accent, th);
-        const Rect pr = encoder_precision_rect(width, height, t, i);
-        if (!pr.empty()) {
-            static const char* prec[3] = {"Normal", "Fine", "Ultra"};
-            const int pth = std::max(6, std::min(Theme::kSmallLabelH, pr.h - 1));
-            s.key_face(pr.x, pr.y, pr.w, pr.h, 2, t.panel_dark, shade(t.panel_dark, 35),
-                       ev.precision > 0 ? t.accent : t.key_outline, 1);
-            stroke_text_centered(s, pr.x, pr.y + (pr.h - pth) / 2, pr.w, prec[ev.precision],
-                                 ev.precision > 0 ? t.accent : t.text_dim, pth);
+    // --- encoders ---------------------------------------------------------------------
+    for (std::size_t i = 0; i < kEncoderCount; ++i) {
+        const EncoderView view = i < encoder_count ? encoders[i] : EncoderView{};
+        draw_encoder_label(s, encoder_label_rect(width, height, t, i),
+                           encoder_precision_rect(width, height, t, i), t, view.attribute,
+                           view.value, view.precision);
+        draw_encoder(s, encoder_rect(width, height, t, i), t, view.value, view.precision > 0);
+    }
+
+    // --- working windows --------------------------------------------------------------
+    for (std::size_t i = 0; i < window_count; ++i) {
+        draw_window_title(s, window_title_rect(width, height, t, i, window_count), t,
+                          window_titles != nullptr ? window_titles[i] : "", i == focused_window);
+        // The body is filled dark here; render_window() paints the contents over it.
+        const Rect body = window_body_rect(width, height, t, i, window_count);
+        if (!body.empty()) {
+            s.fill_rect(body.x, body.y, body.w, body.h, t.well);
+            s.frame_rect(body.x, body.y, body.w, body.h, t.frame);
         }
-        const std::string val = std::to_string(ev.value);
-        stroke_text_centered(s, r.x - 10, r.y + r.h + 2, r.w + 20, val, t.text_dim,
-                             std::max(6, Theme::kSmallLabelH));
     }
 
-    // --- the window area: real windows with blue titles ---------------------------
-    const std::size_t count = window_count;
-    for (std::size_t i = 0; i < count; ++i) {
-        const Rect title = window_title_rect(width, height, t, i, count);
-        const Rect body = window_body_rect(width, height, t, i, count);
-        if (title.empty() || body.empty())
-            continue;
-        const bool focused = (i == focused_window);
-        // Blue title bars are the console's working-window signature, and the focused one is
-        // lighter so an operator can tell which window a command acts on.
-        s.fill_rect(title.x, title.y, title.w, title.h,
-                    focused ? tint(t.title_blue, 18) : t.title_blue);
-        s.frame_rect(title.x, title.y, title.w, title.h, focused ? t.accent : t.frame);
-        const int th = std::max(7, std::min(Theme::kLabelH, title.h - 3));
-        const char* nm = (window_titles != nullptr && window_titles[i] != nullptr)
-                             ? window_titles[i]
-                             : "";
-        stroke_text(s, title.x + 4, title.y + (title.h - th) / 2, nm,
-                    focused ? t.text : t.title_blue_text, th);
-        // The body is a black hole the caller fills with its own content. Drawing a placeholder
-        // here would be the fake the user explicitly rejected.
-        s.fill_rect(body.x, body.y, body.w, body.h, t.well);
-        s.frame_rect(body.x, body.y, body.w, body.h, t.frame);
-    }
-
-    // --- the command line: teal field, the desk's primary input -------------------
+    // --- the command line -------------------------------------------------------------
     const Rect cmd = command_rect(width, height, t);
     if (!cmd.empty()) {
-        s.gradient_rect(cmd.x, cmd.y, cmd.w, cmd.h, tint(t.command_teal, 10),
-                        shade(t.command_teal, 40));
+        s.fill_rect(cmd.x, cmd.y, cmd.w, cmd.h, t.command_teal);
         s.frame_rect(cmd.x, cmd.y, cmd.w, cmd.h, t.accent_dark);
-        const int th = std::max(8, std::min(Theme::kLabelH, cmd.h - 6));
-        const int ty = cmd.y + (cmd.h - th) / 2;
-        // The response is drawn on the right of the field, coloured by success. Putting it in the
-        // same line as the typing is how the desk does it, and it keeps the operator's eyes in one
-        // place instead of scanning for a separate message area.
+
+        const int dot = std::max(8, std::min(14, cmd.h - 12));
+        s.disc(static_cast<float>(cmd.x + 4 + dot / 2), static_cast<float>(cmd.y + cmd.h / 2),
+               static_cast<float>(dot) / 2.0f, t.accent);
+
+        // The prompt, then the typed command. The text is fitted, never clipped: a command line
+        // that loses characters is worse than one that shrinks them.
+        const std::string prompt = "[Channel]> ";
+        int th = std::max(11, std::min(Theme::kKeyTextH, cmd.h - 8));
+        const int prompt_w = stroke_text_width(prompt, th);
+        int x = cmd.x + dot + 8;
+        stroke_text(s, x, cmd.y + (cmd.h - th) / 2, prompt, t.command_text, th);
+        x += prompt_w;
+
+        const int plus_w = std::max(16, cmd.h - 8);
+        const int avail = cmd.x + cmd.w - plus_w - 6 - x;
+        std::string shown = command_text;
+        while (th > 9 && stroke_text_width(shown, th) > avail)
+            --th;
+        // If it still does not fit, show the TAIL, because the cursor is at the end of a command.
+        while (shown.size() > 1 && stroke_text_width(shown, th) > avail)
+            shown.erase(shown.begin());
+        stroke_text(s, x, cmd.y + (cmd.h - th) / 2, shown, t.text, th);
+
+        // The cursor.
+        const int caret_x = x + stroke_text_width(shown, th) + 1;
+        if (caret_x < cmd.x + cmd.w - plus_w - 2)
+            s.fill_rect(caret_x, cmd.y + 4, 2, cmd.h - 8, t.text);
+
+        // Status on the right, then the '+' button at the very edge.
         if (!response.empty()) {
-            const int rw = stroke_text_width(response, th);
-            if (rw < cmd.w / 2)
-                stroke_text(s, cmd.x + cmd.w - rw - 6, ty, response,
-                            response_ok ? t.ok : t.warn, th);
+            const int rw = stroke_text_width(response, 11);
+            const int rx = cmd.x + cmd.w - plus_w - 8 - rw;
+            if (rx > caret_x + 6)
+                stroke_text(s, rx, cmd.y + (cmd.h - 11) / 2, response,
+                            response_ok ? t.ok : t.warn, 11);
         }
-        if (!command_text.empty())
-            stroke_text(s, cmd.x + 6, ty, command_text, t.command_text, th);
-        else
-            stroke_text(s, cmd.x + 6, ty, "Please", t.text_muted, th);
+        const Rect plus{cmd.x + cmd.w - plus_w - 2, cmd.y + 2, plus_w, cmd.h - 4};
+        s.rounded_rect(plus.x, plus.y, plus.w, plus.h, 4, t.key_face);
+        s.rounded_frame(plus.x, plus.y, plus.w, plus.h, 4, t.accent_dark, 1);
+        stroke_text_centered(s, plus.x, plus.y + (plus.h - 15) / 2, plus.w, "+", t.text, 15);
     }
 
-    // --- the executor grid: numbered cells, then their keys ----------------------
-    for (std::size_t i = 0; i < kExecutorCells && i < exec_count; ++i) {
-        const Rect r = executor_cell_rect(width, height, t, i);
-        if (r.empty())
-            break;
-        const ExecutorView& ev = executors[i];
-        s.key_face(r.x, r.y, r.w, r.h, 3, ev.running ? t.gold_face : shade(t.panel_dark, 20),
-                   shade(t.panel_dark, 40), ev.running ? t.accent : t.frame,
-                   ev.running ? 2 : 1);
-        const int nh = std::max(7, std::min(14, r.h / 3));
-        stroke_text(s, r.x + 4, r.y + 3, ev.number != nullptr ? ev.number : "", t.accent, nh);
-        // Sequence name, truncated to the cell rather than overflowing into its neighbour.
-        const int lh = std::max(6, std::min(11, r.h / 4));
-        std::string label = ev.label != nullptr ? ev.label : "";
-        while (!label.empty() && stroke_text_width(label, lh) > r.w - 8)
-            label.pop_back();
-        stroke_text(s, r.x + 4, r.y + 3 + nh + 2, label, ev.running ? t.text : t.text_dim, lh);
-        // Level as a bar across the bottom: a number alone does not show a fader position.
-        const int bar_h = std::max(4, r.h / 6);
-        const int bar_y = r.y + r.h - bar_h - 3;
-        s.fill_rect(r.x + 3, bar_y, r.w - 6, bar_h, t.well);
-        const int fill = (r.w - 6) * std::max(0, std::min(100, ev.level)) / 100;
-        s.fill_rect(r.x + 3, bar_y, fill, bar_h, t.accent);
+    // --- executor cells ---------------------------------------------------------------
+    for (std::size_t i = 0; i < kExecutorCells; ++i) {
+        ExecutorView view;
+        if (i < exec_count)
+            view = executors[i];
+        draw_executor(s, executor_cell_rect(width, height, t, i), t, view);
+    }
 
-        // The two keys under each cell.
-        static const char* keynames[2] = {"GO", "OFF"};
+    // --- executor keys ----------------------------------------------------------------
+    static const char* const key_labels[2] = {"Go", "Off"};
+    for (std::size_t i = 0; i < kExecutorCells; ++i) {
         for (std::size_t k = 0; k < 2; ++k) {
-            const Rect kr = executor_key_rect(width, height, t, i, k);
-            if (kr.empty())
+            const Rect r = executor_key_rect(width, height, t, i, k);
+            if (r.empty())
                 continue;
-            s.key_face(kr.x, kr.y, kr.w, kr.h, 2, t.key_top, t.key_bottom, t.key_outline, 1);
-            const int kth = std::max(6, std::min(10, kr.h - 3));
-            stroke_text_centered(s, kr.x, kr.y + (kr.h - kth) / 2, kr.w, keynames[k],
-                                 t.key_text, kth);
+            const int radius = std::min(3, std::min(r.w, r.h) / 2);
+            s.rounded_rect(r.x, r.y, r.w, r.h, radius, t.key_face);
+            s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 1);
+            int th = std::max(8, std::min(12, r.h - 2));
+            while (th > 7 && stroke_text_width(key_labels[k], th) > r.w - 2)
+                --th;
+            stroke_text_centered(s, r.x, r.y + (r.h - th) / 2, r.w, key_labels[k], t.key_text, th);
         }
     }
 }

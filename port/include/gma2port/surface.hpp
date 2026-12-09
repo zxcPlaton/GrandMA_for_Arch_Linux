@@ -22,6 +22,14 @@ struct Rect {
     // negative size from a bad subtraction cannot pass as drawable.
     [[nodiscard]] bool empty() const { return w <= 0 || h <= 0; }
 };
+// The band rectangles, computed once so the renderer and the hit tests cannot disagree about
+// where a band starts. They did disagree once, and the result was tabs that responded where they
+// were not drawn.
+inline Rect band_rect(const Rect& content, double start, double size) {
+    const int y0 = content.y + static_cast<int>(content.h * start);
+    const int y1 = content.y + static_cast<int>(content.h * (start + size));
+    return Rect{content.x, y0, content.w, y1 - y0};
+}
 
 // A plain 32-bit RGB pixel buffer. Everything the port draws goes through
 // this, so the UI does not depend on any windowing toolkit or GPU stack.
@@ -471,5 +479,6 @@ private:
     int vh_ = h_;
     std::vector<std::uint32_t> px_;
 };
+
 
 } // namespace gma2port

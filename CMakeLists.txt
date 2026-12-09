@@ -131,6 +131,13 @@ target_link_libraries(console-tests PRIVATE gma2port_ui)
 target_compile_options(console-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME console-unit COMMAND console-tests)
 
+# Off Executor is checked against the OUTPUT, not against the reply: the old code put Off in
+# the same branch as Select and answered ok=1 while changing nothing.
+add_executable(off-executor-tests tests/off_executor_tests.cpp)
+target_link_libraries(off-executor-tests PRIVATE gma2port_ui)
+target_compile_options(off-executor-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME off-executor COMMAND off-executor-tests)
+
 add_executable(executor-tests tests/executor_tests.cpp)
 target_link_libraries(executor-tests PRIVATE gma2port_ui)
 target_compile_options(executor-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)

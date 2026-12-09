@@ -3,70 +3,85 @@
 #include "gma2port/theme.hpp"
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace gma2port {
 
 // The physical console surface on the right of the screen.
 //
-// This is not a sidebar of buttons. On a grandMA2 onPC the right-hand 42% of the screen IS the
-// desk: rows of hardware keys in the same places a finger expects them, the numeric keypad under
-// them, the trackball, and the grand master fader. An operator who knows the desk reaches for a
-// position, not for a menu -- which is why the layout is data, and why the keys are grouped by
-// what they do to a command rather than by how they can be fitted into a grid.
+// It is NOT one uniform grid. The desk is a set of functional islands -- the command block, the
+// programming block, the numeric keypad, the navigation cluster, the trackball, the grand master
+// and the two service columns -- each laid out where a finger already expects it. The earlier
+// version was a single 12-column grid, and that is why it read as a spreadsheet: a grid is a
+// spreadsheet, and a desk is not.
 //
-// Every key here sends TEXT TO THE COMMAND LINE, exactly like typing it. That is the rule this
-// project has followed from the first function key, and it is what keeps a key from being a
-// decoration: if the command line cannot express it, the key cannot do it.
+// Every key still only sends TEXT TO THE COMMAND LINE, which has been this project's rule from the
+// first function key: if the command line cannot express it, the key cannot do it.
 class ConsolePanel {
 public:
-    // What a key does when pressed. The kinds are distinct because the window has to treat them
-    // differently, not because the user sees a difference.
     enum class KeyKind {
-        Text,     // inserts `text` into the command line ("Fixture ", "Store ")
-        Execute,  // inserts `text` and submits it immediately ("Clear", "Go", "Black")
-        Toggle,   // flips a boolean in the session (Blind, Freeze, Highlight)
-        Page,     // steps the executor page by `number`
+        Text,    // inserts `text` into the command line
+        Execute, // inserts `text` and submits it
+        Toggle,  // flips a session flag
+        Fader,   // a continuous control (the grand master); it sends nothing, it IS a level
+    };
+
+    // The functional islands. A key belongs to one, and a block's rectangle is laid out on its own
+    // terms, which is what keeps the keypad from being stretched to match the key rows.
+    enum class Block {
+        Command,   // Blind/Freeze/Prvw ... Store/Backg/User/List
+        Program,   // Tools/Setup/Backup ... Channel/Fixture/Group
+        Numpad,    // 0-9 Thru If At + - . and Please
+        Nav,       // Full/Highlt/Solo and Up/Prev/Set/Next/Down
+        Right,     // CMD, Shortcut, Delete, Copy, Move, B.O., Grand Master
+        Far,       // Masters, Extern, executor pages, screens, command overlay
+        Trackball, // the yellow ball
     };
 
     struct Key {
-        const char* label;  // drawn on the face
+        const char* label;  // drawn on the face, always in full
         const char* text;   // what it puts into the command line
         KeyKind kind;
-        int number;         // page delta for KeyKind::Page, otherwise unused
-        // Grouping is by row for drawing, and by meaning for behaviour. The row index is what the
-        // layout uses; keeping it in the table means a key cannot be drawn twice or forgotten.
-        int row;
-        int col;
-        int span;    // columns this key occupies (the trackball uses more than one)
-        int rowspan; // rows it occupies; 1 for an ordinary key
+        Block block;
+        int row;   // row inside the block
+        int col;   // column inside the block
+        int span;  // columns spanned (Please spans two)
     };
 
     static const Key* keys();
     static std::size_t key_count();
 
-    // Rows in the hardware panel, and their relative heights. A row's height is a weight, so the
-    // pad, the keypad and the trackball keep their proportions at any window size.
-    static int row_count();
-    static int row_weight(int row);
+    // Grid each block is divided into. Rowspan is not used: every key is one cell of its block's
+    // grid, except Please, which spans two columns.
+    static int block_rows(Block b);
+    static int block_cols(Block b);
 
-    // Where the whole panel sits. The workspace takes the rest.
     static Rect console_rect(int width, int height, const Theme& t);
     static Rect workspace_rect(int width, int height, const Theme& t);
+    // Contents of the console: the area the blocks are laid out in, below the title bar.
+    static Rect console_content_rect(int width, int height, const Theme& t);
+    // The rectangle a whole block occupies.
+    static Rect block_rect(int width, int height, const Theme& t, Block b);
 
-    // Rect of key `index`. Empty when the panel is too small to hold it, so a drawn key always
-    // exists and a hit test can never report a key nobody painted.
     static Rect key_rect(int width, int height, const Theme& t, std::size_t index);
-    // Which key is at this point, or kNoKey.
     static std::size_t key_at(int width, int height, const Theme& t, int px, int py);
     static constexpr std::size_t kNoKey = static_cast<std::size_t>(-1);
 
-    // The trackball, the grand master and the keypad's own number keys are laid out as part of the
-    // key table, but the window needs to know which is which to give them different behaviour.
     static bool key_is_trackball(std::size_t index);
     static bool key_is_grand_master(std::size_t index);
+    // Index of the key whose label matches exactly, or kNoKey. Used by tools that address a key by
+    // what it says rather than by where it sits.
+    static std::size_t find(const char* label);
 
-    // Draws the panel: the black desk, the gold-outlined keys, the trackball, the fader, and the
-    // labels. `pressed` is the index currently held, or kNoKey.
+    // How a caption is fitted into a face. Returns the lines to draw and the height actually used.
+    // Public because the renderer and the geometry audit must share ONE fitting rule: two copies of
+    // it is how a label gets drawn differently from the way the test measured it.
+    struct LabelLayout {
+        std::vector<std::string> lines;
+        int height = 0;
+    };
+    static LabelLayout fit_label(const std::string& text, int face_w, int face_h);
+
     static void render(Surface& s, int width, int height, const Theme& t, std::size_t pressed,
                        bool shift_layer, bool blind, bool freeze, bool highlight);
 };

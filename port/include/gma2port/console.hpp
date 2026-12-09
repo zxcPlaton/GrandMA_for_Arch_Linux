@@ -187,6 +187,19 @@ public:
     [[nodiscard]] std::size_t copy_cue(int sequence, int from, int to, bool move);
     [[nodiscard]] bool label_cue(int sequence, int number, const std::string& label);
 
+    // Releases one sequence's influence on the output, which is what `Off Executor N`
+    // does. The sequence stops contributing; its cues, its fader and its assignment
+    // are all kept, because Off is not Delete. Other sequences and the programmer keep
+    // driving the fixtures they were driving, which is the whole point: Off on one
+    // executor must not black out a rig another executor is still holding.
+    //
+    // Returns the number of trackers released (0 when the sequence was not running), so
+    // a caller can tell a real release from an Off on something already off.
+    [[nodiscard]] std::size_t release_sequence(int sequence);
+    // True when this sequence is currently holding the output. The UI needs it to draw
+    // an executor as running without guessing from a button flag.
+    [[nodiscard]] bool sequence_active(int sequence) const;
+
     // Patch table. Fixtures are patched to real universe/address pairs so output
     // addresses the right channels instead of assuming fixture N is channel N,
     // which is wrong for every real show.
@@ -262,6 +275,11 @@ private:
     FadeTiming pending_timing_;
     int playhead_ = 0;
     int playhead_sequence_ = 1;
+    // One playhead per sequence. A single shared playhead meant `Go Sequence 2` looked for a cue
+    // AFTER sequence 1's cue number, so a show whose sequences both start at cue 1 could only ever
+    // play the first one: the second Go answered "no cue after 1 in sequence 2". A console runs
+    // sequences independently, so the position has to be independent too.
+    std::map<int, int> playheads_;
     // Executor master, 0..1. Scales cue output before it reaches the sink.
     double master_ = 1.0;
     // Effect time multiplier and the accumulated effect clock. The clock is summed

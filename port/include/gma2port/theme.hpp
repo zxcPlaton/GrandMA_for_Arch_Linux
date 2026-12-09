@@ -20,38 +20,39 @@ namespace gma2port {
 // grey controls on it, not a grey dialog with a black inset.
 struct Theme {
     // --- surfaces ---------------------------------------------------------------
-    std::uint32_t background = 0x1A1A1A; // (26,26,26)   chrome, title bars
-    std::uint32_t panel = 0x303030;      // (48,48,48)   raised faces
-    std::uint32_t panel_dark = 0x282828; // (40,40,40)   recessed faces
-    std::uint32_t well = 0x000000;       // (0,0,0)      window bodies, key faces
-    std::uint32_t frame = 0x505050;      // (80,80,80)   window separating line
+    //
+    // The operator gave exact values for these and they agree with the measured capture, so they
+    // are used as given rather than re-derived.
+    std::uint32_t background = 0x191919; // #191919  the desk's general background
+    std::uint32_t panel = 0x303030;
+    std::uint32_t panel_dark = 0x282828;
+    std::uint32_t well = 0x000000;
+    std::uint32_t frame = 0x3A3A3A;
 
     // --- the console's own accent colours ---------------------------------------
-    //
-    // Measured from the original's control surfaces: keys are BLACK with a thin GOLD outline, and
-    // gold is also the colour of an active value. The port's earlier solid orange key fill came
-    // from a thumbnail of the reference and matched 0.01% of the real frame -- it was inferred, not
-    // measured, and this is what it should have been.
-    std::uint32_t accent = 0xE8A901;      // (232,169,1)  bright gold: active value, lit key text
-    std::uint32_t accent_dark = 0xA27501; // (162,117,1)  gold outline / dim gold
-    std::uint32_t accent_dim = 0x6A5208;  // deep gold for an inactive outline on black
-    std::uint32_t gold_face = 0x2A2205;   // the near-black gold tint of a lit key's face
+    std::uint32_t accent = 0xFFFF00;      // #FFFF00  an ACTIVE label
+    std::uint32_t accent_dark = 0xB88D00; // #B88D00  the key outline
+    std::uint32_t accent_dim = 0x6A5208;
+    std::uint32_t gold_face = 0x2A2205;
 
-    // Key faces: a key is a dark rounded slab with a gradient, not a flat square. The two ends are
-    // what make it read as a physical button under a light.
-    std::uint32_t key_top = 0x3C3C3C;
-    std::uint32_t key_bottom = 0x222222;
-    std::uint32_t key_outline = 0x7A5E10;  // gold-grey hairline
-    std::uint32_t key_text = 0xE0E0E0;
+    // A key is a NEARLY BLACK slab with a gold hairline. The earlier grey gradient was the single
+    // biggest reason the panel still read as a web form: 72 grey tiles in a grid.
+    std::uint32_t key_face = 0x050505;
+    std::uint32_t key_face_lit = 0x2E2A10; // a lit key keeps its gold tint, not a grey fill
+    std::uint32_t key_outline = 0xB88D00;
+    std::uint32_t key_text = 0xB5B5B5;
+    std::uint32_t key_text_lit = 0xFFFF00;
 
     // --- semantic colours measured on the original ------------------------------
-    std::uint32_t tab_green = 0x2E6B2E;    // attribute tab outline (Dimmer..Shapers)
+    std::uint32_t tab_outline = 0x7FBF7F;   // light green hairline around every attribute tab
+    std::uint32_t tab_selected = 0x4A5A46;  // grey-green face of the chosen tab
+    std::uint32_t tab_green = 0x2E6B2E;
     std::uint32_t tab_green_lit = 0x6FCF6F;
-    std::uint32_t title_blue = 0x1B3A5C;   // working-window title bar
-    std::uint32_t title_blue_text = 0xBFD8EE;
-    std::uint32_t command_teal = 0x0E3B3B; // the command line's field
+    std::uint32_t title_blue = 0x103A64;    // saturated navy, not pale grey-blue
+    std::uint32_t title_blue_text = 0xCFE2F5;
+    std::uint32_t command_teal = 0x0E3B3B;
     std::uint32_t command_text = 0x4FE0D8;
-    std::uint32_t trackball = 0xC8A227;    // the yellow ball
+    std::uint32_t trackball = 0xD8B22E;
 
     // --- text -------------------------------------------------------------------
     std::uint32_t text = 0xEDEDED;
@@ -74,19 +75,28 @@ struct Theme {
     int button_height = 22;
     int gap = 2;
 
-    // The split the user described and the capture shows: the working area takes most of the
-    // width and the physical console sits to its right.
-    static constexpr double kWorkspaceFraction = 0.58;
-    static constexpr double kConsoleFraction = 0.42;
+    // The reference layout at 1600x950, as fractions so it scales instead of being pinned to one
+    // resolution. The numbers in the comments are the operator's coordinates.
+    static constexpr double kWorkspaceFraction = 0.58; // 0..930 of 1600
+    static constexpr double kConsoleFraction = 0.42;   // 930..1600
 
-    // Hardware key metrics at the reference resolution, scaled by the console panel's own size.
     static constexpr int kKeyW = 60;
     static constexpr int kKeyH = 55;
     static constexpr int kKeyRadius = 5;
-    static constexpr int kKeyTextH = 15;   // stroke-font height inside a key
-    static constexpr int kLabelH = 15;     // a normal label
+    static constexpr int kKeyTextH = 15;   // 14..16 px at 1600x950, as asked
+    static constexpr int kLabelH = 15;
     static constexpr int kSmallLabelH = 11;
+
+    // Vertical bands of the workspace, as fractions of the content height. Derived from the
+    // operator's Y coordinates (25..295 attributes, 295..635 windows, 635..670 command line,
+    // 670..855 two executor rows, 855..950 executor keys) over a 925-pixel content height.
+    static constexpr double kAttrBand = 0.292;    // 270/925
+    static constexpr double kWindowBand = 0.368;  // 340/925
+    static constexpr double kCommandBand = 0.038; //  35/925
+    static constexpr double kExecBand = 0.200;    // 185/925
+    static constexpr double kExecKeyBand = 0.102;
 };
+
 
 inline std::uint32_t rgb(int r, int g, int b) {
     return (static_cast<std::uint32_t>(r) << 16) | (static_cast<std::uint32_t>(g) << 8) |

@@ -22,18 +22,15 @@ using namespace gma2port;
 const std::pair<int, int> kSizes[] = {{1280, 800}, {1600, 950}, {1908, 1107}, {2560, 1440}};
 
 void test_console_panel_has_no_holes() {
-  // Every entry in the key table must carry a label and a text. An entry with a null label is a key
-  // that draws nothing and is invisible to every test that only asks for its rect -- 24 such holes
-  // existed when the table length was written as a literal instead of counted.
+  // Every entry in the key table must carry a label and, when it types, a command.
   const std::size_t n = ConsolePanel::key_count();
   assert(n > 50);
   for (std::size_t i = 0; i < n; ++i) {
     const auto& k = ConsolePanel::keys()[i];
     assert(k.label != nullptr && k.label[0] != '\0');
-    // A Text or Execute key must say something; only the special controls may be empty.
-    const std::string label = k.label;
-    const bool special = label == "TRACKBALL" || label == "GRAND MASTER";
-    if (!special)
+    // A Text or Execute key must say what it types. A Toggle flips a session flag and deliberately
+    // sends nothing; the trackball and the grand master are not text controls at all.
+    if (k.kind == ConsolePanel::KeyKind::Text || k.kind == ConsolePanel::KeyKind::Execute)
       assert(k.text != nullptr && k.text[0] != '\0');
     else
       assert(k.text != nullptr);

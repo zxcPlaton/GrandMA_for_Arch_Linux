@@ -146,10 +146,14 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
   const int tab = static_cast<int>(active_tab);
   static gma2port::Workspace::EncoderView enc[4];
   static const char* const attr_names[8][4] = {
-      {"DIM", "DIM2", "CURVE", "ND"},        {"PAN", "TILT", "P/T SPD", "SPIN"},
-      {"GOBO1", "GOBO2", "ROT", "IDX"},      {"RED", "GREEN", "BLUE", "WHITE"},
-      {"ZOOM", "FOCUS", "IRIS", "FROST"},    {"FOCUS", "ZOOM", "AUTO", "TRACK"},
-      {"SPEED", "RATE", "SHAPE", "RANDOM"},  {"BLADE", "ROT", "FROST", "PRISM"}};
+      {"Dimmer", "Dimmer 2", "Curve", "NonDim"},
+      {"Pan", "Tilt", "P/T Speed", "Spin"},
+      {"Gobo 1", "Gobo 2", "Rotate", "Index"},
+      {"Red", "Green", "Blue", "White"},
+      {"Zoom", "Focus", "Iris", "Frost"},
+      {"Focus", "Zoom", "Auto", "Track"},
+      {"Speed", "Rate", "Shape", "Random"},
+      {"Blade", "Rotate", "Frost", "Prism"}};
   const int attr_group = tab >= 0 && tab < 8 ? tab : 0;
   for (int i = 0; i < 4; ++i) {
     enc[i].attribute = attr_names[attr_group][i];
@@ -163,7 +167,7 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
   for (std::size_t i = 0; i < per; ++i) {
     std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + i);
     exec_num[i][sizeof(exec_num[i]) - 1] = '\0';
-    execs[i] = gma2port::Workspace::ExecutorView{exec_num[i], "", 0, false};
+    execs[i] = gma2port::Workspace::ExecutorView{exec_num[i], "", "", 0, false};
     if (session.executors != nullptr) {
       const std::size_t idx = i;
       if (idx < session.executors->size()) {
@@ -890,32 +894,33 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
-        // Encoder precision switch.
-        for (std::size_t i = 0; i < Workspace::kEncoderCount; ++i) {
-          const Rect pr = Workspace::encoder_precision_rect(win.width, win.height, th, i);
-          if (!pr.empty() && pr.contains(mx, my)) {
-            session.encoder_precision = (session.encoder_precision + 1) % 3;
-            std::fprintf(stderr, "workspace: encoder %zu precision=%d\n", i,
-                         session.encoder_precision);
-            redraw();
-            handled = true;
-            break;
-          }
-        }
-        if (handled)
+        // Encoder precision switch. Each of the three zones selects its own mode directly, because
+        // a switch you can only cycle through is a switch you have to count.
+        const int prec = Workspace::encoder_precision_at(win.width, win.height, th, mx, my);
+        if (prec >= 0) {
+          const std::size_t which = static_cast<std::size_t>(prec / 10);
+          const int mode = prec % 10;
+          session.encoder_precision = mode;
+          std::fprintf(stderr, "workspace: encoder %zu precision=%d\n", which, mode);
+          redraw();
           break;
+        }
         // Turning an encoder: a relative At on the current selection, so the knob can only do what
         // the command line can.
         const int dir = Workspace::encoder_direction(win.width, win.height, th, mx, my);
         if (dir != 0) {
           static const char* const attr_names[8][4] = {
-              {"DIM", "DIM2", "CURVE", "ND"},     {"PAN", "TILT", "P/T SPD", "SPIN"},
-              {"GOBO1", "GOBO2", "ROT", "IDX"},   {"RED", "GREEN", "BLUE", "WHITE"},
-              {"ZOOM", "FOCUS", "IRIS", "FROST"}, {"FOCUS", "ZOOM", "AUTO", "TRACK"},
-              {"SPEED", "RATE", "SHAPE", "RANDOM"}, {"BLADE", "ROT", "FROST", "PRISM"}};
+              {"Dimmer", "Dimmer 2", "Curve", "NonDim"},
+              {"Pan", "Tilt", "P/T Speed", "Spin"},
+              {"Gobo 1", "Gobo 2", "Rotate", "Index"},
+              {"Red", "Green", "Blue", "White"},
+              {"Zoom", "Focus", "Iris", "Frost"},
+              {"Focus", "Zoom", "Auto", "Track"},
+              {"Speed", "Rate", "Shape", "Random"},
+              {"Blade", "Rotate", "Frost", "Prism"}};
           const int enc_i = Workspace::encoder_at(win.width, win.height, th, mx, my);
           const int grp = static_cast<int>(session.active_attribute_tab) % 8;
-          const char* attr = enc_i >= 0 ? attr_names[grp][enc_i] : "DIM";
+          const char* attr = enc_i >= 0 ? attr_names[grp][enc_i] : "Dimmer";
           // Precision multiplies the step: Fine is a quarter turn, Ultra a tenth.
           const int step = session.encoder_precision == 0 ? 5
                            : session.encoder_precision == 1 ? 1
