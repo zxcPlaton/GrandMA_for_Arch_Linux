@@ -24,6 +24,12 @@ public:
         Execute, // inserts `text` and submits it
         Toggle,  // flips a session flag
         Fader,   // a continuous control (the grand master); it sends nothing, it IS a level
+        // A screen switch or a page command. These are NOT device commands and must never be fed
+        // to the command parser as text: `Masters ` reached the parser and came back "unknown
+        // command: Masters", which is what a button that only types text looks like when it is
+        // actually a view switch.
+        Screen, // switches the ACTIVE VIEW (Masters, Extern, Screen N, Command Overlay)
+        Page,   // steps the executor page (Fd Pg+ / Bt Pg+)
     };
 
     // The functional islands. A key belongs to one, and a block's rectangle is laid out on its own

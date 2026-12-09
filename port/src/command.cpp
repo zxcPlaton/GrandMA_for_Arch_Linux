@@ -568,6 +568,26 @@ Command parse_command_inner(const std::string& line) {
     cmd.kind = CommandKind::Black;
     return cmd;
   }
+  // `Page n`, `FaderPage n`, `ButtonPage n`. A real keyword, not an alias for an executor: the
+  // page moves the whole show forward while the executor numbers stay put. `Page` alone reports the
+  // current page instead of failing, because that is what an operator typing it alone wants to know.
+  if (head == "page" || head == "faderpage" || head == "buttonpage" || head == "fdpage" ||
+      head == "btpage") {
+    cmd.kind = CommandKind::Page;
+    if (head == "faderpage" || head == "fdpage")
+      cmd.page_target = Command::PageTarget::Fader;
+    else if (head == "buttonpage" || head == "btpage")
+      cmd.page_target = Command::PageTarget::Button;
+    if (toks.size() < 2)
+      return cmd; // no number: report the current page, which is not an error
+    if (!toks[1].is_number || toks[1].number < 1) {
+      cmd.kind = CommandKind::Invalid;
+      cmd.error = "Page needs a page number from 1";
+      return cmd;
+    }
+    cmd.page_number = static_cast<int>(toks[1].number);
+    return cmd;
+  }
   // `Setup` switches the viewport to the patch page, and `Setup Off` (or `Cues`) back. On the
   // console these are separate screens, so the command names the page rather than toggling a
   // mode nobody can see.

@@ -125,6 +125,31 @@ struct SessionState {
     int assign_executor = kNoExecutor;
     // Which executor's temporary sequence editor is open (dark red title), or kNoExecutor.
     int editor_executor = kNoExecutor;
+
+    // ---- the screen views -------------------------------------------------------------
+    //
+    // The far column's keys are VIEW SWITCHES, not device commands. The spec is explicit that
+    // Masters, Extern 1/2, Screen 2/3/4 and Command Overlay must not be fed to the command parser;
+    // before this they were text keys, so `Masters` typed itself into the command line and the
+    // parser answered "unknown command: Masters" -- a screen button that was really a typo machine.
+    //
+    // Each view has its OWN workspace state, so switching away and back does not reset what the
+    // operator had arranged. `Screen 2/3/4` are separate views in this single-window port, which is
+    // the SingleScreen behaviour the spec allows for a one-window native build.
+    enum class ScreenView { Command, Masters, Extern1, Extern2, Screen2, Screen3, Screen4, Overlay };
+    ScreenView screen_view = ScreenView::Command;
+    // Which view to return to when the Command Overlay closes. The overlay is a temporary look at
+    // the command section, so closing it must go back where the user was, not to Command.
+    ScreenView return_view = ScreenView::Command;
+    // Executor BANK: which fifteen executors the grids show (1-15/101-115 or 16-30/116-130).
+    // NOT the page: the page moves the whole show forward, the bank chooses which slice of it is
+    // visible. Mixing the two would make the second bank look like page 2.
+    bool executor_bank_two = false;
+    // Statement of the fader/button page link, as the desk implements it. When true, changing one
+    // page changes both; when false they move independently (Fd Pg / Bt Pg).
+    bool link_fader_button_page = true;
+    std::size_t fader_page = 0;
+    std::size_t button_page = 0;
     // Cells per executor page: two columns, and rows that fit are derived from the
     // column height. Declared here so the window and the renderer agree.
     static constexpr std::size_t kExecutorColumns = 2;

@@ -213,6 +213,67 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                               session.response_ok, execs, per, titles, shown,
                               focused_window < shown ? focused_window : 0);
 
+  // The view switcher must CHANGE THE SCREEN, or it is a key that reports a state nobody sees.
+  // Masters, Extern and the numbered screens replace the working area with their own content; the
+  // overlay is an inset that leaves the desk visible around it.
+  using SV = gma2port::SessionState::ScreenView;
+  if (session.screen_view != SV::Command) {
+    const gma2port::Rect area = gma2port::Workspace::window_area_rect(w, h, t);
+    if (!area.empty()) {
+      const int inset = session.screen_view == SV::Overlay ? area.h / 6 : 0;
+      const gma2port::Rect panel{area.x, area.y + inset, area.w, area.h - 2 * inset};
+      s.fill_rect(panel.x, panel.y, panel.w, panel.h, t.well);
+      s.frame_rect(panel.x, panel.y, panel.w, panel.h, t.accent_dark);
+
+      const char* name = "COMMAND";
+      switch (session.screen_view) {
+      case SV::Masters: name = "MASTERS"; break;
+      case SV::Extern1: name = "EXTERN 1"; break;
+      case SV::Extern2: name = "EXTERN 2"; break;
+      case SV::Screen2: name = "SCREEN 2"; break;
+      case SV::Screen3: name = "SCREEN 3"; break;
+      case SV::Screen4: name = "SCREEN 4"; break;
+      case SV::Overlay: name = "COMMAND OVERLAY"; break;
+      case SV::Command: break;
+      }
+      const int th = std::min(18, std::max(11, panel.h / 10));
+      const int tw = gma2port::stroke_text_width(name, th);
+      s.stroke_text_line(panel.x + (panel.w - tw) / 2, panel.y + 10, name, t.accent, th);
+
+      // The MASTERS view shows real levels from the console, because a masters screen that draws
+      // made-up faders would be worse than no screen.
+      if (session.screen_view == SV::Masters && session.console != nullptr) {
+        const double gm = session.console->master();
+        const std::string line =
+            "Grand Master  " + std::to_string(static_cast<int>(gm * 100.0 + 0.5)) + "%";
+        s.stroke_text_line(panel.x + 16, panel.y + 40, line, t.text, 13);
+        const std::string sp =
+            "Effect Speed  " + std::to_string(static_cast<int>(session.console->effect_speed() * 100.0)) + "%";
+        s.stroke_text_line(panel.x + 16, panel.y + 60, sp, t.text_dim, 13);
+        // The grand master's own bar, so the number and the drawing cannot disagree.
+        const int bar_w = panel.w - 32;
+        const int bar_y = panel.y + 82;
+        s.fill_rect(panel.x + 16, bar_y, bar_w, 10, 0x000000);
+        s.fill_rect(panel.x + 16, bar_y, static_cast<int>(bar_w * gm), 10, t.accent_dark);
+        s.frame_rect(panel.x + 16, bar_y, bar_w, 10, t.accent_dim);
+      } else if (session.screen_view == SV::Overlay) {
+        // The overlay is the virtual command section: the live command line and its response.
+        s.stroke_text_line(panel.x + 16, panel.y + 40, command_text, t.command_text, 14);
+        if (!resp.empty())
+          s.stroke_text_line(panel.x + 16, panel.y + 62, resp,
+                             session.response_ok ? t.ok : t.warn, 11);
+      } else {
+        // The extern and numbered screens carry their own workspace state, which this single-window
+        // port keeps in one session. Saying so is honest: the switch works, the extra screens are
+        // the SingleScreen behaviour rather than pretend multi-window.
+        s.stroke_text_line(panel.x + 16, panel.y + 40,
+                           session.executor_bank_two ? "Executor bank 16-30 / 116-130"
+                                                     : "Executor bank 1-15 / 101-115",
+                           t.text_dim, 12);
+      }
+    }
+  }
+
   // Fill the window bodies with the real window contents, using the views' own geometry.
   std::size_t slot = 0;
   for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && slot < kWindowCount; ++i) {
@@ -721,6 +782,37 @@ int main(int argc, char** argv) {
         // View -- only the screen can change what a cell shows. Refuses rather than guesses when
         // the cell or the type is unknown, because silently blanking a window is the kind of
         // "success" this project refuses.
+        // `Page n` / `FaderPage n` / `ButtonPage n`. The page moves the show; the executor numbers
+        // stay put, which is why this is session state and not a bank change.
+        if (parsed.kind == gma2port::CommandKind::Page) {
+          const bool link = session.link_fader_button_page;
+          const std::size_t want =
+              parsed.page_number < 1 ? 0 : static_cast<std::size_t>(parsed.page_number - 1);
+          if (parsed.page_number < 1) {
+            // No number: report the current page, which is a question, not a failure.
+            applied.ok = true;
+            applied.message = "Page " + std::to_string(session.fader_page + 1) + " (fader), " +
+                              std::to_string(session.button_page + 1) + " (button)" +
+                              (link ? ", linked" : ", independent");
+          } else {
+            using PT = gma2port::Command::PageTarget;
+            if (parsed.page_target == PT::Both ||
+                (parsed.page_target == PT::Fader && link) ||
+                (parsed.page_target == PT::Button && link)) {
+              session.fader_page = want;
+              session.button_page = want;
+            } else if (parsed.page_target == PT::Fader) {
+              session.fader_page = want;
+            } else {
+              session.button_page = want;
+            }
+            // The executor grid is paged by the fader page, so the page has to reach it or the
+            // command would report a change that the grid does not show.
+            session.executor_page = session.fader_page;
+            applied.ok = true;
+            applied.message = "Page " + std::to_string(parsed.page_number);
+          }
+        }
         if (parsed.kind == gma2port::CommandKind::Window) {
           const auto cell = static_cast<std::size_t>(parsed.window_cell - 1);
           if (parsed.window_cell < 1 || cell >= gma2port::SessionState::kWindowCells) {
@@ -858,6 +950,40 @@ int main(int argc, char** argv) {
             else if (label == "Preview")
               session.freeze = !session.freeze;
             std::fprintf(stderr, "console: %s toggled\n", label.c_str());
+          } else if (k.kind == ConsolePanel::KeyKind::Screen) {
+            // A view switch. These are NOT commands and never reach the parser: `Masters` used to
+            // type itself into the command line and come back "unknown command: Masters".
+            using SV = gma2port::SessionState::ScreenView;
+            if (label == "Masters")
+              session.screen_view = SV::Masters;
+            else if (label == "Extern 1")
+              session.screen_view = SV::Extern1;
+            else if (label == "Extern 2")
+              session.screen_view = SV::Extern2;
+            else if (label == "Screen 2")
+              session.screen_view = SV::Screen2;
+            else if (label == "Screen 3")
+              session.screen_view = SV::Screen3;
+            else if (label == "Screen 4")
+              session.screen_view = SV::Screen4;
+            else if (label == "Command Overlay") {
+              // Opening remembers where to go back to; closing returns there rather than to a
+              // fixed view, because the overlay is a temporary look at the command section.
+              if (session.screen_view == SV::Overlay) {
+                session.screen_view = session.return_view;
+              } else {
+                session.return_view = session.screen_view;
+                session.screen_view = SV::Overlay;
+              }
+            } else if (label == "Executor 1-15") {
+              // The executor BANK, not the page. These are different: the page moves the show, the
+              // bank chooses which fifteen executors are on screen.
+              session.executor_bank_two = false;
+            } else if (label == "Executor 16-30") {
+              session.executor_bank_two = true;
+            }
+            std::fprintf(stderr, "console: %s -> view %d\n", label.c_str(),
+                         static_cast<int>(session.screen_view));
           } else if (k.kind == ConsolePanel::KeyKind::Text) {
             line.insert(text);
             std::fprintf(stderr, "console: %s -> line='%s'\n", label.c_str(),

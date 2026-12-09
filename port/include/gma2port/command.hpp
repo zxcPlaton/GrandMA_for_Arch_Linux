@@ -101,6 +101,10 @@ enum class CommandKind {
     // the console's screen config is reached, and the reason a cell can host something other
     // than a 3D renderer.
     Window,
+    // Page: `Page 2` moves the executor page; `FaderPage 2` / `ButtonPage 2` move one of the two
+    // independently. A real keyword on the desk, and NOT a synonym for an executor number: the page
+    // advances the show while the executor numbers stay put.
+    Page,
 };
 
 struct Command {
@@ -171,6 +175,11 @@ struct Command {
     // only focuses the cell. Text rather than Ui's enum so the command layer does not depend on
     // the renderer.
     std::string window_type;
+    // `Page n` / `FaderPage n` / `ButtonPage n`. Which of the two pages moves is its own field, as
+    // the desk lets the fader and button pages be linked or independent.
+    enum class PageTarget { Both, Fader, Button };
+    PageTarget page_target = PageTarget::Both;
+    int page_number = 0;
     // Align: `At 0 Thru 100` spreads values evenly across the selection instead of
     // setting one level. A separate flag from `at` because the two mean different
     // things and a command cannot be both a single level and a range.

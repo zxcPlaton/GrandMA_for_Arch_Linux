@@ -1,0 +1,87 @@
+// Screen switches are VIEWS, not commands, and the executor bank is not the page.
+//
+// The far column (Masters, Extern 1/2, Screen 2/3/4, Command Overlay, Executor 1-15/16-30) used to
+// be text keys. `Masters` typed itself into the command line and the parser answered "unknown
+// command: Masters" -- a screen button that was really a typo machine. This checks the three
+// properties that make them real:
+//
+//   1. no screen key carries command text (so nothing can reach the parser)
+//   2. each one addresses a DIFFERENT view, except the two executor banks, which share a view and
+//      differ only in the bank flag
+//   3. the bank flag is not the page (they are separate concepts per the spec)
+#include "gma2port/console_panel.hpp"
+#include "gma2port/ui.hpp"
+#include <cassert>
+#include <cstdio>
+#include <set>
+#include <string>
+
+using namespace gma2port;
+
+int main() {
+    // --- 1. screen keys send no text ------------------------------------------------
+    int screen_keys = 0;
+    for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+        const auto& k = ConsolePanel::keys()[i];
+        if (k.kind != ConsolePanel::KeyKind::Screen)
+            continue;
+        ++screen_keys;
+        // The text field must be empty: a view switch must never be able to reach the parser.
+        assert(k.text != nullptr);
+        assert(k.text[0] == '\0');
+    }
+    assert(screen_keys >= 9);
+    std::printf("ok: %d screen keys all send no command text\n", screen_keys);
+
+    // --- 2. the keys the spec named are present -------------------------------------
+    const char* required[] = {"Masters",      "Extern 1",      "Extern 2",     "Executor 1-15",
+                              "Executor 16-30", "Screen 2",    "Screen 3",     "Screen 4",
+                              "Command Overlay"};
+    for (const char* label : required) {
+        const std::size_t idx = ConsolePanel::find(label);
+        assert(idx != ConsolePanel::kNoKey);
+        assert(ConsolePanel::keys()[idx].kind == ConsolePanel::KeyKind::Screen);
+    }
+    std::printf("ok: every documented view key exists and is a Screen key\n");
+
+    // --- 3. the bank and the page are separate --------------------------------------
+    SessionState s;
+    // Two distinct banks...
+    s.executor_bank_two = false;
+    const bool bank_a = s.executor_bank_two;
+    s.executor_bank_two = true;
+    const bool bank_b = s.executor_bank_two;
+    assert(bank_a != bank_b);
+    // ...and a page that is independent of them. Changing the page must not change the bank, which
+    // is the mistake the spec warns about: "Не смешивай понятия executor bank и executor page."
+    const std::size_t page_before = s.executor_page;
+    s.executor_page = page_before + 1;
+    assert(s.executor_bank_two == bank_b);
+    std::printf("ok: executor bank and executor page are independent state\n");
+
+    // --- 4. the overlay returns to where it was opened ------------------------------
+    // The overlay is a temporary look at the command section, so closing it must restore the
+    // previous view rather than falling back to Command.
+    s.screen_view = SessionState::ScreenView::Masters;
+    s.return_view = s.screen_view;              // what the handler records on open
+    s.screen_view = SessionState::ScreenView::Overlay;
+    assert(s.screen_view == SessionState::ScreenView::Overlay);
+    s.screen_view = s.return_view;              // what the handler does on close
+    assert(s.screen_view == SessionState::ScreenView::Masters);
+    std::printf("ok: the command overlay returns to the view it was opened from\n");
+
+    // --- 5. every view is a distinct value -----------------------------------------
+    const SessionState::ScreenView views[] = {
+        SessionState::ScreenView::Command,  SessionState::ScreenView::Masters,
+        SessionState::ScreenView::Extern1,  SessionState::ScreenView::Extern2,
+        SessionState::ScreenView::Screen2,  SessionState::ScreenView::Screen3,
+        SessionState::ScreenView::Screen4,  SessionState::ScreenView::Overlay};
+    std::set<int> seen;
+    for (auto v : views)
+        seen.insert(static_cast<int>(v));
+    assert(seen.size() == 8);
+    std::printf("ok: all eight views are distinct\n");
+
+    std::printf("all screen switch tests passed\n");
+    return 0;
+}

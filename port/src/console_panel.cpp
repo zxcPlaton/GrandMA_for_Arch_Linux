@@ -107,16 +107,24 @@ constexpr ConsolePanel::Key kKeys[] = {
     {"B.O.", "Black ", K::Execute, B::Right, 5, 0, 1},
     {"Grand Master", "", K::Fader, B::Right, 6, 0, 1},
 
-    // ---- far column: pages, screens, overlay ----------------------------------------------
-    {"Masters", "Masters ", K::Text, B::Far, 0, 0, 1},
-    {"Extern 1", "Extern 1 ", K::Text, B::Far, 1, 0, 1},
-    {"Extern 2", "Extern 2 ", K::Text, B::Far, 2, 0, 1},
-    {"Executor 1-15", "Page 1 ", K::Text, B::Far, 3, 0, 1},
-    {"Executor 16-30", "Page 2 ", K::Text, B::Far, 4, 0, 1},
-    {"Screen 2", "Screen 2 ", K::Text, B::Far, 5, 0, 1},
-    {"Screen 3", "Screen 3 ", K::Text, B::Far, 6, 0, 1},
-    {"Screen 4", "Screen 4 ", K::Text, B::Far, 7, 0, 1},
-    {"Command Overlay", "Overlay ", K::Text, B::Far, 8, 0, 1},
+    // ---- far column: screens and views ---------------------------------------------------
+    //
+    // These are VIEW SWITCHES, not device commands, so they must never reach the command parser.
+    // The `text` field stays empty for them: a button that only types "Masters " is not a Masters
+    // screen, and the parser answered "unknown command: Masters". The handler switches the active
+    // view instead.
+    //
+    // `Executor 1-15/16-30` switch the executor BANK (which 15 executors are shown), which is NOT
+    // the executor PAGE. The spec is explicit that these are different concepts.
+    {"Masters", "", K::Screen, B::Far, 0, 0, 1},
+    {"Extern 1", "", K::Screen, B::Far, 1, 0, 1},
+    {"Extern 2", "", K::Screen, B::Far, 2, 0, 1},
+    {"Executor 1-15", "", K::Screen, B::Far, 3, 0, 1},
+    {"Executor 16-30", "", K::Screen, B::Far, 4, 0, 1},
+    {"Screen 2", "", K::Screen, B::Far, 5, 0, 1},
+    {"Screen 3", "", K::Screen, B::Far, 6, 0, 1},
+    {"Screen 4", "", K::Screen, B::Far, 7, 0, 1},
+    {"Command Overlay", "", K::Screen, B::Far, 8, 0, 1},
 };
 
 constexpr std::size_t kKeyCount = sizeof(kKeys) / sizeof(kKeys[0]);

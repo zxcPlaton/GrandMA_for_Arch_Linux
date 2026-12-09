@@ -472,6 +472,11 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // success here would report a window that never changed.
     r = {false, "Window needs the screen: run it through the application"};
     break;
+  case CommandKind::Page:
+    // The executor page is screen/session state, like Window and View. Claiming ok here would
+    // report a page change that the grid never showed.
+    r = {false, "Page needs the screen: run it through the application"};
+    break;
   case CommandKind::Store:
     // `Store Group n` saves the current fixture selection as a group. Groups belong
     // to the programmer because it owns the selection, and they must survive Clear

@@ -151,6 +151,12 @@ target_link_libraries(encoder-tests PRIVATE gma2port_ui)
 target_compile_options(encoder-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME encoder-unit COMMAND encoder-tests)
 
+# Screen switches are views, not commands, and the executor bank is not the page.
+add_executable(screen-switch-tests tests/screen_switch_tests.cpp)
+target_link_libraries(screen-switch-tests PRIVATE gma2port_ui)
+target_compile_options(screen-switch-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME screen-switch COMMAND screen-switch-tests)
+
 add_executable(executor-tests tests/executor_tests.cpp)
 target_link_libraries(executor-tests PRIVATE gma2port_ui)
 target_compile_options(executor-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
