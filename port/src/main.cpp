@@ -446,8 +446,21 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
       // were working.
       if (state.active_tab < tab_n) {
         const auto& tab = tabs[state.active_tab];
+        // §A3: the dialog is capped by its window, so a tab with 14 controls had six of them drawn
+        // NOWHERE and unclickable. Scroll offset is applied here and in the hit test through the same
+        // sheet_row_at(scroll), so what is painted is what answers.
+        const int visible = gma2port::sheet_visible_rows(lay, cell_rect.h);
+        int first = static_cast<int>(session.sheet_options[cell].row_scroll);
+        if (visible > 0 && first > 0 &&
+            static_cast<std::size_t>(first) + static_cast<std::size_t>(visible) >
+                tab.control_count &&
+            tab.control_count > static_cast<std::size_t>(visible))
+          first = static_cast<int>(tab.control_count) - visible;
+        if (first < 0)
+          first = 0;
         int y = lay.row_y;
-        for (std::size_t c = 0; c < tab.control_count && y + lay.row_h < lay.y + lay.h; ++c) {
+        for (std::size_t c = static_cast<std::size_t>(first);
+             c < tab.control_count && y + lay.row_h < lay.y + lay.h; ++c) {
           const auto& ctl = tab.controls[c];
           const std::uint32_t fg = ctl.unsupported ? t.text_dim : t.text;
           s.stroke_text_line(lay.row_x + 4, y + 5, ctl.label, fg, 11);
@@ -1493,6 +1506,25 @@ int main(int argc, char** argv) {
       // taller than its window is unreadable past the fold: this show has 31 presets and the window
       // shows 15 rows, so the fixture rows could not be reached at all.
       if (ev.xbutton.button == Button4 || ev.xbutton.button == Button5) {
+        // §A3: the Sheet Options list can be longer than its dialog. Scrolling it with the wheel is
+        // the only way its tail can be reached, so this is checked before the pool wheel below -- a
+        // wheel event over an open options dialog must scroll the LIST, not a pool behind it.
+        if (session.sheet_options_window != gma2port::SessionState::kNoWindow) {
+          const std::size_t scell = session.sheet_options_window;
+          const auto& sst = session.sheet_options[scell];
+          std::size_t tn = 0;
+          const auto* stabs = gma2port::sheet_tabs(sst.kind(), tn);
+          const std::size_t cnt =
+              sst.active_tab < tn ? stabs[sst.active_tab].control_count : 0;
+          const int step = (ev.xbutton.button == Button4) ? -1 : 1;
+          const int next = std::max(0, static_cast<int>(sst.row_scroll) + step);
+          if (cnt > 0 && static_cast<std::size_t>(next) < cnt) {
+            session.sheet_options[scell].row_scroll = static_cast<std::size_t>(next);
+            std::fprintf(stderr, "sheet-wheel: scroll=%d\n", next);
+            redraw();
+            break;
+          }
+        }
         if (session.pool_scroll > 0 || ev.xbutton.button == Button5) {
           const int step = (ev.xbutton.button == Button4) ? -1 : 1;
           session.pool_scroll = std::max(0, session.pool_scroll + step);
@@ -2065,8 +2097,12 @@ int main(int argc, char** argv) {
               redraw();
               break;
             }
-            const int row = gma2port::sheet_row_at(lay, sk, session.sheet_options[cell].active_tab,
-                                                   mx, my);
+            // §A3: the same scroll offset the renderer applied, so a row that is painted under the
+            // pointer is the row that answers. Without it, a scrolled list would activate the row at
+            // the same SCREEN position but a different LIST index -- a silent wrong control.
+            const int row = gma2port::sheet_row_at(
+                lay, sk, session.sheet_options[cell].active_tab, mx, my,
+                static_cast<int>(session.sheet_options[cell].row_scroll));
             if (row >= 0) {
               auto& st = session.sheet_options[cell];
               std::size_t tn = 0;
@@ -2152,6 +2188,24 @@ int main(int argc, char** argv) {
                     // nobody paints with.
                     session.dmx_programmer_colors = v != 0;
                     std::fprintf(stderr, "dmx: programmer colors -> %d\n", v != 0 ? 1 : 0);
+                  }
+                }
+                // §A3: the Channel Sheet's display switches must reach the model for the same reason
+                // the DMX ones must (§A5 above). `Channel ID` and `Fixture ID` are separate
+                // identifiers and separate columns, so they get separate flags -- one switch cannot
+                // stand for both.
+                if (sk == gma2port::SheetKind::Channel) {
+                  const std::string clbl = ctl.label;
+                  const int cv = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  if (clbl == "Channel ID") {
+                    session.channel_display.channel_id = cv != 0;
+                    std::fprintf(stderr, "channel: id column -> %d\n", cv != 0 ? 1 : 0);
+                  } else if (clbl == "Fixture ID") {
+                    session.channel_display.fixture_id = cv != 0;
+                    std::fprintf(stderr, "channel: fixture column -> %d\n", cv != 0 ? 1 : 0);
+                  } else if (clbl == "Hide Empty Cells") {
+                    session.channel_display.hide_empty = cv != 0;
+                    std::fprintf(stderr, "channel: hide empty -> %d\n", cv != 0 ? 1 : 0);
                   }
                 }
               }

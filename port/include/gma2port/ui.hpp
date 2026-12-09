@@ -132,7 +132,9 @@ struct SessionState {
     // channel. Off by default, because colouring every programmed cell is a choice, not a default.
     bool dmx_programmer_colors = false;
 
-    // §A3: the Channel Sheet's rows, built from the channel ids the SHOW actually carries.
+    // §A3: the Channel Sheet's display switches, read by the renderer so a hidden column cannot keep
+    // its heading and a hidden row cannot leave a gap in what the sheet claims to list.
+    ChannelDisplay channel_display;
     //
     // A vector of rows rather than (address -> id) pairs, because the sheet needs the fixture each
     // channel is patched to and that is a lookup the patch table can only answer once it is filled.

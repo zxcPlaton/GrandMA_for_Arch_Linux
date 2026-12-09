@@ -38,4 +38,31 @@ int channel_row_fixture(const ChannelRow& row) {
   return row.fixture > 0 ? row.fixture : 0;
 }
 
+bool channel_row_visible(const ChannelDisplay& d, int value) {
+  // Only `hide_empty` can remove a row, and it removes only a channel at zero. Also hiding unpatched
+  // channels would conflate "dark" with "not patched", which are different facts.
+  if (!d.hide_empty)
+    return true;
+  return value != 0;
+}
+
+std::string channel_sheet_heading(const ChannelDisplay& d) {
+  // Built from the flags, so a hidden column takes its label with it: a heading over no data is a lie
+  // about what the sheet is showing.
+  std::string h;
+  const auto add = [&h](const char* part) {
+    if (!h.empty())
+      h += "  ";
+    h += part;
+  };
+  if (d.channel_id)
+    add("CHAN ID");
+  if (d.fixture_id)
+    add("FIXTURE");
+  add("ADDR");
+  add("VALUE");
+  add("ATTR");
+  return h;
+}
+
 } // namespace gma2port

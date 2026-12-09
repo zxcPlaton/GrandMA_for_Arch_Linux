@@ -116,6 +116,10 @@ class SheetOptionsState {
     static constexpr std::size_t kMaxControls = 40;
     // Which tab is showing in the dialog for this instance.
     std::size_t active_tab = 0;
+    // §A3: which control row the visible list starts at. A tab with more controls than the dialog can
+    // show (Display has 14, the dialog fits 8) needs this, or its tail can never be reached -- and an
+    // unreachable row is worse than a missing one, because the sheet paints it as if it were there.
+    std::size_t row_scroll = 0;
 
     // ---- Save to Default / Load from Default (§A1) ----------------------------------
     //
@@ -147,7 +151,12 @@ SheetOptionsLayout sheet_options_layout(int wx, int wy, int ww, int wh);
 int sheet_action_at(const SheetOptionsLayout& l, int px, int py);
 // Which tab is under a point, or -1.
 int sheet_tab_at(const SheetOptionsLayout& l, SheetKind kind, int px, int py);
-// Which control row is under a point, or -1.
-int sheet_row_at(const SheetOptionsLayout& l, SheetKind kind, std::size_t tab, int px, int py);
+// Which control row is under a point, or -1. `scroll` shifts the mapping so the rows that fit higher
+// up can still be reached after the list scrolls.
+int sheet_row_at(const SheetOptionsLayout& l, SheetKind kind, std::size_t tab, int px, int py,
+                 int scroll = 0);
+// How many rows FIT in the dialog. A tab with more controls than this needs scrolling, otherwise its
+// tail is drawn nowhere and can never be clicked.
+int sheet_visible_rows(const SheetOptionsLayout& l, int host_h);
 
 } // namespace gma2port

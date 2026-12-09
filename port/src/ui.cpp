@@ -2065,7 +2065,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       s.stroke_text_line(x + 6, y + 3, "no channel ids in this show", t_.text_dim, th);
       break;
     }
-    s.stroke_text_line(x + 6, y + 3, "CHAN ID   FIXTURE   ADDR   VALUE   ATTR", t_.text_dim, th);
+    s.stroke_text_line(x + 6, y + 3, gma2port::channel_sheet_heading(session.channel_display),
+                       t_.text_dim, th);
     int line = 0;
     for (std::size_t i = scroll; i < session.channel_rows.size(); ++i) {
       if (line >= max_lines)
@@ -2082,6 +2083,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (row.address >= 1 && row.address <= frame.size())
           value = static_cast<int>(frame[row.address - 1]);
       }
+      // §A3 Hide Empty Cells: decided by the model, so the row that disappears from the picture is
+      // the row the model says is empty -- not one condition in the renderer and another in a test.
+      if (!gma2port::channel_row_visible(session.channel_display, value))
+        continue;
       // A patched channel is highlighted when its FIXTURE is selected, which is the one link the two
       // identifiers genuinely have.
       const bool selected = row.fixture > 0 && session.programmer != nullptr &&
@@ -2090,15 +2095,17 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                                       row.fixture) != session.programmer->selection().end();
       if (selected)
         s.fill_rect(x + 2, ry, w - 4, lh, t_.tab_selected);
-      std::string text = std::to_string(row.channel_id);
-      while (text.size() < 10) text += ' ';
-      text += row.fixture > 0 ? std::to_string(row.fixture) : std::string("-");
-      while (text.size() < 20) text += ' ';
-      text += std::to_string(row.address);
-      while (text.size() < 27) text += ' ';
+      // Built from the same flags as the heading, so a hidden column cannot leave a blank gap that
+      // shifts every later column under the wrong label.
+      std::string text;
+      if (session.channel_display.channel_id)
+        text += std::to_string(row.channel_id) + "  ";
+      if (session.channel_display.fixture_id)
+        text += (row.fixture > 0 ? std::to_string(row.fixture) : std::string("-")) + "  ";
+      text += std::to_string(row.address) + "  ";
       text += std::to_string(value);
-      while (text.size() < 35) text += ' ';
-      text += row.attribute;
+      if (!row.attribute.empty())
+        text += "  " + row.attribute;
       s.stroke_text_line(x + 6, ry, text, selected ? t_.text : t_.text_dim, th);
       ++line;
     }

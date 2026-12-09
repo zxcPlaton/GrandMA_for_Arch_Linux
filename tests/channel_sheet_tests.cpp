@@ -108,6 +108,34 @@ int main() {
     assert(rows[0].fixture == 0);
     assert(rows[0].attribute.empty());
     std::printf("ok: without a patch lookup the sheet states the channel and nothing else\n");
+  // --- display switches (A3) -------------------------------------------------------------------
+  {
+    // Channel ID and Fixture ID are SEPARATE identifiers and SEPARATE switches. The spec's central
+    // point is that they must not be treated as interchangeable, so hiding one must not hide the other.
+    gma2port::ChannelDisplay d;
+    assert(d.channel_id && d.fixture_id && !d.hide_empty); // both columns shown by default
+
+    assert(gma2port::channel_sheet_heading(d) == "CHAN ID  FIXTURE  ADDR  VALUE  ATTR");
+    d.channel_id = false;
+    assert(gma2port::channel_sheet_heading(d) == "FIXTURE  ADDR  VALUE  ATTR");
+    assert(gma2port::channel_sheet_heading(d).find("CHAN ID") == std::string::npos);
+    d.channel_id = true;
+    d.fixture_id = false;
+    // Hiding the fixture column leaves the CHANNEL column alone: the opposite of the previous case.
+    assert(gma2port::channel_sheet_heading(d) == "CHAN ID  ADDR  VALUE  ATTR");
+    // ADDR/VALUE/ATTR are not switchable, so they always remain.
+    assert(gma2port::channel_sheet_heading(d).find("ADDR") != std::string::npos);
+    d.fixture_id = true;
+
+    // Hide Empty Cells removes only a channel AT ZERO, and only when asked.
+    assert(gma2port::channel_row_visible(d, 0));
+    assert(gma2port::channel_row_visible(d, 255));
+    d.hide_empty = true;
+    assert(!gma2port::channel_row_visible(d, 0));
+    assert(gma2port::channel_row_visible(d, 1));
+    std::printf("ok: Channel ID and Fixture ID are separate columns, and Hide Empty hides only zero\n");
+  }
+
   }
 
   std::printf("all channel sheet tests passed\n");

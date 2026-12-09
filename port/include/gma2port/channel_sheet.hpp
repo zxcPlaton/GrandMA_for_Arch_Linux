@@ -58,6 +58,27 @@ build_channel_rows(const std::vector<std::pair<std::uint16_t, std::uint32_t>>& a
 // selection, so an unpatched channel must not silently do that.
 [[nodiscard]] int channel_row_fixture(const ChannelRow& row);
 
+// ---- display switches (A3) ------------------------------------------------------------------
+//
+// The Channel Sheet's Display tab offers `Channel ID`, `Fixture ID` and `Hide Empty Cells`. These are
+// RULES about what the sheet draws, so the renderer and any test read ONE decision here rather than a
+// condition written at the drawing site.
+struct ChannelDisplay {
+    bool channel_id = true;  // show the show's own channel id column
+    bool fixture_id = true;  // show the fixture column (a DIFFERENT identifier, never derived)
+    bool hide_empty = false; // hide channels that are currently at 0
+};
+
+// Whether a row belongs in the sheet at all. `value` is the channel's current DMX byte.
+//
+// With `hide_empty` off every row stays: a channel at 0 is still a channel, and removing it would make
+// the sheet look like a patch that lost channels.
+[[nodiscard]] bool channel_row_visible(const ChannelDisplay& d, int value);
+
+// The heading the sheet draws, built from the SAME flags as the rows, so a hidden column cannot keep
+// its label -- a heading over no data is a lie about what is shown.
+[[nodiscard]] std::string channel_sheet_heading(const ChannelDisplay& d);
+
 } // namespace gma2port
 
 #endif

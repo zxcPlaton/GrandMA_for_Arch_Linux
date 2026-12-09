@@ -550,13 +550,14 @@ int sheet_tab_at(const SheetOptionsLayout& l, SheetKind kind, int px, int py) {
     return idx;
 }
 
-int sheet_row_at(const SheetOptionsLayout& l, SheetKind kind, std::size_t tab, int px, int py) {
+int sheet_row_at(const SheetOptionsLayout& l, SheetKind kind, std::size_t tab, int px, int py,
+                 int scroll) {
     if (px < l.row_x || px >= l.row_x + l.row_w)
         return -1;
     const int rel = py - l.row_y;
     if (rel < 0)
         return -1;
-    const int idx = rel / l.row_h;
+    const int idx = rel / l.row_h + (scroll > 0 ? scroll : 0);
     std::size_t n = 0;
     const SheetTab* tabs = sheet_tabs(kind, n);
     if (tabs == nullptr || tab >= n)
@@ -564,6 +565,17 @@ int sheet_row_at(const SheetOptionsLayout& l, SheetKind kind, std::size_t tab, i
     if (static_cast<std::size_t>(idx) >= tabs[tab].control_count)
         return -1;
     return idx;
+}
+
+int sheet_visible_rows(const SheetOptionsLayout& l, int host_h) {
+    // How many rows FIT. The dialog is capped by the window it belongs to, so a tab with more controls
+    // than this had its tail drawn nowhere and still painted by the renderer -- fourteen Display rows
+    // in eight slots meant Hide Empty Cells and RDM Info could never be clicked.
+    const int bottom = l.y + std::min(l.h, std::max(0, host_h));
+    const int avail = bottom - l.row_y;
+    if (avail <= 0)
+        return 0;
+    return avail / l.row_h;
 }
 
 } // namespace gma2port
