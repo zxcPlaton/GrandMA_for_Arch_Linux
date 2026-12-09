@@ -330,6 +330,39 @@ void test_move_cue() {
   std::cout << "ok: Move relocates the cue and removes the source\n";
 }
 
+// C6: copying ONTO an existing cue replaces it, and the reply says so. A silent overwrite is the
+// destination conflict the spec forbids ignoring.
+void test_copy_onto_occupied_destination_reports_it() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Store Cue 1");
+  h.run("Clear");
+  h.run("Fixture 1 At 50");
+  h.run("Store Cue 2");
+  h.run("Clear");
+  const auto r = h.console.apply(gma2port::parse_command("Copy Cue 1 At Cue 2"), h.programmer);
+  assert(r.ok);
+  // The destination now carries the SOURCE's value, not its own.
+  const auto& c2 = h.console.cues()[1];
+  assert(c2.number == 2);
+  assert(c2.values.at(1) == 100.0);
+  assert(r.message.find("replaced") != std::string::npos);
+  std::cout << "ok: Copy onto an occupied cue replaces it and says so\n";
+}
+
+// A cue copied onto ITSELF is not a missing cue: the old code returned "no such cue" for a cue that
+// plainly exists.
+void test_copy_cue_onto_itself_is_not_missing() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Store Cue 1");
+  const auto r = h.console.apply(gma2port::parse_command("Copy Cue 1 At Cue 1"), h.programmer);
+  assert(r.ok);
+  assert(r.message.find("no such cue") == std::string::npos);
+  assert(h.console.cues().size() == 1);
+  std::cout << "ok: Copy onto itself is a no-op, not a missing-object error\n";
+}
+
 // Copy needs an explicit At: a guess could silently overwrite the wrong cue.
 void test_copy_requires_at() {
   const auto c = gma2port::parse_command("Copy Cue 1 Cue 2");
@@ -1719,7 +1752,6 @@ void test_list_reports_the_stored_sequences() {
     assert(cues_again.message.find("Sequence 1 (2)") != std::string::npos);
     std::cout << "ok: List <what> lists that kind, not always cues\n";
 }
-
 void test_black_moves_the_grand_master_both_ways() {
     auto console = gma2port::Console{};
     auto programmer = gma2port::Programmer{};
@@ -1753,6 +1785,8 @@ int main() {
   test_bare_at_applies_to_the_selection();
   test_copy_cue();
   test_move_cue();
+  test_copy_onto_occupied_destination_reports_it();
+  test_copy_cue_onto_itself_is_not_missing();
   test_copy_requires_at();
   test_label_cue();
   test_set_cue_timing();

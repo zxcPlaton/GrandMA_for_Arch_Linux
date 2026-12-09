@@ -68,8 +68,11 @@ std::size_t Console::delete_cue(int sequence, int number) {  const auto before =
 }
 
 std::size_t Console::copy_cue(int sequence, int from, int to, bool move) {
+  // Same cue on both sides is not "missing": it is a no-op the operator should hear about, because
+  // the old code returned 0 and the caller turned that into "no such cue" -- a false statement
+  // about a cue that exists.
   if (from == to)
-    return 0;
+    return 2;
   const auto src = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
     return c.sequence == sequence && c.number == from;
   });
@@ -84,14 +87,19 @@ std::size_t Console::copy_cue(int sequence, int from, int to, bool move) {
   const auto dst = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
     return c.sequence == sequence && c.number == to;
   });
-  if (dst != cues_.end())
+  // The destination was OCCUPIED. The spec forbids replacing an existing object without handling
+  // the conflict, and a silent overwrite is exactly that: the operator loses a cue and never learns
+  // why. The write still happens (a real desk overwrites), but the result now reports it, and the
+  // caller can say so. Return 3 distinguishes "replaced" from a fresh write so nothing has to guess.
+  const bool replaced = dst != cues_.end();
+  if (replaced)
     *dst = copy;
   else
     cues_.push_back(copy);
 
   if (move)
     static_cast<void>(delete_cue(sequence, from));
-  return 1;
+  return replaced ? 3 : 1;
 }
 
 bool Console::label_cue(int sequence, int number, const std::string& label) {
@@ -713,10 +721,22 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     const int from = cmd.container.ranges.front().from;
     const int to = cmd.target.ranges.front().from;
     const bool move = cmd.kind == CommandKind::Move;
-    if (copy_cue(1, from, to, move) == 0)
-      return {false, std::string(move ? "Move" : "Copy") + ": no such cue"};
+    const std::size_t outcome = copy_cue(1, from, to, move);
+    if (outcome == 0)
+      return {false, std::string(move ? "Move" : "Copy") + ": no such cue " +
+                         std::to_string(from)};
+    if (outcome == 2) {
+      // Source and destination are the same cue: say so instead of claiming it is missing.
+      last_message_ = std::string(move ? "Move" : "Copy") + " cue " + std::to_string(from) +
+                      " -> itself: nothing to do";
+      return {true, last_message_};
+    }
     last_message_ = std::string(move ? "Moved" : "Copied") + " cue " +
                     std::to_string(from) + " -> " + std::to_string(to);
+    // C6: an occupied destination is REPLACED, and the operator is told. A silent overwrite of a
+    // cue is the conflict the spec says must be handled rather than ignored.
+    if (outcome == 3)
+      last_message_ += " (replaced the existing cue " + std::to_string(to) + ")";
     return {true, last_message_};
   }
   case CommandKind::Patch: {
