@@ -1120,6 +1120,18 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
+        // Sheet Options is a modal panel too. Without this branch Escape fell through to Clear, so an
+        // operator with the options dialog open cleared the programmer instead of dismissing it -- and
+        // the dialog kept swallowing every click.
+        if (session.sheet_options_window != gma2port::SessionState::kNoWindow) {
+          std::fprintf(stderr, "sheet: closed with escape (window kept)\n");
+          session.sheet_options_window = gma2port::SessionState::kNoWindow;
+          response_text = "sheet options closed";
+          session.response = response_text.c_str();
+          session.response_ok = true;
+          redraw();
+          break;
+        }
         // An OPEN CELL EDITOR takes Escape next: closing the editor is what Escape means there, and
         // pressing it should not also clear the programmer. That is the difference between dismissing
         // a dialog and destroying the operator's staged values.
@@ -2118,6 +2130,12 @@ int main(int argc, char** argv) {
                   } else if (lbl == "Show Only Selected") {
                     session.dmx_only_selected = v != 0;
                     std::fprintf(stderr, "dmx: only selected -> %d\n", v != 0 ? 1 : 0);
+                  } else if (lbl == "Programmer Colors") {
+                    // §A5: this toggle is offered TWICE (Display and Title Buttons), so both rows must
+                    // reach the same state or one of them would be a dead control reading a value
+                    // nobody paints with.
+                    session.dmx_programmer_colors = v != 0;
+                    std::fprintf(stderr, "dmx: programmer colors -> %d\n", v != 0 ? 1 : 0);
                   }
                 }
               }

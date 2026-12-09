@@ -54,4 +54,11 @@ bool dmx_universe_visible(bool only_selected, bool has_selection,
   return universe_has_selected_fixture;
 }
 
+bool dmx_cell_uses_programmer_colour(bool programmer_colors, bool programmer_owns) {
+  // Both must be true. The switch alone must not colour every cell -- that would make the whole grid
+  // one colour and tell the operator nothing -- and ownership alone must not colour anything while
+  // the switch is off, or the switch would be a lie.
+  return programmer_colors && programmer_owns;
+}
+
 } // namespace gma2port

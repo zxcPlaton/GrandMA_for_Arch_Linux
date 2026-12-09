@@ -128,6 +128,9 @@ struct SessionState {
     DmxAdditional dmx_additional = DmxAdditional::OnlyValues;
     bool dmx_readout_absolute = false;
     bool dmx_only_selected = false;
+    // §A5 Programmer Colors: paint a cell in the programmer's colour when the programmer holds that
+    // channel. Off by default, because colouring every programmed cell is a choice, not a default.
+    bool dmx_programmer_colors = false;
 
     // §A3: the Channel Sheet's rows, built from the channel ids the SHOW actually carries.
     //

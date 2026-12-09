@@ -789,7 +789,40 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
         gma2port::dmx_cell_text(session.dmx_additional, static_cast<int>(session.universe), ch, value,
                                 std::string(), 0, session.dmx_readout_absolute);
     if (value != 0) {
-      s.text(cell.x, cell.y, text, t_.accent, 1);
+      // §A5 Programmer Colors: a channel the PROGRAMMER holds is painted in the programmer's colour,
+      // so an operator can tell a level they just set from one an executor is driving. The decision
+      // comes from dmx_cell_uses_programmer_colour(), never from a condition written here, so the
+      // switch cannot colour cells the model does not own.
+      bool owns = false;
+      if (session.dmx_programmer_colors && session.programmer != nullptr) {
+        // OWNERSHIP is a fixture-level fact, not a channel-keyed one. `Fixture 1 At 80` lands in
+        // raw_values() (fixture -> percent), NOT in raw_channels(); reading only raw_channels() made
+        // this switch change nothing at all -- measured as 0 differing pixels in the DMX body.
+        const auto& vals = session.programmer->raw_values();
+        const auto& chans = session.programmer->raw_channels();
+        const int absolute = (static_cast<int>(session.universe) - 1) * 512 + ch;
+        owns = chans.count(absolute) != 0 || chans.count(ch) != 0;
+        if (!owns && session.console != nullptr) {
+          // Any fixture the programmer holds that is patched over this address makes this cell the
+          // programmer's. Walked through the real patch table, so an unpatched channel stays
+          // unowned rather than being coloured by a guess.
+          for (const auto& e : session.console->patch().entries()) {
+            if (e.universe != session.universe)
+              continue;
+            const int last = static_cast<int>(e.address) + static_cast<int>(e.footprint) - 1;
+            if (ch >= static_cast<int>(e.address) && ch <= last && vals.count(e.fixture) != 0) {
+              owns = true;
+              break;
+            }
+          }
+        }
+      }
+      const bool prog_colour =
+          gma2port::dmx_cell_uses_programmer_colour(session.dmx_programmer_colors, owns);
+      // GREEN, the programmer's colour on the desk -- not t_.well, which is pure black. Using the well
+      // colour painted the label invisible: measured as 47 pixels going 0xFFFF00 -> 0x000000, which
+      // looks like "the feature works" in a diff count and like nothing at all on the screen.
+      s.text(cell.x, cell.y, text, prog_colour ? t_.tab_green_lit : t_.accent, 1);
       ++lit;
     } else {
       // A dark channel still shows its label, dimmed: the label is how the user finds channel 217

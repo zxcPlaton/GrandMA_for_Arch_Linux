@@ -41,6 +41,11 @@ const char* dmx_additional_name(DmxAdditional a);
 [[nodiscard]] bool dmx_universe_visible(bool only_selected, bool has_selection,
                                         bool universe_has_selected_fixture);
 
+// Programmer Colors (A5): whether a DMX cell is painted in the programmer's colour, i.e. whether this
+// channel currently holds a value the programmer put there. A RULE about a cell's colour, not a tint:
+// with it on, a programmed cell is visibly distinct from one an executor is driving.
+[[nodiscard]] bool dmx_cell_uses_programmer_colour(bool programmer_colors, bool programmer_owns);
+
 } // namespace gma2port
 
 #endif

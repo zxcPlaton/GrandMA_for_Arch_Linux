@@ -80,6 +80,18 @@ int main() {
     std::printf("ok: Show Only Selected hides unselected universes, and never blacks out an "
                 "empty selection\n");
   }
+  // --- Programmer Colors (§A5) ----------------------------------------------------------------
+  {
+    // The switch must be the deciding factor, and ownership the qualifying one: both, or the colour
+    // means nothing. Colouring EVERY cell when the switch is on would tell the operator nothing, and
+    // colouring cells while the switch is off would make the switch a lie.
+    assert(dmx_cell_uses_programmer_colour(true, true));
+    assert(!dmx_cell_uses_programmer_colour(true, false));
+    assert(!dmx_cell_uses_programmer_colour(false, true));
+    assert(!dmx_cell_uses_programmer_colour(false, false));
+    std::printf("ok: Programmer Colors needs BOTH the switch and programmer ownership\n");
+  }
+
 
   std::printf("all dmx sheet tests passed\n");
   return 0;
