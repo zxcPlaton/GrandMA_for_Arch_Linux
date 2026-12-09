@@ -1,0 +1,411 @@
+#include "gma2port/show_summary.hpp"
+#include "gma2/cue.hpp"
+#include "gma2/show_file.hpp"
+#include "gma2/tree.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <functional>
+#include <set>
+#include <string>
+#include <utility>
+
+namespace gma2port {
+
+namespace {
+
+// DB_FIXTURE_TYPE: the show's own fixture-type table. Declared here because load_summary reads it
+// and the other class constants sit in a later anonymous namespace -- using one above its
+// definition was a compile error, the same shape of mistake the attribute table made before.
+constexpr std::uint32_t kFixtureTypeClass = 35;
+
+// Reads a little-endian 32-bit word. Declared before load_summary because the
+// attribute table is read there: it used to sit further down, and using it above
+// its definition was a compile error rather than something to work around.
+std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t pos) {
+  std::uint32_t v = 0;
+  for (int i = 0; i < 4; ++i)
+    v |= static_cast<std::uint32_t>(
+             static_cast<unsigned char>(bytes[pos + static_cast<std::size_t>(i)]))
+         << (8 * i);
+  return v;
+}
+
+} // namespace
+
+ShowSummary load_summary(const std::string& path) {
+  const auto show = gma2::open_show(path);
+  ShowSummary out;
+  out.file = path;
+  out.version = show.version.text();
+  out.objects = show.objects.size();
+
+  for (const auto& o : show.objects) {
+    out.text_fields += o.strings.size();
+    if (o.class_id == 4 && out.show_name.empty()) {
+      // DB_GLOBAL_SETTINGS: the show name is the field that is not a path.
+      for (const auto& s : o.strings) {
+        if (s.text.find('/') == std::string::npos && s.text.size() > 1)
+          out.show_name = s.text;
+      }
+    }
+    if (o.class_id == 17) {
+      for (const auto& s : o.strings) {
+        if (s.text.size() >= 2 && s.text.find('/') == std::string::npos)
+          out.stations.push_back(PoolItem{"", s.text, false});
+      }
+    }
+  }
+
+  // Object tree: children of collections are real objects (sequences, cues).
+  const auto container = gma2::read_container(path);
+  const auto roots = gma2::build_tree(container);
+  const auto st = gma2::stats_of(roots);
+  out.tree_nodes = st.nodes;
+  out.tree_depth = st.max_depth;
+
+  // Sequences with their own cues, in show order. The hierarchy is used rather
+  // than two flat lists, so a cue is shown under the sequence it belongs to.
+  const auto sequences = gma2::read_sequences_from(container, roots);
+  for (const auto& seq : sequences) {
+    out.sequences.push_back(PoolItem{
+        std::to_string(seq.position),
+        seq.name ? *seq.name : std::string("SEQUENCE " + std::to_string(seq.position)), false});
+    for (const auto& cue : seq.cues) {
+      out.cues.push_back(PoolItem{
+          std::to_string(seq.position) + "." + std::to_string(cue.position),
+          cue.name ? *cue.name : std::string("CUE " + std::to_string(cue.position)), false});
+      // Real decoded timing, in the same order as `cues`. A cue whose timing was NOT recovered
+      // leaves every optional empty, and the sheet then draws a blank cell instead of 0.0.
+      out.cue_timings.push_back(cue.timing);
+      // The owning sequence, index-matched with `cues`. Derived from the SAME hierarchy walk, so it
+      // cannot drift from the "seq.cue" number built above.
+      out.cue_sequences.push_back(seq.position);
+    }
+  }
+  out.hierarchy = sequences;
+  // Levels and positions, resolved to DMX addresses. A show whose cue bodies could not
+  // be decoded simply yields an empty map; nothing downstream invents values.
+  // Levels and positions, resolved through the channel table. A show whose cue bodies
+  // could not be decoded simply yields an empty map; nothing downstream invents values.
+  {
+    const auto decoded = gma2::decode_cue_levels(container, roots);
+    out.levels = decoded.sequences;
+    out.levels_reliable = decoded.address_map_reliable;
+    out.untrusted_cues = decoded.untrusted_cues;
+  }
+
+  // Real pool contents. Classes 45 (presets) and 57 (fixtures) carry readable
+  // names in this show, so the pools show actual objects instead of placeholders.
+  // Deduplicated: a name can repeat across records, and a pool listing the same
+  // label five times would misrepresent the show.
+  const auto collect_names = [&](std::uint32_t class_id) {
+    std::vector<PoolItem> items;
+    std::set<std::string> seen;
+    std::vector<const gma2::TreeNode*> stack;
+    for (const auto& r : roots)
+      stack.push_back(&r);
+    while (!stack.empty()) {
+      const auto* n = stack.back();
+      stack.pop_back();
+      if (n->record.class_id == class_id) {
+        const auto nm = gma2::read_object_name(container, n->record);
+        if (nm && !nm->empty() && seen.insert(*nm).second)
+          // The record carries a NAME but no object number, so the number is the object's POSITION in
+          // the show's own pool order -- derived from the file, not hardcoded. An empty number made a
+          // pool click answer "Preset " with nothing after it, which is how this was found.
+          items.push_back(
+              PoolItem{std::to_string(items.size() + 1), *nm, false});
+      }
+      for (const auto& ch : n->children)
+        stack.push_back(&ch);
+    }
+    return items;
+  };
+  out.presets = collect_names(45);
+  out.fixtures = collect_names(57);
+
+  // Fixture types the show defines (class 35). The name is a bare NUL-free string at payload +28:
+  // measured by dumping the record's bytes, which read "Universal Attributes" there, not a
+  // length-prefixed string. Reading a prefix first returned nothing at all.
+  //
+  // Sorted by payload offset so the order is the console's own, not the tree walk's. The walk
+  // pushes children in a different order than the file stores them, and a name list that
+  // reshuffles between runs is a list a user cannot point at reliably.
+  {
+    struct TypeName {
+      std::size_t offset = 0;
+      std::string name;
+    };
+    std::vector<TypeName> found;
+    std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
+      if (n.record.class_id == kFixtureTypeClass) {
+        const std::size_t at = n.record.payload_offset + 28;
+        std::string name;
+        for (std::size_t i = at; i < n.record.end_offset; ++i) {
+          const auto ch = static_cast<unsigned char>(container.bytes[i]);
+          if (ch < 32 || ch >= 127)
+            break;
+          name.push_back(static_cast<char>(ch));
+        }
+        if (!name.empty())
+          found.push_back({n.record.payload_offset, name});
+      }
+      for (const auto& child : n.children)
+        walk(child);
+    };
+    for (const auto& r : roots)
+      walk(r);
+    std::sort(found.begin(), found.end(),
+              [](const TypeName& a, const TypeName& b) { return a.offset < b.offset; });
+    for (const auto& t : found)
+      out.fixture_types.push_back(t.name);
+  }
+
+  // Real attribute names, in the console's own order. The record carries a length at
+  // +24 and the name right after it; both were measured on mean girls, where this
+  // yields 233 names starting DIM, STROBEINTENSITY, DIMMERCURVE, PAN, TILT. Reading
+  // them means the vocabulary comes from the show, so the same binary describes a rig
+  // whose attributes and channel layout are nothing like ours; a hardcoded list would
+  // only ever fit the show it was written against.
+  {
+    std::vector<const gma2::TreeNode*> stack;
+    for (const auto& r : roots)
+      stack.push_back(&r);
+    // The walk is depth-first and push-back order would reverse siblings, so the
+    // names are collected with their payload offset and sorted by it afterwards: the
+    // console's numbering is its storage order, and a reordered list would silently
+    // attach the wrong name to a channel index.
+    std::vector<std::pair<std::size_t, std::string>> found;
+    while (!stack.empty()) {
+      const auto* n = stack.back();
+      stack.pop_back();
+      if (n->record.class_id == 33) {
+        const std::size_t p = n->record.payload_offset;
+        const std::uint32_t len = word_at(container.bytes, p + 24);
+        if (len > 0 && len < 64 && p + 28 + len <= container.bytes.size()) {
+          std::string name;
+          for (std::uint32_t i = 0; i < len; ++i) {
+            const auto ch = static_cast<unsigned char>(container.bytes[p + 28 + i]);
+            if (ch < 32 || ch > 126)
+              break;
+            name.push_back(static_cast<char>(ch));
+          }
+          if (!name.empty())
+            found.emplace_back(p, name);
+        }
+      }
+      for (const auto& ch : n->children)
+        stack.push_back(&ch);
+    }
+    std::sort(found.begin(), found.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [offset, name] : found) {
+      static_cast<void>(offset);
+      out.attribute_names.push_back(name);
+    }
+  }
+
+  return out;
+}
+
+namespace {
+
+constexpr std::uint32_t kFixtureClass = 45;
+constexpr std::uint32_t kSubfixtureClass = 46;
+constexpr std::uint32_t kChannelClass = 47;
+constexpr std::size_t kSubfixtureAddress = 32;
+// A channel's own DMX address, 0-based. Present on channels that hang directly off
+// a fixture; measured contiguous across every multi-channel fixture in mean girls.
+constexpr std::size_t kChannelAddress = 28;
+// A channel's attribute, as a 0-based index into the show's attribute table (class
+// 33). Proven where the index differs from the channel's own position: the
+// 10-channel mover at addresses 12..17 in mean girls maps through 28,29,30,32,33,34
+// to GOBO1, GOBO1_POS, GOBO1OFFSET, GOBO2, GOBO2_POS, GOBO2WHEELOFFSET.
+constexpr std::size_t kChannelAttributeIndex = 36;
+
+} // namespace
+
+std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
+  // The same chain the cue level decoder uses, so a cue's address and the patch
+  // table cannot disagree: fixture -> its first patched subfixture's +32 -> block
+  // start, and each channel occupies start + its DFS index inside the fixture.
+  const auto container = gma2::read_container(summary.file);
+  const auto roots = gma2::build_tree(container);
+
+  std::size_t fixtures = 0;
+  // Collected first, numbered afterwards. The console numbers fixtures in DMX order,
+  // not in tree order, and that can only be applied once every address is known.
+  std::vector<PatchEntry> collected;
+  std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
+    if (n.record.class_id != kFixtureClass) {
+      for (const auto& child : n.children)
+        walk(child);
+      return;
+    }
+    ++fixtures;
+    std::uint32_t base = 0;
+    for (const auto& child : n.children) {
+      if (child.record.class_id == kSubfixtureClass) {
+        const auto raw = word_at(container.bytes, child.record.payload_offset + kSubfixtureAddress);
+        // All ones means "patched nowhere", not address 65535.
+        if (raw != 0 && raw != 0xffffffffu) {
+          base = raw & 0xffffu;
+          break;
+        }
+      }
+    }
+
+    // Second patch shape, found later and used by every multi-channel fixture: the
+    // channels hang directly off the fixture with no subfixture at all, and each
+    // channel carries its own 0-based DMX address at +28. Measured on mean girls:
+    // 66 fixtures, and the address run is always contiguous (8..17, 18..31, ...).
+    // Without this path those fixtures were reported as unpatched, which is why the
+    // port could only ever drive dimmers.
+    std::size_t direct_channels = 0;
+    std::uint32_t direct_first = 0;
+    bool direct_ok = false;
+    for (const auto& child : n.children) {
+      if (child.record.class_id != kChannelClass)
+        continue;
+      const auto raw = word_at(container.bytes, child.record.payload_offset + kChannelAddress);
+      if (raw == 0xffffffffu)
+        continue;
+      if (direct_channels == 0) {
+        direct_first = raw;
+        direct_ok = true;
+      }
+      ++direct_channels;
+    }
+    if (base == 0 && direct_ok)
+      base = direct_first + 1; // stored 0-based, the table is 1-based
+
+    if (base == 0)
+      return; // no patch in the file for this fixture; do not invent one
+
+    std::size_t channels = 0;
+    std::function<void(const gma2::TreeNode&)> count = [&](const gma2::TreeNode& m) {
+      if (m.record.class_id == kChannelClass) {
+        ++channels;
+        return;
+      }
+      for (const auto& y : m.children)
+        count(y);
+    };
+    for (const auto& child : n.children)
+      count(child);
+    if (channels == 0)
+      return;
+
+    // The fixture number is NOT read from the file and must not be taken from the
+    // tree walk. It is derived from the patch: the console numbers fixtures by
+    // ascending DMX address. Verified against a real operator's own numbering of
+    // mean girls -- sorting by address reproduces it exactly:
+    //
+    //     addr=1  fp=8   <- fixture 101        addr=19 fp=14 <- fixture 103
+    //     addr=9  fp=10  <- fixture 102        addr=34 fp=5  <- fixture 104
+    //
+    // That is why the number 101 appears nowhere in the file -- measured: no such
+    // dword in any of the 174 fixture payloads, in the header words, in the whole
+    // 8.8 MB container, or in the class 91 id records. The number is computed.
+    //
+    // Deriving it from the address rather than hardcoding a show's handles is what
+    // keeps this a general program: a scheme fitted to one show would be useless on
+    // the next one, which is exactly the "learn a new program" outcome this port
+    // exists to avoid.
+    PatchEntry entry;
+    entry.fixture = 0; // assigned after the sort, in address order
+    entry.universe = 1;
+    entry.address = static_cast<std::uint16_t>(base);
+    entry.footprint = static_cast<std::uint16_t>(channels > 512 ? 512 : channels);
+    collected.push_back(entry);
+  };
+  for (const auto& r : roots)
+    walk(r);
+
+  // Address order, then number 1..N. Stable on address alone: two fixtures sharing
+  // a start address would be a malformed patch, and the table refuses the duplicate
+  // afterwards rather than the sort having to invent an order.
+  std::stable_sort(collected.begin(), collected.end(),
+                   [](const PatchEntry& a, const PatchEntry& b) { return a.address < b.address; });
+  std::size_t added = 0;
+  for (auto& entry : collected) {
+    entry.fixture = static_cast<int>(added) + 1;
+    if (patch.set(entry))
+      ++added;
+  }
+  return added;
+}
+
+std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable& patch,
+                                    std::map<std::pair<int, int>, std::string>& out) {
+  const auto container = gma2::read_container(summary.file);
+  const auto roots = gma2::build_tree(container);
+  if (summary.attribute_names.empty())
+    return 0; // no attribute table in this show; nothing to link
+
+  // Channels are grouped by the fixture's STARTING DMX ADDRESS, because that is the
+  // only identity the patch and the tree share: the patch numbers fixtures by
+  // ascending address, so an address maps back to exactly one fixture number. Using
+  // the walk index instead would link attributes to a different fixture than the one
+  // the operator addresses.
+  std::map<std::uint32_t, int> fixture_of_address;
+  for (const auto& e : patch.entries())
+    fixture_of_address.emplace(static_cast<std::uint32_t>(e.address), e.fixture);
+
+  std::size_t linked = 0;
+  std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
+    if (n.record.class_id == kFixtureClass) {
+      // The fixture's own block start, from whichever shape it used.
+      std::uint32_t base = 0;
+      for (const auto& child : n.children) {
+        if (child.record.class_id == kSubfixtureClass) {
+          const auto raw =
+              word_at(container.bytes, child.record.payload_offset + kSubfixtureAddress);
+          if (raw != 0 && raw != 0xffffffffu) {
+            base = raw & 0xffffu;
+            break;
+          }
+        }
+      }
+      if (base == 0) {
+        for (const auto& child : n.children) {
+          if (child.record.class_id != kChannelClass)
+            continue;
+          const auto raw =
+              word_at(container.bytes, child.record.payload_offset + kChannelAddress);
+          if (raw != 0xffffffffu) {
+            base = raw + 1;
+            break;
+          }
+        }
+      }
+      const auto fit = fixture_of_address.find(base);
+      if (fit != fixture_of_address.end()) {
+        const int fixture = fit->second;
+        int offset = 0;
+        for (const auto& child : n.children) {
+          if (child.record.class_id != kChannelClass)
+            continue;
+          const auto index =
+              word_at(container.bytes, child.record.payload_offset + kChannelAttributeIndex);
+          if (index < summary.attribute_names.size()) {
+            out[std::make_pair(fixture, offset)] = summary.attribute_names[index];
+            ++linked;
+          }
+          ++offset;
+        }
+      }
+      for (const auto& child : n.children)
+        walk(child);
+      return;
+    }
+    for (const auto& child : n.children)
+      walk(child);
+  };
+  for (const auto& r : roots)
+    walk(r);
+  return linked;
+}
+
+} // namespace gma2port

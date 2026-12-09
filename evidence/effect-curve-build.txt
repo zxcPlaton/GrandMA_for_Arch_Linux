@@ -1,0 +1,113 @@
+Program: gma2onpc.exe
+FUNCTION 1402c7900
+Incoming reference: 141b0b20c
+Incoming reference: 141241818
+Incoming reference: 1402b5f59
+Incoming reference: 1402ca2f9
+Total incoming references: 4
+
+void FUN_1402c7900(longlong *param_1)
+
+{
+  longlong lVar1;
+  
+  FUN_1401777b0();
+  lVar1 = (**(code **)(*param_1 + 0x218))(param_1);
+  if (lVar1 != 0) {
+    EnterCriticalSection(lVar1 + 8);
+  }
+  FUN_140322050(param_1 + 0x1c);
+  if (lVar1 != 0) {
+    LeaveCriticalSection(lVar1 + 8);
+  }
+  return;
+}
+
+
+FUNCTION 1402ca2e0
+Incoming reference: 141b0b5a8
+Total incoming references: 1
+
+void FUN_1402ca2e0(longlong param_1,int param_2)
+
+{
+  longlong lVar1;
+  float fVar2;
+  float fVar3;
+  int iVar4;
+  uint uVar5;
+  ulonglong uVar6;
+  float *pfVar7;
+  int iVar8;
+  longlong lVar9;
+  float fVar10;
+  
+  FUN_1402c7900();
+  fVar3 = DAT_14107f6d4;
+  fVar2 = DAT_14107ef4c;
+  pfVar7 = (float *)(param_1 + 0x14c);
+  iVar8 = 0;
+  do {
+    lVar9 = 0;
+    iVar4 = 0;
+    fVar10 = 0.0;
+    uVar6 = *(longlong *)(param_1 + 0x120) - *(longlong *)(param_1 + 0x118) >> 3;
+    if (0 < (int)uVar6) {
+      do {
+        uVar5 = (int)uVar6 + iVar4 >> 1;
+        lVar1 = *(longlong *)(*(longlong *)(param_1 + 0x118) + (longlong)(int)uVar5 * 8);
+        if ((float)iVar8 / fVar3 < *(float *)(lVar1 + 0x28)) {
+          uVar6 = (ulonglong)uVar5;
+        }
+        else {
+          iVar4 = uVar5 + 1;
+          lVar9 = lVar1;
+        }
+      } while (iVar4 < (int)uVar6);
+    }
+    if ((lVar9 == 0) &&
+       (iVar4 = (int)(*(longlong *)(param_1 + 0x120) - *(longlong *)(param_1 + 0x118) >> 3),
+       iVar4 != 0)) {
+      if (*(int *)(param_1 + 0x134) == -1) {
+        lVar9 = **(longlong **)(param_1 + 0x118);
+      }
+      else {
+        fVar10 = *(float *)(param_1 + 0x134) + 0.0;
+        lVar9 = *(longlong *)(*(longlong *)(param_1 + 0x118) + (longlong)(iVar4 + -1) * 8);
+      }
+    }
+    fVar10 = (float)iVar8 / fVar3 + fVar10;
+    if (lVar9 == 0) {
+LAB_1402ca41d:
+      fVar10 = 0.0;
+    }
+    else {
+      if (*(float *)(lVar9 + 0x28) <= fVar10) {
+        fVar10 = fVar10 - *(float *)(lVar9 + 0x28);
+        fVar10 = ((fVar10 * *(float *)(lVar9 + 0x40) + *(float *)(lVar9 + 0x3c)) * fVar10 +
+                 *(float *)(lVar9 + 0x38)) * fVar10 + *(float *)(lVar9 + 0x34);
+      }
+      else {
+        fVar10 = *(float *)(lVar9 + 0x34);
+      }
+      if ((fVar10 < 0.0) || (fVar2 < fVar10)) {
+        if ((fVar10 < 0.0) || (fVar10 <= fVar2)) goto LAB_1402ca41d;
+        fVar10 = fVar2;
+      }
+    }
+    *pfVar7 = fVar10;
+    iVar8 = iVar8 + 1;
+    pfVar7 = pfVar7 + 1;
+    if (0x1fff < iVar8) {
+      if (param_2 < 0xc) {
+        DAT_141393c08 = 1;
+      }
+      if (*(int *)(*(longlong *)(param_1 + 0x70) + 0x68) < 0x14) {
+        *(uint *)(param_1 + 0x50) = *(uint *)(param_1 + 0x50) | 0x58000000;
+      }
+      return;
+    }
+  } while( true );
+}
+
+

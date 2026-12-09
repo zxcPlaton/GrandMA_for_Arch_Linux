@@ -1,0 +1,474 @@
+#include "gma2port/sheet_options.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+namespace gma2port {
+
+// ---------------------------------------------------------------------------------------------
+// The documented control tables (spec section A2..A5).
+//
+// The order inside each tab follows the specification's own list. The spec states that the exact
+// order of some controls inside some tabs still needs a screenshot cross-check, so this is the
+// documentation's order, not a claimed pixel match.
+//
+// `unsupported` marks a control this port cannot honour yet. It is LISTED (a user must be able to
+// see it exists) but cannot be toggled, and nothing pretends to apply it.
+// ---------------------------------------------------------------------------------------------
+
+// ---- A2: Fixture Sheet ------------------------------------------------------------------------
+namespace {
+
+const char* const kReadout[] = {"Natural", "Percent",  "Decimal", "Hex",
+                                "Physical", "Decimal16", "Hex16"};
+const char* const kPresetReadout[] = {"Names", "Numbers", "Numbers & Names"};
+const char* const kSymbolOutput[] = {"None", "Auto", "Value Layer", "Output Layer", "DMX Layer"};
+const char* const kCueColors[] = {"Off", "On", "My Exec"};
+const char* const kSheetStyle[] = {"Horizontal", "Vertical"};
+
+const SheetControl kFixtureTools[] = {
+    {"Preset Control", ControlKind::Toggle, nullptr, 0, false},
+    {"Layer Control", ControlKind::Toggle, nullptr, 0, false},
+    {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
+    {"Multi Control", ControlKind::Toggle, nullptr, 0, true},
+    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, false},
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
+};
+
+const SheetControl kFixtureLayerMask[] = {
+    {"Select Mask", ControlKind::Button, nullptr, 0, false},
+    {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Follow Selected Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Save Mask Always", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetControl kFixtureDisplay[] = {
+    {"Sheet Style", ControlKind::Choice, kSheetStyle, 2, false},
+    {"Font", ControlKind::Choice, nullptr, 0, true},
+    {"Readout", ControlKind::Choice, kReadout, 7, false},
+    {"Symbol Output", ControlKind::Choice, kSymbolOutput, 5, false},
+    {"Symbol Feature", ControlKind::Toggle, nullptr, 0, true},
+    {"Cue Colors", ControlKind::Choice, kCueColors, 3, false},
+    {"Namefield", ControlKind::Toggle, nullptr, 0, false},
+    {"Channel ID", ControlKind::Toggle, nullptr, 0, false},
+    {"Fixture ID", ControlKind::Toggle, nullptr, 0, false},
+    {"Columns", ControlKind::Toggle, nullptr, 0, true},
+    {"Feature Sort", ControlKind::Button, nullptr, 0, false},
+    {"Fixture Sort", ControlKind::Button, nullptr, 0, false},
+    {"Marker", ControlKind::Toggle, nullptr, 0, true},
+    {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
+    {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
+    {"Merge Same Values", ControlKind::Toggle, nullptr, 0, true},
+    {"MixColor Readout", ControlKind::Toggle, nullptr, 0, true},
+    {"RDM Info", ControlKind::Toggle, nullptr, 0, true},
+};
+
+const SheetControl kFixtureTitleButtons[] = {
+    {"Fixture Sort", ControlKind::Toggle, nullptr, 0, false},
+    {"Feature Sort", ControlKind::Toggle, nullptr, 0, false},
+    {"Link Faders", ControlKind::Toggle, nullptr, 0, false},
+    {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Follow Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Readout", ControlKind::Toggle, nullptr, 0, false},
+    {"Set1", ControlKind::Toggle, nullptr, 0, false},
+    {"Set2", ControlKind::Toggle, nullptr, 0, false},
+    {"Set3", ControlKind::Toggle, nullptr, 0, false},
+    {"Set4", ControlKind::Toggle, nullptr, 0, false},
+    {"Set5", ControlKind::Toggle, nullptr, 0, false},
+    {"Set6", ControlKind::Toggle, nullptr, 0, false},
+    {"Set7", ControlKind::Toggle, nullptr, 0, false},
+    {"Set8", ControlKind::Toggle, nullptr, 0, false},
+    {"Set9", ControlKind::Toggle, nullptr, 0, false},
+    {"Set10", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetControl kFixtureMaskLocal[] = {
+    {"Readout", ControlKind::Choice, kReadout, 7, false},
+    {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
+    {"Symbol Output", ControlKind::Choice, kSymbolOutput, 5, false},
+    {"Cue Colors", ControlKind::Choice, kCueColors, 3, false},
+};
+
+const SheetTab kFixtureTabs[] = {
+    {"Tools", kFixtureTools, std::size(kFixtureTools)},
+    {"Layer Mask", kFixtureLayerMask, std::size(kFixtureLayerMask)},
+    {"Display", kFixtureDisplay, std::size(kFixtureDisplay)},
+    {"Title Buttons", kFixtureTitleButtons, std::size(kFixtureTitleButtons)},
+    {"Mask (Local)", kFixtureMaskLocal, std::size(kFixtureMaskLocal)},
+};
+
+// ---- A3: Channel Sheet ------------------------------------------------------------------------
+// The documented difference from the Fixture Sheet: no horizontal scrollbar, no Sheet Style, no
+// Feature/Fixture Sort in Display, no Merge Same Values / MixColor Readout, and its Title Buttons
+// carry Channel Sort instead of Fixture Sort. Copying the Fixture list would have been wrong in a
+// way that looks tidy.
+const SheetControl kChannelTools[] = {
+    {"Preset Control", ControlKind::Toggle, nullptr, 0, false},
+    {"Layer Control", ControlKind::Toggle, nullptr, 0, false},
+    {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
+    {"Multi Control", ControlKind::Toggle, nullptr, 0, true},
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
+};
+
+const SheetControl kChannelLayerMask[] = {
+    {"Select Mask", ControlKind::Button, nullptr, 0, false},
+    {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Follow Selected Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Save Mask Always", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetControl kChannelDisplay[] = {
+    {"Font", ControlKind::Choice, nullptr, 0, true},
+    {"Readout", ControlKind::Choice, kReadout, 7, false},
+    {"Symbol Output", ControlKind::Choice, kSymbolOutput, 5, false},
+    {"Symbol Feature", ControlKind::Toggle, nullptr, 0, true},
+    {"Cue Colors", ControlKind::Choice, kCueColors, 3, false},
+    {"Namefield", ControlKind::Toggle, nullptr, 0, false},
+    {"Channel ID", ControlKind::Toggle, nullptr, 0, false},
+    {"Fixture ID", ControlKind::Toggle, nullptr, 0, false},
+    {"Columns", ControlKind::Toggle, nullptr, 0, true},
+    {"Channel Sort", ControlKind::Button, nullptr, 0, false},
+    {"Marker", ControlKind::Toggle, nullptr, 0, true},
+    {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
+    {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
+    {"RDM Info", ControlKind::Toggle, nullptr, 0, true},
+};
+
+const SheetControl kChannelTitleButtons[] = {
+    {"Channel Sort", ControlKind::Toggle, nullptr, 0, false},
+    {"Link Faders", ControlKind::Toggle, nullptr, 0, false},
+    {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Follow Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Readout", ControlKind::Toggle, nullptr, 0, false},
+    {"Set1", ControlKind::Toggle, nullptr, 0, false},
+    {"Set2", ControlKind::Toggle, nullptr, 0, false},
+    {"Set3", ControlKind::Toggle, nullptr, 0, false},
+    {"Set4", ControlKind::Toggle, nullptr, 0, false},
+    {"Set5", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetTab kChannelTabs[] = {
+    {"Tools", kChannelTools, std::size(kChannelTools)},
+    {"Layer Mask", kChannelLayerMask, std::size(kChannelLayerMask)},
+    {"Display", kChannelDisplay, std::size(kChannelDisplay)},
+    {"Title Buttons", kChannelTitleButtons, std::size(kChannelTitleButtons)},
+};
+
+// ---- A4: Sequence Executor Sheet --------------------------------------------------------------
+const char* const kLinkMode[] = {"Link Selected", "Not Linked", "Link Last Go"};
+
+const SheetControl kSeqTools[] = {
+    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, false},
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
+};
+
+const SheetControl kSeqLayerMask[] = {
+    {"Link Mode", ControlKind::Choice, kLinkMode, 3, false},
+};
+
+const SheetControl kSeqDisplay[] = {
+    {"Font", ControlKind::Choice, nullptr, 0, true},
+    {"Cue Color Columns", ControlKind::Toggle, nullptr, 0, false},
+    {"Autoscroll", ControlKind::Toggle, nullptr, 0, false},
+    {"Hide Timing Countdown", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetControl kSeqTitleButtons[] = {
+    {"Auto Scroll", ControlKind::Toggle, nullptr, 0, false},
+    {"Link Mode", ControlKind::Toggle, nullptr, 0, false},
+    {"Link Encoders", ControlKind::Toggle, nullptr, 0, false},
+    {"Hide Timing Countdown", ControlKind::Toggle, nullptr, 0, false},
+    {"Set1", ControlKind::Toggle, nullptr, 0, false},
+    {"Set2", ControlKind::Toggle, nullptr, 0, false},
+    {"Set3", ControlKind::Toggle, nullptr, 0, false},
+    {"Set4", ControlKind::Toggle, nullptr, 0, false},
+    {"Set5", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetTab kSeqTabs[] = {
+    {"Tools", kSeqTools, std::size(kSeqTools)},
+    {"Layer Mask", kSeqLayerMask, std::size(kSeqLayerMask)},
+    {"Display", kSeqDisplay, std::size(kSeqDisplay)},
+    {"Title Buttons", kSeqTitleButtons, std::size(kSeqTitleButtons)},
+};
+
+// ---- A5: DMX Sheet ----------------------------------------------------------------------------
+const char* const kShowAdditional[] = {"Show only Values", "Show IDs", "Show Attributes",
+                                       "Show Address"};
+
+const SheetControl kDmxTools[] = {
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
+    {"Link Encoders", ControlKind::Toggle, nullptr, 0, false},
+    {"DMX Readout Absolute", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetControl kDmxDisplay[] = {
+    {"Font", ControlKind::Choice, nullptr, 0, true},
+    {"Readout", ControlKind::Choice, kReadout, 7, false},
+    {"Columns", ControlKind::Toggle, nullptr, 0, true},
+    {"Show Additional", ControlKind::Choice, kShowAdditional, 4, false},
+    {"Show Only Selected", ControlKind::Toggle, nullptr, 0, false},
+    {"Programmer Colors", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetControl kDmxTitleButtons[] = {
+    {"Release All", ControlKind::Button, nullptr, 0, false},
+    {"Link Encoders", ControlKind::Toggle, nullptr, 0, false},
+    {"Show Additional", ControlKind::Toggle, nullptr, 0, false},
+    {"Show Only Selected", ControlKind::Toggle, nullptr, 0, false},
+    {"Programmer Colors", ControlKind::Toggle, nullptr, 0, false},
+};
+
+const SheetTab kDmxTabs[] = {
+    {"Tools", kDmxTools, std::size(kDmxTools)},
+    {"Display", kDmxDisplay, std::size(kDmxDisplay)},
+    {"Title Buttons", kDmxTitleButtons, std::size(kDmxTitleButtons)},
+};
+
+} // namespace
+
+// ---------------------------------------------------------------------------------------------
+
+const SheetTab* sheet_tabs(SheetKind kind, std::size_t& count) {
+    switch (kind) {
+    case SheetKind::Fixture:
+        count = std::size(kFixtureTabs);
+        return kFixtureTabs;
+    case SheetKind::Channel:
+        count = std::size(kChannelTabs);
+        return kChannelTabs;
+    case SheetKind::SequenceExec:
+        count = std::size(kSeqTabs);
+        return kSeqTabs;
+    case SheetKind::Dmx:
+        count = std::size(kDmxTabs);
+        return kDmxTabs;
+    }
+    count = 0;
+    return nullptr;
+}
+
+const char* sheet_kind_name(SheetKind kind) {
+    switch (kind) {
+    case SheetKind::Fixture:
+        return "Fixture Sheet";
+    case SheetKind::Channel:
+        return "Channel Sheet";
+    case SheetKind::SequenceExec:
+        // The spec explicitly rejects the invented name "Cue Sheet" for this window.
+        return "Sequence Executor Sheet";
+    case SheetKind::Dmx:
+        return "DMX Sheet";
+    }
+    return "";
+}
+
+bool sheet_kind_from_title(const std::string& title, SheetKind& out) {
+    // Match the titles the window renderer uses. Setup/Patch/Playback/Network/Empty are NOT sheets
+    // and deliberately have no match: giving them a generic options dialog would be the very
+    // universal menu the spec forbids.
+    if (title == "FIXTURE SHEET") {
+        out = SheetKind::Fixture;
+        return true;
+    }
+    if (title == "CHANNEL SHEET") {
+        out = SheetKind::Channel;
+        return true;
+    }
+    if (title == "CUE SHEET" || title == "SEQUENCE EXECUTOR SHEET") {
+        out = SheetKind::SequenceExec;
+        return true;
+    }
+    if (title == "DMX") {
+        out = SheetKind::Dmx;
+        return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// per-instance state
+// ---------------------------------------------------------------------------------------------
+
+void SheetOptionsState::reset(SheetKind kind) {
+    std::size_t n = 0;
+    (void)sheet_tabs(kind, n);
+    kind_ = kind;
+    tab_count_ = std::min(n, kMaxTabs);
+    values_ = {};
+    active_tab = 0;
+
+    // Documented defaults. Where the documentation does not fix a default, the first listed value
+    // is used, which is what a fresh window shows for Readout ("Natural") and Link Mode
+    // ("Link Selected"). Toggles start off; a toggle this port cannot honour also stays off, which
+    // is honest: nothing is applied.
+    if (kind == SheetKind::SequenceExec) {
+        // Link Mode is the FIRST control of tab index 1 (Layer Mask).
+        set_value(1, 0, 0); // Link Selected
+    }
+}
+
+int SheetOptionsState::value(std::size_t tab, std::size_t control) const {
+    if (tab >= tab_count_ || tab >= kMaxTabs || control >= kMaxControls)
+        return 0;
+    return values_[tab][control];
+}
+
+bool SheetOptionsState::set_value(std::size_t tab, std::size_t control, int v) {
+    if (tab >= tab_count_ || tab >= kMaxTabs || control >= kMaxControls)
+        return false;
+    std::size_t n = 0;
+    const SheetTab* tabs = sheet_tabs(kind_, n);
+    if (tabs == nullptr || tab >= n)
+        return false;
+    const SheetTab& t = tabs[tab];
+    if (control >= t.control_count)
+        return false;
+    const SheetControl& c = t.controls[control];
+    // An unsupported control must not change: accepting the value would let the UI show a setting
+    // that the engine never applies.
+    if (c.unsupported)
+        return false;
+    if (c.kind == ControlKind::Choice) {
+        if (v < 0 || static_cast<std::size_t>(v) >= c.choice_count)
+            return false;
+    } else if (c.kind == ControlKind::Toggle) {
+        if (v < 0 || v > 1)
+            return false;
+    }
+    values_[tab][control] = v;
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// per-type defaults (§A1)
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// One saved default per sheet TYPE. A fixed array indexed by SheetKind, with a "set" flag so an
+// unsaved kind is distinguishable from one whose saved values happen to be all zero -- reporting
+// "loaded" when nothing was ever saved is exactly the fake success the spec forbids.
+struct SavedDefault {
+    bool present = false;
+    std::size_t tab_count = 0;
+    std::array<std::array<int, SheetOptionsState::kMaxControls>, SheetOptionsState::kMaxTabs> values{};
+};
+
+// An accessor rather than a global object: a global would need an out-of-line definition and this
+// keeps the state in one place without a static-init order question.
+SavedDefault& saved(SheetKind kind) {
+    static std::array<SavedDefault, 4> all{};
+    const std::size_t i = static_cast<std::size_t>(kind);
+    return all[i < all.size() ? i : 0];
+}
+
+} // namespace
+
+bool SheetOptionsState::save_to_default() {
+    if (tab_count_ == 0)
+        return false; // nothing to save; a caller must not report success
+    SavedDefault& d = saved(kind_);
+    d.present = true;
+    d.tab_count = tab_count_;
+    d.values = values_;
+    return true;
+}
+
+bool SheetOptionsState::load_from_default() {
+    const SavedDefault& d = saved(kind_);
+    if (!d.present)
+        return false; // no default was ever saved: "loaded" would be a lie
+    values_ = d.values;
+    return true;
+}
+
+bool SheetOptionsState::has_default(SheetKind kind) { return saved(kind).present; }
+
+// ---------------------------------------------------------------------------------------------
+// geometry
+// ---------------------------------------------------------------------------------------------
+
+SheetOptionsLayout sheet_options_layout(int wx, int wy, int ww, int wh) {
+    SheetOptionsLayout l;
+    // Two thirds of the window it belongs to, clamped so it stays readable on a small window and
+    // does not swallow a large one.
+    // Fit inside the window it belongs to. The earlier `max(320, min(ww-16, 720))` let the minimum
+    // WIN: on a 238px-wide window body the dialog became 320 wide and its x went negative, so it
+    // was drawn mostly off-screen (a live click on its buttons landed outside the window). The
+    // window-derived size must win, with the floor applied only as a lower bound that cannot exceed
+    // what the window offers.
+    const int avail_w = std::max(120, ww - 16);
+    const int avail_h = std::max(100, wh - 16);
+    l.w = std::min(720, avail_w);
+    l.h = std::min(520, avail_h);
+    l.x = wx + (ww - l.w) / 2;
+    l.y = wy + (wh - l.h) / 2;
+    // Never leave the window, even if the window is tiny.
+    l.x = std::max(wx, l.x);
+    l.y = std::max(wy, l.y);
+
+    // Header: four buttons across the top, then a tab strip.
+    const int pad = 8;
+    const int btn_h = 22;
+    const int btn_w = (l.w - pad * 5) / 4;
+    for (std::size_t i = 0; i < 4; ++i) {
+        l.header_x[i] = l.x + pad + static_cast<int>(i) * (btn_w + pad);
+        l.header_y[i] = l.y + pad;
+        l.header_w[i] = btn_w;
+        l.header_h[i] = btn_h;
+    }
+    l.tab_x = l.x + pad;
+    l.tab_y = l.y + pad + btn_h + pad;
+    l.tab_w = l.w - pad * 2;
+    l.tab_h = 24;
+
+    l.row_x = l.x + pad;
+    l.row_y = l.tab_y + l.tab_h + pad;
+    l.row_w = l.w - pad * 2;
+    l.row_h = 22;
+    return l;
+}
+
+int sheet_action_at(const SheetOptionsLayout& l, int px, int py) {
+    for (std::size_t i = 0; i < 4; ++i) {
+        if (px >= l.header_x[i] && px < l.header_x[i] + l.header_w[i] && py >= l.header_y[i] &&
+            py < l.header_y[i] + l.header_h[i])
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+int sheet_tab_at(const SheetOptionsLayout& l, SheetKind kind, int px, int py) {
+    if (py < l.tab_y || py >= l.tab_y + l.tab_h)
+        return -1;
+    std::size_t n = 0;
+    const SheetTab* tabs = sheet_tabs(kind, n);
+    if (tabs == nullptr || n == 0)
+        return -1;
+    const int tab_w = l.tab_w / static_cast<int>(n);
+    if (px < l.tab_x || px >= l.tab_x + tab_w * static_cast<int>(n))
+        return -1;
+    const int idx = (px - l.tab_x) / tab_w;
+    if (idx < 0 || static_cast<std::size_t>(idx) >= n)
+        return -1;
+    return idx;
+}
+
+int sheet_row_at(const SheetOptionsLayout& l, SheetKind kind, std::size_t tab, int px, int py) {
+    if (px < l.row_x || px >= l.row_x + l.row_w)
+        return -1;
+    const int rel = py - l.row_y;
+    if (rel < 0)
+        return -1;
+    const int idx = rel / l.row_h;
+    std::size_t n = 0;
+    const SheetTab* tabs = sheet_tabs(kind, n);
+    if (tabs == nullptr || tab >= n)
+        return -1;
+    if (static_cast<std::size_t>(idx) >= tabs[tab].control_count)
+        return -1;
+    return idx;
+}
+
+} // namespace gma2port
