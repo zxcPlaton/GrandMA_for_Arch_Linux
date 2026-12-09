@@ -726,6 +726,30 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
   s.fill_rect(x, y, w, h, t_.well);
   s.frame_rect(x, y, w, h, t_.frame);
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  // §A5 Show Only Selected: when the switch is on AND something is selected, a universe with no
+  // selected fixture is not part of the view. The rule comes from dmx_universe_visible(), the same
+  // function the tests assert, so "filtered" cannot mean two different things here and in the model.
+  {
+    // A reference to the live selection, with an empty local used when there is no programmer. No
+    // temporary container in a ternary: that needed <set> here and read worse than the intent.
+    const std::vector<int> empty_selection;
+    const std::vector<int>& sel = session.programmer != nullptr ? session.programmer->selection()
+                                                                : empty_selection;
+    bool universe_has_selected = false;
+    if (!sel.empty()) {
+      for (const auto& e : session.console->patch().entries())
+        if (e.universe == session.universe &&
+            std::find(sel.begin(), sel.end(), e.fixture) != sel.end()) {
+          universe_has_selected = true;
+          break;
+        }
+    }
+    if (!gma2port::dmx_universe_visible(session.dmx_only_selected, !sel.empty(),
+                                        universe_has_selected)) {
+      s.text(x + 6, y + 24, "no selected fixture in this universe", t_.text_dim, 1);
+      return;
+    }
+  }
   // The header names the universe actually shown, so the view cannot be mistaken
   // for universe 1 while it is drawing another one.
   s.text(x + 5, y + 5,
