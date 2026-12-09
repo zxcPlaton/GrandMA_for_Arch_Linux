@@ -163,6 +163,27 @@ int main() {
         std::printf("ok: bare Goto refuses instead of advancing: %s\n", r.message.c_str());
     }
 
+    // --- Goto Cue N Executor M names the executor's sequence ------------------------
+    {
+        Console c;
+        Programmer p;
+        ExecutorBank bank;
+        // Executor 201 plays sequence 1; executor 202 plays sequence 2. If the executor were
+        // ignored, `Goto Cue 5 Executor 202` would jump sequence 1's cue 5 instead of sequence 2's.
+        bank.assign_sequences({"Seq 1", "Seq 2"});
+        c.set_executors(&bank);
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Sequence 2 Cue 5");
+        run(p, c, "Fixture 1 At 60");
+        run(p, c, "Store Sequence 2 Cue 6");
+        const auto r = apply(p, c, "Goto Cue 6 Executor 202");
+        assert(r.ok);
+        // The playhead of the EXECUTOR's sequence is what moved: Goto makes that sequence current.
+        assert(c.current_sequence() == 2);
+        assert(c.current_cue() == 6);
+        std::printf("ok: Goto Cue 6 Executor 202 jumps sequence 2's cue 6, not sequence 1's\n");
+    }
+
     std::printf("all update/goto tests passed\n");
     return 0;
 }

@@ -761,6 +761,32 @@ Command parse_command_inner(const std::string& line) {
       }
     }
     if (i < toks.size()) {
+      // `Goto Cue 5 Executor 201` names the cue AND the executor playing it. Executor is an
+      // OPTIONAL tail here, not a second object type for the verb, so it is parsed into the
+      // container while the cue stays the target. Without this the whole command was Invalid and
+      // the spec's own example silently did nothing.
+      const ObjectKind k2 = kind_from_word(lower(toks[i].text));
+      if (k2 == ObjectKind::Executor) {
+        ++i;
+        cmd.container.kind = cmd.container.kind == ObjectKind::None ? ObjectKind::Cue
+                                                                    : cmd.container.kind;
+        // The executor goes in its own selector; the cue number stays in target.
+        Selector exec_sel;
+        exec_sel.kind = ObjectKind::Executor;
+        if (!parse_number_list(toks, i, exec_sel.ranges, cmd.error))
+          return cmd;
+        if (exec_sel.ranges.empty()) {
+          cmd.error = std::string(is_goto ? "Goto" : "Go") + " Executor needs a number";
+          return cmd;
+        }
+        cmd.executor = exec_sel;
+        if (i < toks.size()) {
+          cmd.error = std::string(is_goto ? "Goto" : "Go") + ": unexpected trailing " +
+                      toks[i].text;
+          return cmd;
+        }
+        return cmd;
+      }
       cmd.error = std::string(is_goto ? "Goto" : "Go") + ": unexpected trailing " +
                   toks[i].text;
       return cmd;

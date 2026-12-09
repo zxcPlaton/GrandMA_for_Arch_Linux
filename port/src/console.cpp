@@ -602,7 +602,26 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // and means "next cue of sequence 3", so a bare Sequence target is treated as
     // that sequence with no cue number. A bare `Go Cue 1` defaults to sequence 1.
     int seq = 1;
-    if (cmd.container.kind == ObjectKind::Sequence && !cmd.container.ranges.empty())
+    // `Goto Cue 5 Executor 201`: the executor decides WHICH sequence the cue number belongs to.
+    // Checked first because it is the most specific thing the operator named -- letting the generic
+    // "sequence 1" default win here would jump cue 5 of the wrong sequence, which is the exact
+    // confusion Goto exists to avoid.
+    if (cmd.executor.kind == ObjectKind::Executor && !cmd.executor.ranges.empty()) {
+      const int executor_number = cmd.executor.ranges.front().from;
+      if (executors_ == nullptr)
+        return {false, "Goto Executor: no executor bank in this session"};
+      const std::size_t index = executor_number >= 201
+                                    ? static_cast<std::size_t>(executor_number - 201)
+                                    : static_cast<std::size_t>(executor_number - 1);
+      if (index >= executors_->size())
+        return {false, "Goto Executor " + std::to_string(executor_number) +
+                           ": no such executor"};
+      const int assigned = executors_->sequence_of(index);
+      if (assigned <= 0)
+        return {false, "Goto Executor " + std::to_string(executor_number) +
+                           ": no sequence assigned"};
+      seq = assigned;
+    } else if (cmd.container.kind == ObjectKind::Sequence && !cmd.container.ranges.empty())
       seq = cmd.container.ranges.front().from;
     else if (cmd.target.kind == ObjectKind::Sequence && !cmd.target.ranges.empty())
       seq = cmd.target.ranges.front().from;

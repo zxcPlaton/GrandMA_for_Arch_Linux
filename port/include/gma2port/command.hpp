@@ -117,6 +117,11 @@ struct Command {
 
     Selector target;    // the object being acted on
     Selector container; // outer object for `Store Sequence 1 Cue 2`
+    // `Goto Cue 5 Executor 201`: the executor that PLAYS the cue, alongside the cue target. Its own
+    // selector because container already means "the sequence a cue lives in" -- overloading it
+    // would make `Goto Cue 5 Executor 201` silently release a sequence instead of moving an
+    // executor's playhead. kind == None when the command named no executor.
+    Selector executor;
     AtValue at;
 
     // Set by a Timing command (Fade / Delay), in seconds. Negative input is
