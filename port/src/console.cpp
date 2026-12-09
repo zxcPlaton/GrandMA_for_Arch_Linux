@@ -733,13 +733,39 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   }
   case CommandKind::Copy:
   case CommandKind::Move: {
+    const bool move = cmd.kind == CommandKind::Move;
+    const char* verb = move ? "Move" : "Copy";
+
+    // §C5/C6 for GROUPS. Groups already exist in the Programmer, so refusing them was a limit of
+    // the command path, not of the model. `Copy Group 1 At Group 2` uses the same source and
+    // destination ranges as the cue form.
+    if (cmd.target.kind == ObjectKind::Group) {
+      if (cmd.container.ranges.empty() || cmd.target.ranges.empty())
+        return {false, std::string(verb) + " Group: needs a source and a destination group"};
+      const int from = cmd.container.ranges.front().from;
+      const int to = cmd.target.ranges.front().from;
+      const std::size_t outcome = programmer.copy_group(from, to, move);
+      if (outcome == 0)
+        return {false, std::string(verb) + " Group: no such group " + std::to_string(from)};
+      if (outcome == 2) {
+        last_message_ =
+            std::string(verb) + " Group " + std::to_string(from) + " -> itself: nothing to do";
+        return {true, last_message_};
+      }
+      last_message_ = std::string(move ? "Moved" : "Copied") + " group " +
+                      std::to_string(from) + " -> " + std::to_string(to);
+      // C6: an occupied destination is replaced and the operator is TOLD.
+      if (outcome == 3)
+        last_message_ += " (replaced the existing group " + std::to_string(to) + ")";
+      return {true, last_message_};
+    }
+
     if (cmd.target.kind != ObjectKind::Cue)
-      return {false, "Copy/Move: only cues are supported"};
+      return {false, std::string(verb) + ": only cues and groups are supported"};
     if (cmd.container.ranges.empty() || cmd.target.ranges.empty())
       return {false, "Copy/Move: needs a source and a destination cue"};
     const int from = cmd.container.ranges.front().from;
     const int to = cmd.target.ranges.front().from;
-    const bool move = cmd.kind == CommandKind::Move;
     const std::size_t outcome = copy_cue(1, from, to, move);
     if (outcome == 0)
       return {false, std::string(move ? "Move" : "Copy") + ": no such cue " +

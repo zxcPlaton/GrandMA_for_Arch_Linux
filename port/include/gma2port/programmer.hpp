@@ -85,6 +85,11 @@ public:
     std::size_t store_group(int number);
     // Fixtures of a group, or an empty vector when it does not exist.
     [[nodiscard]] std::vector<int> group_fixtures(int number) const;
+    // Copies or moves group `from` to `to`. Returns 0 when the source is missing, 1 for a fresh
+    // write, 2 when source and destination are the same (a no-op, not a missing object), and 3 when
+    // an existing group was replaced. The same codes as Console::copy_cue, so a caller never has to
+    // infer the outcome from how many groups exist afterwards.
+    std::size_t copy_group(int from, int to, bool move);
 
     // Group names. On a real console a group is called "back truss", not "3", and the
     // operator reads that name in the pool. Names travel with Save/Load for the same

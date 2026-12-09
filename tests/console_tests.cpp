@@ -1771,6 +1771,58 @@ void test_black_moves_the_grand_master_both_ways() {
     std::cout << "ok: Black toggles the grand master\n";
 }
 
+// §C5/C6: Copy and Move must also work on GROUPS, which already exist in the Programmer.
+//
+// The command path answered "only cues are supported" for every non-cue object, so a group -- a thing
+// this port stores, names, labels and resolves -- could not be copied. These assert the documented
+// outcomes, including the C6 rule that replacing an occupied destination must be REPORTED.
+void test_copy_and_move_group() {
+  Harness h;
+  h.run("Fixture 1 Thru 3");
+  h.run("Store Group 1");
+  h.run("Fixture 7 Thru 8");
+  h.run("Store Group 2");
+  // Precondition: two groups with DIFFERENT fixtures, so a copy that confused them would show.
+  assert(h.programmer.group_fixtures(1).size() == 3);
+  assert(h.programmer.group_fixtures(2).size() == 2);
+
+  const auto apply = [&](const std::string& line) {
+    return h.console.apply(gma2port::parse_command(line), h.programmer);
+  };
+
+  // Copy onto a FREE number: fresh write, source's fixtures, no "replaced" remark.
+  const auto fresh = apply("Copy Group 1 At Group 5");
+  assert(fresh.ok);
+  assert(h.programmer.group_fixtures(5).size() == 3);
+  assert(fresh.message.find("replaced") == std::string::npos);
+
+  // Copy onto an OCCUPIED number: replaced, and the operator is told (§C6).
+  const auto replaced = apply("Copy Group 1 At Group 2");
+  assert(replaced.ok);
+  assert(h.programmer.group_fixtures(2).size() == 3); // now carries the SOURCE's fixtures
+  assert(replaced.message.find("replaced") != std::string::npos);
+
+  // Copy onto itself: a no-op that says so, NOT a "no such group".
+  const auto same = apply("Copy Group 1 At Group 1");
+  assert(same.ok);
+  assert(same.message.find("nothing to do") != std::string::npos);
+  assert(same.message.find("no such") == std::string::npos);
+
+  // A missing source is refused BY NAME.
+  const auto missing = apply("Copy Group 42 At Group 9");
+  assert(!missing.ok);
+  assert(missing.message.find("42") != std::string::npos);
+
+  // Move removes the source and keeps the fixtures at the destination.
+  const auto moved = apply("Move Group 5 At Group 6");
+  assert(moved.ok);
+  assert(h.programmer.group_fixtures(6).size() == 3);
+  assert(h.programmer.group_fixtures(5).empty()); // source gone
+
+  std::cout << "ok: Copy/Move reach groups with reported destination conflicts\n";
+}
+
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1787,6 +1839,7 @@ int main() {
   test_move_cue();
   test_copy_onto_occupied_destination_reports_it();
   test_copy_cue_onto_itself_is_not_missing();
+  test_copy_and_move_group();
   test_copy_requires_at();
   test_label_cue();
   test_set_cue_timing();

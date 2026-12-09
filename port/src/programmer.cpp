@@ -155,6 +155,29 @@ void Programmer::set_groups(std::map<int, std::vector<int>> groups) {
   groups_ = std::move(groups);
 }
 
+std::size_t Programmer::copy_group(int from, int to, bool move) {
+  // Same return codes as Console::copy_cue, so a caller never has to infer what happened from the
+  // number of objects: 0 missing source, 1 fresh write, 2 source==destination, 3 replaced.
+  const auto it = groups_.find(from);
+  if (it == groups_.end() || it->second.empty())
+    return 0;
+  if (from == to)
+    return 2;
+  const bool replaced = groups_.count(to) != 0;
+  groups_[to] = it->second;
+  // The NAME travels with the fixtures. A copy that kept the source's name on the destination and
+  // left the source named too would give one label to two groups.
+  const auto lbl = group_labels_.find(from);
+  if (lbl != group_labels_.end()) {
+    group_labels_[to] = lbl->second;
+    if (move)
+      group_labels_.erase(lbl);
+  }
+  if (move)
+    groups_.erase(it);
+  return replaced ? 3 : 1;
+}
+
 void Programmer::label_group(int number, const std::string& label) {
   // An empty label means "no name", which is not the same as a name of "". Keeping an
   // empty string would leave group_label unable to tell the two apart.
