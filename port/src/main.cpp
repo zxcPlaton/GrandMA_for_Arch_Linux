@@ -1031,7 +1031,24 @@ int main(int argc, char** argv) {
                    n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
 
       if (ks == XK_Escape) {
-        // An OPEN CELL EDITOR takes Escape first: closing the editor is what Escape means there, and
+        // A COMMAND DIALOG takes Escape FIRST: a modal panel on the desk is dismissed with Escape.
+        // Until this branch existed, Escape closed a cell editor and cleared the programmer but left
+        // Assign/Update/Store Options open -- and an open dialog hit-tests every click, so the whole
+        // window stopped responding. Measured: with Assign open, typing `Setup` and `Window 1 Pool`
+        // both did nothing because the click and keystroke never left the modal panel.
+        if (session.dialog != gma2port::DialogKind::Closed) {
+          std::fprintf(stderr, "dialog: closed with escape (%s)\n",
+                       gma2port::dialog_kind_title(session.dialog));
+          session.dialog = gma2port::DialogKind::Closed;
+          session.dialog_selected_row = 0;
+          session.assign_executor = gma2port::SessionState::kNoExecutor;
+          response_text = "dialog closed";
+          session.response = response_text.c_str();
+          session.response_ok = true;
+          redraw();
+          break;
+        }
+        // An OPEN CELL EDITOR takes Escape next: closing the editor is what Escape means there, and
         // pressing it should not also clear the programmer. That is the difference between dismissing
         // a dialog and destroying the operator's staged values.
         if (session.edit_row >= 0) {
