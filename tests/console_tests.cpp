@@ -1865,7 +1865,10 @@ void test_copy_and_move_preset_and_sequence() {
   // A missing source is reported as missing, not as success.
   const auto missing = apply_p("Copy Preset 60 At Preset 61");
   assert(!missing.ok);
-  assert(missing.message.find("no such preset 60") != std::string::npos);
+  // The refusal must name the real reason. "no such preset" would blame the SHOW, and this port
+  // decodes preset numbers from the show while storing no values -- a different statement.
+  assert(missing.message.find("preset 60 has no stored values") != std::string::npos);
+  assert(missing.message.find("no such preset") == std::string::npos);
 
   // Source == destination is a no-op that says so, not "missing".
   const auto self = apply_p("Copy Preset 1 At Preset 1");

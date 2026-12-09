@@ -772,7 +772,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const int to = cmd.target.ranges.front().from;
       const std::size_t outcome = programmer.copy_preset(from, to, move);
       if (outcome == 0)
-        return {false, std::string(verb) + " Preset: no such preset " + std::to_string(from)};
+        // §C5/C6 honesty: this port decodes preset NUMBERS and NAMES from the show (they appear in the
+        // preset pool) but not their stored values, so the programmer's preset store starts empty.
+        // "no such preset" would then read as "the show has no preset 1", which is false -- the show
+        // may well have it. Say where the lookup happened instead of blaming the show.
+        return {false, std::string(verb) + " Preset: preset " + std::to_string(from) +
+                           " has no stored values in this port (the show's preset levels are not "
+                           "decoded), so there is nothing to copy"};
       last_message_ = std::string(move ? "Moved" : "Copied") + " preset " +
                       std::to_string(from) + " -> " + std::to_string(to);
       if (outcome == 2) {
