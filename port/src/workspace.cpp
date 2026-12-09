@@ -541,29 +541,11 @@ void draw_executor(Surface& s, const Rect& r, const Theme& t, const Workspace::E
         return;
     // The title band's colour is the executor's STATE, as on the desk: black normal, green
     // selected, orange pinned, red assign menu, dark red sequence editor. Colour is how an operator
-    // reads five different facts without a label.
+    // reads five different facts without a label. The values live in ONE function so a test can assert
+    // the five are distinct AND that Selected is actually green -- the spec names that colour.
     std::uint32_t title_bg = 0x0A0A0A;
     std::uint32_t title_fg = t.text;
-    switch (e.state) {
-    case Workspace::ExecutorState::Selected:
-        title_bg = 0x1E5A22;
-        title_fg = 0xCFFFD0;
-        break;
-    case Workspace::ExecutorState::Pinned:
-        title_bg = 0xB06000;
-        title_fg = 0xFFF0D0;
-        break;
-    case Workspace::ExecutorState::AssignOpen:
-        title_bg = 0x8A1414;
-        title_fg = 0xFFD5D5;
-        break;
-    case Workspace::ExecutorState::EditorOpen:
-        title_bg = 0x4A0C0C;
-        title_fg = 0xFFC0C0;
-        break;
-    case Workspace::ExecutorState::Normal:
-        break;
-    }
+    Workspace::executor_title_colours(e.state, title_bg, title_fg);
 
     const int radius = std::min(4, std::min(r.w, r.h) / 2);
     s.rounded_rect(r.x, r.y, r.w, r.h, radius, 0x0A0A0A);
@@ -685,6 +667,38 @@ Workspace::EncoderView Workspace::encoder_view(const Programmer& programmer,
     view.value = found > 0 ? highest : 0;
     view.mixed = mixed;
     return view;
+}
+
+void Workspace::executor_title_colours(ExecutorState state, std::uint32_t& bg,
+                                      std::uint32_t& fg) {
+    // Defaults are the NORMAL title: near-black with the theme's text colour. Every other state
+    // overrides both, so no state ever renders as "normal but with a stray tint".
+    bg = 0x0A0A0A;
+    fg = 0xEDEDED;
+    switch (state) {
+    case ExecutorState::Selected:
+        // The spec names this one: "Green — выбранный". Green must dominate the channel order, which
+        // is what makes a grey "selected" title wrong even though it is also "not normal".
+        bg = 0x1E5A22;
+        fg = 0xCFFFD0;
+        break;
+    case ExecutorState::Pinned:
+        // Orange, as documented for a fixed executor.
+        bg = 0xB06000;
+        fg = 0xFFF0D0;
+        break;
+    case ExecutorState::AssignOpen:
+        bg = 0x8A1414;
+        fg = 0xFFD5D5;
+        break;
+    case ExecutorState::EditorOpen:
+        // Dark red, deliberately dimmer than AssignOpen so the two dialogs are distinguishable.
+        bg = 0x4A0C0C;
+        fg = 0xFFC0C0;
+        break;
+    case ExecutorState::Normal:
+        break;
+    }
 }
 
 void Workspace::render(Surface& s, int width, int height, const Theme& t, std::size_t active_tab,

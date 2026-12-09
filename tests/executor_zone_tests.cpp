@@ -7,6 +7,7 @@
 #include "gma2port/workspace.hpp"
 #include "gma2port/console_panel.hpp"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdio>
 #include <utility>
@@ -75,6 +76,43 @@ int main() {
     Workspace::ExecutorView v;
     assert(v.state == Workspace::ExecutorState::Normal);
     std::printf("ok: executor zones are separate and the state defaults to Normal\n");
+
+    // §F2: the five documented title colours, asserted rather than only drawn.
+    {
+        using gma2port::Workspace;
+        std::uint32_t bg = 0, fg = 0;
+        std::array<std::uint32_t, 5> bgs{};
+        const std::array<Workspace::ExecutorState, 5> states = {
+            Workspace::ExecutorState::Normal, Workspace::ExecutorState::Selected,
+            Workspace::ExecutorState::Pinned, Workspace::ExecutorState::AssignOpen,
+            Workspace::ExecutorState::EditorOpen};
+        for (std::size_t i = 0; i < states.size(); ++i) {
+            Workspace::executor_title_colours(states[i], bg, fg);
+            bgs[i] = bg;
+            // A readable title: the text must not be the band's own colour.
+            assert(bg != fg);
+        }
+        // All five backgrounds distinct: two states that look the same are one state.
+        for (std::size_t i = 0; i < bgs.size(); ++i)
+            for (std::size_t j = i + 1; j < bgs.size(); ++j)
+                assert(bgs[i] != bgs[j]);
+
+        // SELECTED must be GREEN, because the spec names that colour. Green dominates the channels.
+        const std::uint32_t sel = bgs[1];
+        const unsigned r = (sel >> 16) & 0xFF, g = (sel >> 8) & 0xFF, b = sel & 0xFF;
+        assert(g > r && g > b);
+
+        // Normal is near-black.
+        assert(((bgs[0] >> 16) & 0xFF) < 0x40);
+
+        // EditorOpen is DARKER than AssignOpen so the two red states are distinguishable.
+        const std::uint32_t asg = bgs[3], edt = bgs[4];
+        const unsigned sum_asg = ((asg >> 16) & 0xFF) + ((asg >> 8) & 0xFF) + (asg & 0xFF);
+        const unsigned sum_edt = ((edt >> 16) & 0xFF) + ((edt >> 8) & 0xFF) + (edt & 0xFF);
+        assert(sum_edt < sum_asg);
+        std::printf("ok: five title colours distinct, Selected green, EditorOpen darker than Assign\n");
+    }
+
     std::printf("all executor zone tests passed\n");
     return 0;
 }

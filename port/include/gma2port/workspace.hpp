@@ -138,6 +138,10 @@ public:
         bool running = false;
         ExecutorState state = ExecutorState::Normal;
     };
+    // The title band colours for a state, extracted from the renderer so all five documented colours
+    // can be TESTED rather than only looked at. They are the whole point of the state field, and a
+    // colour that is drawn but never checked is how a green selected title could silently go black.
+    static void executor_title_colours(ExecutorState state, std::uint32_t& bg, std::uint32_t& fg);
 
     static void render(Surface& s, int width, int height, const Theme& t,
                        std::size_t active_tab, std::size_t active_layer,
