@@ -1295,6 +1295,45 @@ int main(int argc, char** argv) {
             } else {
               session.windows[cell] = type;
               session.focus_window = cell;
+              // §B4: `Window 1 Group` is a GROUP pool, not a generic pool. The window type is Pool for
+              // all of them; the KIND is what gives a cell its semantics, so naming the kind selects
+              // it. Without this the window would always open as whatever kind was last used.
+              if (type == gma2port::SessionState::WindowType::Pool) {
+                const std::string t = [&] {
+                  // The type name arrives as the user typed it ("Group"), while the kinds below are
+                  // lowercase. window_type_from_name folds case before matching, so this must too --
+                  // otherwise `Window 1 Group` opens a Preset pool, which is what happened: the log
+                  // said "Window 1 = Pool" and the picture never changed.
+                  std::string s = parsed.window_type;
+                  for (char& c : s)
+                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                  return s;
+                }();
+                const std::pair<const char*, gma2port::PoolKind> kinds[] = {
+                    {"group", gma2port::PoolKind::Group},
+                    {"groups", gma2port::PoolKind::Group},
+                    {"macro", gma2port::PoolKind::Macro},
+                    {"macros", gma2port::PoolKind::Macro},
+                    {"effect", gma2port::PoolKind::Effect},
+                    {"effects", gma2port::PoolKind::Effect},
+                    {"timer", gma2port::PoolKind::Timer},
+                    {"timers", gma2port::PoolKind::Timer},
+                    {"preset", gma2port::PoolKind::Preset},
+                    {"presets", gma2port::PoolKind::Preset},
+                    {"sequence", gma2port::PoolKind::Sequence},
+                    {"sequences", gma2port::PoolKind::Sequence},
+                    {"fixture", gma2port::PoolKind::Fixture},
+                    {"fixtures", gma2port::PoolKind::Fixture},
+                };
+                for (const auto& [word, kind] : kinds) {
+                  if (t == word) {
+                    session.pool_kind = kind;
+                    session.pool_scroll = 0;
+                    session.pool_selected_row = -1;
+                    break;
+                  }
+                }
+              }
               applied.ok = true;
               applied.message =
                   "Window " + std::to_string(parsed.window_cell) + " = " +
@@ -2137,7 +2176,21 @@ int main(int argc, char** argv) {
                 break;
 
               const auto playout = gma2port::pool_layout(body.y, body.h);
-              const std::size_t pitems = summary.presets.size() + summary.fixtures.size();
+              // §B4: the rows belong to the pool KIND this window shows, so the item count, the
+              // entry and the semantics all come from that one choice. The old code always used
+              // presets+fixtures and inferred the kind from the row's position, which meant a
+              // Sequence pool could not exist at all.
+              const std::vector<gma2port::PoolItem>* pool_src = nullptr;
+              switch (session.pool_kind) {
+              case gma2port::PoolKind::Preset: pool_src = &summary.presets; break;
+              case gma2port::PoolKind::Fixture: pool_src = &summary.fixtures; break;
+              case gma2port::PoolKind::Sequence: pool_src = &summary.sequences; break;
+              case gma2port::PoolKind::Group:
+              case gma2port::PoolKind::Macro:
+              case gma2port::PoolKind::Effect:
+              case gma2port::PoolKind::Timer: pool_src = nullptr; break;
+              }
+              const std::size_t pitems = pool_src != nullptr ? pool_src->size() : 0;
               const int prow = gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);
               if (prow >= 0) {
                 // pool_item_at_point() answers the VISIBLE row. The list may be scrolled, so the
@@ -2148,11 +2201,9 @@ int main(int argc, char** argv) {
                     static_cast<std::size_t>(prow) + static_cast<std::size_t>(session.pool_scroll);
                 if (idx >= pitems)
                   break;
-                const bool is_preset = idx < summary.presets.size();
-                const bool is_fixture = !is_preset;
-                const auto& entry = is_preset
-                                        ? summary.presets[idx]
-                                        : summary.fixtures[idx - summary.presets.size()];
+                const bool is_preset = session.pool_kind == gma2port::PoolKind::Preset;
+                const bool is_fixture = session.pool_kind == gma2port::PoolKind::Fixture;
+                const auto& entry = (*pool_src)[idx];
                 const auto verb = gma2port::pending_verb_from_word(line.text());
                 const auto kind = is_preset ? gma2port::PoolKind::Preset
                                             : gma2port::PoolKind::Fixture;

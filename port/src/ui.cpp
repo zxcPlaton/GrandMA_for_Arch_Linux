@@ -342,6 +342,17 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "patch") { out = SessionState::WindowType::Patch; return true; }
   if (key == "dmx" || key == "dmxmonitor") { out = SessionState::WindowType::Dmx; return true; }
   if (key == "network") { out = SessionState::WindowType::Network; return true; }
+  // §B4: each OBJECT KIND has its own pool window, and the spec forbids implementing them as one
+  // common set of Go buttons. `Window 1 Group` must therefore resolve to a Pool window; WHICH pool is
+  // the kind, which main.cpp sets from the same word. Keeping these as type names rather than a
+  // separate verb means the existing screen-config path carries them.
+  if (key == "pool" || key == "pools" || key == "group" || key == "groups" || key == "macro" ||
+      key == "macros" || key == "effect" || key == "effects" || key == "timer" ||
+      key == "timers" || key == "preset" || key == "presets" || key == "sequence" ||
+      key == "sequences") {
+    out = SessionState::WindowType::Pool;
+    return true;
+  }
   // A8: the three separate playback windows, reachable by name. No generic "playbackbig/small"
   // collapse into Playback -- they are distinct types and each keeps its own settings.
   if (key == "playbackbig") { out = SessionState::WindowType::PlaybackBig; return true; }
@@ -2163,13 +2174,46 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // One geometry source: the SAME pool_layout() the click handler resolves against, so a row that
     // is drawn is a row that can be clicked and no second copy of the numbers exists.
     const auto layout = gma2port::pool_layout(y, h);
-    const std::size_t items = show.presets.size() + show.fixtures.size();
-    if (items == 0) {
-      s.text(x + 6, y + 6, "no presets or fixtures in this show", t_.text_dim, 1);
+    // §B4: the window shows the pool of the KIND it is set to. One combined presets+fixtures list
+    // could not give a group cell, a macro cell and a sequence cell their different meanings, and the
+    // spec says outright not to implement every pool as the same set of Go buttons.
+    const std::vector<PoolItem>* pool_items = nullptr;
+    const char* pool_title = "";
+    const char* pool_prefix = "";
+    switch (session.pool_kind) {
+    case gma2port::PoolKind::Preset:
+      pool_items = &show.presets;
+      pool_title = "PRESET POOL";
+      pool_prefix = "P ";
+      break;
+    case gma2port::PoolKind::Fixture:
+      pool_items = &show.fixtures;
+      pool_title = "FIXTURE POOL";
+      pool_prefix = "F ";
+      break;
+    case gma2port::PoolKind::Sequence:
+      pool_items = &show.sequences;
+      pool_title = "SEQUENCE POOL";
+      pool_prefix = "S ";
+      break;
+    case gma2port::PoolKind::Group:
+    case gma2port::PoolKind::Macro:
+    case gma2port::PoolKind::Effect:
+    case gma2port::PoolKind::Timer:
+      // These kinds have a MODEL (pool_click answers them) but the show summary does not carry their
+      // contents, so there is nothing real to draw. Saying so is the only honest option: a grid of
+      // invented cells would be worse than an empty window.
+      pool_items = nullptr;
+      pool_title = gma2port::pool_kind_name(session.pool_kind);
       break;
     }
-    s.stroke_text_line(x + 6, y + 2, "PRESETS + FIXTURES", t_.text_dim, 9);
-    std::size_t item = 0;
+    const std::size_t items = pool_items != nullptr ? pool_items->size() : 0;
+    if (items == 0) {
+      s.stroke_text_line(x + 6, y + 2, std::string(pool_title) + "  (empty)", t_.text_dim, 9);
+      s.stroke_text_line(x + 6, y + 18, "no objects of this kind in the show", t_.text_dim, 9);
+      break;
+    }
+    s.stroke_text_line(x + 6, y + 2, pool_title, t_.text_dim, 9);
     for (int i = 0; i < layout.max_rows; ++i) {
       const int ry = layout.rows_top + i * layout.row_h;
       if (ry + layout.row_h > y + h)
@@ -2178,17 +2222,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                               static_cast<std::size_t>(i);
       if (idx >= items)
         break;
-      const bool is_preset = idx < show.presets.size();
-      const auto& entry = is_preset ? show.presets[idx] : show.fixtures[idx - show.presets.size()];
+      const auto& entry = (*pool_items)[idx];
       s.fill_rect(x + 1, ry, w - 2, layout.row_h - 1,
                   static_cast<int>(idx) == session.pool_selected_row ? t_.tab_selected
                                                                      : t_.well);
-      const std::string text =
-          (is_preset ? "P " : "F ") + entry.number + "  " + entry.name;
+      const std::string text = pool_prefix + entry.number + "  " + entry.name;
       s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);
-      ++item;
     }
-    static_cast<void>(item);
     break;
   }
   }

@@ -7,6 +7,7 @@
 #include "gma2port/command_line.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"
+#include "gma2port/pool.hpp"
 #include "gma2port/programmer.hpp"
 #include "gma2port/sheet_options.hpp"
 #include "gma2port/surface.hpp"
@@ -364,6 +365,12 @@ struct SessionState {
     // scrolling the FIXTURE rows below the fold cannot be reached at all -- a pool you can see the top
     // of and nothing else. Scrolling is a real requirement, not a nicety.
     int pool_scroll = 0;
+    // §B4: WHICH pool a Pool window shows. The spec gives each object kind its own semantics and says
+    // outright "Не реализовывай все пулы как одинаковый набор кнопок Go". One combined
+    // presets+fixtures list could not express that: a group cell selects fixtures, a macro cell RUNS,
+    // a sequence cell has Go. The kind is state so the renderer and the click handler cannot disagree
+    // about what a row means.
+    PoolKind pool_kind = PoolKind::Preset;
 
     // ---- window move/resize drag (§A2) --------------------------------------------------
     //
