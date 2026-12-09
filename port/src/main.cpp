@@ -292,9 +292,12 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
         // one exists. The three with no backend are drawn dimmed and labelled unavailable: a fader at
         // a made-up 100% would be the fake the spec forbids.
         const auto rows = gma2port::master_rows(*session.console);
-        int ry = panel.y + 34;
-        const int bar_x = panel.x + 16;
-        const int bar_w = panel.w - 160;
+        // The fader geometry comes from masters_layout(): the renderer and the click handler share
+        // it so a click cannot grab a different master than the bar under the pointer.
+        const auto mlay = gma2port::masters_layout(panel.x, panel.y, panel.w, panel.h);
+        int ry = mlay.rows_top;
+        const int bar_x = mlay.label_x;
+        const int bar_w = mlay.bar_w;
         for (const auto& r : rows) {
           char line[128];
           if (r.available)
@@ -308,11 +311,12 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
           // value of zero, which is a different claim from "there is nothing here".
           if (r.available && bar_w > 10) {
             const int by = ry + 2;
-            s.fill_rect(bar_x + 150, by, bar_w, 8, 0x000000);
-            s.fill_rect(bar_x + 150, by, static_cast<int>(bar_w * r.value), 8, t.accent_dark);
-            s.frame_rect(bar_x + 150, by, bar_w, 8, t.accent_dim);
+            s.fill_rect(mlay.bar_x, by, bar_w, mlay.bar_h, 0x000000);
+            s.fill_rect(mlay.bar_x, by, static_cast<int>(bar_w * r.value), mlay.bar_h,
+                        t.accent_dark);
+            s.frame_rect(mlay.bar_x, by, bar_w, mlay.bar_h, t.accent_dim);
           }
-          ry += 20;
+          ry += mlay.row_h;
           if (ry > panel.y + panel.h - 14)
             break;
         }
@@ -1673,6 +1677,30 @@ int main(int argc, char** argv) {
         }
       }
 
+        // §E: the Masters faders are draggable. Checked before the window hit test, because in the
+        // Masters view the masters panel IS the working area -- a click on a fader must move the
+        // master, not focus a window underneath it.
+        if (session.screen_view == gma2port::SessionState::ScreenView::Masters && session.console != nullptr) {
+          const auto area = Workspace::window_area_rect(win.width, win.height, th);
+          if (!area.empty()) {
+            const auto ml = gma2port::masters_layout(area.x, area.y, area.w, area.h);
+            const int mrow = gma2port::master_row_at_point(ml, area.y, mx, my);
+            const auto mrows = gma2port::master_rows(console);
+            if (mrow >= 0 && static_cast<std::size_t>(mrow) < mrows.size()) {
+              auto row = mrows[static_cast<std::size_t>(mrow)];
+              const double v = gma2port::master_value_at_point(ml, mx);
+              const bool ok = gma2port::set_master_row(console, row, v);
+              std::fprintf(stderr, "master-click: row %d %s -> %.3f ok=%d\n", mrow,
+                           row.label.c_str(), v, ok ? 1 : 0);
+              response_text = ok ? row.label + " = " + std::to_string(static_cast<int>(v * 100.0 + 0.5)) + "%"
+                                  : row.label + " is not writable in this port";
+              session.response = response_text.c_str();
+              session.response_ok = ok;
+              redraw();
+              break;
+            }
+          }
+        }
         const int win_hit = [&]() -> int {
           // The frame layout is authoritative whenever it holds windows. A per-point fallback to the
           // grid would undo it: below a 4/5-height frame the grid still reported a window, so a click

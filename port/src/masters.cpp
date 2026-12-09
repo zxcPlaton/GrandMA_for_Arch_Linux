@@ -99,5 +99,42 @@ bool set_master_row(Console& console, const MasterRow& row, double value) {
     }
     return false;
 }
+MastersLayout masters_layout(int panel_x, int panel_y, int panel_w, int panel_h) {
+    MastersLayout l;
+    // These are the numbers the renderer used inline before this existed. Keeping them identical is
+    // the point: a click and a drawn bar must not disagree about where the fader is.
+    l.label_x = panel_x + 16;
+    l.rows_top = panel_y + 34;
+    l.row_h = 20;
+    l.bar_x = panel_x + 16 + 150; // the bar starts 150px right of the label
+    l.bar_w = panel_w - 160;
+    l.bar_h = 8;
+    const int usable = panel_y + panel_h - 14 - l.rows_top;
+    l.max_rows = usable <= 0 ? 0 : usable / l.row_h;
+    return l;
+}
+
+int master_row_at_point(const MastersLayout& layout, int panel_y, int px, int py) {
+    if (py < layout.rows_top)
+        return -1;
+    const int row = (py - layout.rows_top) / layout.row_h;
+    if (row < 0 || row >= layout.max_rows)
+        return -1;
+    static_cast<void>(panel_y);
+    static_cast<void>(px); // the whole row width is the fader's target
+    return row;
+}
+
+double master_value_at_point(const MastersLayout& layout, int px) {
+    if (layout.bar_w <= 0)
+        return 0.0;
+    const double rel = static_cast<double>(px - layout.bar_x) / static_cast<double>(layout.bar_w);
+    // Clamped, so a click past either end means full or off rather than an out-of-range level.
+    if (rel < 0.0)
+        return 0.0;
+    if (rel > 1.0)
+        return 1.0;
+    return rel;
+}
 
 } // namespace gma2port

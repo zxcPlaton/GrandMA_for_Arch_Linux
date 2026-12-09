@@ -85,6 +85,36 @@ int main() {
         std::printf("ok: an unavailable master refuses to move instead of pretending\n");
     }
 
+    // --- masters row geometry (§E) -----------------------------------------------------------
+    // The faders are draggable, so the row a click resolves must be the row the renderer drew, and
+    // the value must come from WHERE on the bar the pointer is. A shared layout is what stops a
+    // click on Speed from moving Grand Master.
+    {
+        const auto l = masters_layout(100, 200, 400, 300);
+        assert(l.rows_top == 234);
+        assert(l.row_h == 20);
+        assert(l.bar_x == 266);
+        assert(l.max_rows > 0);
+
+        assert(master_row_at_point(l, 200, 300, 233) == -1);        // above the first row
+        assert(master_row_at_point(l, 200, 300, 234) == 0);         // first row
+        assert(master_row_at_point(l, 200, 300, 234 + 19) == 0);    // still row 0
+        assert(master_row_at_point(l, 200, 300, 234 + 20) == 1);    // second row
+        assert(master_row_at_point(l, 200, 300, 234 + 20 * l.max_rows) == -1); // past the last
+
+        // The whole row width is the target, so the label column works too.
+        assert(master_row_at_point(l, 200, 10, 240) == 0);
+
+        // Value from the pointer's position along the bar, clamped at both ends.
+        assert(master_value_at_point(l, l.bar_x) == 0.0);
+        assert(master_value_at_point(l, l.bar_x + l.bar_w) == 1.0);
+        assert(master_value_at_point(l, l.bar_x - 500) == 0.0); // cannot go below off
+        assert(master_value_at_point(l, l.bar_x + l.bar_w + 500) == 1.0); // nor above full
+        const double half = master_value_at_point(l, l.bar_x + l.bar_w / 2);
+        assert(half > 0.45 && half < 0.55);
+        std::printf("ok: master rows hit-test and the value follows the pointer\n");
+    }
+
     std::printf("all masters tests passed\n");
     return 0;
 }
