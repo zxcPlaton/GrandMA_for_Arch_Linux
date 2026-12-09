@@ -1,0 +1,171 @@
+// Per-cell editing by type (§B1–B3), the executor editor's actions, and the DMX overlap rule.
+//
+// Section B bans a universal Delete/Copy/Move/Label/Trigger/Timing menu and replaces it with
+// type-appropriate cell editors plus commands. This test pins the type->editor mapping, because a
+// generic text box on a timing cell would accept words where a number belongs.
+#include "gma2port/cell_edit.hpp"
+#include <cassert>
+#include <cstdio>
+#include <string>
+
+using namespace gma2port;
+
+int main() {
+    // --- the ten documented columns, in order ----------------------------------------------
+    {
+        const char* const want[] = {"Number", "Name",   "Trig",  "Trig Time", "Fade",
+                                    "Out Fade", "Delay", "Out Delay", "CMD", "Info"};
+        assert(kCueColumnCount == 10);
+        for (std::size_t i = 0; i < kCueColumnCount; ++i) {
+            assert(std::string(cue_column_name(cue_column_at(i))) == want[i]);
+            assert(std::string(cue_column_heading(cue_column_at(i))) == want[i]);
+        }
+        std::printf("ok: the ten documented cue columns are present in order\n");
+    }
+
+    // --- each cell type gets the editor its type calls for ---------------------------------
+    {
+        assert(cue_column_editor(CueColumn::Number) == CellEditor::Number);
+        assert(cue_column_editor(CueColumn::Name) == CellEditor::Text);
+        assert(cue_column_editor(CueColumn::Trig) == CellEditor::Choice);
+        assert(cue_column_editor(CueColumn::TrigTime) == CellEditor::Time);
+        assert(cue_column_editor(CueColumn::Fade) == CellEditor::Time);
+        assert(cue_column_editor(CueColumn::OutFade) == CellEditor::Time);
+        assert(cue_column_editor(CueColumn::Delay) == CellEditor::Time);
+        assert(cue_column_editor(CueColumn::OutDelay) == CellEditor::Time);
+        assert(cue_column_editor(CueColumn::Cmd) == CellEditor::Command);
+        assert(cue_column_editor(CueColumn::Info) == CellEditor::Text);
+        std::printf("ok: every column maps to its documented editor type\n");
+    }
+
+    // --- Trig offers exactly Go / Time / Follow -------------------------------------------
+    {
+        assert(kTriggerChoiceCount == 3);
+        assert(std::string(trigger_choice_name(0)) == "Go");
+        assert(std::string(trigger_choice_name(1)) == "Time");
+        assert(std::string(trigger_choice_name(2)) == "Follow");
+        assert(trigger_choice_from_name("Go") == 0);
+        assert(trigger_choice_from_name("time") == 1);
+        assert(trigger_choice_from_name("FOLLOW") == 2);
+        // An unknown word is refused rather than defaulting to Go: a wrong trigger fires a cue at the
+        // wrong moment, which is very visible on stage.
+        assert(trigger_choice_from_name("Goto") == -1);
+        assert(trigger_choice_from_name("") == -1);
+        std::printf("ok: Trig is Go/Time/Follow and an unknown trigger is refused\n");
+    }
+
+    // --- Trig Time is only editable when the trigger needs it -----------------------------
+    {
+        CueCellValues v;
+        v.trigger = "Go";
+        v.trigger_time = "2";
+        const auto go_cell = cue_cell(v, CueColumn::TrigTime);
+        assert(go_cell.editor == CellEditor::Time);
+        assert(!go_cell.editable); // meaningless while the trigger is Go
+
+        v.trigger = "Time";
+        const auto time_cell = cue_cell(v, CueColumn::TrigTime);
+        assert(time_cell.editable);
+
+        v.trigger = "Follow";
+        assert(cue_cell(v, CueColumn::TrigTime).editable);
+        std::printf("ok: Trig Time is editable only for Time/Follow triggers\n");
+    }
+
+    // --- a whole row has ten cells and the values come through ----------------------------
+    {
+        CueCellValues v;
+        v.number = 7;
+        v.name = "Scene 7";
+        v.trigger = "Go";
+        v.fade = "3";
+        v.out_fade = "1.5";
+        v.delay = "0.5";
+        v.out_delay = "2";
+        v.cmd = "Go Sequence 4";
+        v.info = "note";
+        const auto row = cue_row_cells(v);
+        assert(row.size() == kCueColumnCount);
+        assert(row[0].text == "7");
+        assert(row[1].text == "Scene 7");
+        assert(row[2].text == "Go");
+        assert(row[2].choice == 0);
+        assert(row[4].text == "3");
+        assert(row[5].text == "1.5");
+        assert(row[8].text == "Go Sequence 4");
+        assert(row[9].text == "note");
+        std::printf("ok: a cue row carries all ten values through to its cells\n");
+    }
+
+    // --- the executor editor's six actions ------------------------------------------------
+    {
+        assert(kExecutorEditorActionCount == 6);
+        const char* const want[] = {"Edit Previous Cue", "Edit Current Cue", "Edit Next Cue",
+                                    "Cmd Disable",       "Test Cmd",         "Label"};
+        for (std::size_t i = 0; i < kExecutorEditorActionCount; ++i)
+            assert(std::string(executor_editor_action_name(i)) == want[i]);
+        std::printf("ok: the executor editor has its six documented actions\n");
+    }
+
+    // --- Fixture Sheet selection ----------------------------------------------------------
+    {
+        assert(fixture_sheet_click_selects(101));
+        assert(!fixture_sheet_click_selects(0));  // no fixture
+        assert(!fixture_sheet_click_selects(-1)); // refused, not treated as fixture 0
+        std::printf("ok: a fixture id selects, an absent one does not\n");
+    }
+
+    // --- Patch columns and their editors --------------------------------------------------
+    {
+        const char* const want[] = {"FixID", "ChaID", "Name", "Fixture Type", "Patch"};
+        assert(kPatchColumnCount == 5);
+        for (std::size_t i = 0; i < kPatchColumnCount; ++i)
+            assert(std::string(patch_column_heading(static_cast<PatchColumn>(i))) == want[i]);
+        assert(patch_column_editor(PatchColumn::FixID) == CellEditor::Number);
+        assert(patch_column_editor(PatchColumn::ChaID) == CellEditor::Number);
+        assert(patch_column_editor(PatchColumn::Name) == CellEditor::Text);
+        assert(patch_column_editor(PatchColumn::FixtureType) == CellEditor::Choice);
+        std::printf("ok: the five documented Patch columns have typed editors\n");
+    }
+
+    // --- the wizard's seven fields --------------------------------------------------------
+    {
+        assert(kWizardFieldCount == 7);
+        const char* const want[] = {"Fixture Type", "Library Type", "Quantity", "Fixture ID",
+                                    "Channel ID",   "Start Address", "Apply"};
+        for (std::size_t i = 0; i < kWizardFieldCount; ++i)
+            assert(std::string(wizard_field_name(i)) == want[i]);
+        std::printf("ok: Add Fixtures wizard fields match the documentation\n");
+    }
+
+    // --- DMX overlap is checked, and the colliding range is named -------------------------
+    {
+        std::vector<DmxRange> existing = {
+            DmxRange{1, 101, 4}, // 101..104
+            DmxRange{1, 201, 2}, // 201..202
+            DmxRange{2, 101, 4}, // universe 2: does not collide with universe 1
+        };
+        // Adjacent, not overlapping.
+        assert(!dmx_overlaps(DmxRange{1, 105, 2}, existing));
+        // Exactly on the first range.
+        assert(dmx_overlaps(DmxRange{1, 101, 1}, existing));
+        assert(dmx_first_collision(DmxRange{1, 101, 1}, existing) == 0);
+        // Partially inside the first range.
+        assert(dmx_overlaps(DmxRange{1, 103, 5}, existing));
+        // Straddling both.
+        assert(dmx_overlaps(DmxRange{1, 100, 110}, existing));
+        assert(dmx_first_collision(DmxRange{1, 100, 110}, existing) == 0);
+        // The second range on its own.
+        assert(dmx_first_collision(DmxRange{1, 202, 1}, existing) == 1);
+        // Universe 2 collides only with the universe-2 fixture.
+        assert(dmx_first_collision(DmxRange{2, 101, 1}, existing) == 2);
+        // A footprint running past the end does not pretend to overlap the NEXT universe.
+        assert(!dmx_overlaps(DmxRange{1, 512, 4}, std::vector<DmxRange>{}));
+        // No fixtures at all.
+        assert(!dmx_overlaps(DmxRange{1, 1, 1}, std::vector<DmxRange>{}));
+        std::printf("ok: DMX overlap is detected, named, and respects the universe\n");
+    }
+
+    std::printf("all cell edit tests passed\n");
+    return 0;
+}

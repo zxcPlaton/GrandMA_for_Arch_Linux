@@ -71,7 +71,7 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp port/src/pool.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -264,3 +264,15 @@ add_executable(window-layout-tests tests/window_layout_tests.cpp)
 target_link_libraries(window-layout-tests PRIVATE gma2port_ui)
 target_compile_options(window-layout-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME window-layout COMMAND window-layout-tests)
+
+# Per-cell editing by type (§B1-B3) and the DMX overlap rule.
+add_executable(cell-edit-tests tests/cell_edit_tests.cpp)
+target_link_libraries(cell-edit-tests PRIVATE gma2port_ui)
+target_compile_options(cell-edit-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME cell-edit COMMAND cell-edit-tests)
+
+# Pool cells respond to the current hardware command (§B4).
+add_executable(pool-tests tests/pool_tests.cpp)
+target_link_libraries(pool-tests PRIVATE gma2port_ui)
+target_compile_options(pool-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME pool COMMAND pool-tests)
