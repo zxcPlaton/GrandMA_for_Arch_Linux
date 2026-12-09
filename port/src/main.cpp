@@ -932,6 +932,10 @@ int main(int argc, char** argv) {
   // for commands the console had just accepted.
   std::string response_text;
   int dragging_executor = -1;
+  // §E: the Masters row whose fader is being dragged, or -1. Clicking a master already set a value
+  // at the click point; without this a fader could only be jumped, not pulled, which is exactly the
+  // "clickable but not draggable" gap the spec's fader requirement leaves open.
+  int dragging_master = -1;
   // Executor currently held with Shift (Flash). -1 when nothing is held, so a
   // stray ButtonRelease cannot restore the wrong executor.
   int flashing_executor = -1;
@@ -1928,6 +1932,11 @@ int main(int argc, char** argv) {
               auto row = mrows[static_cast<std::size_t>(mrow)];
               const double v = gma2port::master_value_at_point(ml, mx);
               const bool ok = gma2port::set_master_row(console, row, v);
+              // §E: start a DRAG here, so a fader can be pulled rather than only jumped to the
+              // click point. Only a writable row starts a drag; dragging an unavailable master would
+              // log motion that can never change anything.
+              if (ok)
+                dragging_master = mrow;
               std::fprintf(stderr, "master-click: row %d %s -> %.3f ok=%d\n", mrow,
                            row.label.c_str(), v, ok ? 1 : 0);
               response_text = ok ? row.label + " = " + std::to_string(static_cast<int>(v * 100.0 + 0.5)) + "%"
@@ -3026,6 +3035,9 @@ int main(int argc, char** argv) {
     }
     case ButtonRelease:
       dragging_executor = -1;
+      // §E: the master drag ends with the button. Without this the fader stayed attached to the
+      // pointer and kept following it after release -- a stuck fader on a live desk.
+      dragging_master = -1;
       // A window drag ends here. If the pointer never moved, the press was a CLICK on the title, so
       // the type menu still works: a drag gesture must not have cost the user the menu.
       if (session.drag_window >= 0) {
@@ -3088,6 +3100,28 @@ int main(int argc, char** argv) {
                                  ev.xmotion.y - session.drag_press_y,
                                  area, 18, 12);
         redraw();
+        break;
+      }
+      // Dragging a MASTERS fader (§E). Same rule as the executor fader below: the value follows the
+      // pointer, so a fader is pulled rather than only jumped. Resolved through masters_layout(), the
+      // same geometry the renderer draws with, so the bar under the pointer is the bar that moves.
+      if (dragging_master >= 0 && session.console != nullptr) {
+        const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+        if (!area.empty()) {
+          const auto ml = gma2port::masters_layout(area.x, area.y, area.w, area.h);
+          const auto mrows = gma2port::master_rows(console);
+          if (static_cast<std::size_t>(dragging_master) < mrows.size()) {
+            auto row = mrows[static_cast<std::size_t>(dragging_master)];
+            const double v = gma2port::master_value_at_point(ml, ev.xmotion.x);
+            if (gma2port::set_master_row(console, row, v)) {
+              response_text = row.label + " = " +
+                              std::to_string(static_cast<int>(v * 100.0 + 0.5)) + "%";
+              session.response = response_text.c_str();
+              session.response_ok = true;
+              redraw();
+            }
+          }
+        }
         break;
       }
       // Dragging a fader updates its level continuously, which is how a real
