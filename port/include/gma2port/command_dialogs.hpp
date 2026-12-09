@@ -154,4 +154,24 @@ std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
                                    const Programmer* programmer, const UpdateOptions& update_opts,
                                    const StoreOptions& store_opts);
 
+// What activating a dialog row does. A row that only highlights is not a choice: §C requires the
+// Store Method / Update target / Delete mode to actually change the command's behaviour.
+enum class DialogEffect {
+    NoOp,   // headings and rows that cannot be acted on
+    Close,  // the choice is complete; the dialog closes
+    Redraw, // the choice changed an option; the dialog stays open showing the new values
+};
+
+struct DialogActivation {
+    DialogEffect effect = DialogEffect::NoOp;
+    std::string message; // what the row did, for the response line; empty when it did nothing
+};
+
+// Activates row `row` of the open dialog. Options are written into `update_opts` / `store_opts`; a
+// row that is a heading, out of range, or belongs to something this port cannot act on is refused
+// with DialogEffect::NoOp rather than pretending to have chosen it.
+DialogActivation activate_dialog_row(DialogKind kind, const std::vector<DialogRow>& rows,
+                                     std::size_t row, UpdateOptions& update_opts,
+                                     StoreOptions& store_opts);
+
 } // namespace gma2port

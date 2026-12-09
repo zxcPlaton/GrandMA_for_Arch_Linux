@@ -311,6 +311,55 @@ int main() {
         std::printf("ok: Store Options and Delete Cue rows mirror their models\n");
     }
 
+    // --- a row must DO something (§C) ------------------------------------------------------
+    {
+        Console c;
+        Programmer p;
+        UpdateOptions uo;
+        StoreOptions so;
+        const auto urows = dialog_rows(DialogKind::Update, &c, &p, uo, so);
+        std::size_t tr = urows.size(), oi = urows.size(), hd = urows.size();
+        for (std::size_t i = 0; i < urows.size(); ++i) {
+            if (urows[i].label == "Tracking") tr = i;
+            if (urows[i].label == "Original content only") oi = i;
+            if (urows[i].heading) hd = i;
+        }
+        assert(tr < urows.size() && oi < urows.size() && hd < urows.size());
+
+        // An option row CYCLES its value and keeps the dialog open.
+        const auto before = uo.tracking;
+        const auto a1 = activate_dialog_row(DialogKind::Update, urows, tr, uo, so);
+        assert(uo.tracking != before);
+        assert(a1.effect == DialogEffect::Redraw);
+        assert(!a1.message.empty());
+
+        // A switch row toggles.
+        const bool ob = uo.original_only;
+        (void)activate_dialog_row(DialogKind::Update, urows, oi, uo, so);
+        assert(uo.original_only != ob);
+
+        // A heading is not a choice, and neither is a row that does not exist.
+        const auto hres = activate_dialog_row(DialogKind::Update, urows, hd, uo, so);
+        assert(hres.effect == DialogEffect::NoOp);
+        assert(hres.message.empty());
+        assert(activate_dialog_row(DialogKind::Update, urows, urows.size() + 5, uo, so).effect ==
+               DialogEffect::NoOp);
+
+        // Store Options rows cycle the store model.
+        const auto srows = dialog_rows(DialogKind::StoreOptions, &c, &p, uo, so);
+        const auto sd = so.data_source;
+        const auto sres = activate_dialog_row(DialogKind::StoreOptions, srows, 0, uo, so);
+        assert(so.data_source != sd);
+        assert(sres.effect == DialogEffect::Redraw);
+
+        // Delete method completes the choice and closes.
+        const auto drows = dialog_rows(DialogKind::DeleteCue, &c, &p, uo, so);
+        const auto dres = activate_dialog_row(DialogKind::DeleteCue, drows, 1, uo, so);
+        assert(dres.effect == DialogEffect::Close);
+        assert(!dres.message.empty());
+        std::printf("ok: dialog rows activate, cycle options and refuse headings\n");
+    }
+
     std::printf("all command dialog tests passed\n");
     return 0;
 }

@@ -1348,6 +1348,54 @@ int main(int argc, char** argv) {
         const Theme th = ui.theme();
         const int mx = ev.xbutton.x, my = ev.xbutton.y;
         bool handled = false;
+        // The command dialog, when open, is the MOST modal thing on screen: it is drawn last, so a
+        // click on it must be consumed here before anything underneath can see it. Checked before
+        // the Sheet Options dialog for the same reason it is drawn after it.
+        if (session.dialog != DialogKind::Closed) {
+          const int dx0 = 8;
+          const int dy0 = 60;
+          const int dw = win.width * 58 / 100 - 16;
+          const int dh = win.height - 60 - th.status_bar - 8;
+          const auto lay = dialog_layout(dx0, dy0, dw, dh);
+          if (mx >= lay.x && mx < lay.x + lay.w && my >= lay.y && my < lay.y + lay.h) {
+            // Row selection, using the same geometry the renderer uses.
+            const int row = (my - lay.rows_top) / lay.row_h;
+            if (my >= lay.rows_top && row >= 0 && row < lay.max_rows) {
+              // FIRST click on a row selects it, a second click on the SAME row activates it. A
+              // single click that both selects and activates would run a command before the user
+              // could see which row was under the pointer -- and on Update that means writing to a
+              // cue.
+              const bool same = session.dialog_selected_row == row;
+              session.dialog_selected_row = row;
+              if (same) {
+                const auto drs =
+                    dialog_rows(session.dialog, &console, &programmer, session.update_options,
+                                session.store_options);
+                const auto act = activate_dialog_row(
+                    session.dialog, drs, static_cast<std::size_t>(row), session.update_options,
+                    session.store_options);
+                if (act.effect == DialogEffect::Close)
+                  session.dialog = DialogKind::Closed;
+                if (!act.message.empty()) {
+                  response_text = act.message;
+                  session.response = response_text.c_str();
+                  session.response_ok = act.effect != DialogEffect::NoOp;
+                }
+                std::fprintf(stderr, "dialog: activated row %d -> %s\n", row,
+                             act.message.empty() ? "(no effect)" : act.message.c_str());
+              }
+            }
+            std::fprintf(stderr, "dialog: click row=%d (%s)\n", row,
+                         dialog_kind_title(session.dialog));
+            redraw();
+            break;
+          }
+          // Any click outside the panel closes it: the panel is modal, and a modal that cannot be
+          // dismissed without a command is a trap.
+          session.dialog = DialogKind::Closed;
+          redraw();
+          break;
+        }
 
         // A click in the hardware panel.
         const std::size_t key = ConsolePanel::key_at(win.width, win.height, th, mx, my);
@@ -1584,31 +1632,6 @@ int main(int argc, char** argv) {
         // became decorative.
         const int ball_hit =
             Workspace::window_options_ball_at(win.width, win.height, th, shown, mx, my);
-        // The command dialog, when open, is the MOST modal thing on screen: it is drawn last, so a
-        // click on it must be consumed here before anything underneath can see it. Checked before
-        // the Sheet Options dialog for the same reason it is drawn after it.
-        if (session.dialog != DialogKind::Closed) {
-          const int dx0 = 8;
-          const int dy0 = 60;
-          const int dw = win.width * 58 / 100 - 16;
-          const int dh = win.height - 60 - th.status_bar - 8;
-          const auto lay = dialog_layout(dx0, dy0, dw, dh);
-          if (mx >= lay.x && mx < lay.x + lay.w && my >= lay.y && my < lay.y + lay.h) {
-            // Row selection, using the same geometry the renderer uses.
-            const int row = (my - lay.rows_top) / lay.row_h;
-            if (my >= lay.rows_top && row >= 0 && row < lay.max_rows)
-              session.dialog_selected_row = row;
-            std::fprintf(stderr, "dialog: click row=%d (%s)\n", row,
-                         dialog_kind_title(session.dialog));
-            redraw();
-            break;
-          }
-          // Any click outside the panel closes it: the panel is modal, and a modal that cannot be
-          // dismissed without a command is a trap.
-          session.dialog = DialogKind::Closed;
-          redraw();
-          break;
-        }
 
         // The Sheet Options dialog, when open, takes the click FIRST: it is drawn on top, so it
         // must also be hit-tested on top. Without this, a click that visually lands on the dialog

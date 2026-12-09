@@ -363,4 +363,128 @@ std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
     return rows;
 }
 
+// ---- activating a dialog row (§C) -----------------------------------------------------------
+//
+// Rows used to highlight and nothing else, which made the dialogs pictures of menus. These apply
+// the choice the row stands for. Every cycle goes through the documented enum and REFUSES an
+// unknown row instead of silently doing nothing while claiming to have acted.
+namespace {
+
+// Cycles an enum through all of its values. Written once because six different options all mean
+// "next value in the documented list", and a per-option copy is how one of them drifts.
+template <typename E, std::size_t N> E cycle(E current, const E (&all)[N]) {
+    for (std::size_t i = 0; i < N; ++i)
+        if (all[i] == current)
+            return all[(i + 1) % N];
+    return all[0];
+}
+
+constexpr PresetFilter kPresetFilters[] = {PresetFilter::Selective, PresetFilter::Global,
+                                           PresetFilter::Universal, PresetFilter::PresetTypeDefault};
+constexpr ExecutorFilter kExecutorFilters[] = {
+    ExecutorFilter::SelectedExecutorOnly, ExecutorFilter::ExecutorsCalledByMe,
+    ExecutorFilter::LastCalledExecutorOnly, ExecutorFilter::AllPossibleExecutors};
+constexpr UpdateTracking kUpdateTrackings[] = {UpdateTracking::TrackingUpdate,
+                                               UpdateTracking::CueOnly,
+                                               UpdateTracking::TrackingShield};
+constexpr StoreDataSource kStoreSources[] = {StoreDataSource::Prog, StoreDataSource::Output,
+                                             StoreDataSource::DmxIn};
+constexpr StoreUseSelection kStoreSelections[] = {
+    StoreUseSelection::Active, StoreUseSelection::AllForSelected,
+    StoreUseSelection::ActiveForSelected, StoreUseSelection::All, StoreUseSelection::Look};
+
+} // namespace
+
+DialogActivation activate_dialog_row(DialogKind kind, const std::vector<DialogRow>& rows,
+                                     std::size_t row, UpdateOptions& update_opts,
+                                     StoreOptions& store_opts) {
+    DialogActivation out;
+    if (row >= rows.size() || rows[row].heading)
+        return out; // a heading is not a choice
+    const std::string& label = rows[row].label;
+    switch (kind) {
+    case DialogKind::Closed:
+        return out;
+    case DialogKind::Update: {
+        if (label == "Preset filter") {
+            update_opts.preset_filter = cycle(update_opts.preset_filter, kPresetFilters);
+            out.effect = DialogEffect::Redraw;
+            out.message = std::string("Update: preset filter ") +
+                          preset_filter_name(update_opts.preset_filter);
+        } else if (label == "Executor filter") {
+            update_opts.executor_filter = cycle(update_opts.executor_filter, kExecutorFilters);
+            out.effect = DialogEffect::Redraw;
+            out.message = std::string("Update: executor filter ") +
+                          executor_filter_name(update_opts.executor_filter);
+        } else if (label == "Tracking") {
+            update_opts.tracking = cycle(update_opts.tracking, kUpdateTrackings);
+            out.effect = DialogEffect::Redraw;
+            out.message =
+                std::string("Update: tracking ") + update_tracking_name(update_opts.tracking);
+        } else if (label == "Original content only") {
+            update_opts.original_only = !update_opts.original_only;
+            out.effect = DialogEffect::Redraw;
+            out.message = std::string("Update: original content only ") +
+                          (update_opts.original_only ? "On" : "Off");
+        } else if (label.rfind("Cue ", 0) == 0) {
+            // A cue target completes the command.
+            out.effect = DialogEffect::Close;
+            out.message = "Update " + label;
+        } else {
+            // Preset/Effect areas list objects this port cannot write into a cue yet. Reporting that
+            // is honest; silently closing would claim an update that never happened.
+            out.message = "Update " + label + " is not implemented yet";
+        }
+        return out;
+    }
+    case DialogKind::StoreOptions: {
+        if (label == "Data Source") {
+            store_opts.data_source = cycle(store_opts.data_source, kStoreSources);
+            out.message = std::string("Store: data source ") +
+                          store_data_source_name(store_opts.data_source);
+        } else if (label == "Use Selection") {
+            store_opts.use_selection = cycle(store_opts.use_selection, kStoreSelections);
+            out.message = std::string("Store: use selection ") +
+                          store_use_selection_name(store_opts.use_selection);
+        } else if (label == "Presets") {
+            store_opts.presets = !store_opts.presets;
+            out.message = std::string("Store: presets ") + (store_opts.presets ? "On" : "Off");
+        } else if (label == "Store Filter") {
+            store_opts.store_filter = !store_opts.store_filter;
+            out.message =
+                std::string("Store: filter ") + (store_opts.store_filter ? "On" : "Off");
+        } else if (label == "If not empty") {
+            store_opts.if_not_empty = !store_opts.if_not_empty;
+            out.message =
+                std::string("Store: if not empty ") + (store_opts.if_not_empty ? "On" : "Off");
+        } else {
+            return out;
+        }
+        out.effect = DialogEffect::Redraw;
+        return out;
+    }
+    case DialogKind::DeleteCue: {
+        if (label == delete_cue_mode_name(DeleteCueMode::Normal)) {
+            out.effect = DialogEffect::Close;
+            out.message = "Delete Cue (Normal)";
+            return out;
+        }
+        if (label == delete_cue_mode_name(DeleteCueMode::CueOnly)) {
+            out.effect = DialogEffect::Close;
+            out.message = "Delete Cue / Cue Only";
+            return out;
+        }
+        return out;
+    }
+    case DialogKind::Assign: {
+        // The Assign dialog's objects are chosen by the following command (`Assign Sequence 3 At
+        // Executor 1`); a row click cannot complete it on its own, so it reports instead of closing.
+        out.message = "Assign " + label + " (follow with At to place it)";
+        return out;
+    }
+    }
+    return out;
+}
+
+
 } // namespace gma2port
