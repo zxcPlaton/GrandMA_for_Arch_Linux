@@ -275,6 +275,16 @@ struct SessionState {
     int dialog_selected_row = 0;
     std::size_t dialog_window = kNoWindow;
 
+    // ---- an open CELL EDITOR (§B1) ------------------------------------------------------
+    //
+    // Editing a particular cell opens the editor its TYPE calls for. -1 means none. The column and
+    // row are stored so the editor can show the current value and write back to the right place,
+    // and so the drawn editor and the applied change cannot refer to different cells.
+    int edit_row = -1;
+    int edit_column = -1;
+    std::size_t edit_window = kNoWindow;
+    std::string edit_buffer;
+
     // ---- window move/resize drag (§A2) --------------------------------------------------
     //
     // The frames themselves live in a WindowLayout inside the window's own main(), because they are

@@ -6,6 +6,7 @@
 #include "gma2port/input.hpp"
 #include "gma2port/ui.hpp"
 #include "gma2port/masters.hpp"
+#include "gma2port/cell_edit.hpp"
 #include "gma2port/workspace.hpp"
 #include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
@@ -456,6 +457,64 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                                ctl.unsupported ? t.text_dim : t.accent, 11);
           }
           y += lay.row_h;
+        }
+      }
+    }
+  }
+
+  // ---- the cell editor, drawn over the sheet it belongs to (§B1) ---------------------------
+  //
+  // A TYPE-APPROPRIATE editor, not a generic text box: a time cell gets a time editor, a Trig cell
+  // gets its three choices. Drawn between the sheet and the command dialogs, because it belongs to
+  // a cell rather than to the whole workspace.
+  if (session.edit_row >= 0 && session.edit_column >= 0 && session.edit_window != gma2port::SessionState::kNoWindow) {
+    const std::size_t cell_i = session.edit_window;
+    if (cell_i < gma2port::SessionState::kWindowCells) {
+      // Find the drawn body of that cell through the same frame layout the sheet used.
+      gma2port::Rect body{};
+      std::size_t slot = 0;
+      for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && i <= cell_i; ++i) {
+        if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+          continue;
+        if (i == cell_i) {
+          body = gma2port::Workspace::window_body_rect(w, h, t, slot, shown);
+          break;
+        }
+        ++slot;
+      }
+      if (!body.empty()) {
+        const auto col = gma2port::cue_column_at(static_cast<std::size_t>(session.edit_column));
+        const auto kind = gma2port::cue_column_editor(col);
+        const int ew = std::min(body.w - 8, 260);
+        const int eh = 26 + gma2port::kTriggerChoiceCount * 17;
+        const int ex = body.x + 4;
+        const int ey = std::min(body.y + 30, body.y + body.h - eh - 2);
+        s.blend_rect(ex, ey, ew, eh, 0x000000, 170);
+        s.fill_rect(ex, ey, ew, eh, t.panel_dark);
+        s.frame_rect(ex, ey, ew, eh, t.accent);
+        s.stroke_text_line(ex + 5, ey + 4, gma2port::cue_column_heading(col), t.accent, 11);
+        const std::string shown_value = session.edit_buffer;
+        if (kind == gma2port::CellEditor::Choice) {
+          // The three documented choices, with the current one marked. Typing a word that is not one of
+          // them is refused by trigger_choice_from_name, not silently defaulted to Go.
+          const int current = gma2port::trigger_choice_from_name(shown_value);
+          for (std::size_t c = 0; c < gma2port::kTriggerChoiceCount; ++c) {
+            const bool sel = static_cast<int>(c) == current;
+            const int ly = ey + 22 + static_cast<int>(c) * 17;
+            if (sel)
+              s.fill_rect(ex + 3, ly - 2, ew - 6, 15, t.tab_selected);
+            s.stroke_text_line(ex + 7, ly, gma2port::trigger_choice_name(c),
+                               sel ? t.accent : t.text, 11);
+          }
+        } else {
+          // Text / Number / Time / Command: show the buffer with a caret, so the user can see what
+          // will be written and which kind of value is expected.
+          s.stroke_text_line(ex + 5, ey + 20, shown_value + "_", t.text, 11);
+          const char* hint = kind == gma2port::CellEditor::Time      ? "seconds, e.g. 2.5"
+                             : kind == gma2port::CellEditor::Number  ? "number"
+                             : kind == gma2port::CellEditor::Command ? "command text"
+                                                                     : "text";
+          s.stroke_text_line(ex + 5, ey + 34, hint, t.text_dim, 10);
         }
       }
     }
@@ -1584,6 +1643,77 @@ int main(int argc, char** argv) {
               break;
             }
             std::fprintf(stderr, "workspace: cell %zu is not a sheet, no sheet options\n", cell);
+          }
+        }
+        // A click on a Cue Sheet CELL opens that cell's type-appropriate editor (§B1). Checked before
+        // the window focus below, because that branch breaks out and would swallow every sheet click.
+        // The geometry comes from cue_column_layout(), the same function the renderer draws with.
+        if (win_hit >= 0) {
+          std::size_t cell_idx = SessionState::kNoWindow;
+          std::size_t sl = 0;
+          for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            if (session.windows[i] == SessionState::WindowType::Empty)
+              continue;
+            if (sl == static_cast<std::size_t>(win_hit)) {
+              cell_idx = i;
+              break;
+            }
+            ++sl;
+          }
+          if (cell_idx != SessionState::kNoWindow &&
+              session.windows[cell_idx] == SessionState::WindowType::CueSheet) {
+            gma2port::Rect body{};
+            std::size_t slot2 = 0;
+            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty)
+                continue;
+              if (i == cell_idx) {
+                const auto f = window_frames.frame(slot2);
+                if (!f.empty())
+                  body = gma2port::Rect{f.x, f.y + 18, f.w, f.h - 18};
+                break;
+              }
+              ++slot2;
+            }
+            if (body.empty())
+              body = Workspace::window_body_rect(win.width, win.height, th,
+                                                 static_cast<std::size_t>(win_hit), shown);
+            if (!body.empty()) {
+              const auto lay = gma2port::cue_column_layout(body.x, body.y, body.w, body.h);
+              const int col = gma2port::cue_column_at_point(lay, body.y, mx, my);
+              const int row = gma2port::cue_row_at_point(lay, body.x, body.y, mx, my);
+              const std::size_t shown_cols = gma2port::cue_visible_columns(body.w);
+              if (col >= 0 && static_cast<std::size_t>(col) < shown_cols && row >= 0 &&
+                  static_cast<std::size_t>(row) < summary.cues.size()) {
+                session.edit_row = row;
+                session.edit_column = col;
+                session.edit_window = cell_idx;
+                // Seed the buffer with the CURRENT value from the show, so editing starts from what
+                // is there rather than from an empty box.
+                const auto& cue = summary.cues[static_cast<std::size_t>(row)];
+                gma2port::CueCellValues v;
+                v.number = 0;
+                for (char ch : cue.number)
+                  if (ch >= '0' && ch <= '9')
+                    v.number = v.number * 10 + (ch - '0');
+                v.name = cue.name;
+                v.trigger = "Go";
+                if (static_cast<std::size_t>(row) < summary.cue_timings.size()) {
+                  const auto& tm = summary.cue_timings[static_cast<std::size_t>(row)];
+                  v.fade = gma2port::format_time(tm.in_fade);
+                  v.out_fade = gma2port::format_time(tm.out_fade);
+                  v.delay = gma2port::format_time(tm.in_delay);
+                  v.out_delay = gma2port::format_time(tm.out_delay);
+                }
+                const auto colk = gma2port::cue_column_at(static_cast<std::size_t>(col));
+                session.edit_buffer = gma2port::cue_cell(v, colk).text;
+                std::fprintf(stderr, "cell-edit: window %zu row %d col %s (editor %d)\n",
+                             cell_idx + 1, row, gma2port::cue_column_heading(colk),
+                             static_cast<int>(gma2port::cue_column_editor(colk)));
+                redraw();
+                break;
+              }
+            }
           }
         }
         if (win_hit >= 0) {
