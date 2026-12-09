@@ -1,4 +1,5 @@
 #pragma once
+#include "gma2port/programmer.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
 #include <cstddef>
@@ -95,7 +96,22 @@ public:
         const char* attribute = "Pan";
         int value = 0;
         int precision = 0;
+        // True when the selected fixtures hold DIFFERENT values for this attribute. Drawn as a
+        // distinct marker: showing one number would claim they agree, and showing the highest as if
+        // it were "the" value is the fake this flag replaces.
+        bool mixed = false;
     };
+
+    // What an encoder shows for a given attribute group and knob, read from the PROGRAMMER's own
+    // state for the current selection.
+    //
+    // This is a free function rather than a few lines inside the window renderer because it is the
+    // part that has to be true: a knob whose drawn value is not the fixtures' value is decoration.
+    // Kept out of the renderer so it can be tested against a real Programmer with no window.
+    static EncoderView encoder_view(const Programmer& programmer, std::size_t attribute_group,
+                                    std::size_t knob, int precision);
+    // The attribute name a knob addresses in a group. Group 0 knob 0 is Dimmer, and so on.
+    static const char* encoder_attribute(std::size_t attribute_group, std::size_t knob);
     // The title colour is state, not decoration. The desk uses it to tell an operator at a glance
     // which executor is selected, pinned, or has a dialog open on it.
     enum class ExecutorState {

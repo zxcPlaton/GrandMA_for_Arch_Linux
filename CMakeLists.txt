@@ -145,6 +145,12 @@ target_link_libraries(executor-zone-tests PRIVATE gma2port_ui)
 target_compile_options(executor-zone-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME executor-zone COMMAND executor-zone-tests)
 
+# An encoder must read the fixtures' own values from the programmer, not a stored angle.
+add_executable(encoder-tests tests/encoder_tests.cpp)
+target_link_libraries(encoder-tests PRIVATE gma2port_ui)
+target_compile_options(encoder-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME encoder-unit COMMAND encoder-tests)
+
 add_executable(executor-tests tests/executor_tests.cpp)
 target_link_libraries(executor-tests PRIVATE gma2port_ui)
 target_compile_options(executor-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)

@@ -145,19 +145,20 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
   // The workspace: tabs, layers, encoders, windows, command line, executors.
   const int tab = static_cast<int>(active_tab);
   static gma2port::Workspace::EncoderView enc[4];
-  static const char* const attr_names[8][4] = {
-      {"Dimmer", "Dimmer 2", "Curve", "NonDim"},
-      {"Pan", "Tilt", "P/T Speed", "Spin"},
-      {"Gobo 1", "Gobo 2", "Rotate", "Index"},
-      {"Red", "Green", "Blue", "White"},
-      {"Zoom", "Focus", "Iris", "Frost"},
-      {"Focus", "Zoom", "Auto", "Track"},
-      {"Speed", "Rate", "Shape", "Random"},
-      {"Blade", "Rotate", "Frost", "Prism"}};
   const int attr_group = tab >= 0 && tab < 8 ? tab : 0;
   for (int i = 0; i < 4; ++i) {
-    enc[i].attribute = attr_names[attr_group][i];
-    enc[i].value = 0;
+    // Read the encoder from the programmer through ONE tested function. The logic used to be inlined
+    // here, where no test could reach it, so a knob whose drawn value was unrelated to the fixtures
+    // would still have looked fine.
+    enc[i] = session.programmer != nullptr
+                 ? gma2port::Workspace::encoder_view(*session.programmer,
+                                                     static_cast<std::size_t>(attr_group),
+                                                     static_cast<std::size_t>(i),
+                                                     session.encoder_precision)
+                 : gma2port::Workspace::EncoderView{};
+    if (enc[i].attribute == nullptr || enc[i].attribute[0] == '\0')
+      enc[i].attribute = gma2port::Workspace::encoder_attribute(
+          static_cast<std::size_t>(attr_group), static_cast<std::size_t>(i));
     enc[i].precision = session.encoder_precision;
   }
   static gma2port::Workspace::ExecutorView execs[gma2port::Workspace::kExecutorCells];

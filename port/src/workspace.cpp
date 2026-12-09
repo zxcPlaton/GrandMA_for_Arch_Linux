@@ -8,6 +8,7 @@
 #include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <string>
 
@@ -452,7 +453,7 @@ void draw_encoder(Surface& s, const Rect& r, const Theme& t, int value, bool act
 }
 
 void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const Theme& t,
-                        const char* name, int value, int mode) {
+                        const char* name, int value, int mode, bool mixed) {
     if (r.empty())
         return;
     s.fill_rect(r.x, r.y, r.w, r.h, 0x0A0A0A);
@@ -469,8 +470,10 @@ void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const 
     // The value sits under the name when there is room; the name is what identifies the knob, the
     // value is what the operator is actually watching.
     if (r.h >= 24) {
-        const std::string val = std::to_string(value);
-        stroke_text(s, r.x + 2, r.y + r.h - 12, val, t.accent, 10);
+        // Mixed selections say "--": printing one fixture's value as if it were everyone's is the
+        // lie this flag exists to prevent.
+        const std::string val = mixed ? "--" : std::to_string(value);
+        stroke_text(s, r.x + 2, r.y + r.h - 12, val, mixed ? t.warn : t.accent, 10);
     }
 
     if (!precision.empty()) {
@@ -583,6 +586,85 @@ void draw_executor(Surface& s, const Rect& r, const Theme& t, const Workspace::E
 
 } // namespace
 
+// The attribute a knob addresses. These are the console's own group names; the earlier table used
+// contractions like "DIM" and "P/T SPD" only because the stroke font had no lowercase, which is
+// no longer true.
+const char* Workspace::encoder_attribute(std::size_t attribute_group, std::size_t knob) {
+    static const char* const names[8][4] = {
+        {"Dimmer", "Dimmer 2", "Curve", "NonDim"},
+        {"Pan", "Tilt", "P/T Speed", "Spin"},
+        {"Gobo 1", "Gobo 2", "Rotate", "Index"},
+        {"Red", "Green", "Blue", "White"},
+        {"Zoom", "Focus", "Iris", "Frost"},
+        {"Focus", "Zoom", "Auto", "Track"},
+        {"Speed", "Rate", "Shape", "Random"},
+        {"Blade", "Rotate", "Frost", "Prism"}};
+    if (attribute_group >= 8 || knob >= 4)
+        return "";
+    return names[attribute_group][knob];
+}
+
+// Reads an encoder's value from the programmer.
+//
+// Three cases matter and each is handled honestly:
+//   - no selection            -> value 0, not mixed. The knob does not invent a fixture.
+//   - none of them have it    -> value 0. Substituting some other DMX channel would be a lie.
+//   - they disagree            -> mixed = true, so the label shows "--" instead of one of them.
+Workspace::EncoderView Workspace::encoder_view(const Programmer& programmer,
+                                               std::size_t attribute_group, std::size_t knob,
+                                               int precision) {
+    EncoderView view;
+    view.attribute = encoder_attribute(attribute_group, knob);
+    view.precision = precision;
+    const std::string want = view.attribute;
+    if (want.empty() || programmer.selection().empty())
+        return view;
+
+    int found = 0;
+    int highest = 0;
+    bool mixed = false;
+    for (const int fixture : programmer.selection()) {
+        double value = -1.0;
+        // Dimmer is the fixture's intensity; the show may also carry it as an attribute. Either is
+        // the programmer's own state, and the attribute entry wins when both exist because that is
+        // the more specific one.
+        if (want == "Dimmer") {
+            const auto it = programmer.raw_values().find(fixture);
+            if (it != programmer.raw_values().end())
+                value = it->second;
+        }
+        const auto ait = programmer.attributes().find({fixture, want});
+        if (ait != programmer.attributes().end())
+            value = ait->second;
+        else {
+            // The programmer stores attribute names LOWERCASED ("red", not "Red" -- what
+            // `At Red Full` writes). The encoder's label is the console's capitalised spelling, so a
+            // case-sensitive lookup found nothing and every colour knob read zero. Matching on the
+            // lowercased name is what makes the two agree instead of renaming one of them.
+            std::string lower = want;
+            for (char& ch : lower)
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            const auto lit = programmer.attributes().find({fixture, lower});
+            if (lit != programmer.attributes().end())
+                value = lit->second;
+        }
+        if (value < 0.0)
+            continue;
+        const int v = static_cast<int>(value * 255.0 / 100.0 + 0.5);
+        if (found == 0) {
+            highest = v;
+        } else if (v != highest) {
+            mixed = true;
+            if (v > highest)
+                highest = v;
+        }
+        ++found;
+    }
+    view.value = found > 0 ? highest : 0;
+    view.mixed = mixed;
+    return view;
+}
+
 void Workspace::render(Surface& s, int width, int height, const Theme& t, std::size_t active_tab,
                        std::size_t active_layer, const EncoderView* encoders,
                        std::size_t encoder_count, const std::string& command_text,
@@ -619,7 +701,7 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         const EncoderView view = i < encoder_count ? encoders[i] : EncoderView{};
         draw_encoder_label(s, encoder_label_rect(width, height, t, i),
                            encoder_precision_rect(width, height, t, i), t, view.attribute,
-                           view.value, view.precision);
+                           view.value, view.precision, view.mixed);
         draw_encoder(s, encoder_rect(width, height, t, i), t, view.value, view.precision > 0);
     }
 
