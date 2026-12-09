@@ -431,6 +431,57 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
     }
   }
 
+  // ---- command dialogs, drawn ON TOP of everything ---------------------------------------
+  //
+  // Section C: Assign / Update / Store Options / Delete Cue are real panels. The rows come from
+  // dialog_rows(), which reads the live Console and Programmer, so a fresh show shows headings and
+  // nothing else. Drawn last so it is visibly modal over the Sheet Options dialog too.
+  if (session.dialog != gma2port::DialogKind::Closed) {
+    // Laid over the workspace area rather than the whole screen: covering the console keys would
+    // hide the way out, and the panel belongs to the window the command came from.
+    const int host_x = 8;
+    const int host_y = 60;
+    const int host_w = w * 58 / 100 - 16;
+    const int host_h = h - 60 - t.status_bar - 8;
+    const auto lay = gma2port::dialog_layout(host_x, host_y, host_w, host_h);
+    s.blend_rect(lay.x, lay.y, lay.w, lay.h, 0x000000, 150);
+    s.fill_rect(lay.x, lay.y, lay.w, lay.h, t.panel_dark);
+    s.frame_rect(lay.x, lay.y, lay.w, lay.h, t.accent);
+    s.stroke_text_line(lay.x + 6, lay.y + 6, gma2port::dialog_kind_title(session.dialog), t.accent,
+                       12);
+
+    const auto rows = gma2port::dialog_rows(session.dialog, session.console, session.programmer,
+                                            session.update_options, session.store_options);
+    int y = lay.rows_top;
+    int drawn = 0;
+    for (std::size_t i = 0; i < rows.size() && drawn < lay.max_rows; ++i) {
+      const auto& r = rows[i];
+      if (r.heading) {
+        s.fill_rect(lay.x + 2, y, lay.w - 4, lay.row_h - 1, t.panel);
+        s.stroke_text_line(lay.x + 6, y + 4, r.label, t.text_dim, 10);
+        ++drawn;
+        y += lay.row_h;
+        continue;
+      }
+      const bool sel = static_cast<int>(i) == session.dialog_selected_row;
+      if (sel)
+        s.fill_rect(lay.x + 2, y, lay.w - 4, lay.row_h - 1, t.tab_selected);
+      s.stroke_text_line(lay.x + 6, y + 4, r.label, sel ? t.accent : t.text, 10);
+      if (!r.value.empty()) {
+        const int vw = gma2port::stroke_text_width(r.value, 10);
+        s.stroke_text_line(lay.x + lay.w - vw - 6, y + 4, r.value, t.accent, 10);
+      }
+      ++drawn;
+      y += lay.row_h;
+    }
+    // Say so when the list does not fit, rather than silently showing a prefix.
+    if (static_cast<int>(rows.size()) > drawn) {
+      const int more = static_cast<int>(rows.size()) - drawn;
+      s.stroke_text_line(lay.x + 6, lay.y + lay.h - 14, std::to_string(more) + " more...",
+                         t.text_dim, 10);
+    }
+  }
+
   // The status strip along the very bottom, kept because the network and frame counters are the
   // only way to tell "no rig connected" from "rig talking and nothing patched to it".
   const int sy = h - t.status_bar;
@@ -988,6 +1039,22 @@ int main(int argc, char** argv) {
         // fatal.
         if (!console_result.message.empty() && console_result.ok && programmer_refused)
           programmer.clear_last_message();
+        // A command still waiting for its argument opens its own dialog. This is the same rule as
+        // the console-key path below, and it has to live HERE too: typing "Store" and pressing
+        // Enter goes through this branch, not the key path, so putting it in one place only made
+        // the button open a panel that typing the same word did not.
+        if (parsed.kind == gma2port::CommandKind::Incomplete) {
+          const std::string head = submitted.substr(0, submitted.find(' '));
+          using DK = gma2port::DialogKind;
+          if (head == "Store" || head == "Update")
+            session.dialog = DK::StoreOptions;
+          else if (head == "Assign")
+            session.dialog = DK::Assign;
+          else if (head == "Delete")
+            session.dialog = DK::DeleteCue;
+          session.dialog_selected_row = 0;
+          std::fprintf(stderr, "dialog: opened for waiting '%s'\n", head.c_str());
+        }
         // The trace comes AFTER every handler. Printing it before this block made the log say
         // `Setup -> ok=0 Setup needs the window` while the window itself was correctly showing
         // the patch page -- the instrument contradicted the product, exactly as it did when the
@@ -1157,6 +1224,21 @@ int main(int argc, char** argv) {
             session.response_ok = applied.ok;
             if (label == "Highlight")
               session.highlight_on = applied.ok;
+            // A command still waiting for its argument opens its own dialog. This is what makes
+            // `Store` with nothing typed a real panel instead of a silent no-op: section C asks for
+            // the Choose Store Method + Store Options behaviour, and a waiting command is exactly
+            // the moment the desk shows it.
+            if (parsed.kind == gma2port::CommandKind::Incomplete) {
+              using DK = gma2port::DialogKind;
+              if (label == "Store" || label == "Update")
+                session.dialog = DK::StoreOptions;
+              else if (label == "Assign")
+                session.dialog = DK::Assign;
+              else if (label == "Delete")
+                session.dialog = DK::DeleteCue;
+              session.dialog_selected_row = 0;
+              std::fprintf(stderr, "dialog: opened for waiting '%s'\n", label.c_str());
+            }
             std::fprintf(stderr, "console: %s execute -> ok=%d %s\n", label.c_str(),
                          applied.ok ? 1 : 0, applied.message.c_str());
             line.clear();
@@ -1245,6 +1327,32 @@ int main(int argc, char** argv) {
         // became decorative.
         const int ball_hit =
             Workspace::window_options_ball_at(win.width, win.height, th, shown, mx, my);
+        // The command dialog, when open, is the MOST modal thing on screen: it is drawn last, so a
+        // click on it must be consumed here before anything underneath can see it. Checked before
+        // the Sheet Options dialog for the same reason it is drawn after it.
+        if (session.dialog != DialogKind::Closed) {
+          const int dx0 = 8;
+          const int dy0 = 60;
+          const int dw = win.width * 58 / 100 - 16;
+          const int dh = win.height - 60 - th.status_bar - 8;
+          const auto lay = dialog_layout(dx0, dy0, dw, dh);
+          if (mx >= lay.x && mx < lay.x + lay.w && my >= lay.y && my < lay.y + lay.h) {
+            // Row selection, using the same geometry the renderer uses.
+            const int row = (my - lay.rows_top) / lay.row_h;
+            if (my >= lay.rows_top && row >= 0 && row < lay.max_rows)
+              session.dialog_selected_row = row;
+            std::fprintf(stderr, "dialog: click row=%d (%s)\n", row,
+                         dialog_kind_title(session.dialog));
+            redraw();
+            break;
+          }
+          // Any click outside the panel closes it: the panel is modal, and a modal that cannot be
+          // dismissed without a command is a trap.
+          session.dialog = DialogKind::Closed;
+          redraw();
+          break;
+        }
+
         // The Sheet Options dialog, when open, takes the click FIRST: it is drawn on top, so it
         // must also be hit-tested on top. Without this, a click that visually lands on the dialog
         // would act on the window underneath -- the classic modal-dialog bug.

@@ -1,6 +1,7 @@
 #pragma once
 #include "gma2port/browser.hpp"
 #include "gma2/cue_levels.hpp"
+#include "gma2port/command_dialogs.hpp"
 #include "gma2port/command_line.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"
@@ -258,6 +259,17 @@ struct SessionState {
     // with focusing the window or with changing its type -- the spec says these are three
     // different actions.
     std::size_t sheet_options_window = kNoWindow;
+
+    // ---- a command dialog open over the workspace -------------------------------------
+    //
+    // Section C's dialogs are real panels, not just parser side effects. One at a time, like the
+    // desk: opening Assign closes an open Update. `dialog_window` is the cell it covers, so the
+    // panel is laid out over the window the command came from rather than floating at a fixed spot.
+    DialogKind dialog = DialogKind::Closed;
+    UpdateOptions update_options;
+    StoreOptions store_options;
+    int dialog_selected_row = 0;
+    std::size_t dialog_window = kNoWindow;
 };
 
 // Layout of the console window, measured from a real onPC capture:

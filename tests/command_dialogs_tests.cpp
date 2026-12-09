@@ -246,7 +246,7 @@ int main() {
         assert(std::string(dialog_kind_title(DialogKind::Update)) == "Update Menu");
         assert(std::string(dialog_kind_title(DialogKind::StoreOptions)) == "Store Options");
         assert(std::string(dialog_kind_title(DialogKind::DeleteCue)) == "Delete Cue");
-        assert(std::string(dialog_kind_title(DialogKind::None)).empty());
+        assert(std::string(dialog_kind_title(DialogKind::Closed)).empty());
         std::printf("ok: the four command dialogs carry their documented titles\n");
     }
 
@@ -307,7 +307,7 @@ int main() {
         assert(d[2].label == "Cue Only");
         assert(d[1].selected && !d[2].selected);
         // None draws nothing.
-        assert(dialog_rows(DialogKind::None, &c, &p, uo, so).empty());
+        assert(dialog_rows(DialogKind::Closed, &c, &p, uo, so).empty());
         std::printf("ok: Store Options and Delete Cue rows mirror their models\n");
     }
 

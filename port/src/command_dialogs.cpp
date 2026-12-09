@@ -233,7 +233,7 @@ bool verb_awaits_arguments(const std::string& verb) {
 
 const char* dialog_kind_title(DialogKind k) {
     switch (k) {
-    case DialogKind::None:
+    case DialogKind::Closed:
         return "";
     case DialogKind::Assign:
         return "Assign Menu";
@@ -273,7 +273,7 @@ std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
                                    const StoreOptions& store_opts) {
     std::vector<DialogRow> rows;
     switch (kind) {
-    case DialogKind::None:
+    case DialogKind::Closed:
         return rows;
     case DialogKind::Assign: {
         // Function / Options / Label: the documented assignable types, then the objects that

@@ -125,7 +125,10 @@ bool verb_awaits_arguments(const std::string& verb);
 //
 // A model the user cannot see is not a UI feature. These describe and draw the four command
 // dialogs so each one is a real panel over the workspace, not just data in a test.
-enum class DialogKind { None, Assign, Update, StoreOptions, DeleteCue };
+// The no-dialog member is CLOSED, not NONE: <X11/Xlib.h> defines `None` as a macro (0L), so
+// `DialogKind::None` in a translation unit that includes Xlib expands to `DialogKind::0L` and does
+// not compile. That is exactly what happened when this reached main.cpp.
+enum class DialogKind { Closed, Assign, Update, StoreOptions, DeleteCue };
 const char* dialog_kind_title(DialogKind k);
 
 struct DialogRow {
