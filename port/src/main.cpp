@@ -237,7 +237,7 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
   // Which windows to show, and their titles. The types come from the session, so `Window 1 DMX`
   // and a click on a title both change this list rather than a separate drawing decision.
   static const char* const type_titles[] = {"EMPTY",   "FIXTURE SHEET", "CHANNEL SHEET",
-                                            "CUE SHEET", "PLAYBACK",   "SETUP",
+                                            "SEQUENCE EXECUTOR SHEET", "PLAYBACK",   "SETUP",
                                             "PATCH",   "DMX",           "NETWORK"};
   static const char* titles[kVisibleWindows];
   const std::size_t shown = visible_window_count(session);
@@ -377,7 +377,7 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
     switch (session.windows[cell]) {
     case gma2port::SessionState::WindowType::FixtureSheet: cell_title = "FIXTURE SHEET"; break;
     case gma2port::SessionState::WindowType::ChannelSheet: cell_title = "CHANNEL SHEET"; break;
-    case gma2port::SessionState::WindowType::CueSheet: cell_title = "CUE SHEET"; break;
+    case gma2port::SessionState::WindowType::CueSheet: cell_title = "SEQUENCE EXECUTOR SHEET"; break;
     case gma2port::SessionState::WindowType::Dmx: cell_title = "DMX"; break;
     default: break;
     }
@@ -1654,7 +1654,7 @@ int main(int argc, char** argv) {
                 switch (session.windows[i]) {
                 case SessionState::WindowType::FixtureSheet: t2 = "FIXTURE SHEET"; break;
                 case SessionState::WindowType::ChannelSheet: t2 = "CHANNEL SHEET"; break;
-                case SessionState::WindowType::CueSheet: t2 = "CUE SHEET"; break;
+                case SessionState::WindowType::CueSheet: t2 = "SEQUENCE EXECUTOR SHEET"; break;
                 case SessionState::WindowType::Dmx: t2 = "DMX"; break;
                 default: break;
                 }
@@ -1812,7 +1812,7 @@ int main(int argc, char** argv) {
           switch (session.windows[cell]) {
           case SessionState::WindowType::FixtureSheet: ct = "FIXTURE SHEET"; break;
           case SessionState::WindowType::ChannelSheet: ct = "CHANNEL SHEET"; break;
-          case SessionState::WindowType::CueSheet: ct = "CUE SHEET"; break;
+          case SessionState::WindowType::CueSheet: ct = "SEQUENCE EXECUTOR SHEET"; break;
           case SessionState::WindowType::Dmx: ct = "DMX"; break;
           default: break;
           }
@@ -1949,7 +1949,7 @@ int main(int argc, char** argv) {
             switch (session.windows[cell]) {
             case SessionState::WindowType::FixtureSheet: title = "FIXTURE SHEET"; break;
             case SessionState::WindowType::ChannelSheet: title = "CHANNEL SHEET"; break;
-            case SessionState::WindowType::CueSheet: title = "CUE SHEET"; break;
+            case SessionState::WindowType::CueSheet: title = "SEQUENCE EXECUTOR SHEET"; break;
             case SessionState::WindowType::Dmx: title = "DMX"; break;
             default: break;
             }
@@ -2300,10 +2300,15 @@ int main(int argc, char** argv) {
             } else {
               // A hardware key under the cell: Go or Off, sent as the COMMAND the desk sends.
               // Off goes through `Off Executor N`, which releases this sequence only.
-              if (ehit.key == 0)
+              if (ehit.key == 0) {
+                // §A4 Link Last Go follows "the executor whose Go this user pressed last", so the
+                // Go key has to RECORD it. Without this the link mode had nothing to follow and the
+                // sheet could only ever be blank.
+                session.last_go_executor = ehit.index;
                 run_command("Go Executor " + std::to_string(number));
-              else
+              } else {
                 run_command("Off Executor " + std::to_string(number));
+              }
             }
             redraw();
             break;

@@ -1982,7 +1982,20 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
 
     int line = 0;
+    // §A4: the sheet shows the LINKED executor's sequence, NOT every cue in the show. When nothing is
+    // linked the sheet says so instead of listing the whole show -- "all cues at once" is exactly the
+    // behaviour the spec names as wrong.
+    const int sheet_seq = gma2port::cue_sheet_sequence(session);
+    if (sheet_seq == 0) {
+      s.stroke_text_line(x + 6, y + lay.header_h + 2, "not linked to an executor", t_.text_dim, th);
+      break;
+    }
     for (std::size_t i = scroll; i < show.cues.size(); ++i) {
+      // Skip cues of OTHER sequences. The owning sequence is a real field, not a prefix parsed off
+      // the display number, so sequence 1 cannot swallow sequence 10's cues.
+      if (i < show.cue_sequences.size() &&
+          show.cue_sequences[i] != static_cast<std::size_t>(sheet_seq))
+        continue;
       const int ry = y + lay.header_h + line * lay.row_h;
       if (ry + lay.row_h > y + h)
         break;
@@ -2090,3 +2103,28 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
 
 
 } // namespace gma2port
+
+int gma2port::cue_sheet_sequence(const SessionState& session) {
+  // Which executor the sheet follows. Each branch answers "no executor" honestly rather than
+  // falling back to executor 1: a sheet that shows sequence 1 when nothing is linked is showing a
+  // sequence the user never asked for.
+  int exec = SessionState::kNoExecutor;
+  switch (session.cue_sheet_link) {
+  case SessionState::CueSheetLink::Selected:
+    exec = session.selected_executor;
+    break;
+  case SessionState::CueSheetLink::NotLinked:
+    exec = session.cue_sheet_executor;
+    break;
+  case SessionState::CueSheetLink::LastGo:
+    exec = session.last_go_executor;
+    break;
+  }
+  if (exec == SessionState::kNoExecutor || exec < 0 || session.executors == nullptr)
+    return 0;
+  const auto idx = static_cast<std::size_t>(exec);
+  if (idx >= session.executors->size())
+    return 0;
+  // The executor's SEQUENCE, not its number: an executor number is not a sequence number.
+  return session.executors->sequence_of(idx);
+}

@@ -129,6 +129,53 @@ int main() {
         std::printf("ok: each screen keeps its own windows and focus across switches\n");
     }
 
+    // --- §A4: the Sequence Executor Sheet follows ONE executor's sequence ------------------
+    {
+        ExecutorBank bank;
+        bank.assign_sequences({"Seq 1", "Seq 2", "Seq 3"});
+        // Point executor 2 at sequence 3, so "executor number" and "sequence number" differ and a
+        // resolver that returned the executor number would be caught.
+        assert(bank.assign_sequence(2, 3));
+
+        SessionState s;
+        s.executors = &bank;
+
+        // Nothing selected: no sequence, NOT sequence 1. Showing sequence 1 unasked is the bug.
+        assert(cue_sheet_sequence(s) == 0);
+
+        // Link Selected: follows the selection.
+        s.selected_executor = 1;
+        assert(cue_sheet_sequence(s) == 2);
+        s.selected_executor = 2;
+        assert(cue_sheet_sequence(s) == 3);
+
+        // Not Linked: ignores the selection and uses the pinned executor.
+        s.cue_sheet_link = SessionState::CueSheetLink::NotLinked;
+        s.cue_sheet_executor = 0;
+        assert(cue_sheet_sequence(s) == 1);
+        s.selected_executor = 2;
+        assert(cue_sheet_sequence(s) == 1); // still pinned, selection irrelevant
+        s.cue_sheet_executor = SessionState::kNoExecutor;
+        assert(cue_sheet_sequence(s) == 0); // Not Linked with nothing pinned shows nothing
+
+        // Last Go: follows the executor whose Go was pressed last.
+        s.cue_sheet_link = SessionState::CueSheetLink::LastGo;
+        assert(cue_sheet_sequence(s) == 0);
+        s.last_go_executor = 2;
+        assert(cue_sheet_sequence(s) == 3);
+
+        // An out-of-range executor is not a silent fallback to sequence 1.
+        s.cue_sheet_link = SessionState::CueSheetLink::Selected;
+        s.selected_executor = 99;
+        assert(cue_sheet_sequence(s) == 0);
+
+        // No bank at all: nothing to follow.
+        SessionState bare;
+        bare.selected_executor = 0;
+        assert(cue_sheet_sequence(bare) == 0);
+        std::printf("ok: the cue sheet resolves ONE executor's sequence, and 0 rather than seq 1\n");
+    }
+
     std::printf("all screen switch tests passed\n");
     return 0;
 }

@@ -42,6 +42,12 @@ struct ShowSummary {
     // Real decoded timing per cue, index-matched with `cues`. The sheet draws these in the Fade /
     // Delay columns; an unrecovered value stays empty rather than becoming a fake 0.0.
     std::vector<gma2::CueTiming> cue_timings;
+    // Which SEQUENCE each entry in `cues` belongs to, index-matched with it. The flat list used to
+    // carry the sequence only inside the "2.5" number string, so the Sequence Executor Sheet could
+    // not filter by executor without parsing a display label -- and it did not filter at all, showing
+    // every cue of the whole show (§A4). An explicit field derived from the recovered hierarchy is
+    // the same fact stated once, not a second source of truth.
+    std::vector<std::size_t> cue_sequences;
     // Real pool contents, read from the show rather than drawn as decoration.
     std::vector<PoolItem> presets;  // class 45
     std::vector<PoolItem> fixtures; // class 57
@@ -131,6 +137,20 @@ struct SessionState {
     int assign_executor = kNoExecutor;
     // Which executor's temporary sequence editor is open (dark red title), or kNoExecutor.
     int editor_executor = kNoExecutor;
+    // §A4 Link Mode: which executor the SEQUENCE EXECUTOR SHEET follows.
+    //
+    //   Selected  -- the executor the user selected (the desk's default)
+    //   Not Linked -- one executor chosen explicitly, regardless of selection
+    //   Last Go   -- the executor whose Go the user pressed last
+    //
+    // The sheet used to iterate the WHOLE show's cue list, which §A4 forbids in so many words
+    // ("последовательность выбранного исполнителя, а не все cues всего шоу одновременно").
+    enum class CueSheetLink { Selected, NotLinked, LastGo };
+    CueSheetLink cue_sheet_link = CueSheetLink::Selected;
+    // The executor a Not Linked sheet is pinned to, or kNoExecutor.
+    int cue_sheet_executor = kNoExecutor;
+    // The executor whose Go was pressed most recently, for Link Last Go.
+    int last_go_executor = kNoExecutor;
 
     // ---- the screen views -------------------------------------------------------------
     //
@@ -645,5 +665,13 @@ private:
         SessionState::WindowType::CueSheet,     SessionState::WindowType::Playback,
         SessionState::WindowType::Setup,        SessionState::WindowType::Dmx};
 };
+
+// §A4: which SEQUENCE the Sequence Executor Sheet must show, or 0 when it can show nothing.
+//
+// The sheet must display the sequence of the LINKED executor, not every cue in the show. Link mode
+// decides which executor that is: Selected follows the selection, Not Linked is pinned to one
+// executor, Last Go follows the last Go pressed. Returns 0 -- not sequence 1 -- when there is no
+// answer, so the caller can say "not linked" instead of silently showing the first sequence.
+[[nodiscard]] int cue_sheet_sequence(const SessionState& session);
 
 } // namespace gma2port

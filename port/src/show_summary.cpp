@@ -78,6 +78,9 @@ ShowSummary load_summary(const std::string& path) {
       // Real decoded timing, in the same order as `cues`. A cue whose timing was NOT recovered
       // leaves every optional empty, and the sheet then draws a blank cell instead of 0.0.
       out.cue_timings.push_back(cue.timing);
+      // The owning sequence, index-matched with `cues`. Derived from the SAME hierarchy walk, so it
+      // cannot drift from the "seq.cue" number built above.
+      out.cue_sequences.push_back(seq.position);
     }
   }
   out.hierarchy = sequences;
