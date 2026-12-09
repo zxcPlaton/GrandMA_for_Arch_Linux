@@ -2076,9 +2076,25 @@ int main(int argc, char** argv) {
                 if (ctl.unsupported) {
                   std::fprintf(stderr, "sheet: '%s' is unsupported, refused\n", ctl.label);
                 } else if (ctl.kind == gma2port::ControlKind::Toggle) {
-                  const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
-                  (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), cur ? 0 : 1);
-                  std::fprintf(stderr, "sheet: '%s' -> %d\n", ctl.label, cur ? 0 : 1);
+                  // §A5: a toggle whose value NOTHING reads is a switch that lies. `Link Encoders` is
+                  // offered twice on the DMX sheet and no encoder strip reads it, and `Columns` is
+                  // declared unsupported for the same reason. Refuse by name and leave the stored
+                  // value alone, so the cell keeps painting what is actually true.
+                  const std::string tlabel = ctl.label;
+                  const bool no_backend =
+                      (sk == gma2port::SheetKind::Dmx &&
+                       (tlabel == "Link Encoders" || tlabel == "Columns"));
+                  if (no_backend) {
+                    response_text = tlabel + ": no backend in this port, value left unchanged";
+                    session.response = response_text.c_str();
+                    session.response_ok = false;
+                    std::fprintf(stderr, "sheet: '%s' has no backend, refused (value kept)\n",
+                                 ctl.label);
+                  } else {
+                    const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
+                    (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), cur ? 0 : 1);
+                    std::fprintf(stderr, "sheet: '%s' -> %d\n", ctl.label, cur ? 0 : 1);
+                  }
                 } else if (ctl.kind == gma2port::ControlKind::Choice) {
                   // Cycle to the next documented value. A choice list is not a checkbox, and
                   // cycling is what the desk's own cell does when clicked.
