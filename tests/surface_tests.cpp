@@ -183,6 +183,45 @@ void test_universe_buttons_are_hit_testable() {
   std::cout << "ok: universe buttons are inside the header and hit-testable\n";
 }
 
+// §A5: the buttons must be hit-tested inside the WINDOW BODY they are drawn in.
+//
+// dmx_monitor() is handed a window body (x, y, w, h), so a surface-wide hit test answered a place no
+// button was painted: measured on 1280x800, the drawn "-/+" sat at the body's header while the old
+// test answered (737,377). These assertions pin the geometry to the body.
+void test_universe_buttons_follow_their_window_body() {
+  gma2port::Ui ui;
+  // A window body nowhere near the surface-wide position.
+  const gma2port::Ui::Rect body{300, 200, 400, 300};
+
+  const auto minus = ui.universe_button_rect_in(body, -1);
+  const auto plus = ui.universe_button_rect_in(body, 1);
+
+  // Inside the body, and inside its 16px header strip.
+  assert(minus.x >= body.x && minus.x + minus.w <= body.x + body.w);
+  assert(plus.x >= body.x && plus.x + plus.w <= body.x + body.w);
+  assert(minus.y >= body.y && minus.y + minus.h <= body.y + 16);
+  assert(plus.y >= body.y && plus.y + plus.h <= body.y + 16);
+
+  // "-" is left of "+", they do not overlap, and "+" is the rightmost thing in the strip.
+  assert(minus.x < plus.x);
+  assert(!minus.contains(plus.x, plus.y));
+  assert(plus.x + plus.w <= body.x + body.w);
+
+  // Round trip at the body's own coordinates.
+  assert(ui.universe_button_at_in(body, minus.x + minus.w / 2, minus.y + minus.h / 2) == -1);
+  assert(ui.universe_button_at_in(body, plus.x + plus.w / 2, plus.y + plus.h / 2) == 1);
+
+  // A click at the surface-wide position must NOT be a button on this body -- that mismatch is the
+  // defect this test exists for.
+  const auto stray = ui.universe_button_rect(1280, 800, 1);
+  assert(ui.universe_button_at_in(body, stray.x, stray.y) == 0);
+
+  // And the geometry MOVES with the body: a button resolved for one window cannot answer for another.
+  const gma2port::Ui::Rect other{700, 400, 300, 200};
+  assert(ui.universe_button_at_in(other, plus.x + plus.w / 2, plus.y + plus.h / 2) == 0);
+  std::cout << "ok: universe buttons resolve inside their own window body\n";
+}
+
 // The stored-cue list takes the bottom of the right column, so the executor grid must
 // stop above it. When it did not, a click on a cue row hit an executor that was not
 // drawn there -- the picture and the click disagreed, and the cue could not be
@@ -793,6 +832,7 @@ int main() {
   test_every_type_row_is_reachable();
   test_type_rows_match_the_painted_count();
   test_universe_buttons_are_hit_testable();
+  test_universe_buttons_follow_their_window_body();
   test_cue_list_and_executors_do_not_overlap();
   test_every_executor_is_reachable_through_the_pages();
   test_page_arrows_stop_at_the_ends();

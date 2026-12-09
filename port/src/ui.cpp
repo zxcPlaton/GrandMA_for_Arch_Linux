@@ -730,9 +730,12 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
   // for universe 1 while it is drawing another one.
   s.text(x + 5, y + 5,
          "DMX OUTPUT  UNIVERSE " + std::to_string(session.universe), t_.well, 1);
-  // Universe buttons live in the header, next to the number they change.
+  // Universe buttons live in the header, next to the number they change. Drawn through the SAME
+  // window-relative geometry the click handler uses, so the button that is painted is the button
+  // that answers.
+  const Rect body{x, y, w, h};
   for (const int delta : {-1, 1}) {
-    const auto br = universe_button_rect(s.width(), s.height(), delta);
+    const auto br = universe_button_rect_in(body, delta);
     s.fill_rect(br.x, br.y, br.w, br.h, t_.panel);
     s.text_centered(br.x, br.y + 1, br.w, delta < 0 ? "-" : "+", t_.well, 1);
   }
@@ -934,6 +937,26 @@ int Ui::universe_button_at(int width, int height, int px, int py) const {
 
 std::size_t Ui::setup_tab_count() { return 4; }
 
+// The DMX monitor's universe buttons, positioned inside the window body they are DRAWN in.
+//
+// dmx_monitor() receives (x, y, w, h) -- the window body -- and draws the header strip at y+1 with
+// the "-/+" at its right edge. The surface-wide geometry above cannot express that: it answers a
+// point on the whole screen, which is where the click handler used to look and never where the
+// buttons were. Both the renderer and the handler now ask this function.
+Ui::Rect Ui::universe_button_rect_in(Rect body, int delta) const {
+  const int bw = 14;
+  // Right edge of the header strip, mirrored so "-" sits left of "+".
+  const int bx = delta < 0 ? body.x + body.w - 2 * bw - 6 : body.x + body.w - bw - 4;
+  return {bx, body.y + 1, bw, 14};
+}
+
+int Ui::universe_button_at_in(Rect body, int px, int py) const {
+  if (universe_button_rect_in(body, -1).contains(px, py))
+    return -1;
+  if (universe_button_rect_in(body, 1).contains(px, py))
+    return 1;
+  return 0;
+}
 const char* Ui::setup_tab_label(std::size_t index) {
   switch (index) {
   case 0: return "PATCH";

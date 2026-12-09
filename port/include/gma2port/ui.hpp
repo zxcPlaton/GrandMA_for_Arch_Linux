@@ -534,6 +534,13 @@ public:
     // every patched cell in a multi-universe rig land on universe 1.
     [[nodiscard]] int universe_button_at(int width, int height, int px, int py) const;
     [[nodiscard]] Rect universe_button_rect(int width, int height, int delta) const;
+    // The SAME buttons, positioned inside a window's own body rectangle. The DMX monitor is drawn
+    // inside a window body (x,y,w,h), but the button geometry above is derived from the whole
+    // surface, so the drawn "-/+" and the clickable "-/+" were in different places: measured,
+    // drawing put them at the body's header while the hit test answered (737,377) on a 1280x800
+    // screen. Window-relative geometry is what a click on a window must use.
+    [[nodiscard]] Rect universe_button_rect_in(Rect body, int delta) const;
+    [[nodiscard]] int universe_button_at_in(Rect body, int px, int py) const;
     // Index of the patch-table row at this point, or -1. The patch panel is drawn
     // from a position that depends on what the show contains, so the hit test takes
     // the same ShowSummary the renderer took. Deriving the position twice is how a

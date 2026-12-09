@@ -2578,9 +2578,26 @@ int main(int argc, char** argv) {
 
       // Universe -/+ in the DMX header. Clamped to the protocol's usable range so
       // the label can never show a universe that no packet can address.
+      //
+      // Resolved inside the DMX WINDOW's body, not the whole surface: the buttons are drawn in that
+      // window's header, so a screen-wide hit test answered a place nothing was painted. When no DMX
+      // window is under the cursor this is skipped entirely rather than stealing the click.
       {
-        const int step =
-            ui.universe_button_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        int step = 0;
+        for (std::size_t ci = 0; ci < gma2port::SessionState::kWindowCells && step == 0; ++ci) {
+          if (session.windows[ci] != gma2port::SessionState::WindowType::Dmx)
+            continue;
+          // Cell geometry only, so the hit test needs no understood ShowSummary: the DMX window's
+          // body is the cell body.
+          const auto cellr = gma2port::Workspace::window_body_rect(
+              win.width, win.height, ui.theme(), ci, gma2port::SessionState::kWindowCells);
+          if (cellr.empty())
+            continue;
+          // Workspace::Rect and Ui::Rect are separate types; the body is passed through the Ui one,
+          // which is the type the renderer uses for this window.
+          const gma2port::Ui::Rect body_rect{cellr.x, cellr.y, cellr.w, cellr.h};
+          step = ui.universe_button_at_in(body_rect, ev.xbutton.x, ev.xbutton.y);
+        }
         if (step != 0) {
           const int next = static_cast<int>(session.universe) + step;
           if (next >= 1 && next <= 65535) {
