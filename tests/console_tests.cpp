@@ -1823,6 +1823,97 @@ void test_copy_and_move_group() {
 }
 
 
+void test_copy_and_move_preset_and_sequence() {
+  // §C5/C6 asked for Copy/Move on objects beyond cues and groups. Both models already held the data,
+  // so a refusal was the command path talking, not the show. This asserts the effect, per verb.
+
+  // ---- PRESETS --------------------------------------------------------------------------------
+  Harness p;
+  p.run("Fixture 1 Thru 2");
+  p.run("At 40");
+  p.run("Store Preset 1");
+  p.run("Fixture 3");
+  p.run("At 80");
+  p.run("Store Preset 2");
+  // Precondition: two presets with DIFFERENT values, so a copy that confused them would show.
+  assert(p.programmer.presets().size() == 2);
+  assert(p.programmer.presets().at(1).values != p.programmer.presets().at(2).values);
+
+  const auto apply_p = [&](const std::string& line) {
+    return p.console.apply(gma2port::parse_command(line), p.programmer);
+  };
+
+  // Fresh destination: the values arrive and no "replaced" remark is made.
+  const auto fresh = apply_p("Copy Preset 1 At Preset 7");
+  assert(fresh.ok);
+  assert(p.programmer.presets().count(7) == 1);
+  assert(p.programmer.presets().at(7).values == p.programmer.presets().at(1).values);
+  assert(fresh.message.find("replaced") == std::string::npos);
+
+  // Occupied destination: replaced AND reported (§C6), and the OLD values are gone.
+  const auto replaced = apply_p("Copy Preset 1 At Preset 2");
+  assert(replaced.ok);
+  assert(p.programmer.presets().at(2).values == p.programmer.presets().at(1).values);
+  assert(replaced.message.find("replaced") != std::string::npos);
+
+  // Move: the values land on the destination and the SOURCE is gone.
+  const auto moved = apply_p("Move Preset 7 At Preset 9");
+  assert(moved.ok);
+  assert(p.programmer.presets().count(9) == 1);
+  assert(p.programmer.presets().count(7) == 0);
+
+  // A missing source is reported as missing, not as success.
+  const auto missing = apply_p("Copy Preset 60 At Preset 61");
+  assert(!missing.ok);
+  assert(missing.message.find("no such preset 60") != std::string::npos);
+
+  // Source == destination is a no-op that says so, not "missing".
+  const auto self = apply_p("Copy Preset 1 At Preset 1");
+  assert(self.ok);
+  assert(self.message.find("nothing to do") != std::string::npos);
+
+  // ---- SEQUENCES ------------------------------------------------------------------------------
+  Harness s;
+  s.run("Fixture 1 At 50");
+  s.run("Store Cue 1");
+  s.run("Fixture 2 At 70");
+  s.run("Store Cue 2");
+  // A sequence is the set of cues carrying its number; both cues are in sequence 1.
+  assert(s.console.cues().size() == 2);
+
+  const auto apply_s = [&](const std::string& line) {
+    return s.console.apply(gma2port::parse_command(line), s.programmer);
+  };
+
+  const auto seq_copy = apply_s("Copy Sequence 1 At Sequence 2");
+  assert(seq_copy.ok);
+  // Two cues copied, so the show now holds FOUR cues: 1,2 in sequence 1 and 1,2 in sequence 2.
+  assert(s.console.cues().size() == 4);
+  const auto count_seq = [&](int seq) {
+    return std::count_if(s.console.cues().begin(), s.console.cues().end(),
+                         [&](const auto& c) { return c.sequence == seq; });
+  };
+  assert(count_seq(1) == 2);
+  assert(count_seq(2) == 2);
+
+  // Move: destination keeps them, source loses them.
+  const auto seq_move = apply_s("Move Sequence 2 At Sequence 3");
+  assert(seq_move.ok);
+  assert(count_seq(2) == 0);
+  assert(count_seq(3) == 2);
+  assert(count_seq(1) == 2); // the move did not disturb the other sequence
+
+  const auto seq_missing = apply_s("Copy Sequence 40 At Sequence 41");
+  assert(!seq_missing.ok);
+  assert(seq_missing.message.find("no sequence 40") != std::string::npos);
+
+  const auto seq_self = apply_s("Copy Sequence 1 At Sequence 1");
+  assert(seq_self.ok);
+  assert(seq_self.message.find("nothing to do") != std::string::npos);
+
+  std::printf("ok: Copy/Move work on presets and sequences, replace and report (§C5/C6)\n");
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1840,6 +1931,7 @@ int main() {
   test_copy_onto_occupied_destination_reports_it();
   test_copy_cue_onto_itself_is_not_missing();
   test_copy_and_move_group();
+  test_copy_and_move_preset_and_sequence();
   test_copy_requires_at();
   test_label_cue();
   test_set_cue_timing();

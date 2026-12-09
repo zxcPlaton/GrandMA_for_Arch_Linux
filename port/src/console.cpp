@@ -760,8 +760,73 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {true, last_message_};
     }
 
+    if (cmd.target.kind != ObjectKind::Cue && cmd.target.kind != ObjectKind::Preset &&
+        cmd.target.kind != ObjectKind::Sequence)
+      return {false, std::string(verb) + ": only cues, groups, presets and sequences are supported"};
+    if (cmd.container.ranges.empty() || cmd.target.ranges.empty())
+      return {false, "Copy/Move: needs a source and a destination"};
+
+    // §C5/C6 for PRESETS.
+    if (cmd.target.kind == ObjectKind::Preset) {
+      const int from = cmd.container.ranges.front().from;
+      const int to = cmd.target.ranges.front().from;
+      const std::size_t outcome = programmer.copy_preset(from, to, move);
+      if (outcome == 0)
+        return {false, std::string(verb) + " Preset: no such preset " + std::to_string(from)};
+      last_message_ = std::string(move ? "Moved" : "Copied") + " preset " +
+                      std::to_string(from) + " -> " + std::to_string(to);
+      if (outcome == 2) {
+        last_message_ += ": itself, nothing to do";
+        return {true, last_message_};
+      }
+      if (outcome == 3)
+        last_message_ += " (replaced the existing preset " + std::to_string(to) + ")";
+      return {true, last_message_};
+    }
+
+    // §C5/C6 for SEQUENCES. A sequence here is the set of cues carrying that sequence number, so
+    // copying one means copying every cue and renumbering the copies. Refusing was a limit of the
+    // command path: the cues are all present.
+    if (cmd.target.kind == ObjectKind::Sequence) {
+      const int from = cmd.container.ranges.front().from;
+      const int to = cmd.target.ranges.front().from;
+      if (from == to) {
+        last_message_ = std::string(move ? "Move" : "Copy") + " sequence " +
+                        std::to_string(from) + " -> itself: nothing to do";
+        return {true, last_message_};
+      }
+      std::vector<StoredCue> moving;
+      for (const auto& c : cues_)
+        if (c.sequence == from)
+          moving.push_back(c);
+      if (moving.empty())
+        return {false, std::string(verb) + " Sequence: no sequence " + std::to_string(from)};
+      // A destination that already has cues is REPLACED and reported (§C6). Clearing it first keeps a
+      // sequence a SET rather than a merge of two sequences' cues.
+      const bool replaced = std::any_of(cues_.begin(), cues_.end(),
+                                        [&](const StoredCue& c) { return c.sequence == to; });
+      if (replaced)
+        cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
+                                   [&](const StoredCue& c) { return c.sequence == to; }),
+                    cues_.end());
+      for (auto c : moving) {
+        c.sequence = to;
+        cues_.push_back(c);
+      }
+      if (move)
+        cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
+                                   [&](const StoredCue& c) { return c.sequence == from; }),
+                    cues_.end());
+      last_message_ = std::string(move ? "Moved" : "Copied") + " sequence " +
+                      std::to_string(from) + " -> " + std::to_string(to) + " (" +
+                      std::to_string(moving.size()) + " cue(s))";
+      if (replaced)
+        last_message_ += " (replaced the existing sequence " + std::to_string(to) + ")";
+      return {true, last_message_};
+    }
+
     if (cmd.target.kind != ObjectKind::Cue)
-      return {false, std::string(verb) + ": only cues and groups are supported"};
+      return {false, std::string(verb) + ": only cues, groups, presets and sequences are supported"};
     if (cmd.container.ranges.empty() || cmd.target.ranges.empty())
       return {false, "Copy/Move: needs a source and a destination cue"};
     const int from = cmd.container.ranges.front().from;

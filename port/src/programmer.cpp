@@ -155,6 +155,24 @@ void Programmer::set_groups(std::map<int, std::vector<int>> groups) {
   groups_ = std::move(groups);
 }
 
+std::size_t Programmer::copy_preset(int from, int to, bool move) {
+  // Same contract as copy_group and Console::copy_cue: 0 missing source, 1 fresh write,
+  // 2 source == destination, 3 replaced an existing destination. A caller must never have to infer
+  // the outcome from how many presets exist afterwards.
+  const auto it = presets_.find(from);
+  // An empty preset is not a preset: storing nothing and then copying it would duplicate an object
+  // that carries no values, and the destination would look populated while doing nothing.
+  if (it == presets_.end() || (it->second.values.empty() && it->second.attributes.empty()))
+    return 0;
+  if (from == to)
+    return 2;
+  const bool replaced = presets_.count(to) != 0;
+  presets_[to] = it->second;
+  if (move)
+    presets_.erase(it);
+  return replaced ? 3 : 1;
+}
+
 std::size_t Programmer::copy_group(int from, int to, bool move) {
   // Same return codes as Console::copy_cue, so a caller never has to infer what happened from the
   // number of objects: 0 missing source, 1 fresh write, 2 source==destination, 3 replaced.

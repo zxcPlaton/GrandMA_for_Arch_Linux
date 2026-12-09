@@ -117,6 +117,11 @@ public:
     Result apply_preset(int number, const std::vector<int>& targets);
     [[nodiscard]] const std::map<int, Preset>& presets() const { return presets_; }
 
+    // Copies or moves preset `from` to `to`. Same return codes as copy_group: 0 missing source,
+    // 1 fresh write, 2 source==destination, 3 replaced an existing preset. §C5/C6 asks for Copy/Move
+    // on presets; the model already holds them, so refusing was a gap in the command path.
+    std::size_t copy_preset(int from, int to, bool move);
+
     // Bulk replacement, used when a saved show is loaded. Loading replaces rather
     // than merges: a leftover group from the previous show would resolve to fixtures
     // the new show never had.
