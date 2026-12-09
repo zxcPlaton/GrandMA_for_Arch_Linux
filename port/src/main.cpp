@@ -157,6 +157,12 @@ std::size_t visible_window_count(const gma2port::SessionState& session) {
   return n;
 }
 
+// §E: switching a screen view must PRESERVE what was arranged on the other screens.
+//
+// A single `windows` array meant switching to Extern 1 and arranging it, then switching to Extern 2,
+// left Extern 1 holding Extern 2's arrangement -- the reset the spec forbids. Each view now has its
+// own cells and focus: leave on the way out, restore on the way in.
+
 void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                          const gma2port::ShowSummary& summary, const gma2port::Browser& browser,
                          const gma2port::SessionState& session, const std::string& command_text,
@@ -1430,25 +1436,27 @@ int main(int argc, char** argv) {
             // type itself into the command line and come back "unknown command: Masters".
             using SV = gma2port::SessionState::ScreenView;
             if (label == "Masters")
-              session.screen_view = SV::Masters;
+              switch_screen_view(session, SV::Masters);
             else if (label == "Extern 1")
-              session.screen_view = SV::Extern1;
+              switch_screen_view(session, SV::Extern1);
             else if (label == "Extern 2")
-              session.screen_view = SV::Extern2;
+              switch_screen_view(session, SV::Extern2);
             else if (label == "Screen 2")
-              session.screen_view = SV::Screen2;
+              switch_screen_view(session, SV::Screen2);
             else if (label == "Screen 3")
-              session.screen_view = SV::Screen3;
+              switch_screen_view(session, SV::Screen3);
             else if (label == "Screen 4")
-              session.screen_view = SV::Screen4;
+              switch_screen_view(session, SV::Screen4);
             else if (label == "Command Overlay") {
               // Opening remembers where to go back to; closing returns there rather than to a
               // fixed view, because the overlay is a temporary look at the command section.
               if (session.screen_view == SV::Overlay) {
-                session.screen_view = session.return_view;
+                // Closing restores the view the overlay was opened from, THROUGH the same switch,
+                // so that screen's arrangement comes back rather than its default.
+                switch_screen_view(session, session.return_view);
               } else {
                 session.return_view = session.screen_view;
-                session.screen_view = SV::Overlay;
+                switch_screen_view(session, SV::Overlay);
               }
             } else if (label == "Executor 1-15") {
               // The executor BANK, not the page. These are different: the page moves the show, the

@@ -227,6 +227,17 @@ struct SessionState {
     std::array<WindowType, kWindowCells> windows = {
         WindowType::FixtureSheet, WindowType::ChannelSheet, WindowType::CueSheet,
         WindowType::Playback,     WindowType::Setup,        WindowType::Dmx};
+    // §E: "Каждый экран должен иметь независимое состояние рабочей области. Не сбрасывай содержимое
+    // экрана при переключении." One shared `windows` array was exactly that reset in disguise: switch
+    // to Extern 1, arrange it, switch away, and Extern 1 held the arrangement of whoever was last
+    // edited. Each screen view now keeps its OWN cell contents and focus, so coming back shows what
+    // was left there.
+    static constexpr std::size_t kScreenViewCount = 8;
+    std::array<std::array<WindowType, kWindowCells>, kScreenViewCount> view_windows{};
+    std::array<std::size_t, kScreenViewCount> view_focus{};
+    // True once view_windows has been seeded from the default `windows` above. A flag rather than a
+    // constructor, because SessionState is aggregate-initialised in the app and in tests.
+    bool view_windows_ready = false;
     // Which cell has focus. The console draws the focused window's title in the accent colour and
     // its border brighter; without a focus an operator cannot tell which window a command acts
     // on. kNoWindow when nothing is focused.
@@ -311,6 +322,14 @@ struct SessionState {
     int drag_press_x = 0;
     int drag_press_y = 0;
 };
+
+// §E: switching a screen view must PRESERVE what was arranged on the other screens.
+//
+// "Каждый экран должен иметь независимое состояние рабочей области. Не сбрасывай содержимое экрана
+// при переключении." One shared `windows` array was that reset in disguise. Declared here rather than
+// in workspace.hpp because ScreenView is a nested type of SessionState, and a forward declaration
+// cannot name it.
+void switch_screen_view(SessionState& session, SessionState::ScreenView to);
 
 // Layout of the console window, measured from a real onPC capture:
 // title bar, left pool, right pool, viewport area, command line, status bar.

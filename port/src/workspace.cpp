@@ -5,6 +5,7 @@
 // arithmetic path -- the earlier version computed the tabs twice and they responded where they were
 // not painted.
 #include "gma2port/workspace.hpp"
+#include "gma2port/ui.hpp"
 #include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
 #include <algorithm>
@@ -826,6 +827,34 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
             stroke_text_centered(s, r.x, r.y + (r.h - th) / 2, r.w, key_labels[k], t.key_text, th);
         }
     }
+}
+void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
+  using SV = SessionState::ScreenView;
+  auto idx = [](SV v) { return static_cast<std::size_t>(v); };
+  const std::size_t n = SessionState::kScreenViewCount;
+  if (idx(to) >= n)
+    return;
+  if (!session.view_windows_ready) {
+    // Seed EVERY view from the default arrangement, so the first visit to a screen looks like the
+    // console and not like six blank cells.
+    for (std::size_t v = 0; v < n; ++v) {
+      session.view_windows[v] = session.windows;
+      session.view_focus[v] = session.focus_window;
+    }
+    session.view_windows_ready = true;
+  }
+  if (session.screen_view != to) {
+    // Save where we are leaving.
+    const std::size_t from = idx(session.screen_view);
+    if (from < n) {
+      session.view_windows[from] = session.windows;
+      session.view_focus[from] = session.focus_window;
+    }
+  }
+  session.screen_view = to;
+  // Restore where we are going.
+  session.windows = session.view_windows[idx(to)];
+  session.focus_window = session.view_focus[idx(to)];
 }
 
 } // namespace gma2port

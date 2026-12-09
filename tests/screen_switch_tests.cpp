@@ -82,6 +82,53 @@ int main() {
     assert(seen.size() == 8);
     std::printf("ok: all eight views are distinct\n");
 
+    // §E: each screen has an INDEPENDENT workspace, and switching must not reset it.
+    // "Каждый экран должен иметь независимое состояние рабочей области. Не сбрасывай содержимое
+    // экрана при переключении."
+    {
+        SessionState s;
+        using SV = SessionState::ScreenView;
+        using WT = SessionState::WindowType;
+
+        // Command view: put a DMX window in cell 0.
+        s.windows[0] = WT::Dmx;
+        switch_screen_view(s, SV::Extern1);
+
+        // Extern 1: put a Cue Sheet there.
+        s.windows[0] = WT::CueSheet;
+        switch_screen_view(s, SV::Extern2);
+
+        // Extern 2: put Setup there.
+        s.windows[0] = WT::Setup;
+
+        // Going back to Extern 1 must show the CUE SHEET, not Setup and not the Command view's DMX.
+        switch_screen_view(s, SV::Extern1);
+        assert(s.windows[0] == WT::CueSheet);
+
+        // Extern 2 kept its own.
+        switch_screen_view(s, SV::Extern2);
+        assert(s.windows[0] == WT::Setup);
+
+        // And the Command view still holds what it had.
+        switch_screen_view(s, SV::Command);
+        assert(s.windows[0] == WT::Dmx);
+
+        // Focus is per screen too: selecting a different window on one screen must not select the
+        // same index on another.
+        s.focus_window = 3;
+        switch_screen_view(s, SV::Screen2);
+        assert(s.focus_window != 3);
+        switch_screen_view(s, SV::Command);
+        assert(s.focus_window == 3);
+
+        // A first visit to a never-seen screen inherits the default arrangement rather than being
+        // blank: the operator must not land on six empty cells.
+        SessionState fresh;
+        switch_screen_view(fresh, SV::Screen2);
+        assert(fresh.windows[0] == WT::FixtureSheet);
+        std::printf("ok: each screen keeps its own windows and focus across switches\n");
+    }
+
     std::printf("all screen switch tests passed\n");
     return 0;
 }
