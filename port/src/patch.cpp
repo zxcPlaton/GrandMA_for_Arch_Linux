@@ -82,6 +82,16 @@ void PatchTable::set_channel_attribute(int fixture, int offset, std::string name
   channel_attributes_[std::make_pair(fixture, offset)] = std::move(name);
 }
 
+std::string PatchTable::channel_attribute_of(int fixture, int offset) const {
+  // An unknown offset is EMPTY, not a fallback name: the Channel Sheet must be able to tell "the show
+  // did not resolve this" from "the attribute is called something", and a borrowed neighbour's name
+  // would label a channel with someone else's attribute.
+  if (offset < 0)
+    return std::string();
+  const auto it = channel_attributes_.find(std::make_pair(fixture, offset));
+  return it == channel_attributes_.end() ? std::string() : it->second;
+}
+
 int PatchTable::channel_of_attribute(int fixture, const std::string& attribute) const {
   // Case-folded because the show stores GOBO1 and a user types `Gobo1`. A
   // case-sensitive comparison would find nothing and the level would land on the

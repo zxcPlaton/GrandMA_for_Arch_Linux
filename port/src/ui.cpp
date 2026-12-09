@@ -1060,6 +1060,23 @@ Ui::Rect Ui::type_panel_rect(int width, int height) const {
   return {x, d.y, viewport_w - (d.w + 4) - 12, d.h};
 }
 
+int Ui::channel_row_at(int h, int px, int py) const {
+  // The renderer draws inside a window body, so `px`/`py` are LOCAL to that body (the caller passes
+  // ev.x - body.x). The first row starts at 3+(line+1)*lh, exactly as the drawing loop does -- one
+  // formula, so a painted row is a clickable row.
+  static_cast<void>(px);
+  const int max_lines = window_rows(h, SessionState::WindowType::ChannelSheet);
+  const int lh = std::max(1, h / std::max(1, max_lines));
+  for (int line = 0; line < max_lines; ++line) {
+    const int ry = 3 + (line + 1) * lh;
+    if (ry + lh > h)
+      break;
+    if (py >= ry && py < ry + lh)
+      return line;
+  }
+  return -1;
+}
+
 int Ui::dmx_channel_at(int width, int height, int px, int py) const {
   const auto m = dmx_panel_rect(width, height);
   for (int ch = 1; ch <= 512; ++ch) {
@@ -1991,31 +2008,56 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   }
 
   case SessionState::WindowType::ChannelSheet: {
+    // §A3: the sheet lists the CHANNELS the show has an id for, and Channel ID and Fixture ID are
+    // drawn in SEPARATE columns because they are different identifiers. The previous version was a
+    // dump of nonzero DMX bytes under the heading CHANNEL -- it had no channel ids at all, so the
+    // sheet could not express the distinction the spec centres this window on.
     const int max_lines = window_rows(h, type);
     const int lh = std::max(1, h / std::max(1, max_lines));
     const int th = std::max(7, std::min(Theme::kLabelH, lh - 1));
-    s.stroke_text_line(x + 6, y + 3, "CHANNEL   LEVEL", t_.text_dim, th);
-    int line = 0;
-    if (session.console != nullptr) {
-      const auto frame = session.console->dmx_frame(session.universe);
-      // Only channels carrying something, so the sheet shows the rig rather than 512 zeros; but
-      // the row index is still a channel number, never a running count.
-      for (std::size_t ch = 0; ch < frame.size(); ++ch) {
-        if (frame[ch] == 0)
-          continue;
-        if (line >= max_lines)
-          break;
-        const int ry = y + 3 + (line + 1) * lh;
-        if (ry + lh > y + h)
-          break;
-        std::string num = std::to_string(ch + 1);
-        while (num.size() < 11) num += ' ';
-        s.stroke_text_line(x + 6, ry, num + std::to_string(frame[ch]), t_.text, th);
-        ++line;
-      }
+    if (session.channel_rows.empty()) {
+      // Honest empty state: no channel ids were decoded, so there are no channels to list. Drawing
+      // DMX bytes here and calling them channels is what this window used to do.
+      s.stroke_text_line(x + 6, y + 3, "no channel ids in this show", t_.text_dim, th);
+      break;
     }
-    if (line == 0)
-      s.stroke_text_line(x + 6, y + 3 + lh, "all channels at zero", t_.text_dim, th);
+    s.stroke_text_line(x + 6, y + 3, "CHAN ID   FIXTURE   ADDR   VALUE   ATTR", t_.text_dim, th);
+    int line = 0;
+    for (std::size_t i = scroll; i < session.channel_rows.size(); ++i) {
+      if (line >= max_lines)
+        break;
+      const int ry = y + 3 + (line + 1) * lh;
+      if (ry + lh > y + h)
+        break;
+      const auto& row = session.channel_rows[i];
+      // The level comes from the console's real frame, looked up by the channel's ADDRESS -- the
+      // address is a DMX position, the channel id is not.
+      int value = 0;
+      if (session.console != nullptr) {
+        const auto frame = session.console->dmx_frame(session.universe);
+        if (row.address >= 1 && row.address <= frame.size())
+          value = static_cast<int>(frame[row.address - 1]);
+      }
+      // A patched channel is highlighted when its FIXTURE is selected, which is the one link the two
+      // identifiers genuinely have.
+      const bool selected = row.fixture > 0 && session.programmer != nullptr &&
+                            std::find(session.programmer->selection().begin(),
+                                      session.programmer->selection().end(),
+                                      row.fixture) != session.programmer->selection().end();
+      if (selected)
+        s.fill_rect(x + 2, ry, w - 4, lh, t_.tab_selected);
+      std::string text = std::to_string(row.channel_id);
+      while (text.size() < 10) text += ' ';
+      text += row.fixture > 0 ? std::to_string(row.fixture) : std::string("-");
+      while (text.size() < 20) text += ' ';
+      text += std::to_string(row.address);
+      while (text.size() < 27) text += ' ';
+      text += std::to_string(value);
+      while (text.size() < 35) text += ' ';
+      text += row.attribute;
+      s.stroke_text_line(x + 6, ry, text, selected ? t_.text : t_.text_dim, th);
+      ++line;
+    }
     break;
   }
 

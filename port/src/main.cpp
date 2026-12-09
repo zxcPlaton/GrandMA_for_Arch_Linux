@@ -831,6 +831,53 @@ int main(int argc, char** argv) {
     if (linked > 0)
       std::fprintf(stderr, "channel-attributes: %zu linked\n", linked);
   }
+  // §A3: the Channel Sheet lists CHANNELS the show has an id for, read from the cue level records
+  // (those records address channels by id, so the id is real show data and not a renumbering of the
+  // patch). Built AFTER the patch and the attribute map, because the fixture and attribute are
+  // lookups into them.
+  {
+    // address -> channel id. Ids are consistent across cues for one address; the first id seen wins,
+    // and a disagreement is not invented over: an address with two ids in one show would mean the
+    // decoder is confused, and picking one silently would hide that.
+    std::map<std::uint16_t, std::uint32_t> id_of_address;
+    for (const auto& [seq, cues] : summary.levels) {
+      static_cast<void>(seq);
+      for (const auto& cue : cues) {
+        if (!cue.trusted)
+          continue;
+        for (const auto& level : cue.levels) {
+          if (level.address == 0)
+            continue;
+          id_of_address.emplace(level.address, level.id);
+        }
+      }
+    }
+    std::vector<std::pair<std::uint16_t, std::uint32_t>> pairs(id_of_address.begin(),
+                                                             id_of_address.end());
+    gma2port::ChannelPatchLookup lookup;
+    lookup.ctx = &console.patch();
+    lookup.fixture_at = [](void* ctx, std::uint16_t universe, std::uint16_t address) -> int {
+      auto* table = static_cast<gma2port::PatchTable*>(ctx);
+      for (const auto& e : table->entries())
+        if (e.universe == universe && address >= e.address &&
+            address < static_cast<std::uint16_t>(e.address + e.footprint))
+          return e.fixture;
+      return 0;
+    };
+    lookup.attribute_at = [](void* ctx, std::uint16_t, std::uint16_t address) -> std::string {
+      auto* table = static_cast<gma2port::PatchTable*>(ctx);
+      for (const auto& e : table->entries())
+        if (address >= e.address &&
+            address < static_cast<std::uint16_t>(e.address + e.footprint))
+          return table->channel_attribute_of(e.fixture,
+                                             static_cast<int>(address - e.address));
+      return std::string();
+    };
+    session.channel_rows = gma2port::build_channel_rows(pairs, lookup);
+    if (!session.channel_rows.empty())
+      std::fprintf(stderr, "channel-sheet: %zu channel(s) with a show id\n",
+                   session.channel_rows.size());
+  }
   session.executors = &bank;
   session.console = &console;
   // Hand the same bank to the console so `Assign` and Save/Load act on the executors
@@ -2019,11 +2066,14 @@ int main(int argc, char** argv) {
             ++sl;
           }
           if (cell_idx != SessionState::kNoWindow &&
-              session.windows[cell_idx] == SessionState::WindowType::Pool) {
-            // A POOL window cell. The geometry is the SAME pool_layout() the renderer uses, and the
-            // window body is resolved exactly as the renderer resolves it, so the row a click
-            // resolves to is the row that was painted. The earlier attempt used Ui::render's private
-            // rectangles, which the live layout never drew.
+              (session.windows[cell_idx] == SessionState::WindowType::Pool ||
+               session.windows[cell_idx] == SessionState::WindowType::ChannelSheet)) {
+            // A POOL window, or a CHANNEL SHEET. The Channel Sheet was missing from this guard, so
+            // its click handler below could never run: every click on a channel row fell through to
+            // the focus branch and only focused the window. Measured: four clicks on channel rows
+            // produced four "workspace: focus window 1" lines and no "channel-click" at all.
+            // Geometry is the SAME layout function the renderer uses, so the row a click resolves to
+            // is the row that was painted.
             gma2port::Rect body{};
             std::size_t slotp = 0;
             for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
@@ -2041,6 +2091,51 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
+              // §A3/§B2: a click on a Channel Sheet row selects that channel's FIXTURE in the
+              // programmer, which is the one link the two identifiers genuinely have. Checked before
+              // the pool block because a Channel Sheet is not a pool: it has channel rows.
+              bool channel_handled = false;
+              if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {
+                const int visual = ui.channel_row_at(body.h, mx - body.x, my - body.y);
+                if (visual >= 0) {
+                  const std::size_t idx =
+                      static_cast<std::size_t>(visual) + static_cast<std::size_t>(session.pool_scroll);
+                  if (idx < session.channel_rows.size()) {
+                    const auto& row = session.channel_rows[idx];
+                    const int fixture = gma2port::channel_row_fixture(row);
+                    if (fixture > 0) {
+                      // Same path the pool uses for a fixture row: apply the command to the
+                      // programmer so the selection and the response agree with a typed command.
+                      const auto r = programmer.apply(gma2port::parse_command(
+                          "Fixture " + std::to_string(fixture), summary.attribute_names));
+                      response_text =
+                          r.ok ? "Fixture " + std::to_string(fixture) + " selected (" +
+                                     std::to_string(programmer.selection().size()) +
+                                     " in programmer)"
+                               : r.message;
+                      session.response_ok = r.ok;
+                      std::fprintf(stderr,
+                                   "channel-click: chan_id=%u addr=%u fixture=%d ok=%d\n",
+                                   static_cast<unsigned>(row.channel_id),
+                                   static_cast<unsigned>(row.address), fixture, r.ok ? 1 : 0);
+                    } else {
+                      // An unpatched channel must NOT clear the programmer by selecting nothing.
+                      response_text = "Channel " + std::to_string(row.channel_id) +
+                                      " is not patched to a fixture";
+                      session.response = response_text.c_str();
+                      session.response_ok = false;
+                      std::fprintf(stderr, "channel-click: chan_id=%u addr=%u unpatched, refused\n",
+                                   static_cast<unsigned>(row.channel_id),
+                                   static_cast<unsigned>(row.address));
+                    }
+                    redraw();
+                    channel_handled = true;
+                  }
+                }
+              }
+              if (channel_handled)
+                break;
+
               const auto playout = gma2port::pool_layout(body.y, body.h);
               const std::size_t pitems = summary.presets.size() + summary.fixtures.size();
               const int prow = gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);

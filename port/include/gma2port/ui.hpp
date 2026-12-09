@@ -2,6 +2,7 @@
 #include "gma2port/browser.hpp"
 #include "gma2/cue_levels.hpp"
 #include "gma2port/command_dialogs.hpp"
+#include "gma2port/channel_sheet.hpp"
 #include "gma2port/dmx_sheet.hpp"
 #include "gma2port/command_line.hpp"
 #include "gma2port/executor.hpp"
@@ -126,6 +127,14 @@ struct SessionState {
     DmxAdditional dmx_additional = DmxAdditional::OnlyValues;
     bool dmx_readout_absolute = false;
     bool dmx_only_selected = false;
+
+    // §A3: the Channel Sheet's rows, built from the channel ids the SHOW actually carries.
+    //
+    // A vector of rows rather than (address -> id) pairs, because the sheet needs the fixture each
+    // channel is patched to and that is a lookup the patch table can only answer once it is filled.
+    // Empty when the show decoded no channel ids, and the sheet then says so rather than listing
+    // DMX bytes and calling them channels.
+    std::vector<ChannelRow> channel_rows;
     // Result of the last command, as the window resolved it from the programmer and
     // the console. The panel used to print the programmer's message alone, so an
     // `Assign` that the console had just accepted still showed the programmer's
@@ -537,6 +546,11 @@ public:
     // testing so a click cannot land on a cell that was not drawn.
     [[nodiscard]] Rect dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const;
     [[nodiscard]] int dmx_channel_at(int width, int height, int px, int py) const;
+    // §A3/§B2: the VISUAL Channel Sheet row under a point, or -1. Window-relative, resolved through
+    // the SAME window_rows()/row-height arithmetic the renderer draws with, so a row that is painted
+    // is a row that can be clicked. Returns the visual row; the caller adds its scroll offset, the
+    // same contract pool_item_at_point() uses.
+    [[nodiscard]] int channel_row_at(int h, int px, int py) const;
     // Universe selector buttons in the DMX monitor header. Returns -1 for "-", +1
     // for "+", 0 when the point is neither. A universe you cannot change makes
     // every patched cell in a multi-universe rig land on universe 1.
