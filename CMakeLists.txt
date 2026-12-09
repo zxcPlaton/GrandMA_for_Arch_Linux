@@ -71,7 +71,7 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/console_panel.cpp port/src/text.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -168,6 +168,12 @@ add_executable(update-goto-tests tests/update_goto_tests.cpp)
 target_link_libraries(update-goto-tests PRIVATE gma2port_ui)
 target_compile_options(update-goto-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME update-goto COMMAND update-goto-tests)
+
+# Sheet Options are per-window and per-sheet-type; the Channel Sheet is not the Fixture Sheet.
+add_executable(sheet-options-tests tests/sheet_options_tests.cpp)
+target_link_libraries(sheet-options-tests PRIVATE gma2port_ui)
+target_compile_options(sheet-options-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME sheet-options COMMAND sheet-options-tests)
 
 add_executable(executor-tests tests/executor_tests.cpp)
 target_link_libraries(executor-tests PRIVATE gma2port_ui)

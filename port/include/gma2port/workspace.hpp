@@ -56,8 +56,17 @@ public:
     static Rect window_title_rect(int width, int height, const Theme& t, std::size_t index,
                                   std::size_t count);
     static Rect window_body_rect(int width, int height, const Theme& t, std::size_t index,
-                                 std::size_t count);
+                                std::size_t count);
     static int window_at(int width, int height, const Theme& t, std::size_t count, int px, int py);
+    // The little yellow round indicator on the LEFT of a window title. Clicking it opens THAT
+    // window's Sheet Options -- it is not a universal context menu, and it is not the title bar
+    // (dragging the title moves the window; this opens its settings). Separate from the title
+    // rectangle because the two do different things, and a single hit test would have merged them.
+    static Rect window_options_ball_rect(int width, int height, const Theme& t, std::size_t index,
+                                         std::size_t count);
+    // Index of the window whose options ball is under the point, or -1.
+    static int window_options_ball_at(int width, int height, const Theme& t, std::size_t count,
+                                      int px, int py);
 
     // --- the command line -----------------------------------------------------------
     static Rect command_rect(int width, int height, const Theme& t);

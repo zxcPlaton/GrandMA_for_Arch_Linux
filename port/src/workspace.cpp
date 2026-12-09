@@ -260,6 +260,27 @@ Rect Workspace::window_body_rect(int width, int height, const Theme& t, std::siz
     return Rect{title.x, title.y + title.h + 1, title.w, bottom - (title.y + title.h + 1)};
 }
 
+// The yellow ball on a window title. Same geometry as the disc the title renderer draws: a circle of
+// side min(10, h-4) starting 3px from the left edge, vertically centred.
+Rect Workspace::window_options_ball_rect(int width, int height, const Theme& t, std::size_t index,
+                                         std::size_t count) {
+    const Rect title = window_title_rect(width, height, t, index, count);
+    if (title.empty())
+        return Rect{};
+    const int dot = std::max(6, std::min(10, title.h - 4));
+    return Rect{title.x + 3, title.y + (title.h - dot) / 2, dot, dot};
+}
+
+int Workspace::window_options_ball_at(int width, int height, const Theme& t, std::size_t count,
+                                      int px, int py) {
+    for (std::size_t i = 0; i < count; ++i) {
+        const Rect ball = window_options_ball_rect(width, height, t, i, count);
+        if (!ball.empty() && ball.contains(px, py))
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
 int Workspace::window_at(int width, int height, const Theme& t, std::size_t count, int px, int py) {
     for (std::size_t i = 0; i < count; ++i) {
         const Rect body = window_body_rect(width, height, t, i, count);

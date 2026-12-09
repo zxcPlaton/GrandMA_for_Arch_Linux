@@ -123,6 +123,38 @@ void usage() {
 //
 // The old full-screen renderer is still compiled and still correct; this is a second presentation
 // of the same session state, which is why nothing behind it had to change.
+// How many working windows are VISIBLE. The grid has six cells, but the console layout only has
+// room to draw three of them, and the renderer caps the list at this number. The click handler must
+// use the SAME count: it previously walked all six non-empty cells, so with a default session of
+// six populated cells it counted 6 visible slots where the renderer drew 3. That single number
+// fed Workspace::window_body_rect and produced a dialog rectangle that did not match the drawn one
+// -- clicks on the dialog's own tabs landed "outside" it and closed it.
+constexpr std::size_t kVisibleWindows = 3;
+
+// Index of a cell among the VISIBLE slots, or kNoWindow when the cell is empty or beyond the cap.
+// One function so the renderer, the ball hit test and the dialog hit test cannot disagree.
+std::size_t visible_slot_of(const gma2port::SessionState& session, std::size_t cell) {
+  std::size_t slot = 0;
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && slot < kVisibleWindows; ++i) {
+    if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+      continue;
+    if (i == cell)
+      return slot;
+    ++slot;
+  }
+  return gma2port::SessionState::kNoWindow;
+}
+
+// Number of visible windows, capped exactly as the renderer caps them.
+std::size_t visible_window_count(const gma2port::SessionState& session) {
+  std::size_t n = 0;
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && n < kVisibleWindows; ++i) {
+    if (session.windows[i] != gma2port::SessionState::WindowType::Empty)
+      ++n;
+  }
+  return n;
+}
+
 void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                          const gma2port::ShowSummary& summary, const gma2port::Browser& browser,
                          const gma2port::SessionState& session, const std::string& command_text,
@@ -197,15 +229,16 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
   static const char* const type_titles[] = {"EMPTY",   "FIXTURE SHEET", "CHANNEL SHEET",
                                             "CUE SHEET", "PLAYBACK",   "SETUP",
                                             "PATCH",   "DMX",           "NETWORK"};
-  constexpr std::size_t kWindowCount = 3;
-  static const char* titles[kWindowCount];
-  std::size_t shown = 0;
-  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && shown < kWindowCount; ++i) {
-    const auto type = session.windows[i];
-    if (type == gma2port::SessionState::WindowType::Empty)
-      continue;
-    titles[shown] = type_titles[static_cast<std::size_t>(type)];
-    ++shown;
+  static const char* titles[kVisibleWindows];
+  const std::size_t shown = visible_window_count(session);
+  {
+    std::size_t slot = 0;
+    for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && slot < shown; ++i) {
+      const auto type = session.windows[i];
+      if (type == gma2port::SessionState::WindowType::Empty)
+        continue;
+      titles[slot++] = type_titles[static_cast<std::size_t>(type)];
+    }
   }
 
   const std::string resp = session.response != nullptr ? session.response : "";
@@ -276,7 +309,7 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
 
   // Fill the window bodies with the real window contents, using the views' own geometry.
   std::size_t slot = 0;
-  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && slot < kWindowCount; ++i) {
+  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && slot < shown; ++i) {
     const auto type = session.windows[i];
     if (type == gma2port::SessionState::WindowType::Empty)
       continue;
@@ -290,6 +323,113 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
   // The physical console.
   gma2port::ConsolePanel::render(s, w, h, t, session.pressed_console_key, session.shift_layer,
                                  session.blind, session.freeze, session.highlight_on);
+
+  // ---- Sheet Options dialog, drawn ON TOP of everything ----------------------------------
+  //
+  // The dialog belongs to one window CELL and appears only when that window's yellow ball was
+  // clicked. It is not a universal menu: the tabs and controls come from that cell's own sheet
+  // kind, and its values live per cell (session.sheet_options[cell]).
+  if (session.sheet_options_window != gma2port::SessionState::kNoWindow) {
+    const std::size_t cell = session.sheet_options_window;
+    const char* cell_title = nullptr;
+    switch (session.windows[cell]) {
+    case gma2port::SessionState::WindowType::FixtureSheet: cell_title = "FIXTURE SHEET"; break;
+    case gma2port::SessionState::WindowType::ChannelSheet: cell_title = "CHANNEL SHEET"; break;
+    case gma2port::SessionState::WindowType::CueSheet: cell_title = "CUE SHEET"; break;
+    case gma2port::SessionState::WindowType::Dmx: cell_title = "DMX"; break;
+    default: break;
+    }
+    gma2port::SheetKind kind;
+    if (cell_title != nullptr && gma2port::sheet_kind_from_title(cell_title, kind)) {
+      // The dialog is laid out over the CELL it belongs to, found by walking the visible slots.
+      gma2port::Rect cell_rect{};
+      std::size_t slot = 0;
+      for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && i <= cell; ++i) {
+        if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+          continue;
+        if (i == cell) {
+          cell_rect = gma2port::Workspace::window_body_rect(w, h, t, slot, shown);
+          break;
+        }
+        ++slot;
+      }      const auto lay = gma2port::sheet_options_layout(cell_rect.x, cell_rect.y, cell_rect.w,
+                                                      cell_rect.h);
+      // Dim what is behind, so the dialog reads as modal over that window. blend_rect takes
+      // 0..255, not a fraction: passing 0.55f truncated to 0 and would have drawn NO dim at all.
+      s.blend_rect(lay.x, lay.y, lay.w, lay.h, 0x000000, 140);
+      s.fill_rect(lay.x, lay.y, lay.w, lay.h, t.panel_dark);
+      s.frame_rect(lay.x, lay.y, lay.w, lay.h, t.accent);
+
+      // Title: the sheet's own name, so the user can tell which window they are configuring.
+      s.stroke_text_line(lay.x + 8, lay.y - 18 > 0 ? lay.y - 18 : lay.y + 2,
+                         gma2port::sheet_kind_name(kind), t.accent, 13);
+
+      // Header: the four documented actions (A1).
+      static const char* const action_labels[] = {"Save to Default", "Load from Default",
+                                                  "Delete Window", "X"};
+      for (std::size_t i = 0; i < 4; ++i) {
+        // The yellow X is the accent colour; the rest are normal keys.
+        const bool is_close = i == 3;
+        s.fill_rect(lay.header_x[i], lay.header_y[i], lay.header_w[i], lay.header_h[i],
+                    is_close ? t.key_face_lit : t.key_face);
+        s.frame_rect(lay.header_x[i], lay.header_y[i], lay.header_w[i], lay.header_h[i],
+                     is_close ? t.accent : t.key_outline);
+        const int th = 11;
+        const int tw = gma2port::stroke_text_width(action_labels[i], th);
+        s.stroke_text_line(lay.header_x[i] + (lay.header_w[i] - tw) / 2,
+                           lay.header_y[i] + (lay.header_h[i] - th) / 2, action_labels[i],
+                           is_close ? t.accent : t.key_text, th);
+      }
+
+      // Tab strip.
+      std::size_t tab_n = 0;
+      const auto* tabs = gma2port::sheet_tabs(kind, tab_n);
+      const auto& state = session.sheet_options[cell];
+      const int tab_w = tab_n > 0 ? lay.tab_w / static_cast<int>(tab_n) : lay.tab_w;
+      for (std::size_t i = 0; i < tab_n; ++i) {
+        const int tx = lay.tab_x + static_cast<int>(i) * tab_w;
+        const bool active = i == state.active_tab;
+        s.fill_rect(tx, lay.tab_y, tab_w - 2, lay.tab_h,
+                    active ? t.tab_selected : t.key_face);
+        s.frame_rect(tx, lay.tab_y, tab_w - 2, lay.tab_h,
+                     active ? t.accent : t.tab_outline);
+        const int th = 10;
+        const int tw = gma2port::stroke_text_width(tabs[i].name, th);
+        s.stroke_text_line(tx + (tab_w - 2 - tw) / 2, lay.tab_y + (lay.tab_h - th) / 2,
+                           tabs[i].name, active ? t.accent : t.tab_outline, th);
+      }
+
+      // The selected tab's controls, one row each, with the CURRENT VALUE drawn from the cell's own
+      // state. A control the backend cannot honour is drawn dimmed and labelled so, never as if it
+      // were working.
+      if (state.active_tab < tab_n) {
+        const auto& tab = tabs[state.active_tab];
+        int y = lay.row_y;
+        for (std::size_t c = 0; c < tab.control_count && y + lay.row_h < lay.y + lay.h; ++c) {
+          const auto& ctl = tab.controls[c];
+          const std::uint32_t fg = ctl.unsupported ? t.text_dim : t.text;
+          s.stroke_text_line(lay.row_x + 4, y + 5, ctl.label, fg, 11);
+          // The value, right-aligned: choice name, On/Off, or "(unsupported)".
+          std::string val;
+          if (ctl.unsupported) {
+            val = "unsupported";
+          } else if (ctl.kind == gma2port::ControlKind::Choice) {
+            const int v = state.value(state.active_tab, c);
+            if (v >= 0 && static_cast<std::size_t>(v) < ctl.choice_count)
+              val = ctl.choices[v];
+          } else if (ctl.kind == gma2port::ControlKind::Toggle) {
+            val = state.value(state.active_tab, c) != 0 ? "On" : "Off";
+          }
+          if (!val.empty()) {
+            const int vw = gma2port::stroke_text_width(val, 11);
+            s.stroke_text_line(lay.row_x + lay.row_w - vw - 6, y + 5, val,
+                               ctl.unsupported ? t.text_dim : t.accent, 11);
+          }
+          y += lay.row_h;
+        }
+      }
+    }
+  }
 
   // The status strip along the very bottom, kept because the network and frame counters are the
   // only way to tell "no rig connected" from "rig talking and nothing patched to it".
@@ -1094,13 +1234,158 @@ int main(int argc, char** argv) {
           break;
         }
         // Working-window titles focus a window.
-        std::size_t shown = 0;
-        for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
-          if (session.windows[i] == SessionState::WindowType::Empty)
-            continue;
-          ++shown;
-        }
+        // The SAME capped count the renderer used. Counting all non-empty cells here made `shown`
+        // 6 while the renderer drew 3, so every window_body_rect derived below was a different
+        // rectangle from the one on screen -- the dialog's own tabs reported as "outside".
+        const std::size_t shown = visible_window_count(session);
         const int win_hit = Workspace::window_at(win.width, win.height, th, shown, mx, my);
+        // The yellow BALL on a window title opens that window's Sheet Options. Checked BEFORE the
+        // general window hit test, because the ball sits inside the title rectangle: testing the
+        // window first would focus the window and swallow the click, which is exactly how the ball
+        // became decorative.
+        const int ball_hit =
+            Workspace::window_options_ball_at(win.width, win.height, th, shown, mx, my);
+        // The Sheet Options dialog, when open, takes the click FIRST: it is drawn on top, so it
+        // must also be hit-tested on top. Without this, a click that visually lands on the dialog
+        // would act on the window underneath -- the classic modal-dialog bug.
+        if (session.sheet_options_window != SessionState::kNoWindow) {
+          const std::size_t cell = session.sheet_options_window;
+          const char* ct = nullptr;
+          switch (session.windows[cell]) {
+          case SessionState::WindowType::FixtureSheet: ct = "FIXTURE SHEET"; break;
+          case SessionState::WindowType::ChannelSheet: ct = "CHANNEL SHEET"; break;
+          case SessionState::WindowType::CueSheet: ct = "CUE SHEET"; break;
+          case SessionState::WindowType::Dmx: ct = "DMX"; break;
+          default: break;
+          }
+          gma2port::SheetKind sk;
+          if (ct != nullptr && gma2port::sheet_kind_from_title(ct, sk)) {
+            // Find the cell's own rectangle the same way the renderer does.
+            gma2port::Rect cr{};
+            std::size_t sl = 0;
+            for (std::size_t i = 0; i < SessionState::kWindowCells && i <= cell; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty)
+                continue;
+              if (i == cell) {
+                cr = Workspace::window_body_rect(win.width, win.height, th, sl, shown);
+                break;
+              }
+              ++sl;
+            }
+            const auto lay = gma2port::sheet_options_layout(cr.x, cr.y, cr.w, cr.h);
+            // A click OUTSIDE the dialog closes it without deleting the window, like the yellow X.
+            // A modal that traps the user with no way out is worse than no dialog.
+            const bool inside = mx >= lay.x && mx < lay.x + lay.w && my >= lay.y &&
+                                my < lay.y + lay.h;
+            if (!inside) {
+              session.sheet_options_window = SessionState::kNoWindow;
+              std::fprintf(stderr, "sheet: closed (click outside)\n");
+              redraw();
+              break;
+            }
+            const int act = gma2port::sheet_action_at(lay, mx, my);
+            if (act >= 0) {
+              switch (static_cast<gma2port::SheetAction>(act)) {
+              case gma2port::SheetAction::Close:
+                session.sheet_options_window = SessionState::kNoWindow;
+                std::fprintf(stderr, "sheet: closed by X (window kept)\n");
+                break;
+              case gma2port::SheetAction::DeleteWindow:
+                // Delete Window empties the CELL; it does not delete the grid slot. The cell stays,
+                // its content goes, exactly as closing a window on the desk leaves the cell.
+                session.windows[cell] = SessionState::WindowType::Empty;
+                session.sheet_options_window = SessionState::kNoWindow;
+                std::fprintf(stderr, "sheet: window %zu deleted (cell now empty)\n", cell);
+                break;
+              case gma2port::SheetAction::SaveToDefault:
+              case gma2port::SheetAction::LoadFromDefault:
+                // Defaults per sheet TYPE are not modelled yet. Saying "saved" would claim a
+                // default that nothing stores, so the reply says what is true.
+                std::fprintf(stderr, "sheet: %s not implemented (per-type defaults)\n",
+                             act == 0 ? "save to default" : "load from default");
+                break;
+              }
+              redraw();
+              break;
+            }
+            const int tab_i = gma2port::sheet_tab_at(lay, sk, mx, my);
+            if (tab_i >= 0) {
+              session.sheet_options[cell].active_tab = static_cast<std::size_t>(tab_i);
+              std::fprintf(stderr, "sheet: tab %d\n", tab_i);
+              redraw();
+              break;
+            }
+            const int row = gma2port::sheet_row_at(lay, sk, session.sheet_options[cell].active_tab,
+                                                   mx, my);
+            if (row >= 0) {
+              auto& st = session.sheet_options[cell];
+              std::size_t tn = 0;
+              const auto* tabs = gma2port::sheet_tabs(sk, tn);
+              if (st.active_tab < tn) {
+                const auto& ctl = tabs[st.active_tab].controls[row];
+                if (ctl.unsupported) {
+                  std::fprintf(stderr, "sheet: '%s' is unsupported, refused\n", ctl.label);
+                } else if (ctl.kind == gma2port::ControlKind::Toggle) {
+                  const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), cur ? 0 : 1);
+                  std::fprintf(stderr, "sheet: '%s' -> %d\n", ctl.label, cur ? 0 : 1);
+                } else if (ctl.kind == gma2port::ControlKind::Choice) {
+                  // Cycle to the next documented value. A choice list is not a checkbox, and
+                  // cycling is what the desk's own cell does when clicked.
+                  const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  const int next = ctl.choice_count == 0
+                                       ? 0
+                                       : (cur + 1) % static_cast<int>(ctl.choice_count);
+                  (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
+                  std::fprintf(stderr, "sheet: '%s' -> %s\n", ctl.label, ctl.choices[next]);
+                } else {
+                  std::fprintf(stderr, "sheet: '%s' is an action, not a value\n", ctl.label);
+                }
+              }
+              redraw();
+              break;
+            }
+            // Click inside the dialog but on nothing: swallow it rather than acting behind.
+            break;
+          }
+        }
+        if (ball_hit >= 0) {
+          // Map the visible slot to its CELL, since slots skip Empty cells and the per-window
+          // options are keyed by cell.
+          std::size_t cell = SessionState::kNoWindow;
+          std::size_t slot = 0;
+          for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            if (session.windows[i] == SessionState::WindowType::Empty)
+              continue;
+            if (slot == static_cast<std::size_t>(ball_hit)) {
+              cell = i;
+              break;
+            }
+            ++slot;
+          }
+          if (cell != SessionState::kNoWindow) {
+            // Only SHEETS have Sheet Options. Setup/Patch/Playback/Network get nothing here, because
+            // a generic options dialog for them is the universal menu the spec forbids.
+            gma2port::SheetKind kind;
+            const char* title = nullptr;
+            switch (session.windows[cell]) {
+            case SessionState::WindowType::FixtureSheet: title = "FIXTURE SHEET"; break;
+            case SessionState::WindowType::ChannelSheet: title = "CHANNEL SHEET"; break;
+            case SessionState::WindowType::CueSheet: title = "CUE SHEET"; break;
+            case SessionState::WindowType::Dmx: title = "DMX"; break;
+            default: break;
+            }
+            if (title != nullptr && gma2port::sheet_kind_from_title(title, kind)) {
+              session.sheet_options[cell].reset(kind);
+              session.sheet_options_window = cell;
+              std::fprintf(stderr, "workspace: sheet options cell %zu (%s)\n", cell,
+                           gma2port::sheet_kind_name(kind));
+              redraw();
+              break;
+            }
+            std::fprintf(stderr, "workspace: cell %zu is not a sheet, no sheet options\n", cell);
+          }
+        }
         if (win_hit >= 0) {
           session.focus_window = static_cast<std::size_t>(win_hit);
           std::fprintf(stderr, "workspace: focus window %d\n", win_hit);

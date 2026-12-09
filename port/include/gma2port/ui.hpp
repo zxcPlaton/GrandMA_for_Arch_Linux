@@ -5,6 +5,7 @@
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"
 #include "gma2port/programmer.hpp"
+#include "gma2port/sheet_options.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
 #include <cstdint>
@@ -245,6 +246,18 @@ struct SessionState {
     // Set when the recent change came from the new console layout, so the window can tell an old
     // strip click from a hardware key without guessing from coordinates.
     bool layout_console = true;
+
+    // ---- per-window Sheet Options -------------------------------------------------------
+    //
+    // The spec forbids a universal context menu: the yellow ball on a window's title opens THAT
+    // window's settings, and each instance may hold its own values. So this is per CELL, not per
+    // type: two Fixture Sheets can be configured differently, which one shared settings object
+    // could not express.
+    std::array<SheetOptionsState, kWindowCells> sheet_options{};
+    // Which cell's Sheet Options dialog is open, or kNoWindow. Opening it must NOT be confused
+    // with focusing the window or with changing its type -- the spec says these are three
+    // different actions.
+    std::size_t sheet_options_window = kNoWindow;
 };
 
 // Layout of the console window, measured from a real onPC capture:
