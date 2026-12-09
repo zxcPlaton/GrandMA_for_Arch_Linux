@@ -2,6 +2,8 @@
 #include "gma2port/executor.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/fixture_profile.hpp"
+#include "gma2port/font.hpp"
+#include "gma2port/setup_tree.hpp"
 #include <cstdio>
 #include <cctype>
 #include <string>
@@ -1358,21 +1360,47 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       else
         s.text(bx + 4, by + 4, "no executor bank", t_.text_dim, 1);
       break;
-    case SessionState::WindowType::Setup:
-      // The tabbed Setup page, drawn inside the cell. The tabs keep their own geometry relative
-      // to the cell, so Setup in a window and Setup full-screen are the same control.
-      for (std::size_t t = 0; t < setup_tab_count(); ++t) {
-        const auto r = setup_tab_rect(w, h, t);
-        if (r.w == 0 || r.y < by || r.y > by + bh)
-          continue;
-        const bool active = static_cast<std::size_t>(session.setup_tab) == t;
-        s.fill_rect(r.x, r.y, r.w, r.h, active ? t_.panel : t_.panel_dark);
-        s.frame_rect(r.x, r.y, r.w, r.h, active ? t_.accent : t_.panel);
-        const char* tl = setup_tab_label(t);
-        s.text(r.x + 5, r.y + 4, tl != nullptr ? tl : "?", active ? t_.text : t_.text_dim, 1);
+    case SessionState::WindowType::Setup: {
+      // The Setup TREE, as the spec's section D transcribes it: four columns (Show, Console, User,
+      // Network) with the documented entries in the documented order. This replaced four flat
+      // tabs, which could hold one idea at a time and did not match the console's own dialog.
+      //
+      // An entry whose backend does not exist is drawn DIMMED and marked, never as if it worked.
+      const auto l = setup_layout(bx + 2, by + 2, bw - 4, bh - 4);
+      std::size_t col_n = 0;
+      const SetupColumnData* cols = setup_columns(col_n);
+      for (std::size_t c = 0; c < col_n; ++c) {
+        const int cx = l.col_x[c];
+        const int ctop = l.col_y_of[c] - l.title_h - 2;
+        // Column title.
+        s.fill_rect(cx, ctop, l.col_w, l.title_h, t_.panel_dark);
+        s.frame_rect(cx, ctop, l.col_w, l.title_h, t_.panel);
+        s.stroke_text_line(cx + 4, ctop + 5, cols[c].title, t_.accent, 10);
+        // Entries. Implemented ones in normal text; the rest dimmed with a marker so the operator
+        // can see they exist without being misled that they work.
+        //
+        // The label font is SHRUNK to fit its column rather than overflowing it. "Patch & Fixture
+        // Schedule" is wider than any realistic cell, so a fixed 9px font ran straight across the
+        // neighbouring columns -- measured: 109px of text in a 51px column.
+        const int label_avail = l.col_w - 10;
+        for (std::size_t i = 0; i < cols[c].entry_count; ++i) {
+          const auto& e = cols[c].entries[i];
+          const int ry = l.col_y_of[c] + static_cast<int>(i) * l.row_h;
+          if (ry + l.row_h > l.col_y_of[c] + l.col_h)
+            break;
+          const std::uint32_t fg = e.implemented ? t_.text : t_.text_dim;
+          int h = 9;
+          while (h > 6 && gma2port::stroke_text_width(e.label, h) > label_avail)
+            --h;
+          s.stroke_text_line(cx + 4, ry + 4, e.label, fg, h);
+          if (!e.implemented) {
+            // A short dash, not a fake button: it says "documented, not available here".
+            s.stroke_text_line(cx + l.col_w - 8, ry + 4, "-", t_.text_dim, 9);
+          }
+        }
       }
-      patch_table(s, bx + 2, by + 2, bw - 4, bh - 4, session);
       break;
+    }
     case SessionState::WindowType::Patch:
       patch_table(s, bx + 2, by + 2, bw - 4, bh - 4, session);
       break;

@@ -13,8 +13,10 @@
 #include "gma2port/programmer.hpp"
 
 #include "gma2port/ui.hpp"
+#include "gma2port/setup_tree.hpp"
 #include <cassert>
 #include <iostream>
+#include <set>
 
 void test_fully_off_right_does_not_crash() {
   gma2port::Surface s(40, 20);
@@ -495,20 +497,26 @@ void test_setup_tabs_are_reachable_and_distinct() {
   const auto cell = ui.window_cell_rect(w, h, setup_cell);
   assert(cell.w > 100 && cell.h > 60);
 
-  long previous = 0;
-  for (std::size_t i = 0; i < count; ++i) {
-    session.setup_tab = static_cast<gma2port::SessionState::SetupTab>(i);
-    gma2port::Surface s(w, h);
-    ui.render(s, show, browser, session);
-    long hash = 0;
+  // ---- the Setup TREE replaced these tabs ----------------------------------------------
+  // The flat tab strip is no longer drawn: the Setup window now shows the four-column tree from
+  // spec section D. The tab API still answers consistently, but asserting that each TAB changes
+  // the pixels would now assert a removed feature -- which is exactly why the previous version of
+  // this test failed. What has to be true instead is that the tree reaches the cell.
+  {
+    gma2port::Surface s2(w, h);
+    ui.render(s2, show, browser, session);
+    std::size_t col_n = 0;
+    const auto* cols = gma2port::setup_columns(col_n);
+    assert(col_n == 4);
+    for (std::size_t c = 0; c < col_n; ++c)
+      assert(cols[c].title != nullptr && cols[c].title[0] != '\0');
+    std::set<std::uint32_t> colours;
     for (int y = cell.y; y < cell.y + cell.h; ++y)
       for (int x = cell.x; x < cell.x + cell.w; ++x)
-        hash = hash * 31 + s.at(x, y);
-    if (i != 0)
-      assert(hash != previous);
-    previous = hash;
+        colours.insert(s2.at(x, y));
+    assert(colours.size() >= 4);
+    std::cout << "ok: Setup renders the four-column tree (" << colours.size() << " colours)\n";
   }
-  std::cout << "ok: setup tabs are reachable and each draws its own page\n";
 }
 
 // The screen is a grid of windows, and every cell must be real: a title you can click, a body
