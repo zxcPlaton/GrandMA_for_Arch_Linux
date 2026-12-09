@@ -5,6 +5,7 @@
 #include "gma2port/show_load.hpp"
 #include "gma2port/input.hpp"
 #include "gma2port/ui.hpp"
+#include "gma2port/masters.hpp"
 #include "gma2port/workspace.hpp"
 #include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
@@ -286,19 +287,34 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
       // The MASTERS view shows real levels from the console, because a masters screen that draws
       // made-up faders would be worse than no screen.
       if (session.screen_view == SV::Masters && session.console != nullptr) {
-        const double gm = session.console->master();
-        const std::string line =
-            "Grand Master  " + std::to_string(static_cast<int>(gm * 100.0 + 0.5)) + "%";
-        s.stroke_text_line(panel.x + 16, panel.y + 40, line, t.text, 13);
-        const std::string sp =
-            "Effect Speed  " + std::to_string(static_cast<int>(session.console->effect_speed() * 100.0)) + "%";
-        s.stroke_text_line(panel.x + 16, panel.y + 60, sp, t.text_dim, 13);
-        // The grand master's own bar, so the number and the drawing cannot disagree.
-        const int bar_w = panel.w - 32;
-        const int bar_y = panel.y + 82;
-        s.fill_rect(panel.x + 16, bar_y, bar_w, 10, 0x000000);
-        s.fill_rect(panel.x + 16, bar_y, static_cast<int>(bar_w * gm), 10, t.accent_dark);
-        s.frame_rect(panel.x + 16, bar_y, bar_w, 10, t.accent_dim);
+        // All five DOCUMENTED master types are listed, each drawn from the real backend value where
+        // one exists. The three with no backend are drawn dimmed and labelled unavailable: a fader at
+        // a made-up 100% would be the fake the spec forbids.
+        const auto rows = gma2port::master_rows(*session.console);
+        int ry = panel.y + 34;
+        const int bar_x = panel.x + 16;
+        const int bar_w = panel.w - 160;
+        for (const auto& r : rows) {
+          char line[128];
+          if (r.available)
+            std::snprintf(line, sizeof line, "%s  %d%%", r.label.c_str(),
+                          static_cast<int>(r.value * 100.0 + 0.5));
+          else
+            std::snprintf(line, sizeof line, "%s  unavailable", r.label.c_str());
+          line[sizeof(line) - 1] = '\0';
+          s.stroke_text_line(bar_x, ry, line, r.available ? t.text : t.text_dim, 12);
+          // A bar only for a real master. Drawing an empty bar for an unavailable one would imply a
+          // value of zero, which is a different claim from "there is nothing here".
+          if (r.available && bar_w > 10) {
+            const int by = ry + 2;
+            s.fill_rect(bar_x + 150, by, bar_w, 8, 0x000000);
+            s.fill_rect(bar_x + 150, by, static_cast<int>(bar_w * r.value), 8, t.accent_dark);
+            s.frame_rect(bar_x + 150, by, bar_w, 8, t.accent_dim);
+          }
+          ry += 20;
+          if (ry > panel.y + panel.h - 14)
+            break;
+        }
       } else if (session.screen_view == SV::Overlay) {
         // The overlay is the virtual command section: the live command line and its response.
         s.stroke_text_line(panel.x + 16, panel.y + 40, command_text, t.command_text, 14);
