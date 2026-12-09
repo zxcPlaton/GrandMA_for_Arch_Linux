@@ -2257,14 +2257,22 @@ int main(int argc, char** argv) {
                 redraw();
                 break;
               }
-              // The title band is the Assign Menu: it says what the executor IS. It does not
+              // The title band is the Assign Menu (§C2): it says what the executor IS. It does not
               // start anything, and it does not select.
               session.assign_executor = ehit.index;
               session.editor_executor = gma2port::SessionState::kNoExecutor;
+              // Open the ACTUAL Assign dialog. Until now this branch only set the state that colours
+              // the title red, and the dialog -- which is fully implemented in command_dialogs -- was
+              // never opened. A red title with no menu is the "decorative state" the spec forbids:
+              // the operator sees that something is open and gets nothing to use.
+              session.dialog = DialogKind::Assign;
+              session.dialog_window = SessionState::kNoWindow;
+              session.dialog_selected_row = -1;
               response_text = "Assign Executor " + std::to_string(number);
               session.response = response_text.c_str();
               session.response_ok = true;
-              std::fprintf(stderr, "workspace: executor %d assign menu\n", number);
+              std::fprintf(stderr, "workspace: executor %d assign menu (assign dialog opened)\n",
+                           number);
             } else if (ehit.zone == Workspace::ExecutorZone::Middle) {
               // The middle band is the temporary Sequence Executor Editor.
               session.editor_executor = ehit.index;
