@@ -157,6 +157,12 @@ target_link_libraries(screen-switch-tests PRIVATE gma2port_ui)
 target_compile_options(screen-switch-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME screen-switch COMMAND screen-switch-tests)
 
+# Store methods are different operations; each is asserted on the stored cue, not the reply.
+add_executable(store-method-tests tests/store_method_tests.cpp)
+target_link_libraries(store-method-tests PRIVATE gma2port_ui)
+target_compile_options(store-method-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME store-method COMMAND store-method-tests)
+
 add_executable(executor-tests tests/executor_tests.cpp)
 target_link_libraries(executor-tests PRIVATE gma2port_ui)
 target_compile_options(executor-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)

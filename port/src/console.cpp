@@ -147,8 +147,12 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   // Storing nothing would create an empty cue, which the console does not do from an
   // empty programmer either. A block cue is the exception only when the sequence
   // already holds a picture: capturing that picture with no programmer change is
-  // exactly what a block is for.
-  if (programmer.empty() && !(cmd.block && !tracked_[sequence].empty()))
+  // exactly what a block is for. Remove and Release act on a stored cue and need no
+  // programmer at all, so they are excluded from this check.
+  const bool needs_programmer = cmd.store_method == Command::StoreMethod::Overwrite ||
+                               cmd.store_method == Command::StoreMethod::Merge ||
+                               cmd.store_method == Command::StoreMethod::StatusMerge;
+  if (needs_programmer && programmer.empty() && !(cmd.block && !tracked_[sequence].empty()))
     return {false, "Store: programmer is empty, nothing to store"};
 
   int stored = 0;
@@ -156,10 +160,42 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
     const auto existing = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
       return c.number == n && c.sequence == sequence;
     });
+    // ---- Remove / Release: act on what is already stored ----------------------------
+    // Both name an existing cue. Remove takes the stored values away; Release drops only the
+    // programmer's contribution, leaving the cue's own recorded picture. Telling them apart
+    // matters: an operator uses Release to undo a change without losing the cue.
+    if (cmd.store_method == Command::StoreMethod::Remove ||
+        cmd.store_method == Command::StoreMethod::Release) {
+      if (existing == cues_.end())
+        continue; // nothing stored there: not an error, and not a success either
+      if (cmd.store_method == Command::StoreMethod::Remove) {
+        existing->values.clear();
+        existing->attributes.clear();
+      } else {
+        for (const auto& [fixture, percent] : programmer.raw_values()) {
+          const auto it = existing->values.find(fixture);
+          if (it != existing->values.end() && it->second == percent)
+            existing->values.erase(it);
+        }
+      }
+      ++stored;
+      continue;
+    }
     StoredCue cue;
     cue.sequence = sequence;
     cue.number = n;
     cue.block = cmd.block;
+    // Merge keeps what the cue already holds and writes the programmer over it, instead of
+    // replacing the cue wholesale. A cue with no previous values merges as well as overwrites,
+    // which is correct: there was nothing to merge with.
+    if (cmd.store_method == Command::StoreMethod::Merge ||
+        cmd.store_method == Command::StoreMethod::StatusMerge) {
+      if (existing != cues_.end()) {
+        cue.values = existing->values;
+        cue.attributes = existing->attributes;
+        cue.timing = existing->timing;
+      }
+    }
     // A block cue captures the whole picture: the sequence's tracked state with the
     // programmer's changes written over it. A normal cue stores only the programmer,
     // which is a delta. Without this a block cue would still be a delta and would not
@@ -172,15 +208,26 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
       cue.values[fixture] = percent;
     for (const auto& [key, percent] : programmer.attributes())
       cue.attributes[key] = percent;
-    cue.timing = pending_timing_;
+    // Merge keeps the cue's own timing, as the desk does: merging values must not silently
+    // rewrite when the cue runs.
+    const bool keep_timing = (cmd.store_method == Command::StoreMethod::Merge ||
+                              cmd.store_method == Command::StoreMethod::StatusMerge) &&
+                             existing != cues_.end();
+    if (!keep_timing)
+      cue.timing = pending_timing_;
     if (existing != cues_.end())
-      *existing = cue; // overwrite, which is what Store does on an existing cue
+      *existing = cue;
     else
       cues_.push_back(cue);
     ++stored;
   }
 
-  last_message_ = "Stored " + std::to_string(stored) + " cue(s)";
+  const char* verb = cmd.store_method == Command::StoreMethod::Merge          ? "Merged"
+                     : cmd.store_method == Command::StoreMethod::StatusMerge  ? "Status-merged"
+                     : cmd.store_method == Command::StoreMethod::Remove       ? "Removed"
+                     : cmd.store_method == Command::StoreMethod::Release      ? "Released"
+                                                                              : "Stored";
+  last_message_ = std::string(verb) + " " + std::to_string(stored) + " cue(s)";
   dirty_ = true;
   return {true, last_message_};
 }

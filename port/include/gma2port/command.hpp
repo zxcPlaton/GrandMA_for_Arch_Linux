@@ -159,6 +159,17 @@ struct Command {
     // block cue starts a new tracking chain, so the flag belongs to the command and
     // not to a global mode that would silently affect later stores.
     bool block = false;
+    // Which Store method the operator chose, as the "Choose Store Method" dialog offers.
+    // Overwrite is what a bare `Store` has always done here, so it is the default and the existing
+    // behaviour is unchanged. Merge and the others must be implemented by the cue engine to mean
+    // anything; the parser names them so the command line and any dialog agree, and the console
+    // REFUSES the ones it cannot perform rather than storing as if it had.
+    enum class StoreMethod { Overwrite, Merge, StatusMerge, Remove, Release };
+    StoreMethod store_method = StoreMethod::Overwrite;
+    // `Cue Only` and `Tracking Shield` on a Store. Both change how tracking is written forward, so
+    // they are command flags, not global modes.
+    bool cue_only = false;
+    bool tracking_shield = false;
     // Which page `Setup`/`Cues` asks the viewport to show. A dedicated field so a view command
     // cannot be mistaken for an object selection: `Setup` names a screen, not a fixture.
     enum class View { Cues, Setup };

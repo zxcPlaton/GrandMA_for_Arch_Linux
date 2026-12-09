@@ -1141,6 +1141,37 @@ Command parse_command_inner(const std::string& line) {
       cmd.block = true;
       ++i;
     }
+    // Optional Store method. Checked BEFORE the nested-object branch, because the nested branch
+    // treats any unrecognised word as a bad object type: `Store Cue 1 Merge` was read as a nested
+    // object called "Merge" and refused with "Store: unexpected Merge". The method is a suffix on
+    // the destination, not an object.
+    //
+    // Parsed from the command line as well as from any dialog, because every dialog choice on the
+    // desk is a command first: if the parser cannot say it, a button that says it is decoration.
+    const auto store_method_word = [](const std::string& w) {
+      return w == "overwrite" || w == "merge" || w == "remove" || w == "release" ||
+             w == "statusmerge" || w == "status";
+    };
+    if (cmd.kind == CommandKind::Store && i < toks.size() &&
+        store_method_word(lower(toks[i].text))) {
+      const std::string w = lower(toks[i].text);
+      if (w == "overwrite")
+        cmd.store_method = Command::StoreMethod::Overwrite;
+      else if (w == "merge")
+        cmd.store_method = Command::StoreMethod::Merge;
+      else if (w == "remove")
+        cmd.store_method = Command::StoreMethod::Remove;
+      else if (w == "release")
+        cmd.store_method = Command::StoreMethod::Release;
+      else
+        cmd.store_method = Command::StoreMethod::StatusMerge;
+      ++i;
+      // `Status Merge` is two words on the desk.
+      if (w == "status" && i < toks.size() && lower(toks[i].text) == "merge") {
+        cmd.store_method = Command::StoreMethod::StatusMerge;
+        ++i;
+      }
+    }
     // Optional nested object: `Store Sequence 1 Cue 2`.
     if (i < toks.size()) {
       const ObjectKind k1 = kind_from_word(lower(toks[i].text));
@@ -1162,6 +1193,26 @@ Command parse_command_inner(const std::string& line) {
     if (i < toks.size() && lower(toks[i].text) == "block") {
       cmd.block = true;
       ++i;
+    }
+    // Optional Store method, as the Choose Store Method dialog offers. Parsed from the command
+    // line too, because every dialog choice on the desk is a command first: if the parser cannot
+    // say it, a button that says it is decoration.
+    if (cmd.kind == CommandKind::Store && i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "overwrite" || w == "merge" || w == "remove" || w == "release" ||
+          w == "statusmerge" || w == "status") {
+        if (w == "overwrite")
+          cmd.store_method = Command::StoreMethod::Overwrite;
+        else if (w == "merge")
+          cmd.store_method = Command::StoreMethod::Merge;
+        else if (w == "remove")
+          cmd.store_method = Command::StoreMethod::Remove;
+        else if (w == "release")
+          cmd.store_method = Command::StoreMethod::Release;
+        else
+          cmd.store_method = Command::StoreMethod::StatusMerge;
+        ++i;
+      }
     }
     if (i < toks.size()) {
       cmd.error = "Store: unexpected trailing " + toks[i].text;
