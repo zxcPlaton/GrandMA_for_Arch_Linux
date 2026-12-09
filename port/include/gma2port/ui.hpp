@@ -319,6 +319,10 @@ struct SessionState {
     // are different windows with different row numbering; sharing one field would light a cue row when
     // a pool row was clicked.
     int pool_selected_row = -1;
+    // How many pool rows to skip. This show has 31 presets and the window shows 15 rows, so without
+    // scrolling the FIXTURE rows below the fold cannot be reached at all -- a pool you can see the top
+    // of and nothing else. Scrolling is a real requirement, not a nicety.
+    int pool_scroll = 0;
 
     // ---- window move/resize drag (§A2) --------------------------------------------------
     //

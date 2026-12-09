@@ -1502,7 +1502,8 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
         if (line >= max_lines)
           return;
         s.fill_rect(bx + 1, y, bw - 2, kPoolRowH - 1,
-                    line == session.pool_selected_row ? t_.tab_selected : t_.well);
+                    line + session.pool_scroll == session.pool_selected_row ? t_.tab_selected
+                                                                           : t_.well);
         s.text(bx + 4, y + (kPoolRowH - 9) / 2, number + "  " + label,
                has ? t_.text : t_.text_muted, 1);
         ++line;
@@ -2066,13 +2067,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const int ry = layout.rows_top + i * layout.row_h;
       if (ry + layout.row_h > y + h)
         break;
-      const std::size_t idx = static_cast<std::size_t>(scroll) + static_cast<std::size_t>(i);
+      const std::size_t idx = static_cast<std::size_t>(session.pool_scroll) +
+                              static_cast<std::size_t>(i);
       if (idx >= items)
         break;
       const bool is_preset = idx < show.presets.size();
       const auto& entry = is_preset ? show.presets[idx] : show.fixtures[idx - show.presets.size()];
       s.fill_rect(x + 1, ry, w - 2, layout.row_h - 1,
-                  static_cast<int>(idx) == session.pool_selected_row ? t_.tab_selected : t_.well);
+                  static_cast<int>(idx) == session.pool_selected_row ? t_.tab_selected
+                                                                     : t_.well);
       const std::string text =
           (is_preset ? "P " : "F ") + entry.number + "  " + entry.name;
       s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);

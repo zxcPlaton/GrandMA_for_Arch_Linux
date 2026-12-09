@@ -1346,6 +1346,20 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
+      // ---- pool wheel scrolling (§B4) ----------------------------------------------
+      //
+      // Checked FIRST so the wheel cannot be eaten by a band hit test underneath. Without it a pool
+      // taller than its window is unreadable past the fold: this show has 31 presets and the window
+      // shows 15 rows, so the fixture rows could not be reached at all.
+      if (ev.xbutton.button == Button4 || ev.xbutton.button == Button5) {
+        if (session.pool_scroll > 0 || ev.xbutton.button == Button5) {
+          const int step = (ev.xbutton.button == Button4) ? -1 : 1;
+          session.pool_scroll = std::max(0, session.pool_scroll + step);
+          std::fprintf(stderr, "pool-wheel: scroll=%d\n", session.pool_scroll);
+          redraw();
+          break;
+        }
+      }
       // ---- the new console layout ---------------------------------------------------
       //
       // Handled before the old strips, because the new layout does not draw those strips at all:
@@ -1918,7 +1932,14 @@ int main(int argc, char** argv) {
               const std::size_t pitems = summary.presets.size() + summary.fixtures.size();
               const int prow = gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);
               if (prow >= 0) {
-                const std::size_t idx = static_cast<std::size_t>(prow);
+                // pool_item_at_point() answers the VISIBLE row. The list may be scrolled, so the
+                // absolute item is the visible row plus the scroll offset. Skipping this made a
+                // scrolled pool select the wrong object -- and, before scrolling existed, the two were
+                // the same number so the defect was invisible.
+                const std::size_t idx =
+                    static_cast<std::size_t>(prow) + static_cast<std::size_t>(session.pool_scroll);
+                if (idx >= pitems)
+                  break;
                 const bool is_preset = idx < summary.presets.size();
                 const bool is_fixture = !is_preset;
                 const auto& entry = is_preset
@@ -1931,7 +1952,7 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "pool-click: row %d (%s %s) verb=%d action=%d\n", prow,
                              is_preset ? "P" : "F", entry.number.c_str(),
                              static_cast<int>(verb), static_cast<int>(pc.action));
-                session.pool_selected_row = prow;
+                session.pool_selected_row = static_cast<int>(idx);
                 if (pc.action == gma2port::PoolAction::Refused) {
                   response_text = pc.reason != nullptr ? pc.reason : "refused";
                   session.response_ok = false;
