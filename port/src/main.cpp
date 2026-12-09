@@ -1618,6 +1618,61 @@ int main(int argc, char** argv) {
         // Deriving the hit from the even grid while drawing from the frame meant a click below a
         // dragged window still landed on it -- the same draw/hit disagreement this project has hit
         // before. Falls back to the grid hit only when no frame was supplied.
+      if (session.view == gma2port::SessionState::View::Setup) {
+        // The tab strip comes FIRST. The patch table covers the same pixels on the Patch tab, and
+        // on the other tabs nothing there is a fixture row at all -- so a tab click that fell
+        // through to the table would select a fixture the operator never pointed at.
+        const int tab = ui.setup_tab_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        if (tab >= 0) {
+          session.setup_tab = static_cast<gma2port::SessionState::SetupTab>(tab);
+          std::fprintf(stderr, "setup-tab: %s\n",
+                       gma2port::Ui::setup_tab_label(static_cast<std::size_t>(tab)));
+          redraw();
+          break;
+        }
+        if (session.setup_tab != gma2port::SessionState::SetupTab::Patch) {
+          // Only the Patch tab has an editable fixture table. The others draw something else, so
+          // a row hit test there would be answering a question nobody asked.
+          redraw();
+          break;
+        }
+        const int prow = ui.patch_table_row_at(win.width, win.height, ev.xbutton.x,
+                                              ev.xbutton.y);
+        if (prow >= 0 && console.patch().entries().size() > static_cast<std::size_t>(prow)) {
+          const auto& pe = console.patch().entries()[static_cast<std::size_t>(prow)];
+          const int fixture = pe.fixture;
+          // §B3: the ADDR column is editable. Clicking it fills the command line with the full
+          // `Patch Fixture N At Universe U Address A` prefix so the user types only the address and
+          // presses Enter. Going through the command layer is what makes the DMX overlap refusal
+          // apply to a mouse patch exactly as it does to a typed one -- a direct table write would
+          // bypass PatchTable::set and silently put two fixtures on one channel.
+          const auto pr = ui.patch_table_rect(win.width, win.height);
+          const int addr_x = pr.x + pr.w * 78 / 100;
+          if (ev.xbutton.x >= addr_x) {
+            line.set_text("Patch Fixture " + std::to_string(fixture) + " At Universe " +
+                         std::to_string(pe.universe) + " Address ");
+            response_text = "type the address, Enter to patch (overlaps are refused)";
+            session.response = response_text.c_str();
+            session.response_ok = true;
+            std::fprintf(stderr, "patch-addr: fixture=%d universe=%u command prefilled\n", fixture,
+                         static_cast<unsigned>(pe.universe));
+            redraw();
+            break;
+          }
+          // Anywhere else on the row selects the fixture.
+          // Through the command layer, so a click and `Fixture 41` produce identical state.
+          const auto r = programmer.apply(gma2port::parse_command(
+              "Fixture " + std::to_string(fixture), summary.attribute_names));
+          std::fprintf(stderr, "patch-row: row=%d fixture=%d ok=%d %s\n", prow, fixture,
+                       r.ok ? 1 : 0, r.message.c_str());
+          response_text = r.ok ? "Selected fixture " + std::to_string(fixture) : r.message;
+          session.response = response_text.c_str();
+          session.response_ok = r.ok;
+          redraw();
+          break;
+        }
+      }
+
         const int win_hit = [&]() -> int {
           // The frame layout is authoritative whenever it holds windows. A per-point fallback to the
           // grid would undo it: below a 4/5-height frame the grid still reported a window, so a click
@@ -2270,40 +2325,6 @@ int main(int argc, char** argv) {
       // how a patcher works: you find the fixture by number or type in the list, click it, then
       // act. Without this the table could only be read, not used, and a user would have to type
       // `Fixture 41` for a row already under the cursor.
-      if (session.view == gma2port::SessionState::View::Setup) {
-        // The tab strip comes FIRST. The patch table covers the same pixels on the Patch tab, and
-        // on the other tabs nothing there is a fixture row at all -- so a tab click that fell
-        // through to the table would select a fixture the operator never pointed at.
-        const int tab = ui.setup_tab_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
-        if (tab >= 0) {
-          session.setup_tab = static_cast<gma2port::SessionState::SetupTab>(tab);
-          std::fprintf(stderr, "setup-tab: %s\n",
-                       gma2port::Ui::setup_tab_label(static_cast<std::size_t>(tab)));
-          redraw();
-          break;
-        }
-        if (session.setup_tab != gma2port::SessionState::SetupTab::Patch) {
-          // Only the Patch tab has an editable fixture table. The others draw something else, so
-          // a row hit test there would be answering a question nobody asked.
-          redraw();
-          break;
-        }
-        const int prow = ui.patch_table_row_at(win.width, win.height, ev.xbutton.x,
-                                              ev.xbutton.y);
-        if (prow >= 0 && console.patch().entries().size() > static_cast<std::size_t>(prow)) {
-          const int fixture = console.patch().entries()[static_cast<std::size_t>(prow)].fixture;
-          // Through the command layer, so a click and `Fixture 41` produce identical state.
-          const auto r = programmer.apply(gma2port::parse_command(
-              "Fixture " + std::to_string(fixture), summary.attribute_names));
-          std::fprintf(stderr, "patch-row: row=%d fixture=%d ok=%d %s\n", prow, fixture,
-                       r.ok ? 1 : 0, r.message.c_str());
-          response_text = r.ok ? "Selected fixture " + std::to_string(fixture) : r.message;
-          session.response = response_text.c_str();
-          session.response_ok = r.ok;
-          redraw();
-          break;
-        }
-      }
 
       // Universe -/+ in the DMX header. Clamped to the protocol's usable range so
       // the label can never show a universe that no packet can address.
