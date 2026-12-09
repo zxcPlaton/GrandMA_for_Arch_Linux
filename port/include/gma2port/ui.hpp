@@ -2,6 +2,7 @@
 #include "gma2port/browser.hpp"
 #include "gma2/cue_levels.hpp"
 #include "gma2port/command_dialogs.hpp"
+#include "gma2port/dmx_sheet.hpp"
 #include "gma2port/command_line.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"
@@ -118,6 +119,13 @@ struct SessionState {
     // use this instead of a hardcoded universe 1, which made multi-universe rigs
     // unpatchable by mouse.
     std::uint16_t universe = 1;
+    // §A5: what a DMX cell shows besides its level, and how addresses are written. These belong to
+    // the SESSION, because the renderer and any hit test must read ONE decision -- a switch that
+    // changed the picture but not the model is how this port got buttons that paint where nothing
+    // answers.
+    DmxAdditional dmx_additional = DmxAdditional::OnlyValues;
+    bool dmx_readout_absolute = false;
+    bool dmx_only_selected = false;
     // Result of the last command, as the window resolved it from the programmer and
     // the console. The panel used to print the programmer's message alone, so an
     // `Assign` that the console had just accepted still showed the programmer's

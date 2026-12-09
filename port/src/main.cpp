@@ -1919,6 +1919,28 @@ int main(int argc, char** argv) {
                 } else {
                   std::fprintf(stderr, "sheet: '%s' is an action, not a value\n", ctl.label);
                 }
+                // §A5: the DMX sheet's display switches must reach the MODEL, not only the dialog's
+                // own stored value. Until this existed the four Show Additional variants, Absolute
+                // readout and Show Only Selected were rows you could click that changed nothing on
+                // screen. The mapping is by LABEL, taken from the same table the dialog draws, so a
+                // renamed control cannot quietly stop applying.
+                if (sk == gma2port::SheetKind::Dmx) {
+                  const std::string& lbl = ctl.label;
+                  const int v = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  if (lbl == "Show Additional") {
+                    const auto count = static_cast<int>(gma2port::kDmxAdditionalCount);
+                    const int clamped = (v < 0 || v >= count) ? 0 : v;
+                    session.dmx_additional = static_cast<gma2port::DmxAdditional>(clamped);
+                    std::fprintf(stderr, "dmx: additional -> %s\n",
+                                 gma2port::dmx_additional_name(session.dmx_additional));
+                  } else if (lbl == "DMX Readout Absolute") {
+                    session.dmx_readout_absolute = v != 0;
+                    std::fprintf(stderr, "dmx: absolute readout -> %d\n", v != 0 ? 1 : 0);
+                  } else if (lbl == "Show Only Selected") {
+                    session.dmx_only_selected = v != 0;
+                    std::fprintf(stderr, "dmx: only selected -> %d\n", v != 0 ? 1 : 0);
+                  }
+                }
               }
               redraw();
               break;

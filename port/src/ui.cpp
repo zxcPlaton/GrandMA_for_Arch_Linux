@@ -747,14 +747,19 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
       break;
     const auto idx = static_cast<std::size_t>(ch - 1);
     const int value = idx < frame.size() ? static_cast<int>(frame[idx]) : 0;
+    // §A5: what the cell says comes from the display model, not from a local decision here, so the
+    // Show Additional / Absolute switches reach the pixels. An attribute this port has not resolved
+    // is passed empty and the model falls back to the address rather than inventing a name.
+    const std::string text =
+        gma2port::dmx_cell_text(session.dmx_additional, static_cast<int>(session.universe), ch, value,
+                                std::string(), 0, session.dmx_readout_absolute);
     if (value != 0) {
-      s.text(cell.x, cell.y, std::to_string(ch) + ":" + std::to_string(value),
-             t_.accent, 1);
+      s.text(cell.x, cell.y, text, t_.accent, 1);
       ++lit;
     } else {
-      // A dark channel still shows its number, dimmed: the number is how the user
-      // finds channel 217 without having to light it first.
-      s.text(cell.x, cell.y, std::to_string(ch), t_.text_dim, 1);
+      // A dark channel still shows its label, dimmed: the label is how the user finds channel 217
+      // without having to light it first.
+      s.text(cell.x, cell.y, text, t_.text_dim, 1);
     }
   }
   if (lit == 0)
