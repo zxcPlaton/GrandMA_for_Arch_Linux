@@ -1,7 +1,14 @@
 #include "gma2port/sheet_options.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <system_error>
 
 namespace gma2port {
 
@@ -365,6 +372,89 @@ SavedDefault& saved(SheetKind kind) {
 
 } // namespace
 
+// §A1 persistence: the saved defaults used to die with the process, so "Save to Default" survived
+// exactly until the next restart -- which makes it a setting, not a default. They now live in a small
+// text file in the user's config directory.
+//
+// The static above is only the in-process cache; the FILE is what carries a default across restarts.
+// A missing, unreadable or malformed file yields "no default saved" rather than a guess: reporting a
+// default that was never written is the fake success the spec forbids.
+namespace {
+
+std::string defaults_path() {
+    if (const char* x = std::getenv("XDG_CONFIG_HOME"); x != nullptr && *x != '\0')
+        return std::string(x) + "/gma2-port/sheet-defaults.txt";
+    if (const char* h = std::getenv("HOME"); h != nullptr && *h != '\0')
+        return std::string(h) + "/.config/gma2-port/sheet-defaults.txt";
+    return {}; // no home: persistence is unavailable, and the caller is told
+}
+
+// One line per kind: "kind tab_count v0 v1 ...". Written whole, so a torn write cannot silently
+// produce a half-valid default.
+bool write_defaults() {
+    const auto path = defaults_path();
+    if (path.empty())
+        return false;
+    const auto slash = path.find_last_of('/');
+    if (slash != std::string::npos) {
+        std::error_code ec;
+        std::filesystem::create_directories(path.substr(0, slash), ec);
+        if (ec)
+            return false;
+    }
+    std::ofstream f(path, std::ios::trunc);
+    if (!f)
+        return false;
+    for (std::size_t k = 0; k < 4; ++k) {
+        const SavedDefault& d = saved(static_cast<SheetKind>(k));
+        if (!d.present)
+            continue;
+        f << k << ' ' << d.tab_count;
+        for (std::size_t t = 0; t < d.tab_count; ++t)
+            for (std::size_t c = 0; c < SheetOptionsState::kMaxControls; ++c)
+                f << ' ' << d.values[t][c];
+        f << '\n';
+    }
+    return static_cast<bool>(f);
+}
+
+// Reads whatever is on disk into the cache once per process, so a fresh run behaves as if the save
+// had just happened.
+void read_defaults_once() {
+    static bool done = false;
+    if (done)
+        return;
+    done = true;
+    const auto path = defaults_path();
+    if (path.empty())
+        return;
+    std::ifstream f(path);
+    if (!f)
+        return;
+    std::string line;
+    while (std::getline(f, line)) {
+        std::istringstream is(line);
+        std::size_t k = 0;
+        std::size_t tabs = 0;
+        if (!(is >> k >> tabs) || k >= 4 || tabs > SheetOptionsState::kMaxTabs)
+            continue; // malformed line: ignore it rather than trust a partial default
+        SavedDefault d;
+        d.present = true;
+        d.tab_count = tabs;
+        bool ok = true;
+        for (std::size_t t = 0; t < tabs && ok; ++t)
+            for (std::size_t c = 0; c < SheetOptionsState::kMaxControls; ++c)
+                if (!(is >> d.values[t][c]))
+                    ok = false;
+        // A line that did not carry every value is not a default: drop it instead of keeping the part
+        // it did provide.
+        if (ok)
+            saved(static_cast<SheetKind>(k)) = d;
+    }
+}
+
+} // namespace
+
 bool SheetOptionsState::save_to_default() {
     if (tab_count_ == 0)
         return false; // nothing to save; a caller must not report success
@@ -372,10 +462,15 @@ bool SheetOptionsState::save_to_default() {
     d.present = true;
     d.tab_count = tab_count_;
     d.values = values_;
-    return true;
+    // §A1: a default that dies with the process is a setting, not a default. The write is part of the
+    // save, so "saved" means it will still be there next run. A failed write is reported as a failure
+    // rather than claimed.
+    return write_defaults();
 }
 
 bool SheetOptionsState::load_from_default() {
+    // Load AFTER reading the file, so a default saved in an earlier run is available here.
+    read_defaults_once();
     const SavedDefault& d = saved(kind_);
     if (!d.present)
         return false; // no default was ever saved: "loaded" would be a lie
