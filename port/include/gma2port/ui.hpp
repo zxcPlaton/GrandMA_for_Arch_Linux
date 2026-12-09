@@ -288,6 +288,12 @@ struct SessionState {
     // typing replaces it. Appending to the old value by default is the classic "why is my new name
     // H/L + PresetNEW" bug.
     bool edit_fresh = false;
+    // §B: a plain click on a cell SELECTS it; the editor opens on right-click (or Edit+click). These
+    // record the selected cell so the renderer can highlight it and a right-click opens the cell the
+    // user actually sees selected.
+    int sel_row = -1;
+    int sel_column = -1;
+    std::size_t sel_window = kNoWindow;
 
     // ---- window move/resize drag (§A2) --------------------------------------------------
     //

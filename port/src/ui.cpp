@@ -1858,6 +1858,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       for (std::size_t c = 0; c < shown_cols; ++c) {
         const auto col = gma2port::cue_column_at(c);
         const auto cell = gma2port::cue_cell(v, col);
+        // §B: the selected cell is highlighted, and it is the SAME cell the click handler recorded --
+        // i is the index into show.cues, which is what sel_row stores.
+        const bool selected = session.sel_row == static_cast<int>(i) &&
+                              static_cast<std::size_t>(session.sel_column) == c &&
+                              session.sel_window != SessionState::kNoWindow;
+        if (selected)
+          s.fill_rect(lay.x[c], ry, lay.w[c], lay.row_h, t_.tab_selected);
         if (cell.text.empty())
           continue;
         // Clip to the column so a long name cannot run over its neighbour's value.

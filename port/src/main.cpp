@@ -1791,6 +1791,30 @@ int main(int argc, char** argv) {
               const std::size_t shown_cols = gma2port::cue_visible_columns(body.w);
               if (col >= 0 && static_cast<std::size_t>(col) < shown_cols && row >= 0 &&
                   static_cast<std::size_t>(row) < summary.cues.size()) {
+                // §B splits the two gestures: a PLAIN click selects the cell, a RIGHT-click (or
+                // Edit+click) opens its editor. Opening the editor on any click made selection --
+                // which the spec uses for cue operations -- impossible to express.
+                const bool want_editor = ev.xbutton.button == Button3 || session.shift_layer;
+                if (!want_editor) {
+                  if (session.sel_row == row && session.sel_column == col &&
+                      session.sel_window == cell_idx) {
+                    // A second click on the SAME cell opens the editor, the desk's short form of
+                    // Edit+click now that selection already happened.
+                    std::fprintf(stderr, "cell-select: second click on same cell, opening editor\n");
+                  } else {
+                    session.sel_row = row;
+                    session.sel_column = col;
+                    session.sel_window = cell_idx;
+                    std::fprintf(stderr, "cell-select: window %zu row %d col %d\n", cell_idx + 1,
+                                 row, col);
+                    redraw();
+                    break;
+                  }
+                } else {
+                  session.sel_row = row;
+                  session.sel_column = col;
+                  session.sel_window = cell_idx;
+                }
                 session.edit_row = row;
                 session.edit_column = col;
                 session.edit_window = cell_idx;
