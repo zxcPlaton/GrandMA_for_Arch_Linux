@@ -298,6 +298,24 @@ bool cue_cell_visible(bool hide_timing_countdown, CueColumn c) {
     return !(hide_timing_countdown && cue_column_is_timing(c));
 }
 
+std::size_t cue_autoscroll_start(bool autoscroll, std::size_t current_row, std::size_t visible_rows,
+                                 std::size_t manual_scroll) {
+    // Off: the operator's scroll is theirs. Returning anything else here would make the switch act
+    // even when it is off.
+    if (!autoscroll || visible_rows == 0)
+        return manual_scroll;
+    // Above the window: bring it to the top.
+    if (current_row < manual_scroll)
+        return current_row;
+    // Already visible: leave the view alone. This is the difference between autoscroll and "jump to the
+    // playhead" -- the operator keeps the context they were reading.
+    if (current_row < manual_scroll + visible_rows)
+        return manual_scroll;
+    // Below the window: scroll by the smallest amount that shows it, i.e. put it on the LAST visible
+    // row rather than at the top.
+    return current_row - visible_rows + 1;
+}
+
 int cue_column_at_point(const CueColumnLayout& layout, int sheet_y, int px, int py) {
     if (py < sheet_y + layout.header_h)
         return -1;

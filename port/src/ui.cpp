@@ -2123,6 +2123,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
 
     for (std::size_t c = 0; c < shown_cols; ++c) {
       const auto col = gma2port::cue_column_at(c);
+      // The heading obeys the same rule as the cell, so a hidden countdown cannot keep its label over
+      // a blank column.
+      if (!gma2port::cue_cell_visible(session.cue_hide_timing, col))
+        continue;
       s.stroke_text_line(lay.x[c] + 2, y + 2, gma2port::cue_column_heading(col), t_.text_dim, th);
     }
 
@@ -2135,11 +2139,43 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       s.stroke_text_line(x + 6, y + lay.header_h + 2, "not linked to an executor", t_.text_dim, th);
       break;
     }
-    for (std::size_t i = scroll; i < show.cues.size(); ++i) {
+    // §A4 Autoscroll: keep the playhead's cue on screen. The row index is taken over the FILTERED list
+    // (the sheet's own sequence), because the window scrolls that list -- using the show-wide index
+    // would scroll to a different cue entirely. With the switch off, `scroll` is used untouched.
+    std::size_t first_row = scroll;
+    if (session.cue_autoscroll && session.console != nullptr) {
+      const int playhead = session.console->current_cue();
+      std::size_t ordinal = 0;
+      std::size_t found = show.cues.size();
+      for (std::size_t i = 0; i < show.cues.size(); ++i) {
+        if (i < show.cue_sequences.size() &&
+            show.cue_sequences[i] != static_cast<std::size_t>(sheet_seq))
+          continue;
+        int num = 0;
+        for (char ch : show.cues[i].number)
+          if (ch >= '0' && ch <= '9')
+            num = num * 10 + (ch - '0');
+        if (num == playhead) {
+          found = ordinal;
+          break;
+        }
+        ++ordinal;
+      }
+      const int visible_rows = std::max(1, (h - lay.header_h) / lay.row_h);
+      if (found < show.cues.size())
+        first_row = gma2port::cue_autoscroll_start(
+            true, found, static_cast<std::size_t>(visible_rows), scroll);
+    }
+    // The FILTERED ordinal, so autoscroll and the row loop count the same list.
+    std::size_t filtered_index = 0;
+    for (std::size_t i = 0; i < show.cues.size(); ++i) {
       // Skip cues of OTHER sequences. The owning sequence is a real field, not a prefix parsed off
       // the display number, so sequence 1 cannot swallow sequence 10's cues.
       if (i < show.cue_sequences.size() &&
           show.cue_sequences[i] != static_cast<std::size_t>(sheet_seq))
+        continue;
+      // Autoscroll counts in FILTERED order, so the skip below must be on that ordinal.
+      if (filtered_index++ < first_row)
         continue;
       const int ry = y + lay.header_h + line * lay.row_h;
       if (ry + lay.row_h > y + h)

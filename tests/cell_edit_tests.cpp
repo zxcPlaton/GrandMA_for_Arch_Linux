@@ -283,7 +283,28 @@ int main() {
             if (!cue_column_is_timing(col))
                 assert(shown); // never hide a non-timing cell
         }
-        std::printf("ok: Hide Timing Countdown hides timing values only, never the columns\n");
+    }
+    // --- Autoscroll (§A4) ---------------------------------------------------------------------
+    {
+        // Switch OFF: the operator's scroll is returned unchanged, whatever the playhead is doing.
+        for (std::size_t cur = 0; cur < 20; cur += 3)
+            for (std::size_t man = 0; man < 10; man += 3)
+                assert(cue_autoscroll_start(false, cur, 5, man) == man);
+
+        // Switch ON, current cue ABOVE the window: bring it to the top of the view.
+        assert(cue_autoscroll_start(true, 2, 5, 8) == 2);
+        // Already inside the window: DO NOT move. This is the difference between autoscroll and
+        // "jump to the playhead" -- the operator keeps the context they were reading.
+        assert(cue_autoscroll_start(true, 8, 5, 5) == 5);
+        assert(cue_autoscroll_start(true, 9, 5, 5) == 5);
+        assert(cue_autoscroll_start(true, 5, 5, 5) == 5);
+        // Just below the window: scroll by the MINIMUM, so the cue lands on the last visible row
+        // rather than at the top.
+        assert(cue_autoscroll_start(true, 10, 5, 5) == 6);
+        assert(cue_autoscroll_start(true, 13, 5, 5) == 9);
+        // A zero-height view cannot show anything: keep the scroll instead of dividing by nothing.
+        assert(cue_autoscroll_start(true, 10, 0, 4) == 4);
+        std::printf("ok: Autoscroll moves only as far as needed, and never when switched off\n");
     }
 
     std::printf("all cell edit tests passed\n");

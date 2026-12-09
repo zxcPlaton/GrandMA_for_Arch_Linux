@@ -180,6 +180,16 @@ std::size_t cue_visible_columns(int sheet_w);
 // Whether the cell should be drawn at all under the switch.
 [[nodiscard]] bool cue_cell_visible(bool hide_timing_countdown, CueColumn c);
 
+// §A4 Autoscroll: the first row the sheet should start drawing at, so the CURRENT cue stays visible.
+//
+// `manual_scroll` is the operator's own offset and is returned untouched when autoscroll is off -- the
+// switch must not silently steal the scroll position. When it is on, the window is shifted just enough
+// to contain `current_row`, never further: a sheet that jumped to put the current cue at the top would
+// lose the operator's surrounding context on every Go.
+[[nodiscard]] std::size_t cue_autoscroll_start(bool autoscroll, std::size_t current_row,
+                                              std::size_t visible_rows,
+                                              std::size_t manual_scroll);
+
 // Formats a timing value the way the sheet shows it: seconds with at most three decimals, and an
 // empty string when the show did not store one. An absent time must NOT be drawn as 0.0, because
 // 0.0 is a real (instant) time.
