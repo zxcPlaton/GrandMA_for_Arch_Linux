@@ -502,12 +502,33 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       seq = cmd.container.ranges.front().from;
     else if (cmd.target.kind == ObjectKind::Sequence && !cmd.target.ranges.empty())
       seq = cmd.target.ranges.front().from;
+    else if (cmd.target.kind == ObjectKind::Executor && !cmd.target.ranges.empty()) {
+      // `Go Executor 201` names an EXECUTOR, not a sequence. Taking it as a cue target made Go
+      // answer "only cues can be triggered" while the executor key appeared to do nothing.
+      const int executor_number = cmd.target.ranges.front().from;
+      if (executors_ == nullptr)
+        return {false, "Go Executor: no executor bank in this session"};
+      const std::size_t index = executor_number >= 201
+                                    ? static_cast<std::size_t>(executor_number - 201)
+                                    : static_cast<std::size_t>(executor_number - 1);
+      if (index >= executors_->size())
+        return {false, "Go Executor " + std::to_string(executor_number) + ": no such executor"};
+      const int assigned = executors_->sequence_of(index);
+      if (assigned <= 0)
+        return {false, "Go Executor " + std::to_string(executor_number) +
+                           ": no sequence assigned"};
+      seq = assigned;
+    }
     const bool sequence_only = cmd.target.kind == ObjectKind::Sequence;
+    // A resolved executor behaves exactly like `Go Sequence N`: advance to its next cue. The
+    // executor branch above already turned the number into a sequence, so the "only cues" refusal
+    // below must not fire for it.
+    const bool executor_only = cmd.target.kind == ObjectKind::Executor;
     // Go with no number advances to the next cue after THIS sequence's playhead. Using the
     // shared playhead made `Go Sequence 2` search past sequence 1's position.
     const auto playhead_it = playheads_.find(seq);
     const int seq_playhead = playhead_it != playheads_.end() ? playhead_it->second : 0;
-    if (cmd.target.empty() || sequence_only) {
+    if (cmd.target.empty() || sequence_only || executor_only) {
       int next = 0;
       for (const auto& c : cues_) {
         if (c.sequence != seq)

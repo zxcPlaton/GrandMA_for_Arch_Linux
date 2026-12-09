@@ -636,6 +636,31 @@ Command parse_command_inner(const std::string& line) {
     cmd.speed_factor = factor;
     return cmd;
   }
+  if (head == "select") {
+    // `Select` had no parser branch at all, so `Select Executor 201` -- the documented way to choose
+    // an executor, and what the Select key plus a cell means -- came back Invalid. Select chooses an
+    // object to work on; it starts nothing, which is why it is not Go.
+    cmd.kind = CommandKind::Select;
+    ++i;
+    if (i >= toks.size()) {
+      cmd.error = "Select needs an object, e.g. Select Executor 201";
+      return cmd;
+    }
+    const ObjectKind k = kind_from_word(lower(toks[i].text));
+    if (k == ObjectKind::None) {
+      cmd.error = "Select: unknown object type " + toks[i].text;
+      return cmd;
+    }
+    cmd.target.kind = k;
+    ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "Select needs an object number";
+      return cmd;
+    }
+    return cmd;
+  }
   if (head == "off") {
     cmd.kind = CommandKind::Off;
     ++i;

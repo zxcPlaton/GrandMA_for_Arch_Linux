@@ -71,11 +71,39 @@ public:
     static Rect executor_key_rect(int width, int height, const Theme& t, std::size_t i,
                                   std::size_t key);
 
+    // A Mini Executor has three independent interactive zones, and they must NOT all be the same
+    // click. On the desk:
+    //
+    //   Title (number + sequence name)  -> Assign Menu
+    //   Middle (cue information)        -> temporary Sequence Executor Editor
+    //   Keys below (Go / Off / ...)     -> that key's own function
+    //
+    // Treating the whole cell as one "Go" (or as one "Select") is what made the grid feel fake:
+    // there was no way to reach the assign menu or the editor, and no way to select an executor
+    // without starting it.
+    enum class ExecutorZone { None, Title, Middle, Key };
+    struct ExecutorHit {
+        int index = -1;      // which cell, or -1
+        ExecutorZone zone = ExecutorZone::None;
+        std::size_t key = 0; // which key, when zone == Key
+        explicit operator bool() const { return index >= 0 && zone != ExecutorZone::None; }
+    };
+    static ExecutorHit executor_hit(int width, int height, const Theme& t, int px, int py);
+
     // --- drawing --------------------------------------------------------------------
     struct EncoderView {
         const char* attribute = "Pan";
         int value = 0;
         int precision = 0;
+    };
+    // The title colour is state, not decoration. The desk uses it to tell an operator at a glance
+    // which executor is selected, pinned, or has a dialog open on it.
+    enum class ExecutorState {
+        Normal,     // black title
+        Selected,   // green title
+        Pinned,     // orange title
+        AssignOpen, // red title
+        EditorOpen, // dark red title
     };
     struct ExecutorView {
         const char* number = "";
@@ -83,6 +111,7 @@ public:
         const char* cue = "";
         int level = 0;
         bool running = false;
+        ExecutorState state = ExecutorState::Normal;
     };
 
     static void render(Surface& s, int width, int height, const Theme& t,

@@ -116,6 +116,15 @@ struct SessionState {
     // 12 cells visible, 231 executors existed and could not be reached by mouse at
     // all. Paging is how the console solves the same problem.
     std::size_t executor_page = 0;
+    // Which executor is SELECTED, or kNoExecutor. Distinct from the page and from any playhead:
+    // selecting says "this is the one I am working on" and starts nothing. The desk draws a
+    // selected executor's title green and points cue commands at it, so it has to be state.
+    static constexpr int kNoExecutor = -1;
+    int selected_executor = kNoExecutor;
+    // Which executor's Assign Menu is open (red title on the desk), or kNoExecutor.
+    int assign_executor = kNoExecutor;
+    // Which executor's temporary sequence editor is open (dark red title), or kNoExecutor.
+    int editor_executor = kNoExecutor;
     // Cells per executor page: two columns, and rows that fit are derived from the
     // column height. Declared here so the window and the renderer agree.
     static constexpr std::size_t kExecutorColumns = 2;

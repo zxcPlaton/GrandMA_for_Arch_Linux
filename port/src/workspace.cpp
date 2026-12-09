@@ -308,6 +308,34 @@ int Workspace::executor_cell_at(int width, int height, const Theme& t, int px, i
     return -1;
 }
 
+// Which of a Mini Executor's three zones was clicked.
+//
+// The keys below the grid are checked FIRST because they are drawn below the cell, not inside it:
+// a click there must not also count as a click on the cell body. The title is then the top band and
+// the middle is everything between, which is the split the desk uses.
+Workspace::ExecutorHit Workspace::executor_hit(int width, int height, const Theme& t, int px,
+                                               int py) {
+    for (std::size_t i = 0; i < kExecutorCells; ++i) {
+        for (std::size_t k = 0; k < 2; ++k) {
+            const Rect kr = executor_key_rect(width, height, t, i, k);
+            if (!kr.empty() && kr.contains(px, py))
+                return ExecutorHit{static_cast<int>(i), ExecutorZone::Key, k};
+        }
+    }
+    for (std::size_t i = 0; i < kExecutorCells; ++i) {
+        const Rect r = executor_cell_rect(width, height, t, i);
+        if (r.empty() || !r.contains(px, py))
+            continue;
+        // The title band is the top fifth of the cell, with a floor so a short cell still has a
+        // clickable title instead of a zero-height one.
+        const int title_h = std::max(10, r.h / 5);
+        if (py < r.y + title_h)
+            return ExecutorHit{static_cast<int>(i), ExecutorZone::Title, 0};
+        return ExecutorHit{static_cast<int>(i), ExecutorZone::Middle, 0};
+    }
+    return ExecutorHit{};
+}
+
 Rect Workspace::executor_key_rect(int width, int height, const Theme& t, std::size_t i,
                                   std::size_t key) {
     if (i >= kExecutorCells || key > 1)
@@ -486,26 +514,65 @@ void draw_window_title(Surface& s, const Rect& r, const Theme& t, const char* la
 void draw_executor(Surface& s, const Rect& r, const Theme& t, const Workspace::ExecutorView& e) {
     if (r.empty())
         return;
+    // The title band's colour is the executor's STATE, as on the desk: black normal, green
+    // selected, orange pinned, red assign menu, dark red sequence editor. Colour is how an operator
+    // reads five different facts without a label.
+    std::uint32_t title_bg = 0x0A0A0A;
+    std::uint32_t title_fg = t.text;
+    switch (e.state) {
+    case Workspace::ExecutorState::Selected:
+        title_bg = 0x1E5A22;
+        title_fg = 0xCFFFD0;
+        break;
+    case Workspace::ExecutorState::Pinned:
+        title_bg = 0xB06000;
+        title_fg = 0xFFF0D0;
+        break;
+    case Workspace::ExecutorState::AssignOpen:
+        title_bg = 0x8A1414;
+        title_fg = 0xFFD5D5;
+        break;
+    case Workspace::ExecutorState::EditorOpen:
+        title_bg = 0x4A0C0C;
+        title_fg = 0xFFC0C0;
+        break;
+    case Workspace::ExecutorState::Normal:
+        break;
+    }
+
     const int radius = std::min(4, std::min(r.w, r.h) / 2);
     s.rounded_rect(r.x, r.y, r.w, r.h, radius, 0x0A0A0A);
     s.rounded_frame(r.x, r.y, r.w, r.h, radius, e.running ? t.accent : t.accent_dark, 1);
 
-    // number, label, cue, then a level bar along the bottom. Four things, four places -- the
-    // earlier single tall cell showed only a percentage.
+    // The title band is its own zone: it opens the Assign Menu, so it has to be visibly separate
+    // from the cue information below it.
+    const int title_h = std::max(10, r.h / 5);
+    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, title_h - 1, title_bg);
+
     const std::string num = e.number != nullptr ? e.number : "";
-    stroke_text(s, r.x + 3, r.y + 2, num, e.running ? t.key_text_lit : t.text, 13);
+    int num_h = std::min(13, title_h - 1);
+    if (num_h < 8)
+        num_h = 8;
+    stroke_text(s, r.x + 3, r.y + (title_h - num_h) / 2, num, title_fg, num_h);
 
     const std::string label = e.label != nullptr ? e.label : "";
     if (!label.empty()) {
         int th = 11;
         while (th > 8 && stroke_text_width(label, th) > r.w - 6)
             --th;
-        stroke_text(s, r.x + 3, r.y + 16, label, t.text_dim, th);
+        stroke_text(s, r.x + 3, r.y + title_h + 1, label, t.text_dim, th);
     }
 
     const std::string cue = e.cue != nullptr ? e.cue : "";
-    if (!cue.empty())
-        stroke_text(s, r.x + 3, r.y + 28, cue, t.title_blue_text, 10);
+    if (!cue.empty()) {
+        // The active cue is shown on a blue band, which is what the desk does: the cue number in
+        // white on blue is the one thing you look at while a sequence runs.
+        const int cue_y = r.y + title_h + 13;
+        if (cue_y + 11 < r.y + r.h - 4) {
+            s.fill_rect(r.x + 1, cue_y, r.w - 2, 11, t.title_blue);
+            stroke_text(s, r.x + 3, cue_y + 1, cue, t.title_blue_text, 9);
+        }
+    }
 
     const int bar_h = std::max(4, r.h / 12);
     const int bar_y = r.y + r.h - bar_h - 2;

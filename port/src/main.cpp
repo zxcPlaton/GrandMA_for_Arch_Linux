@@ -168,6 +168,13 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
     std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + i);
     exec_num[i][sizeof(exec_num[i]) - 1] = '\0';
     execs[i] = gma2port::Workspace::ExecutorView{exec_num[i], "", "", 0, false};
+    // The title colour is state, not decoration: selected, pinned, assign-menu open, editor open.
+    if (session.selected_executor == static_cast<int>(i))
+      execs[i].state = gma2port::Workspace::ExecutorState::Selected;
+    if (session.assign_executor == static_cast<int>(i))
+      execs[i].state = gma2port::Workspace::ExecutorState::AssignOpen;
+    if (session.editor_executor == static_cast<int>(i))
+      execs[i].state = gma2port::Workspace::ExecutorState::EditorOpen;
     if (session.executors != nullptr) {
       const std::size_t idx = i;
       if (idx < session.executors->size()) {
@@ -175,7 +182,11 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
         exec_label[i] = e.label;
         execs[i].label = exec_label[i].c_str();
         execs[i].level = static_cast<int>(e.fader * 100.0 + 0.5);
-        execs[i].running = e.button_on;
+        // "Running" must come from the ENGINE, not from the button flag: a released executor still
+        // has its button on, so a flag-driven highlight kept claiming a stopped sequence was live.
+        execs[i].running = session.console != nullptr
+                               ? session.console->sequence_active(e.sequence)
+                               : e.button_on;
       }
     }
   }
@@ -861,6 +872,19 @@ int main(int argc, char** argv) {
               applied.ok = console_result.ok;
               applied.message = console_result.message;
             }
+            // `Select <object> N` changes what the desk is working on, so the SESSION has to hear
+            // it too, not just the console. Without this the command parsed and reported success
+            // while the selected executor stayed unchanged -- a key that answers and does nothing.
+            if (parsed.kind == gma2port::CommandKind::Select && parsed.target.kind ==
+                    gma2port::ObjectKind::Executor && !parsed.target.ranges.empty()) {
+              const int n = parsed.target.ranges.front().from;
+              const int idx = n >= 201 ? n - 201 : n - 1;
+              if (session.executors != nullptr && idx >= 0 &&
+                  static_cast<std::size_t>(idx) < session.executors->size()) {
+                session.selected_executor = idx;
+                std::fprintf(stderr, "session: selected executor %d\n", n);
+              }
+            }
             response_text = applied.message;
             session.response = response_text.c_str();
             session.response_ok = applied.ok;
@@ -956,29 +980,54 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
-        // Executor cells: a click on the cell's lower band is a Go, the upper is a select.
-        const int cell = Workspace::executor_cell_at(win.width, win.height, th, mx, my);
-        if (cell >= 0 && session.executors != nullptr) {
-          const auto idx = static_cast<std::size_t>(cell);
+        // Mini Executor: three independent zones, as on the desk. The title opens the Assign
+        // Menu, the middle opens the temporary sequence editor, and the keys below run their own
+        // function. Previously every click in the cell was a Go, which meant the assign menu and
+        // the editor were unreachable and selecting an executor started it.
+        const auto ehit = Workspace::executor_hit(win.width, win.height, th, mx, my);
+        if (ehit && session.executors != nullptr) {
+          const auto idx = static_cast<std::size_t>(ehit.index);
           if (idx < session.executors->size()) {
-            // Go is a COMMAND, not a method on the bank: the console's own key sends `Go`, so the
-            // executor cell does the same and the two cannot diverge. Inventing a bank.go() would
-            // have created a second path to start a sequence that the command line does not share.
-            const int sequence = session.executors->sequence_of(idx);
-            const std::string cmd =
-                sequence > 0 ? "Go Sequence " + std::to_string(sequence) : "Go";
-            const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
-            auto applied = programmer.apply(parsed);
-            const auto console_result = console.apply(parsed, programmer);
-            if (!console_result.message.empty()) {
-              applied.ok = console_result.ok;
-              applied.message = console_result.message;
+            const int number = 201 + ehit.index;
+            auto run_command = [&](const std::string& cmd) {
+              const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
+              auto applied = programmer.apply(parsed);
+              const auto console_result = console.apply(parsed, programmer);
+              if (!console_result.message.empty()) {
+                applied.ok = console_result.ok;
+                applied.message = console_result.message;
+              }
+              response_text = applied.message;
+              session.response = response_text.c_str();
+              session.response_ok = applied.ok;
+              std::fprintf(stderr, "workspace: %s -> ok=%d\n", cmd.c_str(), applied.ok ? 1 : 0);
+            };
+
+            if (ehit.zone == Workspace::ExecutorZone::Title) {
+              // The title band is the Assign Menu: it says what the executor IS. It does not
+              // start anything, and it does not select.
+              session.assign_executor = ehit.index;
+              session.editor_executor = gma2port::SessionState::kNoExecutor;
+              response_text = "Assign Executor " + std::to_string(number);
+              session.response = response_text.c_str();
+              session.response_ok = true;
+              std::fprintf(stderr, "workspace: executor %d assign menu\n", number);
+            } else if (ehit.zone == Workspace::ExecutorZone::Middle) {
+              // The middle band is the temporary Sequence Executor Editor.
+              session.editor_executor = ehit.index;
+              session.assign_executor = gma2port::SessionState::kNoExecutor;
+              response_text = "Edit Executor " + std::to_string(number);
+              session.response = response_text.c_str();
+              session.response_ok = true;
+              std::fprintf(stderr, "workspace: executor %d sequence editor\n", number);
+            } else {
+              // A hardware key under the cell: Go or Off, sent as the COMMAND the desk sends.
+              // Off goes through `Off Executor N`, which releases this sequence only.
+              if (ehit.key == 0)
+                run_command("Go Executor " + std::to_string(number));
+              else
+                run_command("Off Executor " + std::to_string(number));
             }
-            response_text = applied.message;
-            session.response = response_text.c_str();
-            session.response_ok = applied.ok;
-            std::fprintf(stderr, "workspace: executor %d -> %s ok=%d\n", 201 + cell,
-                         cmd.c_str(), applied.ok ? 1 : 0);
             redraw();
             break;
           }

@@ -138,6 +138,13 @@ target_link_libraries(off-executor-tests PRIVATE gma2port_ui)
 target_compile_options(off-executor-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME off-executor COMMAND off-executor-tests)
 
+# A Mini Executor has three separate interactive zones. Treating the whole cell as one Go made the
+# assign menu and the sequence editor unreachable.
+add_executable(executor-zone-tests tests/executor_zone_tests.cpp)
+target_link_libraries(executor-zone-tests PRIVATE gma2port_ui)
+target_compile_options(executor-zone-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME executor-zone COMMAND executor-zone-tests)
+
 add_executable(executor-tests tests/executor_tests.cpp)
 target_link_libraries(executor-tests PRIVATE gma2port_ui)
 target_compile_options(executor-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
