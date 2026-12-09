@@ -166,6 +166,67 @@ int main() {
         std::printf("ok: DMX overlap is detected, named, and respects the universe\n");
     }
 
+    // --- ten columns tile the sheet without gaps or overlap --------------------------------
+    {
+        const auto l = cue_column_layout(100, 50, 600, 300);
+        // Contiguous: each column starts where the previous ended.
+        for (std::size_t i = 1; i < kCueColumnCount; ++i)
+            assert(l.x[i] == l.x[i - 1] + l.w[i - 1]);
+        // Inside the sheet.
+        assert(l.x[0] >= 100);
+        assert(l.x[kCueColumnCount - 1] + l.w[kCueColumnCount - 1] <= 701);
+        // Every column has room for at least a glyph.
+        for (std::size_t i = 0; i < kCueColumnCount; ++i)
+            assert(l.w[i] > 3);
+        std::printf("ok: ten columns tile the sheet contiguously and stay inside it\n");
+    }
+
+    // --- the hit test agrees with the layout ----------------------------------------------
+    // The renderer and the click handler must not disagree about which column a point is in; that
+    // is how an editor opens on the wrong cell.
+    {
+        const auto l = cue_column_layout(10, 20, 500, 200);
+        for (std::size_t i = 0; i < kCueColumnCount; ++i) {
+            const int probe = l.x[i] + l.w[i] / 2;
+            assert(cue_column_at_point(l, 20, probe, 20 + l.header_h + 2) == static_cast<int>(i));
+        }
+        // The header is not a cell.
+        assert(cue_column_at_point(l, 20, 100, 20 + 1) == -1);
+        // A row index comes from the same geometry.
+        assert(cue_row_at_point(l, 10, 20, 100, 20 + l.header_h + 2) == 0);
+        assert(cue_row_at_point(l, 10, 20, 100, 20 + l.header_h + l.row_h + 2) == 1);
+        // Left of the sheet and right of the last column are refused, not clamped to row 0.
+        assert(cue_row_at_point(l, 10, 20, 5, 40) == -1);
+        assert(cue_row_at_point(l, 10, 20, 900, 40) == -1);
+        std::printf("ok: column and row hits match the drawn geometry, edges refused\n");
+    }
+
+    // --- a narrow sheet shows fewer columns -----------------------------------------------
+    {
+        assert(cue_visible_columns(1000) == kCueColumnCount);
+        assert(cue_visible_columns(500) == kCueColumnCount);
+        assert(cue_visible_columns(300) == 8);
+        assert(cue_visible_columns(200) == 5);
+        assert(cue_visible_columns(100) == 2);
+        // Monotonic: a wider sheet never shows fewer columns.
+        for (int w = 60; w < 900; w += 10)
+            assert(cue_visible_columns(w + 10) >= cue_visible_columns(w));
+        std::printf("ok: a narrow sheet drops columns instead of drawing 2px ones\n");
+    }
+
+    // --- an ABSENT time is empty, not 0.0 -------------------------------------------------
+    // 0.0 is a real instant time; drawing it for a value the show never stored would claim a fade
+    // that does not exist.
+    {
+        assert(format_time(std::nullopt).empty());
+        assert(format_time(0.0) == "0.0");
+        assert(format_time(2.0) == "2.0");
+        assert(format_time(1.5) == "1.5");
+        assert(format_time(0.25) == "0.25");
+        assert(format_time(12.125) == "12.125");
+        std::printf("ok: an absent fade is drawn empty and a real zero is '0.0'\n");
+    }
+
     std::printf("all cell edit tests passed\n");
     return 0;
 }

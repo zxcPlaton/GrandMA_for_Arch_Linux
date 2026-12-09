@@ -21,6 +21,7 @@
 // offers them as menu items.
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -147,5 +148,32 @@ struct DmxRange {
 bool dmx_overlaps(const DmxRange& probe, const std::vector<DmxRange>& existing);
 // The first range that collides, or -1. Reporting WHICH one is what lets the user fix it.
 int dmx_first_collision(const DmxRange& probe, const std::vector<DmxRange>& existing);
+
+// ---- the sheet's column geometry -----------------------------------------------------------
+//
+// The Sequence Executor Sheet draws ten columns (§B1). The widths are proportional so the sheet
+// survives a window resize, and they are DERIVED here rather than written twice in the renderer and
+// the hit test -- the two drifted before, and a click then edited the wrong cell.
+struct CueColumnLayout {
+    int x[kCueColumnCount]{};
+    int w[kCueColumnCount]{};
+    int header_h = 0;
+    int row_h = 0;
+};
+CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h);
+
+// Which column a point hits, or -1. Points in the header or past the last row are refused.
+int cue_column_at_point(const CueColumnLayout& layout, int sheet_y, int px, int py);
+// Which row index a point hits, or -1.
+int cue_row_at_point(const CueColumnLayout& layout, int sheet_x, int sheet_y, int px, int py);
+
+// Number of columns that fit at a given width. A narrow window shows fewer columns rather than
+// overlapping them, which is what the console does too.
+std::size_t cue_visible_columns(int sheet_w);
+
+// Formats a timing value the way the sheet shows it: seconds with at most three decimals, and an
+// empty string when the show did not store one. An absent time must NOT be drawn as 0.0, because
+// 0.0 is a real (instant) time.
+std::string format_time(const std::optional<double>& seconds);
 
 } // namespace gma2port

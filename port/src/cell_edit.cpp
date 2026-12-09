@@ -1,6 +1,7 @@
 #include "gma2port/cell_edit.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 
 namespace gma2port {
@@ -232,6 +233,79 @@ int dmx_first_collision(const DmxRange& probe, const std::vector<DmxRange>& exis
         if (overlaps(probe, existing[i]))
             return static_cast<int>(i);
     return -1;
+}
+
+CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h) {
+    CueColumnLayout l;
+    l.header_h = 14;
+    // Rows are 14px tall like every other list in this port, at least three of them.
+    const int avail = sheet_h - l.header_h - 2;
+    l.row_h = 14;
+    if (avail < l.row_h * 3)
+        l.row_h = std::max(8, avail / 3);
+    // Proportional weights: Number and the times are narrow, Name/CMD/Info are wide. Sum = 100.
+    static const int kWeight[kCueColumnCount] = {8, 20, 7, 8, 8, 8, 8, 8, 15, 10};
+    int total = 0;
+    for (int i = 0; i < static_cast<int>(kCueColumnCount); ++i)
+        total += kWeight[i];
+    int cx = sheet_x + 1;
+    const int usable = std::max(0, sheet_w - 2);
+    int acc = 0;
+    for (std::size_t i = 0; i < kCueColumnCount; ++i) {
+        acc += kWeight[i];
+        const int next = sheet_x + 1 + static_cast<int>(static_cast<long long>(usable) * acc / total);
+        l.x[i] = cx;
+        l.w[i] = std::max(0, next - cx);
+        cx = next;
+    }
+    static_cast<void>(sheet_y);
+    return l;
+}
+
+std::size_t cue_visible_columns(int sheet_w) {
+    // Below 240px the wide columns are dropped; below 120px only Number and Name remain. Refusing to
+    // draw a column is better than drawing it two pixels wide.
+    if (sheet_w < 120)
+        return 2;
+    if (sheet_w < 240)
+        return 5;
+    if (sheet_w < 420)
+        return 8;
+    return kCueColumnCount;
+}
+
+int cue_column_at_point(const CueColumnLayout& layout, int sheet_y, int px, int py) {
+    if (py < sheet_y + layout.header_h)
+        return -1;
+    for (std::size_t i = 0; i < kCueColumnCount; ++i) {
+        if (layout.w[i] > 0 && px >= layout.x[i] && px < layout.x[i] + layout.w[i])
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+int cue_row_at_point(const CueColumnLayout& layout, int sheet_x, int sheet_y, int px, int py) {
+    // px matters: a point past the LAST column is outside the sheet, and refusing it here is what
+    // stops a click beyond the table from selecting a row that is not there.
+    const int right = layout.x[kCueColumnCount - 1] + layout.w[kCueColumnCount - 1];
+    if (px < sheet_x || px > right + 1)
+        return -1;
+    const int top = sheet_y + layout.header_h;
+    if (py < top || layout.row_h <= 0)
+        return -1;
+    return (py - top) / layout.row_h;
+}
+
+std::string format_time(const std::optional<double>& seconds) {
+    if (!seconds.has_value())
+        return std::string(); // absent is NOT zero: zero is an instant time
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.3f", *seconds);
+    std::string s(buf);
+    // Trim trailing zeros but keep at least one decimal, so 2.000 reads as "2.0".
+    while (s.size() > 2 && s.back() == '0' && s[s.size() - 2] != '.')
+        s.pop_back();
+    return s;
 }
 
 } // namespace gma2port

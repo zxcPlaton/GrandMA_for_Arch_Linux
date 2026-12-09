@@ -4,6 +4,7 @@
 #include "gma2port/fixture_profile.hpp"
 #include "gma2port/font.hpp"
 #include "gma2port/setup_tree.hpp"
+#include "gma2port/cell_edit.hpp"
 #include <cstdio>
 #include <cctype>
 #include <string>
@@ -1819,22 +1820,57 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   }
 
   case SessionState::WindowType::CueSheet: {
-    const int max_lines = window_rows(h, type);
-    const int lh = std::max(1, h / std::max(1, max_lines));
-    const int th = std::max(7, std::min(Theme::kLabelH, lh - 1));
-    s.stroke_text_line(x + 6, y + 3, "CUE     NAME", t_.text_dim, th);
+    // §B1: the Sequence Executor Sheet is a TEN-COLUMN table, not "CUE NAME". The geometry comes from
+    // cell_edit -- the same function the click handler uses -- so an editor can never open on a
+    // different cell than the one drawn. Columns that do not fit are dropped rather than drawn two
+    // pixels wide.
+    const auto lay = gma2port::cue_column_layout(x, y, w, h);
+    const std::size_t shown_cols = gma2port::cue_visible_columns(w);
+    const int th = std::max(7, std::min(Theme::kLabelH, lay.row_h - 2));
+
+    for (std::size_t c = 0; c < shown_cols; ++c) {
+      const auto col = gma2port::cue_column_at(c);
+      s.stroke_text_line(lay.x[c] + 2, y + 2, gma2port::cue_column_heading(col), t_.text_dim, th);
+    }
+
     int line = 0;
-    for (std::size_t i = scroll; i < show.cues.size() && line < max_lines; ++i) {
-      const int ry = y + 3 + (line + 1) * lh;
-      if (ry + lh > y + h)
+    for (std::size_t i = scroll; i < show.cues.size(); ++i) {
+      const int ry = y + lay.header_h + line * lay.row_h;
+      if (ry + lay.row_h > y + h)
         break;
-      std::string num = show.cues[i].number;
-      while (num.size() < 8) num += ' ';
-      s.stroke_text_line(x + 6, ry, num + show.cues[i].name, t_.text, th);
+      const auto& cue = show.cues[i];
+      // Real values from the show. Times come from the decoded cue timing; an ABSENT time is drawn
+      // empty rather than 0.0, because 0.0 is a real instant time.
+      gma2port::CueCellValues v;
+      v.number = 0;
+      for (char ch : cue.number)
+        if (ch >= '0' && ch <= '9')
+          v.number = v.number * 10 + (ch - '0');
+      v.name = cue.name;
+      v.trigger = "Go";
+      if (i < show.cue_timings.size()) {
+        const auto& tm = show.cue_timings[i];
+        v.fade = gma2port::format_time(tm.in_fade);
+        v.out_fade = gma2port::format_time(tm.out_fade);
+        v.delay = gma2port::format_time(tm.in_delay);
+        v.out_delay = gma2port::format_time(tm.out_delay);
+      }
+      for (std::size_t c = 0; c < shown_cols; ++c) {
+        const auto col = gma2port::cue_column_at(c);
+        const auto cell = gma2port::cue_cell(v, col);
+        if (cell.text.empty())
+          continue;
+        // Clip to the column so a long name cannot run over its neighbour's value.
+        std::string text = cell.text;
+        while (!text.empty() && gma2port::stroke_text_width(text, th) > lay.w[c] - 3)
+          text.pop_back();
+        const std::uint32_t colour = (col == gma2port::CueColumn::Number) ? t_.accent : t_.text;
+        s.stroke_text_line(lay.x[c] + 2, ry + 1, text, colour, th);
+      }
       ++line;
     }
     if (show.cues.empty())
-      s.stroke_text_line(x + 6, y + 3 + lh, "no cues in the show", t_.text_dim, th);
+      s.stroke_text_line(x + 6, y + lay.header_h + 2, "no cues in the show", t_.text_dim, th);
     break;
   }
 

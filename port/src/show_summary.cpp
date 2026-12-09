@@ -75,6 +75,9 @@ ShowSummary load_summary(const std::string& path) {
       out.cues.push_back(PoolItem{
           std::to_string(seq.position) + "." + std::to_string(cue.position),
           cue.name ? *cue.name : std::string("CUE " + std::to_string(cue.position)), false});
+      // Real decoded timing, in the same order as `cues`. A cue whose timing was NOT recovered
+      // leaves every optional empty, and the sheet then draws a blank cell instead of 0.0.
+      out.cue_timings.push_back(cue.timing);
     }
   }
   out.hierarchy = sequences;

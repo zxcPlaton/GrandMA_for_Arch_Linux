@@ -39,6 +39,9 @@ struct ShowSummary {
     std::vector<PoolItem> stations;  // read from DB_NETWORK_CONFIG
     std::vector<PoolItem> sequences; // read from the recovered object tree
     std::vector<PoolItem> cues;      // DB_CUE records under sequences
+    // Real decoded timing per cue, index-matched with `cues`. The sheet draws these in the Fade /
+    // Delay columns; an unrecovered value stays empty rather than becoming a fake 0.0.
+    std::vector<gma2::CueTiming> cue_timings;
     // Real pool contents, read from the show rather than drawn as decoration.
     std::vector<PoolItem> presets;  // class 45
     std::vector<PoolItem> fixtures; // class 57
