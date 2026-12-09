@@ -228,5 +228,33 @@ int main() {
     }
 
     std::printf("all cell edit tests passed\n");
+    // --- Fixture Sheet row geometry (§B2) ---------------------------------------------------
+    // A click selects the fixture under the pointer, so the row the click resolves must be the row
+    // the renderer drew. Both use fixture_sheet_layout().
+    {
+        const auto l = fixture_sheet_layout(300, 200);
+        assert(l.rows_top == 300 + l.header_h);
+        assert(l.max_rows > 0);
+        // The header is not a row.
+        assert(fixture_row_at_point(l, 300, 50, 300) == -1);
+        assert(fixture_row_at_point(l, 300, 50, l.rows_top - 1) == -1);
+        // First row, and the boundary between row 0 and row 1.
+        assert(fixture_row_at_point(l, 300, 50, l.rows_top) == 0);
+        assert(fixture_row_at_point(l, 300, 50, l.rows_top + l.row_h - 1) == 0);
+        assert(fixture_row_at_point(l, 300, 50, l.rows_top + l.row_h) == 1);
+        // The horizontal axis does not matter: the whole row selects the fixture.
+        assert(fixture_row_at_point(l, 300, 2, l.rows_top) == 0);
+        assert(fixture_row_at_point(l, 300, 4000, l.rows_top) == 0);
+        // Below the last drawn row is empty space, NOT another fixture.
+        const int last = l.rows_top + l.max_rows * l.row_h;
+        assert(fixture_row_at_point(l, 300, 50, last) == -1);
+        // A window too short for even one row reports zero rows rather than a phantom one.
+        const auto tiny = fixture_sheet_layout(300, 5);
+        assert(tiny.max_rows == 0);
+        assert(fixture_row_at_point(tiny, 300, 50, tiny.rows_top) == -1);
+        std::printf("ok: Fixture Sheet rows hit-test from the same layout the renderer draws\n");
+    }
+
+    std::printf("all cell edit tests passed\n");
     return 0;
 }

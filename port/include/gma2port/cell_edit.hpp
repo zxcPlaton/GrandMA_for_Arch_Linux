@@ -176,4 +176,22 @@ std::size_t cue_visible_columns(int sheet_w);
 // 0.0 is a real (instant) time.
 std::string format_time(const std::optional<double>& seconds);
 
+// ---- Fixture Sheet row geometry (§B2) -------------------------------------------------------
+//
+// A click on a fixture row selects that fixture and the encoders follow it, so the renderer and the
+// click handler must agree on which row is where. Both call this; a second copy of the arithmetic
+// is how a click lands on the row above the one under the pointer.
+struct FixtureSheetLayout {
+    int header_h = 14;
+    int row_h = 14;
+    int rows_top = 0; // first row's y
+    int max_rows = 0; // how many rows fit
+};
+FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h);
+
+// Row index at `py`, or -1 when the point is in the header, above the first row, past the last
+// drawn row, or outside the sheet. The horizontal axis is not constrained: a fixture row is one
+// target across its width (fixture id, address and level all select the fixture).
+int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, int py);
+
 } // namespace gma2port

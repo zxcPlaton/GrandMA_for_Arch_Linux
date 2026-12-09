@@ -1766,26 +1766,34 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   case SessionState::WindowType::FixtureSheet: {
     // Fixture number, patch address and level. `scroll` skips rows so a window shorter than the
     // rig is navigable instead of cutting the list off at whatever fits.
-    const int max_lines = window_rows(h, type);
     if (patch_items.empty()) {
       s.text(x + 6, y + 6, "no fixtures patched", t_.text_dim, 1);
       break;
     }
-    const int lh = std::max(1, h / std::max(1, max_lines));
-    const int th = std::max(7, std::min(Theme::kLabelH, lh - 1));
+    // §B2: selection is visible, and the geometry comes from fixture_sheet_layout() so the row the
+    // user clicks is the row that highlights.
+    const auto flay = gma2port::fixture_sheet_layout(y, h);
+    const int lh = flay.row_h;
+    const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
     s.stroke_text_line(x + 6, y + 3, "FIXTURE   ADDRESS      LEVEL", t_.text_dim, th);
-    for (int i = 0; i < max_lines; ++i) {
+    for (int i = 0; i < flay.max_rows; ++i) {
       const std::size_t idx = scroll + static_cast<std::size_t>(i);
       if (idx >= patch_items.size())
         break;
-      const int ry = y + 3 + (i + 1) * lh;
+      const int ry = flay.rows_top + i * lh;
       if (ry + lh > y + h)
         break;
+      // A selected fixture is highlighted. session.sel_row carries the absolute row index into the
+      // pool list, so scrolling does not move the highlight to a different fixture.
+      const bool selected = session.sel_row == static_cast<int>(idx) &&
+                            session.sel_window != SessionState::kNoWindow;
+      if (selected)
+        s.fill_rect(x + 2, ry, w - 4, lh, t_.tab_selected);
       const auto& e = patch_items[idx];
       std::string row = e.number;
       while (row.size() < 10) row += ' ';
       row += e.name;
-      s.stroke_text_line(x + 6, ry, row, t_.text, th);
+      s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
     }
     break;
   }

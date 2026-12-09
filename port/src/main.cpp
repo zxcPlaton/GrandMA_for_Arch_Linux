@@ -1870,6 +1870,59 @@ int main(int argc, char** argv) {
               }
             }
           }
+          // §B2: a click on a FIXTURE SHEET row selects that fixture and the encoders follow it.
+          // Selection reaches the Programmer through the same `Select Fixture N` command the command
+          // line uses, so a mouse click and a typed command cannot mean two different things.
+          if (cell_idx != SessionState::kNoWindow &&
+              session.windows[cell_idx] == SessionState::WindowType::FixtureSheet) {
+            gma2port::Rect body{};
+            std::size_t slot2 = 0;
+            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty)
+                continue;
+              if (i == cell_idx) {
+                const auto f = window_frames.frame(slot2);
+                if (!f.empty())
+                  body = gma2port::Rect{f.x, f.y + 18, f.w, f.h - 18};
+                break;
+              }
+              ++slot2;
+            }
+            if (body.empty())
+              body = Workspace::window_body_rect(win.width, win.height, th,
+                                                 static_cast<std::size_t>(win_hit), shown);
+            if (!body.empty()) {
+              const auto flay = gma2port::fixture_sheet_layout(body.y, body.h);
+              const int frow = gma2port::fixture_row_at_point(flay, body.y, mx, my);
+              const auto fitems = console.patch().entries();
+              if (frow >= 0 && static_cast<std::size_t>(frow) < fitems.size()) {
+                // The renderer lists patch entries in console order, so the row index is the entry
+                // index. Using the entry's OWN fixture id (not the row number) is what makes a
+                // mis-addressed show still selectable: ID != DMX address.
+                const std::string fxnum = std::to_string(fitems[static_cast<std::size_t>(frow)].fixture);
+                session.sel_row = frow;
+                session.sel_column = 0;
+                session.sel_window = cell_idx;
+                const auto cmd = gma2port::parse_command("Select Fixture " + fxnum +
+                                                             " If Fixture " + fxnum,
+                                                         summary.attribute_names);
+                auto sres = programmer.apply(cmd);
+                const auto cres = console.apply(cmd, programmer);
+                if (!cres.message.empty()) {
+                  sres.ok = cres.ok;
+                  sres.message = cres.message;
+                }
+                response_text = sres.message.empty() ? "Fixture " + fxnum : sres.message;
+                session.response = response_text.c_str();
+                session.response_ok = sres.ok;
+                std::fprintf(stderr, "fixture-select: row %d fixture %s -> ok=%d selection=%zu\n",
+                             frow, fxnum.c_str(), sres.ok ? 1 : 0,
+                             programmer.selection().size());
+                redraw();
+                break;
+              }
+            }
+          }
         }
         if (win_hit >= 0) {
           session.focus_window = static_cast<std::size_t>(win_hit);

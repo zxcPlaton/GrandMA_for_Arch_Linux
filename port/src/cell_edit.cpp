@@ -308,4 +308,26 @@ std::string format_time(const std::optional<double>& seconds) {
     return s;
 }
 
+FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h) {
+    FixtureSheetLayout l;
+    l.rows_top = sheet_y + l.header_h;
+    // At least one row must exist in a usable window; a sheet so short that no row fits reports
+    // zero rather than pretending to hold a row it cannot draw.
+    const int below = sheet_y + sheet_h - l.rows_top;
+    l.max_rows = below <= 0 ? 0 : below / l.row_h;
+    return l;
+}
+
+int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, int py) {
+    const int top = layout.rows_top;
+    if (py < top || layout.row_h <= 0)
+        return -1;
+    const int last = top + layout.max_rows * layout.row_h;
+    if (py >= last)
+        return -1; // below the last drawn row: empty space, not a row
+    static_cast<void>(sheet_y);
+    static_cast<void>(px);
+    return (py - top) / layout.row_h;
+}
+
 } // namespace gma2port
