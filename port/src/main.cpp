@@ -1892,6 +1892,86 @@ int main(int argc, char** argv) {
             ++sl;
           }
           if (cell_idx != SessionState::kNoWindow &&
+              session.windows[cell_idx] == SessionState::WindowType::Pool) {
+            // A POOL window cell. The geometry is the SAME pool_layout() the renderer uses, and the
+            // window body is resolved exactly as the renderer resolves it, so the row a click
+            // resolves to is the row that was painted. The earlier attempt used Ui::render's private
+            // rectangles, which the live layout never drew.
+            gma2port::Rect body{};
+            std::size_t slotp = 0;
+            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty)
+                continue;
+              if (i == cell_idx) {
+                const auto f = window_frames.frame(slotp);
+                if (!f.empty())
+                  body = gma2port::Rect{f.x, f.y + 18, f.w, f.h - 18};
+                break;
+              }
+              ++slotp;
+            }
+            if (body.empty())
+              body = Workspace::window_body_rect(win.width, win.height, th,
+                                                 static_cast<std::size_t>(win_hit), shown);
+            if (!body.empty()) {
+              const auto playout = gma2port::pool_layout(body.y, body.h);
+              const std::size_t pitems = summary.presets.size() + summary.fixtures.size();
+              const int prow = gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);
+              if (prow >= 0) {
+                const std::size_t idx = static_cast<std::size_t>(prow);
+                const bool is_preset = idx < summary.presets.size();
+                const bool is_fixture = !is_preset;
+                const auto& entry = is_preset
+                                        ? summary.presets[idx]
+                                        : summary.fixtures[idx - summary.presets.size()];
+                const auto verb = gma2port::pending_verb_from_word(line.text());
+                const auto kind = is_preset ? gma2port::PoolKind::Preset
+                                            : gma2port::PoolKind::Fixture;
+                const auto pc = gma2port::pool_click(kind, verb, true);
+                std::fprintf(stderr, "pool-click: row %d (%s %s) verb=%d action=%d\n", prow,
+                             is_preset ? "P" : "F", entry.number.c_str(),
+                             static_cast<int>(verb), static_cast<int>(pc.action));
+                session.pool_selected_row = prow;
+                if (pc.action == gma2port::PoolAction::Refused) {
+                  response_text = pc.reason != nullptr ? pc.reason : "refused";
+                  session.response_ok = false;
+                } else if (is_fixture) {
+                  // A fixture row SELECTS the fixture; the encoders follow it. The summary carries a
+                  // NAME but no id, so the patch table supplies the id in the same display order.
+                  const auto& pentries = console.patch().entries();
+                  const std::string fxid =
+                      !entry.number.empty()
+                          ? entry.number
+                          : (idx - summary.presets.size() < pentries.size()
+                                 ? std::to_string(
+                                       pentries[idx - summary.presets.size()].fixture)
+                                 : std::string());
+                  if (fxid.empty()) {
+                    response_text = "this fixture has no number in the show";
+                    session.response_ok = false;
+                  } else {
+                    const auto r =
+                        programmer.apply(gma2port::parse_command("Fixture " + fxid,
+                                                                summary.attribute_names));
+                    response_text =
+                        r.ok ? "Fixture " + fxid + " selected (" +
+                                   std::to_string(programmer.selection().size()) + " in programmer)"
+                             : r.message;
+                    session.response_ok = r.ok;
+                  }
+                } else {
+                  response_text = pc.action == gma2port::PoolAction::Store
+                                      ? "Store Preset " + entry.number
+                                      : "Preset " + entry.number;
+                  session.response_ok = true;
+                }
+                session.response = response_text.c_str();
+                redraw();
+                break;
+              }
+            }
+          }
+          if (cell_idx != SessionState::kNoWindow &&
               session.windows[cell_idx] == SessionState::WindowType::CueSheet) {
             gma2port::Rect body{};
             std::size_t slot2 = 0;

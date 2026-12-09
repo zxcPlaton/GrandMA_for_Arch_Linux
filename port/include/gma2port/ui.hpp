@@ -219,6 +219,11 @@ struct SessionState {
         PlaybackBig,
         PlaybackSmall,
         ActionButtons,
+        // A POOL as a window. The live layout had no pool surface at all: Ui::render drew pools but is
+        // only reached from offscreen.cpp, so wiring clicks to Ui's pool rectangles put a handler on
+        // a box nobody painted -- over encoder 0. Making the pool a window type means the renderer
+        // and the click handler both go through window_body_rect, so they cannot disagree.
+        Pool,
     };
     // How many cells the screen is divided into: two columns by three rows. That is enough to
     // hold the windows an operator uses at once and, at 1280x800, still leaves every cell large
@@ -310,6 +315,10 @@ struct SessionState {
     int sel_row = -1;
     int sel_column = -1;
     std::size_t sel_window = kNoWindow;
+    // The highlighted row inside a Pool window. Separate from sel_row because the Cue Sheet and a pool
+    // are different windows with different row numbering; sharing one field would light a cue row when
+    // a pool row was clicked.
+    int pool_selected_row = -1;
 
     // ---- window move/resize drag (§A2) --------------------------------------------------
     //

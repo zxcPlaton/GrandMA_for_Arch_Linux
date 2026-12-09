@@ -108,7 +108,11 @@ ShowSummary load_summary(const std::string& path) {
       if (n->record.class_id == class_id) {
         const auto nm = gma2::read_object_name(container, n->record);
         if (nm && !nm->empty() && seen.insert(*nm).second)
-          items.push_back(PoolItem{"", *nm, false});
+          // The record carries a NAME but no object number, so the number is the object's POSITION in
+          // the show's own pool order -- derived from the file, not hardcoded. An empty number made a
+          // pool click answer "Preset " with nothing after it, which is how this was found.
+          items.push_back(
+              PoolItem{std::to_string(items.size() + 1), *nm, false});
       }
       for (const auto& ch : n->children)
         stack.push_back(&ch);

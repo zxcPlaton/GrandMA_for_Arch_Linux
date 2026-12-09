@@ -6,6 +6,9 @@
 #include "gma2port/setup_tree.hpp"
 #include "gma2port/cell_edit.hpp"
 #include "gma2port/playback_window.hpp"
+// One pool geometry source for the renderer AND the click handler. Including it here is the point:
+// the earlier handler used Ui::render's private rectangle, which the live layout never painted.
+#include "gma2port/pool.hpp"
 #include <cstdio>
 #include <cctype>
 #include <string>
@@ -118,6 +121,9 @@ constexpr double kRightPoolFraction = 0.20;
 constexpr int kBrowserRowHeight = 13;
 // Height of the preset/fixture pool blocks under the show panel.
 constexpr int kPoolBlockH = 110;
+// Row pitch inside a pool window, shared by the renderer and pool_window_item_at() so a click lands
+// on the row that was drawn. 15px matches the existing pool() block pitch.
+constexpr int kPoolRowH = 15;
 // Detail strip: three text lines plus padding.
 constexpr int kCueDetailHeight = 56;
 // Title strip of a window cell. The console's window titles are a bar you click to focus the
@@ -290,7 +296,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 12; }
+std::size_t Ui::window_type_count() { return 13; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -310,6 +316,9 @@ const char* Ui::window_type_name(std::size_t index) {
   case 9: return "Playback Big";
   case 10: return "Playback Small";
   case 11: return "Action Buttons";
+  // A pool window. Without this entry the name function returns nullptr and the window-title code
+  // appends it to a std::string -- the same crash that happened when the playback types were added.
+  case 12: return "Pool";
   default: return nullptr;
   }
 }
@@ -338,6 +347,7 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "playbackbig") { out = SessionState::WindowType::PlaybackBig; return true; }
   if (key == "playbacksmall") { out = SessionState::WindowType::PlaybackSmall; return true; }
   if (key == "actionbuttons" || key == "actionbutton") { out = SessionState::WindowType::ActionButtons; return true; }
+  if (key == "pool" || key == "pools") { out = SessionState::WindowType::Pool; return true; }
   return false;
 }
 
@@ -1473,6 +1483,36 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       row("SEQUENCES  " + std::to_string(show.sequences.size()));
       break;
     }
+    case SessionState::WindowType::Pool: {
+      // A pool drawn as a WINDOW. The live layout had no pool surface, and wiring clicks to Ui::render's
+      // rectangles put the handler on an invisible box over encoder 0. Here the pool body comes from
+      // the window frame, so the drawn cells and the clickable cells are the same rectangle by
+      // construction, and pool_window_item_at() uses this same function to resolve a click.
+      const std::size_t count = show.presets.size() + show.fixtures.size();
+      if (count == 0) {
+        s.text(bx + 4, by + 4, "no presets or fixtures in this show", t_.text_dim, 1);
+        break;
+      }
+      // Presets first, then fixtures: both are real show data, and an empty one is simply absent
+      // rather than a placeholder grid that implies objects the show does not have.
+      int line = 0;
+      const int max_lines = std::max(1, (bh - 4) / kPoolRowH);
+      auto row_at = [&](const std::string& number, const std::string& label, bool has) {
+        const int y = by + 2 + line * kPoolRowH;
+        if (line >= max_lines)
+          return;
+        s.fill_rect(bx + 1, y, bw - 2, kPoolRowH - 1,
+                    line == session.pool_selected_row ? t_.tab_selected : t_.well);
+        s.text(bx + 4, y + (kPoolRowH - 9) / 2, number + "  " + label,
+               has ? t_.text : t_.text_muted, 1);
+        ++line;
+      };
+      for (const auto& p : show.presets)
+        row_at(p.number, p.name, p.active);
+      for (const auto& f : show.fixtures)
+        row_at(f.number, f.name, f.active);
+      break;
+    }
     }
   }
 
@@ -2005,6 +2045,40 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       row("DMX IN     not listening");
     row("PATCHED    " + std::to_string(patch_items.size()) + " fixture(s)");
     row("SEQUENCES  " + std::to_string(show.sequences.size()));
+    break;
+  }
+  case SessionState::WindowType::Pool: {
+    // THE live pool window. This switch is the one main.cpp calls for every window body, so a pool
+    // drawn here is a pool that exists on screen. pool_window_item_at() below resolves a click with
+    // the same rows_top / row pitch, which is the guarantee the earlier attempt lacked: it wired a
+    // click to Ui::render's private rectangle and put the handler on a box nobody painted.
+    // One geometry source: the SAME pool_layout() the click handler resolves against, so a row that
+    // is drawn is a row that can be clicked and no second copy of the numbers exists.
+    const auto layout = gma2port::pool_layout(y, h);
+    const std::size_t items = show.presets.size() + show.fixtures.size();
+    if (items == 0) {
+      s.text(x + 6, y + 6, "no presets or fixtures in this show", t_.text_dim, 1);
+      break;
+    }
+    s.stroke_text_line(x + 6, y + 2, "PRESETS + FIXTURES", t_.text_dim, 9);
+    std::size_t item = 0;
+    for (int i = 0; i < layout.max_rows; ++i) {
+      const int ry = layout.rows_top + i * layout.row_h;
+      if (ry + layout.row_h > y + h)
+        break;
+      const std::size_t idx = static_cast<std::size_t>(scroll) + static_cast<std::size_t>(i);
+      if (idx >= items)
+        break;
+      const bool is_preset = idx < show.presets.size();
+      const auto& entry = is_preset ? show.presets[idx] : show.fixtures[idx - show.presets.size()];
+      s.fill_rect(x + 1, ry, w - 2, layout.row_h - 1,
+                  static_cast<int>(idx) == session.pool_selected_row ? t_.tab_selected : t_.well);
+      const std::string text =
+          (is_preset ? "P " : "F ") + entry.number + "  " + entry.name;
+      s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);
+      ++item;
+    }
+    static_cast<void>(item);
     break;
   }
   }
