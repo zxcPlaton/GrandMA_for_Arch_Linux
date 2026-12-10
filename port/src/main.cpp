@@ -1175,6 +1175,11 @@ int main(int argc, char** argv) {
       break;
     case ConfigureNotify:
       if (ev.xconfigure.width != win.width || ev.xconfigure.height != win.height) {
+        // The workspace area BEFORE the size changes, so the frames can be scaled from it. Computed
+        // here because after the assignment below the old geometry is gone -- and a resize that only
+        // recreated the image left every frame at its OLD absolute coordinates, which is why bodies
+        // ran through the command line at 640x480 and stopped short of the encoders at 1600x1000.
+        const auto old_area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
         win.width = ev.xconfigure.width;
         win.height = ev.xconfigure.height;
         // Recreate the image for the new size, then redraw.
@@ -1191,6 +1196,15 @@ int main(int argc, char** argv) {
         win.img->data = static_cast<char*>(std::calloc(
             static_cast<std::size_t>(win.img->bytes_per_line) * static_cast<std::size_t>(win.height), 1));
         surface = gma2port::Surface(win.width, win.height);
+        // Scale the window frames into the NEW workspace area. Without this line every frame kept
+        // its old absolute coordinates, which is the measured defect: at 640x480 the bodies started
+        // at y=246 and ran through the command line; at 1600x1000 they stopped short of the encoders.
+        {
+          const auto new_area =
+              gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+          if (window_frames.size() > 0)
+            window_frames.recontain(old_area, new_area);
+        }
         redraw();
       }
       break;

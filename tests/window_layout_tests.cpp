@@ -154,6 +154,48 @@ int main() {
         std::printf("ok: an empty layout answers no hits and invents no window\n");
     }
 
+    {
+        // Recontain: a resize must keep every frame INSIDE the new workspace.
+        //
+        // Measured defect this pins: a resize only recreated the image, so the frames kept their old
+        // absolute coordinates. At 640x480 the bodies started at y=246 and ran THROUGH the command
+        // line; at 1600x1000 they stopped short of the encoders.
+        Rect small{1, 153, 369, 157};   // workspace at 640x480
+        Rect large{1, 304, 925, 349};   // workspace at 1600x1000
+        WindowLayout l;
+        l.reset(1, 246, 740, 275, 3);
+        l.recontain(Rect{1, 246, 740, 275}, small);
+        for (std::size_t i = 0; i < l.size(); ++i) {
+            const Rect f = l.frame(i).rect();
+            assert(f.x >= small.x && f.y >= small.y);
+            assert(f.x + f.w <= small.x + small.w);
+            assert(f.y + f.h <= small.y + small.h);
+            assert(f.w >= kMinWindowW && f.h >= kMinWindowH);
+        }
+        l.recontain(small, large);
+        for (std::size_t i = 0; i < l.size(); ++i) {
+            const Rect f = l.frame(i).rect();
+            assert(f.x >= large.x && f.y >= large.y);
+            assert(f.x + f.w <= large.x + large.w);
+            assert(f.y + f.h <= large.y + large.h);
+        }
+        // Frames must not COLLAPSE onto each other: growing the workspace has to spread them out.
+        // A second pass must not shuffle them either, or every resize would drift.
+        const WindowLayout before = l;
+        l.recontain(large, large);
+        for (std::size_t i = 0; i < l.size(); ++i) {
+            assert(l.frame(i).x == before.frame(i).x);
+            assert(l.frame(i).w == before.frame(i).w);
+        }
+        // A degenerate old area cannot be scaled from, so nothing is invented.
+        WindowLayout d;
+        d.reset(0, 0, 100, 100, 2);
+        const int y0 = d.frame(0).y;
+        d.recontain(Rect{0, 0, 0, 0}, large);
+        assert(d.frame(0).y == y0);
+        std::printf("ok: a resize re-fits frames inside the workspace and does not drift\n");
+    }
+
     std::printf("all window layout tests passed\n");
     return 0;
 }

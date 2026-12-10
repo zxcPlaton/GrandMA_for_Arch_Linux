@@ -48,6 +48,16 @@ public:
     // floating window unusable.
     void set_frame(std::size_t i, Rect r, Rect area);
 
+    // Re-fits every frame from an OLD workspace area into a NEW one, keeping each window's position
+    // and size as a FRACTION of the workspace. This is what a window resize has to do.
+    //
+    // Without it, `ConfigureNotify` only recreated the image and the frames kept their ABSOLUTE
+    // coordinates: at 640x480 the bodies started at y=246 and ran THROUGH the command line and the
+    // executor cards, and at 1600x1000 they stopped short of the encoders -- measured, not inferred.
+    // Scaling by fraction preserves whatever arrangement the operator dragged, which a `reset()`
+    // would throw away ("my windows jump back" is the same complaint).
+    void recontain(Rect old_area, Rect new_area);
+
     // The title strip of a window: drag here to MOVE.
     Rect title_rect(std::size_t i, int title_h) const;
     // The bottom-right corner grip: drag here to RESIZE.

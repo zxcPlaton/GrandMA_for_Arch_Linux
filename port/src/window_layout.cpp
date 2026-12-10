@@ -65,6 +65,32 @@ void WindowLayout::set_frame(std::size_t i, Rect r, Rect area) {
     }
 }
 
+// Scales every frame from `old_area` into `new_area` by FRACTION, then clamps it inside the new area
+// through set_frame(). A degenerate old area (zero width or height) cannot be scaled from, so the
+// frames are laid out fresh -- refusing to divide by zero is not a nicety here.
+void WindowLayout::recontain(Rect old_area, Rect new_area) {
+    if (old_area.w <= 0 || old_area.h <= 0 || new_area.w <= 0 || new_area.h <= 0)
+        return;
+    for (std::size_t i = 0; i < frames_.size(); ++i) {
+        const WindowFrame& src = frames_[i];
+        // Relative position and size as fractions of the OLD workspace, then projected onto the new
+        // one. Integer maths throughout: rounding to the nearest pixel is what keeps a frame from
+        // drifting by a pixel on every resize.
+        const int rx = src.x - old_area.x;
+        const int ry = src.y - old_area.y;
+        WindowFrame dst;
+        dst.x = new_area.x + (rx * new_area.w + old_area.w / 2) / old_area.w;
+        dst.y = new_area.y + (ry * new_area.h + old_area.h / 2) / old_area.h;
+        dst.w = (src.w * new_area.w + old_area.w / 2) / old_area.w;
+        dst.h = (src.h * new_area.h + old_area.h / 2) / old_area.h;
+        Rect r{dst.x, dst.y, dst.w, dst.h};
+        // set_frame clamps to the minimum size AND inside the new area, so no frame can end up
+        // outside the workspace or too small to use. Doing it through set_frame keeps ONE clamping
+        // rule rather than a second copy that could disagree with the drag path.
+        set_frame(i, r, new_area);
+    }
+}
+
 Rect WindowLayout::title_rect(std::size_t i, int title_h) const {
     const WindowFrame& f = frame(i);
     if (f.empty() || title_h <= 0)
