@@ -121,6 +121,13 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       continue;
     f << "glabel " << number << " " << label << "\n";
   }
+  // §A1 preset names, their own record for the same reason as glabel: the `preset` line stays a shape
+  // older readers already parse, and a name with spaces cannot trip a list reader.
+  for (const auto& [key, label] : show.preset_labels) {
+    if (label.empty())
+      continue;
+    f << "plabel " << key << " " << label << "\n";
+  }
   for (const auto& [number, preset] : show.presets) {
     if (preset.values.empty() && preset.attributes.empty())
       continue; // an empty preset is not a look; do not write a handle onto nothing
@@ -389,6 +396,24 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
                 std::to_string(seq) + "/" + std::to_string(number);
         return false;
       }
+    } else if (kind == "plabel") {
+      // §A1: a preset name. The key is the packed preset_key() value, so a typed preset and a flat one
+      // cannot end up sharing a name.
+      int key = 0;
+      if (!(is >> key)) {
+        error = "line " + std::to_string(line_no) + ": bad preset label";
+        return false;
+      }
+      std::string label;
+      std::getline(is, label);
+      while (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
+        label.erase(label.begin());
+      while (!label.empty() && (label.back() == ' ' || label.back() == '\r'))
+        label.pop_back();
+      if (!label.empty())
+        result.preset_labels[key] = label;
+      cur_cue = nullptr;
+      cur_effect = nullptr;
     } else if (kind == "glabel") {
       int number = 0;
       if (!(is >> number)) {

@@ -101,6 +101,10 @@ struct SavedShow {
     // Presets: stored looks, keyed by preset number. A preset is show data, not
     // transient programmer state, so losing one costs the whole recorded look.
     std::map<int, SavedPreset> presets;
+    // §A1: preset names, keyed by preset_key(type, slot) exactly as the programmer holds them. Written
+    // as a separate `plabel` record for the same reason group names are: the `preset` line keeps its
+    // shape, and a name containing spaces cannot trip a list reader.
+    std::map<int, std::string> preset_labels;
 };
 
 // Writes the show. Returns false and sets `error` on failure instead of throwing,

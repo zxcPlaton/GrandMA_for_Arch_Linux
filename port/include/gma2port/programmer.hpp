@@ -148,6 +148,18 @@ public:
     void set_groups(std::map<int, std::vector<int>> groups);
     void set_presets(std::map<int, Preset> presets);
 
+    // §A1: preset names. The preset pool is the largest pool in a real show (84 objects in
+    // theatre_demo), and `Label Preset 1.2 "red"` was refused while `Label Group` worked -- not because
+    // a preset cannot be named, but because no store existed. Kept apart from presets_ for the same
+    // reason group names are kept apart from their fixtures: an unnamed preset is simply absent here,
+    // never holding a fake empty string.
+    //
+    // Keyed by preset_key(type, slot), so a typed address and a flat number cannot collide.
+    void label_preset(int key, const std::string& label);
+    [[nodiscard]] std::string preset_label(int key) const;
+    [[nodiscard]] const std::map<int, std::string>& preset_labels() const { return preset_labels_; }
+    void set_preset_labels(std::map<int, std::string> labels);
+
 private:
     Result select(const Command& cmd);
     Result set_at(const Command& cmd);
@@ -172,6 +184,9 @@ private:
     std::map<int, std::string> group_labels_;
     // Preset number -> stored look.
     std::map<int, Preset> presets_;
+    // preset_key(type, slot) -> operator-facing name. Typed keys only appear here, so a flat preset 7
+    // and a typed 1.7 are separate labels as well as separate looks.
+    std::map<int, std::string> preset_labels_;
     std::string last_message_;
     bool last_ok_ = true;
 };

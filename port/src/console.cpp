@@ -611,12 +611,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (cmd.container.kind == ObjectKind::Group)
       return {false, "Store Group: groups are stored by the programmer, not the console"};
     if (cmd.container.kind == ObjectKind::Preset)
-      // §C8: a refusal must SAY why. This returned an empty message, so the response line went blank
-      // and the operator could not tell a refusal from a crash. The preset pool's Store click found it:
-      // shown="" shown_ok=0.
-      return {false,
-              "Store Preset: this port decodes preset names from the show but not their levels, so "
-              "there is no preset store to write into"};
+      // Same split as groups: the programmer owns the preset store. The previous message said there was
+      // "no preset store to write into", which became FALSE once store_preset_at() existed -- it named
+      // the wrong reason, and a reason that is wrong is worse than none.
+      return {false, "Store Preset: presets are stored by the programmer, not the console"};
     return store(cmd, programmer);
   case CommandKind::Update:
     return update(cmd, programmer);
@@ -783,8 +781,28 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       last_message_ = "Labelled group " + std::to_string(number);
       return {true, last_message_};
     }
+    if (cmd.target.kind == ObjectKind::Preset) {
+      // §A1: `Label Preset 1.2 "red"`. The preset pool is the largest pool in a real show, and this
+      // used to refuse while Group worked -- not because a preset cannot be named, but because no store
+      // existed. A typed address and a flat number resolve to different keys, so 1.2 and 12 stay apart.
+      if (cmd.target.ranges.empty() && cmd.target.preset_addresses.empty())
+        return {false, "Label: no preset number"};
+      // Prefer the TYPED address when the operator typed one: `1.2` means preset 1.2, not preset 1.
+      int key = 0;
+      if (!cmd.target.preset_addresses.empty()) {
+        const auto& pa = cmd.target.preset_addresses.front();
+        key = Programmer::preset_key(pa.first, pa.second);
+      } else {
+        key = cmd.target.ranges.front().from;
+      }
+      if (programmer.presets().find(key) == programmer.presets().end())
+        return {false, "Label: preset does not exist"};
+      programmer.label_preset(key, cmd.label);
+      last_message_ = "Labelled preset";
+      return {true, last_message_};
+    }
     if (cmd.target.kind != ObjectKind::Cue)
-      return {false, "Label: only cues and groups can be labelled"};
+      return {false, "Label: only cues, groups and presets can be labelled"};
     if (cmd.target.ranges.empty())
       return {false, "Label: no cue number"};
     if (!label_cue(1, cmd.target.ranges.front().from, cmd.label))
@@ -1273,6 +1291,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // exist` and lost every recorded look.
       saved.groups = programmer.groups();
       saved.group_labels = programmer.group_labels();
+      // §A1: preset names travel with the presets for the same reason group names travel with groups.
+      saved.preset_labels = programmer.preset_labels();
       for (const auto& [number, preset] : programmer.presets()) {
         SavedPreset sp;
         sp.values = preset.values;
@@ -1359,6 +1379,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // show would resolve to fixtures the loaded show never had.
     programmer.set_groups(saved.groups);
     programmer.set_group_labels(saved.group_labels);
+    programmer.set_preset_labels(saved.preset_labels);
     {
       std::map<int, Programmer::Preset> presets;
       for (const auto& [number, sp] : saved.presets) {

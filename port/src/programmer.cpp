@@ -270,6 +270,24 @@ void Programmer::set_presets(std::map<int, Preset> presets) {
   presets_ = std::move(presets);
 }
 
+void Programmer::label_preset(int key, const std::string& label) {
+  // Same rule as a group name: an empty label means "no name", which is not the same as a name of "".
+  // Keeping an empty string would make preset_label unable to tell the two apart.
+  if (label.empty())
+    preset_labels_.erase(key);
+  else
+    preset_labels_[key] = label;
+}
+
+std::string Programmer::preset_label(int key) const {
+  const auto it = preset_labels_.find(key);
+  return it == preset_labels_.end() ? std::string() : it->second;
+}
+
+void Programmer::set_preset_labels(std::map<int, std::string> labels) {
+  preset_labels_ = std::move(labels);
+}
+
 Programmer::Result Programmer::select(const Command& cmd) {
   // A group expands to the fixtures it was stored with. Without this, `Group 1`
   // parsed fine but could never select anything, which is the whole point of a

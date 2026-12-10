@@ -1108,6 +1108,45 @@ void test_groups_and_presets_survive_save_and_load() {
   std::cout << "ok: groups and presets survive save and load\n";
 }
 
+// §A1: `Label Preset 1.2 "red"`. The preset pool is the largest pool in a real show, and this used to
+// refuse while `Label Group` worked -- not because a preset cannot be named, but because no store
+// existed. The typed address must not be confused with a flat preset number, and the name must travel
+// through Save/Load like a group name does.
+void test_label_preset() {
+  const std::string path = "/tmp/gma2port-preset-label.show";
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  // A typed preset needs a look to name. Store goes through the PROGRAMMER, which owns the preset
+  // store; the console refuses it by name ("stored by the programmer, not the console"), which is the
+  // split `Store Group` already uses. Asking the console was my mistake, not a missing feature.
+  assert(run("Fixture 1 At Full").ok);
+  assert(p.apply(gma2port::parse_command("Store Preset 1.2")).ok);
+  assert(run("Label Preset 1.2 \"red\"").ok);
+
+  const int typed = gma2port::Programmer::preset_key(1, 2);
+  assert(p.preset_label(typed) == "red");
+  // The typed key and a flat preset of the same digits are DIFFERENT objects.
+  assert(typed != 12);
+  assert(p.preset_label(12).empty());
+
+  // Labelling a preset that was never stored is refused rather than inventing one.
+  assert(!run("Label Preset 4.9 \"nope\"").ok);
+
+  // Names must survive Save/Load, like group names.
+  assert(run("Save " + path).ok);
+  gma2port::Console loaded;
+  gma2port::Programmer lp;
+  assert(loaded.apply(gma2port::parse_command("Load " + path), lp).ok);
+  assert(lp.preset_label(typed) == "red");
+  std::cout << "ok: a typed preset can be labelled, and the name survives save and load\n";
+}
+
 // An executor's sequence link was generated 1:1 at startup and could not be changed,
 // and the saved record had no sequence field at all -- so a show that put two
 // executors on one sequence lost that layout on every reload.
@@ -2135,6 +2174,7 @@ int main() {
   test_follow_trigger_waits_for_the_fade_to_finish();
   test_list_reports_the_stored_sequences();
   test_black_moves_the_grand_master_both_ways();
+  test_label_preset();
   test_release_all_clears_the_tester_not_the_show();
   std::cout << "all console tests passed\n";
   return 0;
