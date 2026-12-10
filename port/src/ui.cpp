@@ -2576,6 +2576,18 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                               session.sel_window != SessionState::kNoWindow;
         if (selected)
           s.fill_rect(lay.x[c], ry, lay.w[c], lay.row_h, t_.tab_selected);
+        // Logged BEFORE the empty check, because an empty Trig cell is exactly the case that has to be
+        // visible in the evidence. Putting this after `continue` would hide the one state it describes --
+        // a mistake I made twice now.
+        if (col == gma2port::CueColumn::Trig) {
+          static std::string last_trig = "\x01";
+          if (cell.text != last_trig) {
+            std::fprintf(stderr, "cue-trig: cue='%s' trig='%s'%s\n", v.name.c_str(),
+                         cell.text.c_str(),
+                         cell.text.empty() ? " (blank: no trigger in the show)" : "");
+            last_trig = cell.text;
+          }
+        }
         if (cell.text.empty())
           continue;
         // Clip to the column so a long name cannot run over its neighbour's value.
@@ -2723,7 +2735,13 @@ int gma2port::cue_sheet_sequence(const SessionState& session) {
     exec = session.cue_sheet_executor;
     break;
   case SessionState::CueSheetLink::LastGo:
-    exec = session.last_go_executor;
+    // §A4: follow the executor the user pressed Go on last. The click path stores it in the session,
+    // the command path stores it on the console; asking the console first means BOTH work. Falling
+    // back to the session value keeps a purely-UI Go working when no console is attached.
+    exec = session.console != nullptr ? session.console->last_go_executor()
+                                      : SessionState::kNoExecutor;
+    if (exec == SessionState::kNoExecutor)
+      exec = session.last_go_executor;
     break;
   }
   if (exec == SessionState::kNoExecutor || exec < 0 || session.executors == nullptr)

@@ -646,6 +646,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (assigned <= 0)
         return {false, "Go Executor " + std::to_string(executor_number) +
                            ": no sequence assigned"};
+      // §A4 Link Last Go: record it HERE, where the Go actually fires, so the command line and the
+      // executor key agree. Recording it only in the click handler made Link Last Go work by mouse
+      // and silently do nothing when the same Go was typed.
+      last_go_executor_ = static_cast<int>(index);
       seq = assigned;
     }
     const bool sequence_only = cmd.target.kind == ObjectKind::Sequence;

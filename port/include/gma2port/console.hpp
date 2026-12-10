@@ -231,6 +231,15 @@ public:
     void set_executors(ExecutorBank* bank) { executors_ = bank; }
     [[nodiscard]] ExecutorBank* executors() const { return executors_; }
 
+    // §A4 Link Last Go: the executor whose Go was pressed LAST, as an index into the bank, or -1.
+    //
+    // This lives on the console rather than only in the UI because a Go can arrive two ways -- a click
+    // on the executor key and the command `Go Executor 201` -- and §A4 says "the executor on which this
+    // user pressed Go last", not "the executor they clicked last". Keeping it only in the click handler
+    // made the link mode work by mouse and silently fail from the command line.
+    [[nodiscard]] int last_go_executor() const { return last_go_executor_; }
+    void note_go_executor(int index) { last_go_executor_ = index; }
+
     // Macros: named sequences of commands, stored as the text the user typed and
     // re-parsed when run. Re-parsing is deliberate: one representation cannot drift
     // from what the command line accepts.
@@ -289,6 +298,8 @@ private:
     // Optional executor bank, used only by Assign. Null when the front end shows no
     // executors.
     ExecutorBank* executors_ = nullptr;
+    // §A4 Link Last Go: index of the executor whose Go fired last, -1 when none.
+    int last_go_executor_ = -1;
     // Macros, keyed by number. Commands are kept as text.
     std::map<int, std::vector<std::string>> macros_;
     // Macros currently running, so a self-call is caught instead of recursing. A

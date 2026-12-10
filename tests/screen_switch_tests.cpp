@@ -11,6 +11,11 @@
 //   3. the bank flag is not the page (they are separate concepts per the spec)
 #include "gma2port/console_panel.hpp"
 #include "gma2port/ui.hpp"
+#include "gma2port/command.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/output.hpp"
+#include "gma2port/programmer.hpp"
+#include <memory>
 #include <cassert>
 #include <cstdio>
 #include <set>
@@ -163,6 +168,30 @@ int main() {
         assert(cue_sheet_sequence(s) == 0);
         s.last_go_executor = 2;
         assert(cue_sheet_sequence(s) == 3);
+
+        // §A4 says "the executor on which this user pressed Go last" -- not "clicked last". A Go can
+        // be TYPED, and typing it used to leave this link mode blind because only the click handler
+        // recorded the executor. The console now records it where the Go actually fires.
+        {
+            Console con{std::shared_ptr<OutputSink>{}};
+            con.set_executors(&bank);
+            Programmer prog;
+            assert(prog.apply(parse_command("Fixture 1 At Full", {})).ok);
+            assert(con.apply(parse_command("Store Sequence 2 Cue 1", {}), prog).ok);
+            assert(con.apply(parse_command("Store Sequence 3 Cue 1", {}), prog).ok);
+
+            SessionState typed;
+            typed.executors = &bank;
+            typed.console = &con;
+            typed.cue_sheet_link = SessionState::CueSheetLink::LastGo;
+            assert(cue_sheet_sequence(typed) == 0); // nothing pressed yet, and NOT sequence 1
+
+            // Executor 2 is assigned to sequence 3 (set up above), so a resolver that returned the
+            // executor number would answer 2 and be caught here.
+            assert(con.apply(parse_command("Go Executor 203", {}), prog).ok);
+            assert(con.last_go_executor() == 2);
+            assert(cue_sheet_sequence(typed) == 3);
+        }
 
         // An out-of-range executor is not a silent fallback to sequence 1.
         s.cue_sheet_link = SessionState::CueSheetLink::Selected;
