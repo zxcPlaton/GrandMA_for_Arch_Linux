@@ -235,6 +235,11 @@ struct FixtureSheetLayout {
     int row_h = 14;
     int rows_top = 0; // first row's y
     int max_rows = 0; // how many rows fit
+    // §A2: the x where the LEVEL column starts, relative to the sheet's left edge. It lives in the
+    // layout, not in the renderer, because the address text changes width with the footprint
+    // ("U1 @ 1" vs "U1 @ 1 +7") and appending the level produced "U1 @ 1 +7100%" -- measured, so a
+    // column needs its own coordinate rather than whatever x the previous column happened to end at.
+    int level_offset = 200;
 };
 FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h);
 

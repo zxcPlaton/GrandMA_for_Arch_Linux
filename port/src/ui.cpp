@@ -2188,7 +2188,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     const auto flay = gma2port::fixture_sheet_layout(y, h);
     const int lh = flay.row_h;
     const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
-    s.stroke_text_line(x + 6, y + 3, "FIXTURE   ADDRESS      LEVEL", t_.text_dim, th);
+    s.stroke_text_line(x + 6, y + 3, "FIXTURE   ADDRESS", t_.text_dim, th);
+    // The heading is drawn at the SAME x as the values below it, from the same layout field, so the
+    // header cannot drift away from its column.
+    s.stroke_text_line(x + 6 + flay.level_offset, y + 3, "LEVEL", t_.text_dim, th);
     for (int i = 0; i < flay.max_rows; ++i) {
       const std::size_t idx = scroll + static_cast<std::size_t>(i);
       if (idx >= patch_items.size())
@@ -2206,7 +2209,48 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       std::string row = e.number;
       while (row.size() < 10) row += ' ';
       row += e.name;
+      // §A2: the sheet's own heading promises a LEVEL column, and until now the column was never
+      // drawn -- the header said "FIXTURE ADDRESS LEVEL" over two columns of data. The level comes
+      // from the programmer's real values, never from a made-up default: a fixture with nothing
+      // staged shows a dash, which is a different statement from "0%".
+      //
+      // Drawn in its OWN column at a fixed x, not appended to the address string. Appending measured
+      // the defect exactly: "U1 @ 1 +7100%", where the footprint "+7" and the level "100%" became one
+      // number that reads as 7100. A column whose position depends on the width of the column before it
+      // is not a column.
+      const int level_x = x + 6 + flay.level_offset;
+      std::string level = "-";
+      {
+        int fx = 0;
+        try {
+          fx = std::stoi(e.number);
+        } catch (const std::exception&) {
+          fx = 0;
+        }
+        if (fx > 0 && session.programmer != nullptr) {
+          const auto vals = session.programmer->values();
+          for (const auto& v : vals) {
+            if (v.number == fx && v.is_fixture) {
+              char buf[24];
+              std::snprintf(buf, sizeof buf, "%d%%", static_cast<int>(v.percent + 0.5));
+              level = buf;
+              break;
+            }
+          }
+        }
+      }
+      // Render-site evidence for §A2: what matters is what the renderer hands to the text painter.
+      if (i == 0) {
+        static std::string last_pair;
+        const std::string pair = row + " | level=" + level;
+        if (pair != last_pair) {
+          std::fprintf(stderr, "fixture-render: row='%s' level='%s'\n", row.c_str(),
+                       level.c_str());
+          last_pair = pair;
+        }
+      }
       s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
+      s.stroke_text_line(level_x, ry + 1, level, t_.text, th);
     }
     break;
   }
