@@ -1,0 +1,216 @@
+#pragma once
+// Per-cell editing for the sheet types (§B1–B3).
+//
+// Section B is emphatic that there is NO universal Delete/Copy/Move/Label/Trigger/Timing context menu.
+// Instead: clicking a row SELECTS it for further work, and editing a particular CELL opens the editor
+// appropriate to that cell's TYPE.
+//
+//   Name       text field
+//   Trig       choice: Go / Time / Follow
+//   Trig Time  numeric time
+//   Fade       numeric time
+//   Out Fade   numeric time
+//   Delay      numeric time
+//   Out Delay  numeric time
+//   CMD        command text
+//   Info       text
+//   Number     cue number
+//
+// Right-click, or Edit followed by a click on the cell, opens the matching editor. Cue-level
+// operations stay COMMANDS (`Delete Cue 3`, `Copy Cue 3 At Cue 5`, ...), which is why nothing here
+// offers them as menu items.
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// The editable columns of a Sequence Executor Sheet, in the documented order.
+enum class CueColumn {
+    Number,
+    Name,
+    Trig,
+    TrigTime,
+    Fade,
+    OutFade,
+    Delay,
+    OutDelay,
+    Cmd,
+    Info,
+};
+constexpr std::size_t kCueColumnCount = 10;
+
+const char* cue_column_name(CueColumn c);
+// Column headings exactly as the sheet shows them ("Out Fade", not "OutFade").
+const char* cue_column_heading(CueColumn c);
+CueColumn cue_column_at(std::size_t i);
+
+// What kind of editor a cell needs. The cell's TYPE decides, and an unknown type gets no editor
+// rather than a generic text box that would silently write a wrong kind of value.
+enum class CellEditor { None, Text, Number, Time, Choice, Command };
+
+CellEditor cue_column_editor(CueColumn c);
+
+// The Trig choices, in the documented order.
+constexpr std::size_t kTriggerChoiceCount = 3;
+const char* trigger_choice_name(std::size_t i);
+// Maps a typed/clicked word to a choice index, or -1. Case-insensitive, and "follow" is not silently
+// treated as "go": a wrong trigger starts a cue at the wrong moment, which is very visible.
+int trigger_choice_from_name(const std::string& word);
+
+// One cell of one row, as the editor needs to know it.
+struct CueCell {
+    CueColumn column = CueColumn::Number;
+    CellEditor editor = CellEditor::None;
+    std::string text;       // current value as it should be shown
+    bool editable = true;   // Trig Time has no meaning unless the trigger is Time/Follow
+    // For a Choice cell: which option is current, or -1 when not a choice.
+    int choice = -1;
+};
+
+// Builds one cell from the values a caller can supply. Kept free of Console so it is testable, and so
+// the sheet and any future editor cannot disagree about what a cell holds.
+struct CueCellValues {
+    int number = 1;
+    std::string name;
+    std::string trigger = "Go";
+    std::string trigger_time;
+    std::string fade;
+    std::string out_fade;
+    std::string delay;
+    std::string out_delay;
+    std::string cmd;
+    std::string info;
+};
+CueCell cue_cell(const CueCellValues& v, CueColumn c);
+
+// Every cell of one row, in column order.
+std::vector<CueCell> cue_row_cells(const CueCellValues& v);
+
+// The executor editor's own additional actions (§B1). A temporary editor opened by Edit or by the
+// middle of a Mini Executor -- NOT a row context menu.
+enum class ExecutorEditorAction {
+    EditPreviousCue,
+    EditCurrentCue,
+    EditNextCue,
+    CmdDisable,
+    TestCmd,
+    Label,
+};
+constexpr std::size_t kExecutorEditorActionCount = 6;
+const char* executor_editor_action_name(std::size_t i);
+
+// ---- Fixture Sheet / Channel Sheet (§B2) ---------------------------------------------------
+//
+// A click on fixture id, channel id or the name area SELECTS the fixture; that selection must reach
+// the Programmer so the encoders follow. Editing properties needs Edit Fixture N, or Edit plus a
+// click -- NOT a menu with Align/Locate/Solo/Blind/Invert, which the spec bans.
+struct FixtureEditRow {
+    std::string module;   // upper table: the fixture's modules and their properties
+    std::string property;
+    std::string value;
+    bool editable = false; // editable fields must LOOK different from read-only ones
+};
+// Fields that a Fixture Sheet click may select on.
+bool fixture_sheet_click_selects(int fixture_id);
+
+// ---- Patch (§B3) ----------------------------------------------------------------------------
+enum class PatchColumn { FixID, ChaID, Name, FixtureType, Patch };
+constexpr std::size_t kPatchColumnCount = 5;
+const char* patch_column_heading(PatchColumn c);
+CellEditor patch_column_editor(PatchColumn c);
+
+// The documented fields of the Add Fixtures wizard, in order.
+enum class WizardField {
+    FixtureType,
+    LibraryType,
+    Quantity,
+    FixtureId,
+    ChannelId,
+    StartAddress,
+    Apply,
+};
+constexpr std::size_t kWizardFieldCount = 7;
+const char* wizard_field_name(std::size_t i);
+
+// A DMX overlap check. Modifying a patch must verify that addresses do not collide: two fixtures on
+// one address is the defect this exists to refuse, because the second silently wins on the wire.
+struct DmxRange {
+    std::uint16_t universe = 1;
+    int address = 1; // 1-based
+    int footprint = 1;
+    int end() const { return address + footprint - 1; }
+};
+// True when `probe` overlaps any range in `existing`. A fixture may not overlap ITSELF when being
+// re-patched, so the caller passes the list without it.
+bool dmx_overlaps(const DmxRange& probe, const std::vector<DmxRange>& existing);
+// The first range that collides, or -1. Reporting WHICH one is what lets the user fix it.
+int dmx_first_collision(const DmxRange& probe, const std::vector<DmxRange>& existing);
+
+// ---- the sheet's column geometry -----------------------------------------------------------
+//
+// The Sequence Executor Sheet draws ten columns (§B1). The widths are proportional so the sheet
+// survives a window resize, and they are DERIVED here rather than written twice in the renderer and
+// the hit test -- the two drifted before, and a click then edited the wrong cell.
+struct CueColumnLayout {
+    int x[kCueColumnCount]{};
+    int w[kCueColumnCount]{};
+    int header_h = 0;
+    int row_h = 0;
+};
+CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h);
+
+// Which column a point hits, or -1. Points in the header or past the last row are refused.
+int cue_column_at_point(const CueColumnLayout& layout, int sheet_y, int px, int py);
+// Which row index a point hits, or -1.
+int cue_row_at_point(const CueColumnLayout& layout, int sheet_x, int sheet_y, int px, int py);
+
+// Number of columns that fit at a given width. A narrow window shows fewer columns rather than
+// overlapping them, which is what the console does too.
+std::size_t cue_visible_columns(int sheet_w);
+
+// §A4 Hide Timing Countdown: whether a column carries a TIMING value the switch hides.
+//
+// The switch HIDES THE VALUES, not the columns: a sheet whose timing columns vanished would renumber
+// every column to its right, so a click aimed at Name would land in Cmd. The desk greys the countdowns
+// out; it does not re-lay the row.
+[[nodiscard]] bool cue_column_is_timing(CueColumn c);
+// Whether the cell should be drawn at all under the switch.
+[[nodiscard]] bool cue_cell_visible(bool hide_timing_countdown, CueColumn c);
+
+// §A4 Autoscroll: the first row the sheet should start drawing at, so the CURRENT cue stays visible.
+//
+// `manual_scroll` is the operator's own offset and is returned untouched when autoscroll is off -- the
+// switch must not silently steal the scroll position. When it is on, the window is shifted just enough
+// to contain `current_row`, never further: a sheet that jumped to put the current cue at the top would
+// lose the operator's surrounding context on every Go.
+[[nodiscard]] std::size_t cue_autoscroll_start(bool autoscroll, std::size_t current_row,
+                                              std::size_t visible_rows,
+                                              std::size_t manual_scroll);
+
+// Formats a timing value the way the sheet shows it: seconds with at most three decimals, and an
+// empty string when the show did not store one. An absent time must NOT be drawn as 0.0, because
+// 0.0 is a real (instant) time.
+std::string format_time(const std::optional<double>& seconds);
+
+// ---- Fixture Sheet row geometry (§B2) -------------------------------------------------------
+//
+// A click on a fixture row selects that fixture and the encoders follow it, so the renderer and the
+// click handler must agree on which row is where. Both call this; a second copy of the arithmetic
+// is how a click lands on the row above the one under the pointer.
+struct FixtureSheetLayout {
+    int header_h = 14;
+    int row_h = 14;
+    int rows_top = 0; // first row's y
+    int max_rows = 0; // how many rows fit
+};
+FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h);
+
+// Row index at `py`, or -1 when the point is in the header, above the first row, past the last
+// drawn row, or outside the sheet. The horizontal axis is not constrained: a fixture row is one
+// target across its width (fixture id, address and level all select the fixture).
+int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, int py);
+
+} // namespace gma2port
