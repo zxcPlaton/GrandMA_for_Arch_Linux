@@ -333,3 +333,44 @@ PatchFixtureApply patch_fixtures_apply(const std::vector<int>& selection, PatchF
 }
 
 } // namespace gma2port
+
+namespace gma2port {
+
+const char* patch_mode_name(PatchMode m) {
+    switch (m) {
+    case PatchMode::Full:
+        return "Patch & Fixture Schedule";
+    case PatchMode::Live:
+        return "Patch only (Live)";
+    }
+    return "";
+}
+
+bool patch_bar_allowed(PatchMode mode, PatchBarButton button) {
+    // In LIVE nothing structural is allowed. The reason each of these is structural rather than a
+    // property change: Add/Delete change what layers exist, and Cut/Copy/Paste move fixtures BETWEEN
+    // layers -- all four rebuild the show's structure. Export writes the structure out. Diagnostic is
+    // not a patch edit at all. So Live allows none of the seven, which is exactly what the spec means
+    // by "без перестройки всей структуры шоу".
+    //
+    // Returning false for all seven is the honest answer and not a stub: Live's editable surface is a
+    // FIXTURE's address/type, which lives in the fixture table, not in this bar.
+    static_cast<void>(button);
+    return mode == PatchMode::Full;
+}
+
+bool patch_fixture_allowed(PatchMode mode, PatchFixtureButton button) {
+    // Delete and Cut unpatch real fixtures -- structural. Copy/Paste only move numbers around the
+    // clipboard, so they are harmless and stay available for reference.
+    switch (button) {
+    case PatchFixtureButton::Copy:
+    case PatchFixtureButton::Paste:
+        return true;
+    case PatchFixtureButton::Delete:
+    case PatchFixtureButton::Cut:
+        return mode == PatchMode::Full;
+    }
+    return false;
+}
+
+} // namespace gma2port

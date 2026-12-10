@@ -306,6 +306,10 @@ struct SessionState {
     // Which of the two bottom-bar tables is active: true when the Layers table is the target, false
     // when the Fixtures table is. §A6 says the bottom buttons depend on which one is active.
     bool patch_layers_active = true;
+    // §B3: Full (Patch & Fixture Schedule) or Live (Patch only). Live refuses every structural
+    // operation, so the mode must be read by the renderer AND the click handler -- one value, so a button
+    // drawn and a button pressable cannot disagree.
+    gma2port::PatchMode patch_mode = gma2port::PatchMode::Full;
     // §A6: the FIXTURES table's own clipboard. Separate from PatchLayers::clipboard because one holds
     // fixture numbers and the other holds a layer's members; sharing one would let a Cut on Layers
     // paste into Fixtures.

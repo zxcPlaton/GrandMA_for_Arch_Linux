@@ -2724,8 +2724,22 @@ int main(int argc, char** argv) {
                       // never reports success for a panel that does not exist.
                       if (e.label != nullptr && std::strcmp(e.label, "Patch & Fixture Schedule") == 0) {
                         session.setup_tab = SessionState::SetupTab::Patch;
+                        // Choosing the full schedule leaves LIVE and restores every structural
+                        // operation. Without this a mode once entered could never be left.
+                        session.patch_mode = gma2port::PatchMode::Full;
                         response_text = "Patch & Fixture Schedule";
                         session.response_ok = true;
+                      } else if (e.label != nullptr &&
+                                 std::strcmp(e.label, "Patch only (Live)") == 0) {
+                        // §B3: Live is the SAME table with the structural operations withheld. It is
+                        // entered from the tree, which is the only route the spec gives it.
+                        session.setup_tab = SessionState::SetupTab::Patch;
+                        session.patch_mode = gma2port::PatchMode::Live;
+                        response_text =
+                            std::string(gma2port::patch_mode_name(session.patch_mode)) +
+                            ": addresses and types may be edited, structure may not";
+                        session.response_ok = true;
+                        std::fprintf(stderr, "patch-mode: live\n");
                       } else if (e.label != nullptr &&
                                  std::strcmp(e.label, "Fixture Types") == 0) {
                         // §A6 lists Fixture Types among the right-hand sections of the Patch
@@ -3466,6 +3480,20 @@ int main(int argc, char** argv) {
                     gma2port::patch_fixture_at(body.x + 4, bar_y + 2, body.w - 8, mx, my);
                 if (fb >= 0) {
                   const auto fbutton = gma2port::patch_fixture_button(static_cast<std::size_t>(fb));
+                  // §B3: Live refuses the structural fixture operations by NAME, for the same reason the
+                  // Layers bar does -- Delete and Cut rebuild the show's structure.
+                  if (!gma2port::patch_fixture_allowed(session.patch_mode, fbutton)) {
+                    response_text =
+                        std::string(gma2port::patch_fixture_button_label(fbutton)) +
+                        ": not available in " + gma2port::patch_mode_name(session.patch_mode) +
+                        " (it changes the show structure)";
+                    session.response = response_text.c_str();
+                    session.response_ok = false;
+                    std::fprintf(stderr, "patch-fx-bar: refused in live: %s\n",
+                                 gma2port::patch_fixture_button_label(fbutton));
+                    redraw();
+                    break;
+                  }
                   // The operations act on the SELECTION (the spec's sentence), and they unpatch
                   // through the one table that owns the entries.
                   const auto fres = gma2port::patch_fixtures_apply(
@@ -3486,6 +3514,21 @@ int main(int argc, char** argv) {
               }
               if (bb >= 0) {
                 const auto button = gma2port::patch_bar_button(static_cast<std::size_t>(bb));
+                // §B3: in Live a structural operation is refused by NAME. Silently doing nothing would
+                // be the decorative button the spec rejects; doing it would rebuild a structure Live
+                // promises not to touch.
+                if (!gma2port::patch_bar_allowed(session.patch_mode, button)) {
+                  response_text = std::string(gma2port::patch_bar_label(button)) +
+                                  ": not available in " +
+                                  gma2port::patch_mode_name(session.patch_mode) +
+                                  " (it changes the show structure)";
+                  session.response = response_text.c_str();
+                  session.response_ok = false;
+                  std::fprintf(stderr, "patch-bar: refused in live: %s\n",
+                               gma2port::patch_bar_label(button));
+                  redraw();
+                  break;
+                }
                 std::string why;
                 const bool changed = gma2port::patch_layers_apply(session.patch_layers, button, why);
                 response_text = std::string(gma2port::patch_bar_label(button)) + ": " + why;

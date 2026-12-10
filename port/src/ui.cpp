@@ -972,10 +972,21 @@ void Ui::patch_table(Surface& s, int x, int y, int w, int h,
       const auto r = gma2port::patch_bar_rect(x + 4, bar_y + 2, w - 8, i);
       if (r.w <= 0)
         continue;
-      s.fill_rect(r.x, r.y, r.w, r.h, t_.well);
-      s.frame_rect(r.x, r.y, r.w, r.h, t_.frame);
-      s.text(r.x + 4, r.y + 3, gma2port::patch_bar_label(gma2port::patch_bar_button(i)),
-             t_.text, 1);
+      // §B3: the mode decides what the bar may offer. Drawing a structural button in Live would
+      // promise an operation the click handler refuses, so a disallowed button is drawn muted with no
+      // frame -- visibly not a button -- rather than as a normal one.
+      const bool allowed =
+          gma2port::patch_bar_allowed(session.patch_mode, gma2port::patch_bar_button(i));
+      if (allowed) {
+        s.fill_rect(r.x, r.y, r.w, r.h, t_.well);
+        s.frame_rect(r.x, r.y, r.w, r.h, t_.frame);
+        s.text(r.x + 4, r.y + 3, gma2port::patch_bar_label(gma2port::patch_bar_button(i)),
+               t_.text, 1);
+      } else {
+        s.fill_rect(r.x, r.y, r.w, r.h, t_.background);
+        s.text(r.x + 4, r.y + 3, gma2port::patch_bar_label(gma2port::patch_bar_button(i)),
+               t_.text_muted, 1);
+      }
     }
   } else {
     // §A6: "Для Fixtures соответствующие операции должны относиться к выбранным приборам." This used

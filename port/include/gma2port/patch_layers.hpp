@@ -144,4 +144,27 @@ PatchLayerLayout patch_layer_layout(int panel_x, int panel_y, int panel_w, int p
 // Row index of the layer under (px, py), or -1.
 int patch_layer_at(const PatchLayerLayout& layout, std::size_t layer_count, int px, int py);
 
+// ---- §B3: Patch only (Live) ------------------------------------------------------------------
+//
+// "Различай полноценный Patch & Fixture Schedule и Patch only (Live). Live позволяет изменять
+// допустимые свойства без перестройки всей структуры шоу."
+//
+// So Live is NOT a second patch table. It is the same table with the STRUCTURAL operations removed: no
+// Add/Delete/Cut/Copy/Paste of layers or fixtures, because those rebuild the show's structure. What Live
+// keeps is editing a fixture's own properties -- address, type, inversion -- which changes what a light
+// does without changing what the show is made of.
+//
+// The split is a property of the MODE, expressed once and asked by both the renderer and the click
+// handler, so a bar cannot draw a button the mode refuses.
+enum class PatchMode { Full, Live };
+const char* patch_mode_name(PatchMode m);
+
+// True when this bar button is allowed in `mode`. In Live every structural button is refused; in Full
+// every button is allowed to try (the ones without a backend then refuse by name, which is a different
+// and honest answer).
+bool patch_bar_allowed(PatchMode mode, PatchBarButton button);
+
+// Same rule for the Fixtures bar.
+bool patch_fixture_allowed(PatchMode mode, PatchFixtureButton button);
+
 } // namespace gma2port

@@ -262,6 +262,43 @@ int main() {
     }
   }
 
+  // §B3: "Различай полноценный Patch & Fixture Schedule и Patch only (Live). Live позволяет
+  // изменять допустимые свойства без перестройки всей структуры шоу." The distinction must live in the
+  // MODEL, not in a caption: Live refuses every structural button and Full allows them.
+  {
+    check(gma2port::kPatchBarCount == 7, "the layer bar still has seven buttons to gate");
+    for (std::size_t i = 0; i < gma2port::kPatchBarCount; ++i) {
+      const auto b = gma2port::patch_bar_button(i);
+      check(!gma2port::patch_bar_allowed(gma2port::PatchMode::Live, b),
+            "every layer-bar button is refused in Patch only (Live)");
+      check(gma2port::patch_bar_allowed(gma2port::PatchMode::Full, b),
+            "every layer-bar button is allowed in Patch & Fixture Schedule");
+    }
+    // A mode whose two values print the same is a mode nobody can read off the screen.
+    check(std::strcmp(gma2port::patch_mode_name(gma2port::PatchMode::Full),
+                      gma2port::patch_mode_name(gma2port::PatchMode::Live)) != 0,
+          "the two patch modes have different names");
+
+    // The Fixtures bar is the discriminating case. Copy/Paste touch only the clipboard, so they are
+    // NOT structural and must survive into Live; refusing them too would be an over-refusal that makes
+    // Live useless rather than safe. Delete/Cut unpatch real fixtures and must not.
+    check(gma2port::patch_fixture_allowed(gma2port::PatchMode::Live,
+                                         gma2port::PatchFixtureButton::Copy),
+          "Copy stays available in Live (it changes no show structure)");
+    check(gma2port::patch_fixture_allowed(gma2port::PatchMode::Live,
+                                         gma2port::PatchFixtureButton::Paste),
+          "Paste stays available in Live (it changes no show structure)");
+    check(!gma2port::patch_fixture_allowed(gma2port::PatchMode::Live,
+                                          gma2port::PatchFixtureButton::Delete),
+          "Delete is refused in Live (it unpatches real fixtures)");
+    check(!gma2port::patch_fixture_allowed(gma2port::PatchMode::Live,
+                                          gma2port::PatchFixtureButton::Cut),
+          "Cut is refused in Live (it unpatches real fixtures)");
+    check(gma2port::patch_fixture_allowed(gma2port::PatchMode::Full,
+                                         gma2port::PatchFixtureButton::Delete),
+          "Delete is allowed in Patch & Fixture Schedule");
+  }
+
   if (failures == 0)
     std::printf("ok: the layer bar has seven hit-tested buttons and its Cut/Copy/Paste change the "
                 "model, not just the picture\n");
