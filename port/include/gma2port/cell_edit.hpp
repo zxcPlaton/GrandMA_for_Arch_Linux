@@ -240,7 +240,9 @@ struct CueColumnSet {
     bool verified;      // false when the spec does not state this set's membership
 };
 
-constexpr std::size_t kCueColumnSetCount = 5;
+// §A2/A3/A4/A5 Title Buttons all list "Set1-Set10", so the count is ten. It was five, and the click
+// path refused Set6..Set10 as "not a ... Sheet set" -- a limit the prompt does not contain.
+constexpr std::size_t kCueColumnSetCount = 10;
 const CueColumnSet& cue_column_set(std::size_t index);
 
 // Whether `column` is shown under set `index` (0-based). Set 0 shows every decoded column.

@@ -2548,21 +2548,32 @@ int main(int argc, char** argv) {
                                          : "Link Last Go";
                     std::fprintf(stderr, "sheet: Link Mode -> %s\n", nm);
                   } else if (slbl.rfind("Set", 0) == 0 && slbl.size() <= 5) {
-                    // §A4 Set1-Set5: switching the sheet's COLUMN SET. These were drawn with nothing
-                    // behind them. The spec states what the sets do but not which columns each holds,
-                    // so the mechanism is real and the membership beyond Set1 stays marked unverified
-                    // in cue_column_set() rather than being presented as confirmed.
-                    const int idx = slbl.size() == 4 ? (slbl[3] - '0') : 0;
+                    // §A2/A3/A4/A5: Set1-Set10 switch the sheet's COLUMN SET. The spec lists ten in
+                    // every sheet's Title Buttons but never says which columns each holds, so the
+                    // mechanism is real and membership beyond Set1 stays marked unverified in
+                    // cue_column_set() rather than being presented as confirmed.
+                    //
+                    // The number is PARSED, not indexed by string length. `slbl[3] - '0'` read "Set9"
+                    // correctly and turned "Set10" into 0 -- so the tenth button silently selected
+                    // the FIRST set, and "Set10" could never be reached. A value only proven by the
+                    // short case is not proven.
+                    int idx = 0;
+                    for (std::size_t k = 3; k < slbl.size(); ++k) {
+                      if (slbl[k] < '0' || slbl[k] > '9') {
+                        idx = 0;
+                        break;
+                      }
+                      idx = idx * 10 + (slbl[k] - '0');
+                    }
                     if (idx >= 1 && idx <= static_cast<int>(gma2port::kCueColumnSetCount)) {
                       session.cue_column_set = static_cast<std::size_t>(idx - 1);
                       const auto& sset = gma2port::cue_column_set(session.cue_column_set);
                       std::fprintf(stderr, "sheet: %s (%s) verified=%d\n", sset.name, sset.intent,
                                    sset.verified ? 1 : 0);
                     } else {
-                      // Set6-Set10 are NOT in §A4's list; they belong to other sheets. Refusing them
-                      // here is honest rather than silently aliasing them onto Set1-Set5.
-                      std::fprintf(stderr, "sheet: %s is not a Sequence Executor Sheet set\n",
-                                   slbl.c_str());
+                      // Out of range refused by name rather than aliased onto Set1.
+                      std::fprintf(stderr, "sheet: %s is outside Set1-Set%zu\n", slbl.c_str(),
+                                   gma2port::kCueColumnSetCount);
                     }
                   }
                 }

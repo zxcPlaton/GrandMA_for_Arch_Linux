@@ -321,9 +321,11 @@ int main() {
         std::printf("ok: Autoscroll moves only as far as needed, and never when switched off\n");
     }
 
-    // §A4 Set1-Set5: the sets are a real mechanism, and they may only NARROW the sheet.
+    // §A2/A3/A4/A5 Title Buttons all name Set1-Set10, so the mechanism is TEN sets. It was five, and
+    // the click path refused Set6..Set10 with "not a Sequence Executor Sheet set" -- a limit the prompt
+    // does not contain.
     {
-      assert(gma2port::kCueColumnSetCount == 5);
+      assert(gma2port::kCueColumnSetCount == 10);
       // Set1 is the full sheet and is the only one the spec lets this port claim as verified.
       assert(gma2port::cue_column_set(0).verified);
       for (std::size_t s = 1; s < gma2port::kCueColumnSetCount; ++s) {
@@ -346,13 +348,33 @@ int main() {
       assert(gma2port::cue_column_in_set(1, gma2port::CueColumn::Fade));
       assert(!gma2port::cue_column_in_set(1, gma2port::CueColumn::Cmd));
       assert(gma2port::cue_column_in_set(3, gma2port::CueColumn::Cmd));
+      // Ten sets are only worth having if they DIFFER. Two sets admitting the same columns would be a
+      // decorative duplicate -- the "fake menu" the prompt forbids -- so distinctness is asserted over
+      // the whole membership vector, not a spot check.
+      for (std::size_t a = 0; a < gma2port::kCueColumnSetCount; ++a) {
+        for (std::size_t b = a + 1; b < gma2port::kCueColumnSetCount; ++b) {
+          bool differs = false;
+          for (std::size_t c = 0; c < gma2port::kCueColumnCount && !differs; ++c) {
+            const auto col = gma2port::cue_column_at(c);
+            if (gma2port::cue_column_in_set(a, col) != gma2port::cue_column_in_set(b, col))
+              differs = true;
+          }
+          assert(differs);
+        }
+      }
+      // Set6 is fades, Set7 is delays: adjacent numbers must not be aliases.
+      assert(gma2port::cue_column_in_set(5, gma2port::CueColumn::Fade));
+      assert(!gma2port::cue_column_in_set(5, gma2port::CueColumn::Delay));
+      assert(gma2port::cue_column_in_set(6, gma2port::CueColumn::Delay));
+      assert(!gma2port::cue_column_in_set(6, gma2port::CueColumn::Fade));
       // A set's visible count never exceeds what the width allows, and never exceeds the full sheet.
       const std::size_t full = gma2port::cue_visible_columns(1000);
       for (std::size_t s = 0; s < gma2port::kCueColumnSetCount; ++s)
         assert(gma2port::cue_visible_columns(s, 1000) <= full);
       // An out-of-range index falls back to EVERYTHING, so a bad index cannot blank the sheet.
       assert(gma2port::cue_column_in_set(99, gma2port::CueColumn::Cmd));
-      std::printf("ok: Set1-Set5 narrow the sheet, never invent a column, and keep Number/Name\n");
+      std::printf("ok: Set1-Set10 narrow the sheet, never invent a column, keep Number/Name, and all "
+                  "ten differ\n");
     }
 
     // --- an UNKNOWN trigger is blank, never "Go" --------------------------------------------

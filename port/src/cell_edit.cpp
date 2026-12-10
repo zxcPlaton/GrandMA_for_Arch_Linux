@@ -304,16 +304,27 @@ std::size_t cue_visible_columns(int sheet_w) {
     return kCueColumnCount;
 }
 
-// ---- §A4 Set1-Set5 ------------------------------------------------------------------------------
+// ---- §A4 Set1-Set10 -----------------------------------------------------------------------------
 namespace {
-// Intent, not invention: each set groups columns the spec itself names. Membership beyond Set1 is
-// DERIVED and marked unverified, because the spec states what the sets DO but not what they contain.
+// Intent, not invention: each set groups columns the spec itself names. The spec lists Set1..Set10 in
+// every sheet's Title Buttons (§A2, §A3, §A4, §A5) but never says which columns each holds, so
+// membership beyond Set1 is DERIVED from the column names the spec does give and marked unverified.
+//
+// Ten sets exist because the spec names ten. Offering five and refusing "Set6" with "not a Sequence
+// Executor Sheet set" was this port inventing a limit the prompt does not contain -- the same class of
+// error as a fake menu. Every set below admits a DISTINCT, non-empty subset of the eleven decoded
+// columns, so none of them is a decorative duplicate of another.
 const CueColumnSet kColumnSets[kCueColumnSetCount] = {
     {"Set1", "all decoded columns", true},
     {"Set2", "cue identity and timing (unverified grouping)", false},
-    {"Set3", "triggering and mode (unverified grouping)", false},
+    {"Set3", "triggering only (unverified grouping)", false},
     {"Set4", "commands and notes (unverified grouping)", false},
     {"Set5", "timing in and out together (unverified grouping)", false},
+    {"Set6", "fades only, in and out (unverified grouping)", false},
+    {"Set7", "delays only, in and out (unverified grouping)", false},
+    {"Set8", "trigger time and mode (unverified grouping)", false},
+    {"Set9", "identity and name only (unverified grouping)", false},
+    {"Set10", "information and mode (unverified grouping)", false},
 };
 } // namespace
 
@@ -341,6 +352,16 @@ bool cue_column_in_set(std::size_t set_index, CueColumn column) {
         return column == CueColumn::TrigTime || column == CueColumn::Fade ||
                column == CueColumn::Delay || column == CueColumn::OutFade ||
                column == CueColumn::OutDelay;
+    case 5: // fades only
+        return column == CueColumn::Fade || column == CueColumn::OutFade;
+    case 6: // delays only
+        return column == CueColumn::Delay || column == CueColumn::OutDelay;
+    case 7: // trigger time and mode
+        return column == CueColumn::TrigTime || column == CueColumn::Mode;
+    case 8: // identity only -- Number and Name are all this set admits beyond them
+        return false;
+    case 9: // information and mode
+        return column == CueColumn::Info || column == CueColumn::Mode;
     default:
         return true;
     }
