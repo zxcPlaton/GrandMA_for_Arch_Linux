@@ -67,7 +67,17 @@ struct ChannelDisplay {
     bool channel_id = true;  // show the show's own channel id column
     bool fixture_id = true;  // show the fixture column (a DIFFERENT identifier, never derived)
     bool hide_empty = false; // hide channels that are currently at 0
+    // §A3 "Channel Sort". The desk's Channel Sort is not one ordering but a CHOICE of them; the port
+    // offers the two the show data actually supports: by the show's channel id (the author's order)
+    // and by DMX address (what an operator reading a rig wants). Sorting by anything the port cannot
+    // read -- group, name, colour -- is not offered rather than faked.
+    enum class Sort { ChannelId, Address, Fixture };
+    Sort sort = Sort::ChannelId;
 };
+
+// Applies `sort` to a channel row list, IN PLACE. A stable sort keeps rows that share a key in the
+// order the show listed them, so sorting twice cannot shuffle equal rows.
+void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort);
 
 // Whether a row belongs in the sheet at all. `value` is the channel's current DMX byte.
 //

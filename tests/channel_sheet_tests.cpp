@@ -138,6 +138,38 @@ int main() {
 
   }
 
+  // §A3 Channel Sort: the control now reaches a model, and these are the rules that model must obey.
+  {
+    const auto make = [](std::uint32_t id, std::uint16_t addr, int fix) {
+      gma2port::ChannelRow r;
+      r.channel_id = id;
+      r.address = addr;
+      r.fixture = fix;
+      return r;
+    };
+    std::vector<gma2port::ChannelRow> rows{make(30, 100, 7), make(10, 300, 0), make(20, 200, 3)};
+
+    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::ChannelId);
+    assert(rows[0].channel_id == 10 && rows[1].channel_id == 20 && rows[2].channel_id == 30);
+
+    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::Address);
+    assert(rows[0].address == 100 && rows[1].address == 200 && rows[2].address == 300);
+
+    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::Fixture);
+    // Patched fixtures first in numeric order; the UNPATCHED (fixture 0) row goes LAST. A sort that
+    // put "no fixture" first would read as fixture number zero.
+    assert(rows[0].fixture == 3 && rows[1].fixture == 7 && rows[2].fixture == 0);
+
+    // Sorting twice by the same key must not reorder equal rows: stable_sort, and two channels can
+    // share an address.
+    std::vector<gma2port::ChannelRow> ties{make(2, 50, 1), make(1, 50, 1)};
+    gma2port::sort_channel_rows(ties, gma2port::ChannelDisplay::Sort::Address);
+    const std::uint32_t first_after = ties[0].channel_id;
+    gma2port::sort_channel_rows(ties, gma2port::ChannelDisplay::Sort::Address);
+    assert(ties[0].channel_id == first_after);
+    std::printf("ok: Channel Sort orders by channel id, address or fixture, and is stable\n");
+  }
+
   std::printf("all channel sheet tests passed\n");
   return 0;
 }

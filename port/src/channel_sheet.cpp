@@ -65,4 +65,31 @@ std::string channel_sheet_heading(const ChannelDisplay& d) {
   return h;
 }
 
+void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort) {
+  // stable_sort, not sort: two channels can share an address or a fixture, and an unstable sort would
+  // make the sheet's row order change between two presses that should be idempotent.
+  switch (sort) {
+  case ChannelDisplay::Sort::Address:
+    std::stable_sort(rows.begin(), rows.end(), [](const ChannelRow& a, const ChannelRow& b) {
+      return a.address != b.address ? a.address < b.address : a.channel_id < b.channel_id;
+    });
+    break;
+  case ChannelDisplay::Sort::Fixture:
+    std::stable_sort(rows.begin(), rows.end(), [](const ChannelRow& a, const ChannelRow& b) {
+      // An unpatched channel has fixture 0. It goes AFTER the patched ones rather than ahead of them:
+      // "no fixture" is not fixture number zero.
+      if ((a.fixture == 0) != (b.fixture == 0))
+        return b.fixture == 0;
+      return a.fixture != b.fixture ? a.fixture < b.fixture : a.address < b.address;
+    });
+    break;
+  case ChannelDisplay::Sort::ChannelId:
+  default:
+    std::stable_sort(rows.begin(), rows.end(), [](const ChannelRow& a, const ChannelRow& b) {
+      return a.channel_id < b.channel_id;
+    });
+    break;
+  }
+}
+
 } // namespace gma2port

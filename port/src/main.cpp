@@ -2382,6 +2382,22 @@ int main(int argc, char** argv) {
                   } else if (clbl == "Hide Empty Cells") {
                     session.channel_display.hide_empty = cv != 0;
                     std::fprintf(stderr, "channel: hide empty -> %d\n", cv != 0 ? 1 : 0);
+                  } else if (clbl == "Channel Sort") {
+                    // §A3 lists Channel Sort in both Display and Title Buttons. It was drawn as a
+                    // control and reached NO model: pressing it changed a bit nobody painted with, and
+                    // the sheet's row order stayed untouched. It now cycles the orderings the show data
+                    // supports, and the fact that it changed is visible as a different row order.
+                    using S = gma2port::ChannelDisplay::Sort;
+                    session.channel_display.sort =
+                        session.channel_display.sort == S::ChannelId ? S::Address
+                        : session.channel_display.sort == S::Address ? S::Fixture
+                                                                     : S::ChannelId;
+                    gma2port::sort_channel_rows(session.channel_rows, session.channel_display.sort);
+                    const char* sn = session.channel_display.sort == S::Address ? "address"
+                                   : session.channel_display.sort == S::Fixture ? "fixture"
+                                                                                : "channel id";
+                    std::fprintf(stderr, "channel: sort -> %s (%zu rows)\n", sn,
+                                 session.channel_rows.size());
                   }
                 }
                 // §A4: Link Mode decides WHICH executor the Sequence Executor Sheet follows. The model
