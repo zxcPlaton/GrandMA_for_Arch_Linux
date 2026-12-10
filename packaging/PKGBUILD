@@ -6,7 +6,7 @@
 # vendor application.
 
 pkgname=gma2port
-pkgver=0.9.1
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="Native grandMA2 onPC-compatible lighting console (independent implementation, no Wine)"
 arch=('x86_64')
