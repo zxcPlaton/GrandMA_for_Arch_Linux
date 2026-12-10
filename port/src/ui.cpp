@@ -2297,11 +2297,39 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // different cell than the one drawn. Columns that do not fit are dropped rather than drawn two
     // pixels wide.
     const auto lay = gma2port::cue_column_layout(x, y, w, h);
+    // §A4 Set1-Set5: the SET decides which columns exist. Filtering here (rather than re-laying the
+    // columns narrower) keeps every column's x/w fixed, so a click aimed at Name lands on Name whatever
+    // set is active -- a re-laid table would move cells out from under the operator.
     const std::size_t shown_cols = gma2port::cue_visible_columns(w);
     const int th = std::max(7, std::min(Theme::kLabelH, lay.row_h - 2));
+    {
+      // Direct evidence that the SET reached the picture: the headings actually drawn, in order. A
+      // screenshot of a small cell cannot settle which columns a set carries.
+      static std::string last_heads;
+      std::string heads;
+      std::size_t drawn = 0;
+      for (std::size_t c = 0; c < shown_cols; ++c) {
+        const auto col = gma2port::cue_column_at(c);
+        if (!gma2port::cue_column_in_set(session.cue_column_set, col))
+          continue;
+        if (!gma2port::cue_cell_visible(session.cue_hide_timing, col))
+          continue;
+        if (!heads.empty())
+          heads += "|";
+        heads += gma2port::cue_column_heading(col);
+        ++drawn;
+      }
+      if (heads != last_heads) {
+        std::fprintf(stderr, "cue-headings: set=%zu cols=%zu %s\n", session.cue_column_set + 1,
+                     drawn, heads.c_str());
+        last_heads = heads;
+      }
+    }
 
     for (std::size_t c = 0; c < shown_cols; ++c) {
       const auto col = gma2port::cue_column_at(c);
+      if (!gma2port::cue_column_in_set(session.cue_column_set, col))
+        continue;
       // The heading obeys the same rule as the cell, so a hidden countdown cannot keep its label over
       // a blank column.
       if (!gma2port::cue_cell_visible(session.cue_hide_timing, col))
@@ -2378,6 +2406,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
       for (std::size_t c = 0; c < shown_cols; ++c) {
         const auto col = gma2port::cue_column_at(c);
+        // §A4 Set1-Set5: a column the set does not carry is not drawn. The column's x/w stay as the
+        // layout gave them, so the remaining columns do not shift under the operator's aim.
+        if (!gma2port::cue_column_in_set(session.cue_column_set, col))
+          continue;
         // §A4 Hide Timing Countdown: the timing VALUES are hidden, the columns stay. Both the header
         // and the row read this rule, so a hidden value cannot leave a neighbour's cell under the
         // wrong heading.

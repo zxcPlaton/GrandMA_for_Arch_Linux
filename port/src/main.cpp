@@ -2434,6 +2434,23 @@ int main(int argc, char** argv) {
                                          ? "Not Linked"
                                          : "Link Last Go";
                     std::fprintf(stderr, "sheet: Link Mode -> %s\n", nm);
+                  } else if (slbl.rfind("Set", 0) == 0 && slbl.size() <= 5) {
+                    // §A4 Set1-Set5: switching the sheet's COLUMN SET. These were drawn with nothing
+                    // behind them. The spec states what the sets do but not which columns each holds,
+                    // so the mechanism is real and the membership beyond Set1 stays marked unverified
+                    // in cue_column_set() rather than being presented as confirmed.
+                    const int idx = slbl.size() == 4 ? (slbl[3] - '0') : 0;
+                    if (idx >= 1 && idx <= static_cast<int>(gma2port::kCueColumnSetCount)) {
+                      session.cue_column_set = static_cast<std::size_t>(idx - 1);
+                      const auto& sset = gma2port::cue_column_set(session.cue_column_set);
+                      std::fprintf(stderr, "sheet: %s (%s) verified=%d\n", sset.name, sset.intent,
+                                   sset.verified ? 1 : 0);
+                    } else {
+                      // Set6-Set10 are NOT in §A4's list; they belong to other sheets. Refusing them
+                      // here is honest rather than silently aliasing them onto Set1-Set5.
+                      std::fprintf(stderr, "sheet: %s is not a Sequence Executor Sheet set\n",
+                                   slbl.c_str());
+                    }
                   }
                 }
               }
@@ -2885,7 +2902,13 @@ int main(int argc, char** argv) {
               const int row = gma2port::cue_row_at_point(lay, body.x, body.y, mx, my);
               const std::size_t shown_cols = gma2port::cue_visible_columns(body.w);
               if (col >= 0 && static_cast<std::size_t>(col) < shown_cols && row >= 0 &&
-                  static_cast<std::size_t>(row) < summary.cues.size()) {
+                  static_cast<std::size_t>(row) < summary.cues.size() &&
+                  // §A4 Set1-Set5: a column the active set does not show is not clickable. Without
+                  // this, a press in the blank space where a filtered-out column stands would open an
+                  // editor on a cell the operator cannot see.
+                  gma2port::cue_column_in_set(
+                      session.cue_column_set,
+                      gma2port::cue_column_at(static_cast<std::size_t>(col)))) {
                 // §B splits the two gestures: a PLAIN click selects the cell, a RIGHT-click (or
                 // Edit+click) opens its editor. Opening the editor on any click made selection --
                 // which the spec uses for cue operations -- impossible to express.

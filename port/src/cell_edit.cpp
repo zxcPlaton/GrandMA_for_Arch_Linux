@@ -274,6 +274,61 @@ std::size_t cue_visible_columns(int sheet_w) {
     return kCueColumnCount;
 }
 
+// ---- §A4 Set1-Set5 ------------------------------------------------------------------------------
+namespace {
+// Intent, not invention: each set groups columns the spec itself names. Membership beyond Set1 is
+// DERIVED and marked unverified, because the spec states what the sets DO but not what they contain.
+const CueColumnSet kColumnSets[kCueColumnSetCount] = {
+    {"Set1", "all decoded columns", true},
+    {"Set2", "cue identity and timing (unverified grouping)", false},
+    {"Set3", "triggering and mode (unverified grouping)", false},
+    {"Set4", "commands and notes (unverified grouping)", false},
+    {"Set5", "timing in and out together (unverified grouping)", false},
+};
+} // namespace
+
+const CueColumnSet& cue_column_set(std::size_t index) {
+    return kColumnSets[index < kCueColumnSetCount ? index : 0];
+}
+
+bool cue_column_in_set(std::size_t set_index, CueColumn column) {
+    // Set1 is everything; an out-of-range index falls back to everything rather than to nothing, so a
+    // bad index cannot blank the sheet.
+    if (set_index == 0 || set_index >= kCueColumnSetCount)
+        return true;
+    // Number and Name are never dropped: a cue sheet that cannot say which cue it is, is not a cue sheet.
+    if (column == CueColumn::Number || column == CueColumn::Name)
+        return true;
+    switch (set_index) {
+    case 1: // identity + timing
+        return column == CueColumn::TrigTime || column == CueColumn::Fade ||
+               column == CueColumn::Delay;
+    case 2: // triggering
+        return column == CueColumn::Trig;
+    case 3: // commands + notes
+        return column == CueColumn::Cmd || column == CueColumn::Info;
+    case 4: // all timing, in and out
+        return column == CueColumn::TrigTime || column == CueColumn::Fade ||
+               column == CueColumn::Delay || column == CueColumn::OutFade ||
+               column == CueColumn::OutDelay;
+    default:
+        return true;
+    }
+}
+
+std::size_t cue_visible_columns(std::size_t set_index, int sheet_w) {
+    // The width cap still applies, but a SET is a narrower list, so the count is the number of decoded
+    // columns the set admits, capped by what fits. Counting only admitted columns keeps the header and
+    // the body in step -- a header drawn from the set and a body drawn from the full list would put
+    // "Fade" over a Cmd value.
+    const std::size_t fit = cue_visible_columns(sheet_w);
+    std::size_t admitted = 0;
+    for (std::size_t i = 0; i < kCueColumnCount; ++i)
+        if (cue_column_in_set(set_index, cue_column_at(i)))
+            ++admitted;
+    return admitted < fit ? admitted : fit;
+}
+
 bool cue_column_is_timing(CueColumn c) {
     switch (c) {
     case CueColumn::TrigTime:

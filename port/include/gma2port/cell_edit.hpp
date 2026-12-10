@@ -169,6 +169,9 @@ int cue_row_at_point(const CueColumnLayout& layout, int sheet_x, int sheet_y, in
 
 // Number of columns that fit at a given width. A narrow window shows fewer columns rather than
 // overlapping them, which is what the console does too.
+//
+// Superseded by cue_visible_columns(set_index, sheet_w) below; kept because callers that do not care
+// about column sets still ask this question.
 std::size_t cue_visible_columns(int sheet_w);
 
 // §A4 Hide Timing Countdown: whether a column carries a TIMING value the switch hides.
@@ -195,6 +198,33 @@ std::size_t cue_visible_columns(int sheet_w);
 // 0.0 is a real (instant) time.
 std::string format_time(const std::optional<double>& seconds);
 
+// ---- §A4 Set1-Set5: column sets ---------------------------------------------------------------
+//
+// The spec says Set1-Set5 "позволяют переключать наборы отображаемых столбцов" but does NOT list what
+// columns each set holds. So the MECHANISM is implemented and the specific membership is marked for
+// verification (READ from real hardware) rather than invented:
+//
+//   Set1 = every column this port decodes, in the spec's own order;
+//   Set2-Set5 group the columns by what an operator is doing (timing, triggering, commands, notes).
+//     They are DERIVED only from columns the spec itself names, so no set offers a column the spec
+//     does not, and each carries verified=false until someone checks it against the desk.
+//
+// A set can only ever NARROW the sheet. It never invents a column and never drops Number or Name: a cue
+// sheet without cue numbers is unusable, and a set that hid them would look like data loss.
+struct CueColumnSet {
+    const char* name;   // "Set1" .. "Set5"
+    const char* intent; // what an operator uses it for
+    bool verified;      // false when the spec does not state this set's membership
+};
+
+constexpr std::size_t kCueColumnSetCount = 5;
+const CueColumnSet& cue_column_set(std::size_t index);
+
+// Whether `column` is shown under set `index` (0-based). Set 0 shows every decoded column.
+[[nodiscard]] bool cue_column_in_set(std::size_t set_index, CueColumn column);
+
+// How many columns set `index` shows, capped by what fits at `sheet_w`.
+std::size_t cue_visible_columns(std::size_t set_index, int sheet_w);
 // ---- Fixture Sheet row geometry (§B2) -------------------------------------------------------
 //
 // A click on a fixture row selects that fixture and the encoders follow it, so the renderer and the

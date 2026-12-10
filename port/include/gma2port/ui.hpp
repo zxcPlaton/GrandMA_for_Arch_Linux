@@ -189,6 +189,10 @@ struct SessionState {
     // switch and the picture cannot disagree.
     bool cue_hide_timing = false;
     bool cue_autoscroll = false;
+    // §A4 Set1-Set5: which COLUMN SET the Sequence Executor Sheet shows. 0 = Set1 (everything). The
+    // spec says these switch "наборы отображаемых столбцов" without listing their contents, so the
+    // sets beyond Set1 are marked unverified in cue_column_set() rather than presented as confirmed.
+    std::size_t cue_column_set = 0;
     // The executor a Not Linked sheet is pinned to, or kNoExecutor.
     int cue_sheet_executor = kNoExecutor;
     // The executor whose Go was pressed most recently, for Link Last Go.
