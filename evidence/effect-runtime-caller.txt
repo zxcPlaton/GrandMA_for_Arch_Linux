@@ -1,0 +1,21 @@
+Program: gma2onpc.exe
+FUNCTION 1409ba6c9
+Incoming reference: 141b57274
+Incoming reference: 1409b79d6
+Total incoming references: 2
+
+undefined8 * FUN_1409ba6c0(undefined8 *param_1)
+
+{
+  FUN_1402bbf80();
+  *param_1 = &DAT_140fc7de8;
+  param_1[1] = &DAT_140fc7d38;
+  param_1[5] = &DAT_140fc7d60;
+  param_1[6] = &DAT_140fc7dc8;
+  param_1[7] = &DAT_140fc7dd8;
+  param_1[8] = &DAT_140fc8420;
+  param_1[0x27] = &DAT_140fc8430;
+  return param_1;
+}
+
+
