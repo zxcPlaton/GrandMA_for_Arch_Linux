@@ -63,9 +63,12 @@ const char* const kGrandMasterMisc[] = {"Grand Master", "B.O.", "Link Fader & Bu
 
 const SetupEntry kUserEntries[] = {
     {"Defaults", false, nullptr, 0},
-    // Window Settings is where per-type window defaults live. The Sheet Options dialog exists, but
-    // Save-to-Default is not stored yet, so this stays unimplemented ON PURPOSE.
-    {"Window Settings", false, kWindowSettings, std::size(kWindowSettings)},
+    // Window Settings is where per-type window defaults live. Save-to-Default now WRITES to
+    // <XDG_CONFIG_HOME|~/.config>/gma2-port/sheet-defaults.txt and reads it back on the next run
+    // (§A1), so the mechanism this entry stands for exists and the entry is no longer dimmed on
+    // purpose. What is still missing is a dedicated editor here: the values are set from each
+    // window's Sheet Options, not from this row.
+    {"Window Settings", true, kWindowSettings, std::size(kWindowSettings)},
     // Link Fader & Button Page is real state in this port (session.link_fader_button_page), so this
     // entry is genuinely implemented.
     {"Grand Master & Misc Keys", true, kGrandMasterMisc, std::size(kGrandMasterMisc)},
