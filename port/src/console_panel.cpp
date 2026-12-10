@@ -109,7 +109,14 @@ constexpr ConsolePanel::Key kKeys[] = {
     {"Copy", "Copy ", K::Text, B::Right, 3, 0, 1},
     {"Move", "Move ", K::Text, B::Right, 4, 0, 1},
     {"B.O.", "Black ", K::Execute, B::Right, 5, 0, 1},
-    {"Grand Master", "", K::Fader, B::Right, 6, 0, 1},
+    // §E: the four page keys. A page move is not a typed word -- the desk has these as HARD keys, so
+    // they are Screen-kind (no text) and the handler changes the session's page directly. Typing
+    // "Fd Pg+" would be a different thing, and the parser rightly rejects it.
+    {"Fd Pg+", "", K::Screen, B::Right, 6, 0, 1},
+    {"Fd Pg-", "", K::Screen, B::Right, 7, 0, 1},
+    {"Bt Pg+", "", K::Screen, B::Right, 8, 0, 1},
+    {"Bt Pg-", "", K::Screen, B::Right, 9, 0, 1},
+    {"Grand Master", "", K::Fader, B::Right, 10, 0, 1},
 
     // ---- far column: screens and views ---------------------------------------------------
     //
@@ -153,7 +160,7 @@ constexpr BlockBox kBoxes[] = {
     {B::Numpad, 0.372, 0.345, 0.300, 0.360, 5, 4},
     {B::Nav, 0.372, 0.715, 0.300, 0.270, 4, 3},
     {B::Trackball, 0.105, 0.760, 0.240, 0.220, 1, 1},
-    {B::Right, 0.688, 0.010, 0.148, 0.640, 7, 1},
+    {B::Right, 0.688, 0.010, 0.148, 0.640, 11, 1},
     {B::Far, 0.842, 0.010, 0.148, 0.960, 9, 1},
 };
 

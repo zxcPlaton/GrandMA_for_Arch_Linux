@@ -1806,6 +1806,40 @@ int main(int argc, char** argv) {
               switch_screen_view(session, SV::Screen3);
             else if (label == "Screen 4")
               switch_screen_view(session, SV::Screen4);
+            else if (label == "Fd Pg+" || label == "Fd Pg-" || label == "Bt Pg+" ||
+                     label == "Bt Pg-") {
+              // §E: the four page keys move the FADER or BUTTON page by one, and when Link Fader &
+              // Button Page is on they move together -- the same rule `Page n` follows, because the
+              // key and the keyword must not mean two different things.
+              const bool is_fader = label.rfind("Fd", 0) == 0;
+              const bool up = label.size() > 0 && label.back() == '+';
+              const auto step = [&](std::size_t& page) {
+                if (up)
+                  page += 1;
+                else if (page > 0)
+                  page -= 1;
+              };
+              if (session.link_fader_button_page) {
+                step(session.fader_page);
+                session.button_page = session.fader_page;
+              } else if (is_fader) {
+                step(session.fader_page);
+              } else {
+                step(session.button_page);
+              }
+              // The executor grid follows the FADER page, exactly as `Page n` makes it.
+              session.executor_page = session.fader_page;
+              response_text = std::string(label) + " -> Page " +
+                              std::to_string(session.fader_page + 1) + " (fader), " +
+                              std::to_string(session.button_page + 1) + " (button)";
+              session.response = response_text.c_str();
+              session.response_ok = true;
+              std::fprintf(stderr, "console: %s fader=%zu button=%zu link=%d\n", label.c_str(),
+                           session.fader_page, session.button_page,
+                           session.link_fader_button_page ? 1 : 0);
+              redraw();
+              break;
+            }
             else if (label == "Command Overlay") {
               // Opening remembers where to go back to; closing returns there rather than to a
               // fixed view, because the overlay is a temporary look at the command section.
