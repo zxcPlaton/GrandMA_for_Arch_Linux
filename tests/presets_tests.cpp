@@ -5,10 +5,10 @@
 // make the replacement trustworthy -- the "<type>.<slot>" numbering, and the refusal to invent a type
 // name the show did not provide.
 #include "gma2port/presets.hpp"
+#include "gma2port/programmer.hpp"
 
 #include <cassert>
 #include <cstddef>
-#include <cstring>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -133,6 +133,46 @@ void test_empty_input_is_empty_output() {
     std::cout << "ok: a show with no preset collection yields no presets\n";
 }
 
+// The typed address is the one goal.txt:530 asks for ("Store Preset 1.2"). These live here rather than
+// in the programmer's tests because the risk is the ADDRESS, not the levels: a formula that packs
+// <type>.<slot> into one integer must never let 5.1 collide with 5.10, with 51, or with a flat preset.
+void test_typed_address_round_trips() {
+    const int pairs[][2] = {{1, 1}, {1, 2}, {5, 1}, {5, 10}, {5, 9}, {10, 1}, {1, 0}, {0, 1}};
+    for (const auto& p : pairs) {
+        const int key = gma2port::Programmer::preset_key(p[0], p[1]);
+        int type = -1;
+        int slot = -1;
+        assert(gma2port::Programmer::preset_address_of(key, type, slot));
+        assert(type == p[0]);
+        assert(slot == p[1]);
+    }
+    std::cout << "ok: <type>.<slot> survives the round trip through the preset key\n";
+}
+
+void test_addresses_that_must_not_collide() {
+    // 5.1 and 5.10 are different presets on a desk, and digit concatenation would make them 51.
+    assert(gma2port::Programmer::preset_key(5, 1) != gma2port::Programmer::preset_key(5, 10));
+    assert(gma2port::Programmer::preset_key(5, 1) != gma2port::Programmer::preset_key(51, 0));
+    assert(gma2port::Programmer::preset_key(5, 1) != gma2port::Programmer::preset_key(1, 5));
+    assert(gma2port::Programmer::preset_key(1, 2) != gma2port::Programmer::preset_key(12, 0));
+    std::cout << "ok: distinct addresses get distinct keys\n";
+}
+
+void test_flat_presets_are_not_typed_addresses() {
+    // The port has stored flat presets since before typed addresses existed. Their keys must keep
+    // looking flat, because Save/Load and List rely on that distinction.
+    int type = -1;
+    int slot = -1;
+    assert(!gma2port::Programmer::preset_address_of(1, type, slot));
+    assert(!gma2port::Programmer::preset_address_of(99999, type, slot));
+    // A flat preset and a typed one must not share a key, or storing one would destroy the other.
+    for (int flat = 0; flat < 100; ++flat)
+        for (int t = 0; t < 11; ++t)
+            for (int s = 0; s < 11; ++s)
+                assert(flat != gma2port::Programmer::preset_key(t, s));
+    std::cout << "ok: a flat preset is never mistaken for a typed address\n";
+}
+
 } // namespace
 
 int main() {
@@ -144,6 +184,9 @@ int main() {
     test_an_unnamed_preset_keeps_its_slot();
     test_no_types_means_numbers_without_labels();
     test_empty_input_is_empty_output();
+    test_typed_address_round_trips();
+    test_addresses_that_must_not_collide();
+    test_flat_presets_are_not_typed_addresses();
     std::cout << "all presets tests passed\n";
     return 0;
 }

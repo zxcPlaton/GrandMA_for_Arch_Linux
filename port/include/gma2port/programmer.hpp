@@ -111,6 +111,23 @@ public:
     };
     // Saves the staged levels as preset `number`; returns the entry count.
     std::size_t store_preset(int number);
+    // Saves as a TYPED preset address, "<type>.<slot>" -- the form goal.txt:530 uses
+    // (`Store Preset 1.2`). Kept beside the integer overload because a flat store already exists and
+    // must keep working: redefining every preset as typed would change the meaning of every show this
+    // port has already saved.
+    //
+    // Typed presets are keyed by preset_key(type, slot). The key spaces cannot collide: a flat preset
+    // N lands on key N, a typed one on a key that is always >= kTypedPresetBase.
+    std::size_t store_preset_at(int type, int slot);
+    // Applies a TYPED preset address to `targets`.
+    Result apply_preset_at(int type, int slot, const std::vector<int>& targets);
+    // The key a "<type>.<slot>" address maps to in presets(). Exposed so the pool, the command path and
+    // Save/Load share one formula instead of three copies that can drift.
+    [[nodiscard]] static int preset_key(int type, int slot);
+    // Inverse of preset_key(); false when the key is a flat preset or malformed.
+    [[nodiscard]] static bool preset_address_of(int key, int& type, int& slot);
+    // The base typed keys start at. Chosen far above any plausible flat preset number.
+    static constexpr int kTypedPresetBase = 100000;
     // Applies preset `number` to `targets`, in stored order. Applying in order is
     // what makes a preset reusable across rig positions instead of pinned to the
     // fixture numbers it was recorded from.

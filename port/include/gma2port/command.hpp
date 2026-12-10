@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,16 @@ enum class ObjectKind { None, Fixture, Channel, Cue, Sequence, Executor, Group, 
 struct Selector {
     ObjectKind kind = ObjectKind::None;
     std::vector<NumberRange> ranges;
+    // Preset addresses as the desk writes them: "<type>.<slot>" (goal.txt:530 uses `Preset 1.2`).
+    //
+    // Why this cannot ride on `ranges`: a grandMA preset address is two numbers separated by a dot,
+    // and `NumberRange` holds integers, so `Preset 5.1` and `Preset 5.9` both collapse to 5. Measured
+    // before adding this, so the loss was a fact rather than a suspicion. For kind==Preset these are
+    // the AUTHORITATIVE values and `ranges` is filled in parallel for callers that only want a count.
+    //
+    // An address with no dot ("Preset 5") keeps slot 0, meaning "type only": the caller decides what
+    // that means instead of this parser inventing slot 1.
+    std::vector<std::pair<int, int>> preset_addresses;
     [[nodiscard]] bool empty() const { return kind == ObjectKind::None; }
     // Flattens the ranges into individual numbers.
     [[nodiscard]] std::vector<int> numbers() const;

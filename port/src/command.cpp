@@ -104,8 +104,12 @@ ObjectKind kind_from_word(const std::string& w) {
 
 // Parses `1 Thru 5 + 8` starting at index i. Stops at the first token that is
 // not part of the list, so callers can continue with `At` etc.
+// `cmd_addresses` receives one entry per numeric token as (whole, fraction), which is how a preset's
+// "<type>.<slot>" address survives parsing. It is filled for every kind because the parser does not yet
+// know which kind it is reading; callers that do not want it pass nullptr.
 bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
-                       std::vector<NumberRange>& ranges, std::string& error) {
+                       std::vector<NumberRange>& ranges, std::string& error,
+                       std::vector<std::pair<int, int>>* cmd_addresses) {
   bool any = false;
   bool expect_number = true;
   while (i < toks.size()) {
@@ -120,6 +124,22 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
       NumberRange r;
       r.from = static_cast<int>(t.number);
       r.to = r.from;
+      // A preset address is "<type>.<slot>": two numbers separated by a dot, which `NumberRange`
+      // cannot hold. Measured first: without this, `Preset 5.1` and `Preset 5.9` both arrived as 5.
+      // The exact value lives in `t.real`, so the split is read from the token's own text rather than
+      // recomputed from a truncated integer.
+      {
+        const std::string& raw = t.text;
+        const auto dot = raw.find('.');
+        // ONLY a token that actually carries a dot is a typed address. Filling this for flat numbers
+        // too made `Store Preset 1` look like a typeless address and turned a working command into a
+        // refusal -- caught by the existing programmer and console tests, which is what they are for.
+        if (cmd_addresses != nullptr && dot != std::string::npos) {
+          const int type = std::atoi(raw.substr(0, dot).c_str());
+          const int slot = std::atoi(raw.substr(dot + 1).c_str());
+          cmd_addresses->push_back({type, slot});
+        }
+      }
       // Look ahead for `Thru <n>`.
       if (i + 2 < toks.size() && lower(toks[i + 1].text) == "thru" &&
           toks[i + 2].is_number) {
@@ -481,7 +501,7 @@ Command parse_command_inner(const std::string& line) {
     }
     ++i;
     std::vector<NumberRange> ranges;
-    if (!parse_number_list(toks, i, ranges, cmd.error))
+    if (!parse_number_list(toks, i, ranges, cmd.error, nullptr))
       return cmd;
     if (ranges.empty()) {
       cmd.error = "Edit Fixture needs a number";
@@ -526,7 +546,7 @@ Command parse_command_inner(const std::string& line) {
       }
       ++i;
       cmd.target.kind = ObjectKind::Fixture;
-      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
         return cmd;
       if (cmd.target.ranges.empty()) {
         cmd.error = "Invert: needs a fixture number";
@@ -728,7 +748,7 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.target.kind = k;
     ++i;
-    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
       return cmd;
     if (cmd.target.ranges.empty()) {
       cmd.error = "Select needs an object number";
@@ -747,7 +767,7 @@ Command parse_command_inner(const std::string& line) {
       }
       cmd.target.kind = k;
       ++i;
-      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
         return cmd;
       if (cmd.target.ranges.empty()) {
         cmd.error = "Off needs an object number";
@@ -768,7 +788,7 @@ Command parse_command_inner(const std::string& line) {
       // `Goto 5` means Cue 5.
       if (is_goto && toks[i].is_number) {
         cmd.target.kind = ObjectKind::Cue;
-        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
           return cmd;
         return cmd;
       }
@@ -778,7 +798,7 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.target.kind = k;
     ++i;
-    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
       return cmd;
     if (cmd.target.ranges.empty()) {
       cmd.error = std::string(is_goto ? "Goto" : "Go") + " needs a number";
@@ -799,7 +819,7 @@ Command parse_command_inner(const std::string& line) {
       cmd.container.ranges = cmd.target.ranges;
       cmd.target = Selector{};
       cmd.target.kind = ObjectKind::Cue;
-      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
         return cmd;
       if (cmd.target.ranges.empty()) {
         cmd.error = std::string(is_goto ? "Goto" : "Go") + " Sequence needs a Cue number";
@@ -819,7 +839,7 @@ Command parse_command_inner(const std::string& line) {
         // The executor goes in its own selector; the cue number stays in target.
         Selector exec_sel;
         exec_sel.kind = ObjectKind::Executor;
-        if (!parse_number_list(toks, i, exec_sel.ranges, cmd.error))
+        if (!parse_number_list(toks, i, exec_sel.ranges, cmd.error, nullptr))
           return cmd;
         if (exec_sel.ranges.empty()) {
           cmd.error = std::string(is_goto ? "Goto" : "Go") + " Executor needs a number";
@@ -856,7 +876,7 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.container.kind = k;
     ++i;
-    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error, nullptr))
       return cmd;
     if (cmd.container.ranges.empty()) {
       cmd.error = toks[0].text + " needs a source number";
@@ -879,7 +899,7 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.target.kind = k2;
     ++i;
-    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
       return cmd;
     if (cmd.target.ranges.empty()) {
       cmd.error = toks[0].text + " needs a destination number";
@@ -901,13 +921,13 @@ Command parse_command_inner(const std::string& line) {
     // sequence was accepted by the parser and impossible to act on.
     if (lower(toks[i].text) == "sequence" && i + 1 < toks.size()) {
       ++i;
-      if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error))
+      if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error, nullptr))
         return cmd;
       cmd.container.kind = ObjectKind::Sequence;
       if (i < toks.size() && lower(toks[i].text) == "cue") {
         ++i;
         cmd.target.kind = ObjectKind::Cue;
-        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
           return cmd;
         if (cmd.target.ranges.empty()) {
           cmd.error = "Delete needs a cue number";
@@ -927,7 +947,7 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.target.kind = k;
     ++i;
-    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
       return cmd;
     if (cmd.target.ranges.empty()) {
       cmd.error = "Delete needs a number";
@@ -1087,7 +1107,7 @@ Command parse_command_inner(const std::string& line) {
       if (w == "fixture" || w == "fixtures") {
         ++i;
         std::vector<NumberRange> ranges;
-        if (!parse_number_list(toks, i, ranges, cmd.error))
+        if (!parse_number_list(toks, i, ranges, cmd.error, nullptr))
           return cmd;
         if (ranges.empty()) {
           cmd.error = "Effect Fixture needs a number";
@@ -1143,7 +1163,7 @@ Command parse_command_inner(const std::string& line) {
       return cmd;
     }
     ++i;
-    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
       return cmd;
     if (cmd.target.ranges.empty()) {
       cmd.error = "Assign: Executor needs a number";
@@ -1184,7 +1204,7 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.target.kind = k;
     ++i;
-    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
       return cmd;
     if (cmd.target.ranges.empty()) {
       cmd.error = "Label needs a number";
@@ -1214,7 +1234,7 @@ Command parse_command_inner(const std::string& line) {
       return cmd;
     }
     ++i;
-    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error, &cmd.container.preset_addresses))
       return cmd;
     if (cmd.container.ranges.empty()) {
       cmd.error = "Store needs a number";
@@ -1267,7 +1287,7 @@ Command parse_command_inner(const std::string& line) {
         return cmd;
       }
       ++i;
-      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
         return cmd;
       if (cmd.target.ranges.empty()) {
         cmd.error = "Store: nested object needs a number";
@@ -1312,7 +1332,7 @@ Command parse_command_inner(const std::string& line) {
   const ObjectKind kind = kind_from_word(head);
   if (kind != ObjectKind::None) {
     ++i;
-    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error))
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
       return cmd;
     if (cmd.target.ranges.empty()) {
       cmd.error = "expected an object number after " + toks[0].text;

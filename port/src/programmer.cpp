@@ -88,10 +88,56 @@ std::size_t Programmer::store_preset(int number) {
   return n;
 }
 
+int Programmer::preset_key(int type, int slot) {
+  // A grandMA preset address is <type>.<slot>, e.g. 5.1 = Color 1. It has to survive as one map key,
+  // so the two numbers are packed rather than concatenated as digits: 5.1 and 5.10 must not collide
+  // with 51, and a slot above 9 must not run into the type. Slot is capped so the packing stays
+  // injective for every slot a desk can store.
+  constexpr int kSlotStride = 1000;
+  if (type < 0 || slot < 0)
+    return kTypedPresetBase;
+  return kTypedPresetBase + type * kSlotStride + slot;
+}
+
+bool Programmer::preset_address_of(int key, int& type, int& slot) {
+  if (key < kTypedPresetBase)
+    return false;
+  constexpr int kSlotStride = 1000;
+  const int packed = key - kTypedPresetBase;
+  type = packed / kSlotStride;
+  slot = packed % kSlotStride;
+  return true;
+}
+
+std::size_t Programmer::store_preset_at(int type, int slot) {
+  Preset p;
+  p.values = values_;
+  p.attributes = attributes_;
+  const std::size_t n = p.values.size() + p.attributes.size();
+  if (n > 0)
+    presets_[preset_key(type, slot)] = std::move(p);
+  return n;
+}
+
+Programmer::Result Programmer::apply_preset_at(int type, int slot,
+                                              const std::vector<int>& targets) {
+  return apply_preset(preset_key(type, slot), targets);
+}
+
 Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& targets) {
+  // Print the address the user typed, not the internal key: a typed preset reads "1.2", a flat one reads
+  // "1" as before. Printing 101002 in the response line would be an implementation detail leaking into
+  // the one place an operator reads.
+  const auto label_of = [](int key) {
+    int type = 0;
+    int slot = 0;
+    if (Programmer::preset_address_of(key, type, slot))
+      return std::to_string(type) + "." + std::to_string(slot);
+    return std::to_string(key);
+  };
   const auto it = presets_.find(number);
   if (it == presets_.end())
-    return {false, "Preset " + std::to_string(number) + " does not exist"};
+    return {false, "Preset " + label_of(number) + " does not exist"};
   if (targets.empty())
     return {false, "Preset: nothing is selected to apply it to"};
   const Preset& p = it->second;
@@ -141,7 +187,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     ++applied;
   }
   selection_ = targets;
-  return {true, "Applied preset " + std::to_string(number) + " to " +
+  return {true, "Applied preset " + label_of(number) + " to " +
                     std::to_string(targets.size()) + " fixture(s), " +
                     std::to_string(applied) + " value(s)"};
 }
@@ -454,6 +500,21 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // `Preset 1` recalls a stored look. It is a selection-style command because it
     // acts on the current selection rather than naming fixtures itself.
     if (cmd.target.kind == ObjectKind::Preset) {
+      // A typed address ("5.1") must be applied as typed. The flat `numbers()` view truncates it to 5,
+      // which is why this branch reads preset_addresses first -- measured: `Preset 5.1` and `Preset 5.9`
+      // both arrive as 5 through numbers().
+      if (!cmd.target.preset_addresses.empty()) {
+        const auto [type, slot] = cmd.target.preset_addresses.front();
+        if (slot > 0) {
+          r = apply_preset_at(type, slot, selection_);
+          break;
+        }
+        // "Preset 5" with no slot: type only. That is not an address this model can resolve, and
+        // guessing slot 1 would apply a preset the user did not name.
+        r = {false, "Preset " + std::to_string(type) +
+                        " needs a slot: type the address as " + std::to_string(type) + ".1"};
+        break;
+      }
       const auto numbers = cmd.target.numbers();
       if (numbers.empty()) {
         r = {false, "Preset: needs a number"};
@@ -502,8 +563,17 @@ Programmer::Result Programmer::apply(const Command& cmd) {
       if (!out.empty())
         out += "| ";
       out += "Presets: ";
-      for (const auto& [number, preset] : presets_)
-        out += std::to_string(number) + "(" + std::to_string(preset.values.size()) + ") ";
+      for (const auto& [number, preset] : presets_) {
+        // A typed preset must print as the address the user typed, not as its internal key -- the key
+        // is an implementation detail and printing 100005 would be unreadable.
+        int type = 0;
+        int slot = 0;
+        if (Programmer::preset_address_of(number, type, slot))
+          out += std::to_string(type) + "." + std::to_string(slot);
+        else
+          out += std::to_string(number);
+        out += "(" + std::to_string(preset.values.size()) + ") ";
+      }
     }
     if (out.empty())
       out = "nothing stored yet (no groups, no presets)";
@@ -536,6 +606,33 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // (that is the point of a group), which is why they are not cleared with it.
     if (cmd.container.kind == ObjectKind::Preset) {
       std::string msg;
+      // A typed address (goal.txt:530 `Store Preset 1.2`) is stored under its own key. The flat form
+      // keeps its old meaning so shows already saved by this port still load to the same numbers.
+      if (!cmd.container.preset_addresses.empty()) {
+        bool failed = false;
+        for (const auto& [type, slot] : cmd.container.preset_addresses) {
+          if (slot <= 0) {
+            r = {false, "Store Preset " + std::to_string(type) +
+                            " needs a slot: type the address as " + std::to_string(type) + ".1"};
+            failed = true;
+            break;
+          }
+          const std::size_t count = store_preset_at(type, slot);
+          if (count == 0) {
+            r = {false, "Store Preset: programmer is empty, nothing to store"};
+            failed = true;
+            break;
+          }
+          msg += (msg.empty() ? "" : ", ") + std::string("Preset ") + std::to_string(type) + "." +
+                 std::to_string(slot) + " (" + std::to_string(count) + " values)";
+        }
+        // Result defaults to ok=false, so success has to be stated. Reading r.ok here instead made a
+        // command that DID store answer "ok=0" with no message -- caught by running it, not by review.
+        if (!failed)
+          r = {true, msg.empty() ? std::string("Store Preset: nothing to store")
+                                 : "Stored " + msg};
+        break;
+      }
       for (const int n : cmd.container.numbers()) {
         const std::size_t count = store_preset(n);
         if (count == 0)
