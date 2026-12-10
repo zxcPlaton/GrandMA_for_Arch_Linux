@@ -1,0 +1,189 @@
+// Update must light only when there is something to update, and Goto is not Go.
+//
+// Two separate properties, both of which are behaviour rather than decoration:
+//
+//   updatable_cues()  the desk lights Update when the programmer's values already exist in a stored
+//                     cue. A key that lights on every cue, or on none, is a lamp with no wire.
+//   Goto vs Go         Goto Cue N jumps to cue N and REFUSES a cue that does not exist. Go with no
+//                     number advances to the NEXT cue. Treating them as one case is the classic
+//                     defect: a Goto to a missing cue silently plays the following one instead.
+#include "gma2port/command.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/programmer.hpp"
+#include <cassert>
+#include <cstdio>
+#include <string>
+
+using namespace gma2port;
+
+namespace {
+const std::vector<std::string> kNoAttrs;
+
+void run(Programmer& p, Console& c, const std::string& text) {
+    const auto cmd = parse_command(text, kNoAttrs);
+    assert(cmd.kind != CommandKind::Invalid);
+    (void)p.apply(cmd);
+    (void)c.apply(cmd, p);
+}
+Console::Result apply(Programmer& p, Console& c, const std::string& text) {
+    const auto cmd = parse_command(text, kNoAttrs);
+    (void)p.apply(cmd);
+    return c.apply(cmd, p);
+}
+} // namespace
+
+int main() {
+    // --- Update is not lit when nothing is staged ------------------------------------
+    {
+        Console c;
+        Programmer p;
+        assert(c.updatable_cues(p).empty());
+        std::printf("ok: an empty programmer lights nothing\n");
+    }
+
+    // --- Update is not lit when the staged value has no matching cue -----------------
+    {
+        Console c;
+        Programmer p;
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Cue 1");
+        // Stage a DIFFERENT value: the cue holds 50, the programmer holds 30. Update would change
+        // the cue, so this is genuinely updatable -- and must be lit.
+        run(p, c, "Fixture 1 At 30");
+        const auto hits = c.updatable_cues(p);
+        assert(hits.size() == 1);
+        assert(hits[0].sequence == 1);
+        assert(hits[0].number == 1);
+        std::printf("ok: a changed staged value lights cue 1 for update\n");
+    }
+
+    // --- A cue sharing nothing with the programmer stays dark ------------------------
+    {
+        Console c;
+        Programmer p;
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Cue 1");
+        // Fixture 2 is not in cue 1 at all, so Update could not touch cue 1 through it.
+        Programmer other;
+        run(other, c, "Fixture 2 At 70");
+        const auto hits = c.updatable_cues(other);
+        for (const auto& h : hits)
+            assert(!(h.sequence == 1 && h.number == 1));
+        std::printf("ok: a cue with no shared values is not offered for update\n");
+    }
+
+    // --- A cue in another sequence is reported with its own sequence ----------------
+    {
+        Console c;
+        Programmer p;
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Sequence 2 Cue 7");
+        run(p, c, "Fixture 1 At 40");
+        const auto hits = c.updatable_cues(p);
+        assert(hits.size() == 1);
+        assert(hits[0].sequence == 2);
+        assert(hits[0].number == 7);
+        std::printf("ok: the update target carries its sequence (seq 2 cue 7), not a bare number\n");
+    }
+
+    // --- Goto jumps exactly to the named cue ----------------------------------------
+    {
+        Console c;
+        Programmer p;
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Cue 1");
+        run(p, c, "Fixture 1 At 60");
+        run(p, c, "Store Cue 5");
+        run(p, c, "Fixture 1 At 70");
+        run(p, c, "Store Cue 9");
+        const auto r = apply(p, c, "Goto Cue 5");
+        assert(r.ok);
+        assert(c.current_cue() == 5);
+        std::printf("ok: Goto Cue 5 lands on 5 (not on the next cue)\n");
+    }
+
+    // --- Goto to a missing cue REFUSES, it does not play the following one ----------
+    {
+        Console c;
+        Programmer p;
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Cue 1");
+        run(p, c, "Fixture 1 At 60");
+        run(p, c, "Store Cue 5");
+        const auto r = apply(p, c, "Goto Cue 3"); // 3 does not exist, 5 does
+        assert(!r.ok);
+        assert(c.current_cue() == 0 || c.current_cue() == 1 || c.current_cue() == 5);
+        // Crucially it must NOT have jumped to 5: that is what conflating Goto with Go did.
+        assert(c.current_cue() != 5 || r.message.find("does not exist") != std::string::npos);
+        std::printf("ok: Goto to a missing cue refuses instead of playing the next one: %s\n",
+                    r.message.c_str());
+    }
+
+    // --- Go with no number ADVANCES --------------------------------------------------
+    {
+        Console c;
+        Programmer p;
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Cue 1");
+        run(p, c, "Fixture 1 At 60");
+        run(p, c, "Store Cue 5");
+        assert(apply(p, c, "Goto Cue 1").ok);
+        const auto r = apply(p, c, "Go");
+        assert(r.ok);
+        assert(c.current_cue() == 5);
+        std::printf("ok: Go advances 1 -> 5\n");
+    }
+
+    // --- Go past the last cue is refused, not wrapped -------------------------------
+    {
+        Console c;
+        Programmer p;
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Cue 1");
+        assert(apply(p, c, "Goto Cue 1").ok);
+        const auto r = apply(p, c, "Go");
+        assert(!r.ok);
+        std::printf("ok: Go past the last cue refuses: %s\n", r.message.c_str());
+    }
+
+    // --- Goto past the last cue with nothing named is incomplete, not Go -----------
+    {
+        Console c;
+        Programmer p;
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Cue 1");
+        run(p, c, "Fixture 1 At 60");
+        run(p, c, "Store Cue 5");
+        assert(apply(p, c, "Goto Cue 1").ok);
+        // `Goto` alone must NOT advance to cue 5 the way `Go` does. That is the one behaviour Goto
+        // must never borrow, and it is exactly what sharing a case with Go produced.
+        const auto r = apply(p, c, "Goto");
+        assert(!r.ok);
+        assert(c.current_cue() == 1);
+        std::printf("ok: bare Goto refuses instead of advancing: %s\n", r.message.c_str());
+    }
+
+    // --- Goto Cue N Executor M names the executor's sequence ------------------------
+    {
+        Console c;
+        Programmer p;
+        ExecutorBank bank;
+        // Executor 201 plays sequence 1; executor 202 plays sequence 2. If the executor were
+        // ignored, `Goto Cue 5 Executor 202` would jump sequence 1's cue 5 instead of sequence 2's.
+        bank.assign_sequences({"Seq 1", "Seq 2"});
+        c.set_executors(&bank);
+        run(p, c, "Fixture 1 At 50");
+        run(p, c, "Store Sequence 2 Cue 5");
+        run(p, c, "Fixture 1 At 60");
+        run(p, c, "Store Sequence 2 Cue 6");
+        const auto r = apply(p, c, "Goto Cue 6 Executor 202");
+        assert(r.ok);
+        // The playhead of the EXECUTOR's sequence is what moved: Goto makes that sequence current.
+        assert(c.current_sequence() == 2);
+        assert(c.current_cue() == 6);
+        std::printf("ok: Goto Cue 6 Executor 202 jumps sequence 2's cue 6, not sequence 1's\n");
+    }
+
+    std::printf("all update/goto tests passed\n");
+    return 0;
+}

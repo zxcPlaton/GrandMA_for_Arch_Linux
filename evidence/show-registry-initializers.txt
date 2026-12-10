@@ -1,0 +1,208 @@
+Program: gma2onpc.exe
+FUNCTION 140011047
+Incoming reference: 141aec8e8
+Incoming reference: 1411fdd38
+Total incoming references: 2
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_140010f10(void)
+
+{
+  longlong lVar1;
+  char cVar2;
+  longlong lVar3;
+  char *pcVar4;
+  char *pcVar5;
+  longlong lVar6;
+  undefined1 auStack_c8 [32];
+  undefined8 uStack_a8;
+  char acStack_98 [128];
+  ulonglong uStack_18;
+  
+  uStack_a8 = 0xfffffffffffffffe;
+  uStack_18 = DAT_14138a048 ^ (ulonglong)auStack_c8;
+  FUN_140332e30(&DAT_1413dfcb0);
+  _DAT_1416e17e8 = _DAT_1416e17e8 + 1;
+  DAT_1413dfc58 = 10;
+  _DAT_1413dfc60 = &DAT_140da6b60;
+  _DAT_1413dfc68 = FUN_1401152e0;
+  _DAT_1413dfc70 = &DAT_1417b63f0;
+  _DAT_1413dfc78 = &DAT_1417b63f0;
+  DAT_1413dfc80 = 1;
+  pcVar5 = "ETC Net2";
+  DAT_1413dfc88 = &DAT_140da6a88;
+  _DAT_1413dfca0 = 0x80300;
+  lVar6 = 0;
+  _DAT_1413dfca8 = 0;
+  _DAT_1413dfd08 = &DAT_1417aa190;
+  _DAT_1413dfca4 = 1;
+  pcVar4 = acStack_98;
+  cVar2 = 'E';
+  do {
+    pcVar5 = pcVar5 + 1;
+    if ((' ' < cVar2) && (cVar2 != '|')) {
+      *pcVar4 = cVar2;
+      pcVar4 = pcVar4 + 1;
+    }
+    cVar2 = *pcVar5;
+  } while (cVar2 != '\0');
+  *pcVar4 = '\0';
+  if (acStack_98[0] != '\0') {
+    lVar3 = -1;
+    do {
+      lVar6 = lVar3 + 1;
+      lVar1 = lVar3 + 1;
+      lVar3 = lVar6;
+    } while (acStack_98[lVar1] != '\0');
+  }
+  lVar3 = FUN_140338ac0(DAT_1413dfc90,lVar6,0);
+  if ((lVar3 != 0) && (lVar6 != 0)) {
+    memcpy(lVar3 + 0x18,acStack_98,lVar6);
+  }
+  DAT_1413dfc90 = lVar3;
+  FUN_140173910(&DAT_1413dfc50);
+  FUN_140b58b4c(&DAT_140bfcbc0);
+  FUN_140b58630(uStack_18 ^ (ulonglong)auStack_c8);
+  return;
+}
+
+
+FUNCTION 1400111f7
+Incoming reference: 141aec90c
+Incoming reference: 1411fe058
+Total incoming references: 2
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_1400110c0(void)
+
+{
+  longlong lVar1;
+  char cVar2;
+  longlong lVar3;
+  char *pcVar4;
+  char *pcVar5;
+  longlong lVar6;
+  undefined1 auStack_c8 [32];
+  undefined8 uStack_a8;
+  char acStack_98 [128];
+  ulonglong uStack_18;
+  
+  uStack_a8 = 0xfffffffffffffffe;
+  uStack_18 = DAT_14138a048 ^ (ulonglong)auStack_c8;
+  FUN_140332e30(&DAT_1413dfd70);
+  _DAT_1416e17e8 = _DAT_1416e17e8 + 1;
+  DAT_1413dfd18 = 0xce;
+  _DAT_1413dfd20 = &DAT_140da7358;
+  _DAT_1413dfd28 = FUN_1401171c0;
+  _DAT_1413dfd30 = &DAT_1417b63f0;
+  _DAT_1413dfd38 = &DAT_1414effc0;
+  lVar6 = 0;
+  DAT_1413dfd40 = 0;
+  pcVar5 = "NDP_CRATE";
+  DAT_1413dfd48 = &DAT_140da7368;
+  _DAT_1413dfd60 = 0xa0;
+  _DAT_1413dfd68 = 0;
+  _DAT_1413dfdc8 = &DAT_1417aa680;
+  _DAT_1413dfd64 = 1;
+  pcVar4 = acStack_98;
+  cVar2 = 'N';
+  do {
+    pcVar5 = pcVar5 + 1;
+    if ((' ' < cVar2) && (cVar2 != '|')) {
+      *pcVar4 = cVar2;
+      pcVar4 = pcVar4 + 1;
+    }
+    cVar2 = *pcVar5;
+  } while (cVar2 != '\0');
+  *pcVar4 = '\0';
+  if (acStack_98[0] != '\0') {
+    lVar3 = -1;
+    do {
+      lVar6 = lVar3 + 1;
+      lVar1 = lVar3 + 1;
+      lVar3 = lVar6;
+    } while (acStack_98[lVar1] != '\0');
+  }
+  lVar3 = FUN_140338ac0(DAT_1413dfd50,lVar6,0);
+  if ((lVar3 != 0) && (lVar6 != 0)) {
+    memcpy(lVar3 + 0x18,acStack_98,lVar6);
+  }
+  DAT_1413dfd50 = lVar3;
+  FUN_140173910(&DAT_1413dfd10);
+  FUN_140b58b4c(&DAT_140bfcc60);
+  FUN_140b58630(uStack_18 ^ (ulonglong)auStack_c8);
+  return;
+}
+
+
+FUNCTION 140011397
+Incoming reference: 141aec924
+Incoming reference: 1411fe530
+Total incoming references: 2
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_140011260(void)
+
+{
+  longlong lVar1;
+  char cVar2;
+  longlong lVar3;
+  char *pcVar4;
+  char *pcVar5;
+  longlong lVar6;
+  undefined1 auStack_c8 [32];
+  undefined8 uStack_a8;
+  char acStack_98 [128];
+  ulonglong uStack_18;
+  
+  uStack_a8 = 0xfffffffffffffffe;
+  uStack_18 = DAT_14138a048 ^ (ulonglong)auStack_c8;
+  FUN_140332e30(&DAT_1413dfe90);
+  _DAT_1416e17e8 = _DAT_1416e17e8 + 1;
+  DAT_1413dfe38 = 5;
+  _DAT_1413dfe40 = &DAT_140da7520;
+  _DAT_1413dfe48 = FUN_1401195c0;
+  _DAT_1413dfe50 = &DAT_1417b63f0;
+  _DAT_1413dfe58 = &DAT_1417b63f0;
+  DAT_1413dfe60 = 1;
+  pcVar5 = "Sound";
+  DAT_1413dfe68 = &DAT_140da74e8;
+  _DAT_1413dfe80 = 0xa8;
+  lVar6 = 0;
+  _DAT_1413dfe88 = 0;
+  _DAT_1413dfee8 = &DAT_1417aa710;
+  _DAT_1413dfe84 = 1;
+  pcVar4 = acStack_98;
+  cVar2 = 'S';
+  do {
+    pcVar5 = pcVar5 + 1;
+    if ((' ' < cVar2) && (cVar2 != '|')) {
+      *pcVar4 = cVar2;
+      pcVar4 = pcVar4 + 1;
+    }
+    cVar2 = *pcVar5;
+  } while (cVar2 != '\0');
+  *pcVar4 = '\0';
+  if (acStack_98[0] != '\0') {
+    lVar3 = -1;
+    do {
+      lVar6 = lVar3 + 1;
+      lVar1 = lVar3 + 1;
+      lVar3 = lVar6;
+    } while (acStack_98[lVar1] != '\0');
+  }
+  lVar3 = FUN_140338ac0(DAT_1413dfe70,lVar6,0);
+  if ((lVar3 != 0) && (lVar6 != 0)) {
+    memcpy(lVar3 + 0x18,acStack_98,lVar6);
+  }
+  DAT_1413dfe70 = lVar3;
+  FUN_140173910(&DAT_1413dfe30);
+  FUN_140b58b4c(&DAT_140bfccf0);
+  FUN_140b58630(uStack_18 ^ (ulonglong)auStack_c8);
+  return;
+}
+
+

@@ -1,0 +1,134 @@
+Program: gma2onpc.exe
+FUNCTION 14017a7b0
+Incoming reference: 141af8cd8
+Incoming reference: 140175b9e
+Total incoming references: 2
+
+bool FUN_14017a7b0(longlong param_1,uint *param_2)
+
+{
+  int iVar1;
+  uint uVar2;
+  bool bVar3;
+  uint uStackX_8;
+  
+  iVar1 = *(int *)(param_1 + 8);
+  if (0xf9 < iVar1) {
+    if (iVar1 == 0x113) {
+      bVar3 = 0x20758ff < (*param_2 & 0xffffff00);
+    }
+    else {
+      if (iVar1 != 0x126) goto LAB_14017a7fe;
+      uVar2 = *param_2 & 0xffffff00;
+      if ((0x30335ff < uVar2) || ((bVar3 = false, uVar2 < 0x3033200 && (0x3030300 < uVar2)))) {
+        return true;
+      }
+    }
+    return bVar3;
+  }
+  if (iVar1 != 0xf9) {
+    if (iVar1 < 0x13) {
+LAB_14017a7fe:
+      switch(*(undefined4 *)(param_1 + 0x30)) {
+      case 0:
+      case 1:
+      case 0x10:
+      case 0x11:
+      case 0x12:
+      case 0x17:
+        return false;
+      default:
+        return true;
+      case 0x15:
+        goto switchD_14017a822_caseD_15;
+      }
+    }
+    if (iVar1 < 0x1b) {
+switchD_14017a822_caseD_15:
+      uStackX_8 = 0x2001300;
+      goto LAB_14017a82b;
+    }
+    if ((iVar1 != 0xf4) && (iVar1 != 0xf7)) goto LAB_14017a7fe;
+  }
+  uStackX_8 = 0x2074500;
+LAB_14017a82b:
+  return (*param_2 & 0xffffff00) < uStackX_8;
+}
+
+
+FUNCTION 1403280e0
+Incoming reference: 141b10dbc
+Incoming reference: 14124e358
+Incoming reference: 14124e390
+Incoming reference: 14124e3a0
+Incoming reference: 140115c0f
+Incoming reference: 1401f0c6f
+Incoming reference: 140117b75
+Incoming reference: 140117fe0
+Incoming reference: 1401180af
+Incoming reference: 1401181e0
+Incoming reference: 1401c4bb2
+Incoming reference: 1401c4bcf
+Incoming reference: 1402c15f7
+Incoming reference: 1402c18c3
+Incoming reference: 14011834e
+Incoming reference: 14011835a
+Incoming reference: 140118375
+Incoming reference: 140118381
+Incoming reference: 140119765
+Incoming reference: 1402cee69
+Total incoming references: 209
+
+longlong * FUN_1403280e0(longlong *param_1,longlong *param_2)
+
+{
+  int iVar1;
+  longlong lVar2;
+  longlong lVar3;
+  
+  param_1[2] = 0;
+  iVar1 = (**(code **)(*param_2 + 0x10))(param_2);
+  if (iVar1 == 0) {
+    *(undefined4 *)(param_1 + 3) = 1;
+  }
+  else {
+    iVar1 = (**(code **)(*param_2 + 0x18))(param_2);
+    if (iVar1 == 0) {
+      lVar2 = (**(code **)(*param_2 + 0x38))(param_2,param_1 + 2,4);
+      if (lVar2 == 4) {
+        lVar2 = param_1[2];
+        if (param_1[1] < param_1[2]) {
+          lVar2 = param_1[1];
+        }
+        lVar3 = (**(code **)(*param_2 + 0x38))(param_2,*param_1,lVar2);
+        if (lVar3 == lVar2) {
+          *(undefined4 *)(param_1 + 3) = 0;
+          if (param_1[1] < param_1[2]) {
+            (**(code **)(*param_2 + 0x68))(param_2,param_1[2] - param_1[1]);
+          }
+        }
+        else {
+          param_1[2] = 0;
+          *(undefined4 *)(param_1 + 3) = 4;
+        }
+      }
+      else {
+        param_1[2] = 0;
+        *(undefined4 *)(param_1 + 3) = 3;
+      }
+    }
+    else {
+      *(undefined4 *)(param_1 + 3) = 2;
+    }
+  }
+  lVar2 = param_1[2];
+  if (lVar2 < param_1[1]) {
+    memset(lVar2 + *param_1,0,param_1[1] - lVar2);
+  }
+  if ((int)param_1[3] != 0) {
+    (**(code **)(*param_2 + 0x20))(param_2);
+  }
+  return param_2;
+}
+
+

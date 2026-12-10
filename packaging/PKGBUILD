@@ -1,0 +1,44 @@
+# Maintainer: zxcPlaton
+# PKGBUILD for the native grandMA2 onPC port.
+#
+# This package builds the port from source. It contains no MA Lighting binaries:
+# the port reads show files that the user already has and never redistributes the
+# vendor application.
+
+pkgname=gma2port
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Native grandMA2 onPC-compatible lighting console (independent implementation, no Wine)"
+arch=('x86_64')
+url="https://github.com/zxcPlaton/GrandMA_for_Arch_Linux"
+license=('MIT')
+depends=('libx11' 'zlib' 'gcc-libs')
+makedepends=('cmake' 'gcc' 'ninja')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/archive/refs/heads/main.tar.gz")
+sha256sums=('SKIP')
+
+# The upstream archive unpacks to GrandMA_for_Arch_Linux-main, not $pkgname-$pkgver.
+# Without this the build ran in an empty directory and makepkg reported a cmake error
+# that named nothing useful.
+_srcdir="GrandMA_for_Arch_Linux-main"
+
+build() {
+  cd "$srcdir/$_srcdir"
+  cmake -S . -B build \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -G Ninja
+  cmake --build build
+}
+
+check() {
+  # The test suite is part of the package build: shipping a binary whose own
+  # assertions fail would be worse than not shipping it.
+  cd "$srcdir/$_srcdir"
+  ctest --test-dir build --output-on-failure
+}
+
+package() {
+  cd "$srcdir/$_srcdir"
+  DESTDIR="$pkgdir" cmake --install build
+}
