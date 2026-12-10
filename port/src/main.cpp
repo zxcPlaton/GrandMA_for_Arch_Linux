@@ -1,5 +1,6 @@
 #include "gma2port/output.hpp"
 #include "gma2port/setup_bar.hpp"
+#include "gma2port/setup_tree.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
@@ -2373,6 +2374,48 @@ int main(int argc, char** argv) {
                                gma2port::setup_bar_label(item), session.response_ok ? 1 : 0);
                   redraw();
                   break;
+                }
+              }
+              // §D: the Setup tree's ENTRIES. They were painted but nothing answered a press, which is
+              // the "drawn but dead" defect this project keeps finding. Checked after the header bar
+              // (which owns the top strip) and before the sheet handlers, because the tree is what the
+              // Setup body IS.
+              if (session.windows[cell_idx] == SessionState::WindowType::Setup &&
+                  (session.setup_tab == SessionState::SetupTab::Patch ||
+                   session.setup_tab == SessionState::SetupTab::Network)) {
+                const int tree_y = body.y + 1 + gma2port::kSetupBarHeight + 2;
+                const int tree_h = std::max(0, body.h - (tree_y - body.y) - 1);
+                if (tree_h > 8) {
+                  const auto lay = gma2port::setup_layout(body.x + 2, tree_y + 2, body.w - 4,
+                                                          tree_h - 4);
+                  const int col = gma2port::setup_column_at(lay, mx, my);
+                  if (col >= 0) {
+                    const int row = gma2port::setup_entry_at(lay, static_cast<std::size_t>(col), mx, my);
+                    std::size_t col_n = 0;
+                    const auto* cols = gma2port::setup_columns(col_n);
+                    if (row >= 0 && static_cast<std::size_t>(col) < col_n &&
+                        static_cast<std::size_t>(row) < cols[col].entry_count) {
+                      const auto& e = cols[col].entries[row];
+                      // A tree entry is a DESTINATION. It opens its panel or says it has none; it
+                      // never reports success for a panel that does not exist.
+                      if (e.label != nullptr && std::strcmp(e.label, "Patch & Fixture Schedule") == 0) {
+                        session.setup_tab = SessionState::SetupTab::Patch;
+                        response_text = "Patch & Fixture Schedule";
+                        session.response_ok = true;
+                      } else {
+                        response_text = std::string(e.label) +
+                                        (e.implemented ? ": not implemented in this port"
+                                                       : ": not implemented in this port");
+                        session.response_ok = false;
+                      }
+                      session.response = response_text.c_str();
+                      std::fprintf(stderr, "setup-tree: col %d row %d '%s' ok=%d\n", col, row,
+                                   e.label != nullptr ? e.label : "?",
+                                   session.response_ok ? 1 : 0);
+                      redraw();
+                      break;
+                    }
+                  }
                 }
               }
               // §A3/§B2: a click on a Channel Sheet row selects that channel's FIXTURE in the
