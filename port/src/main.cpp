@@ -2394,20 +2394,47 @@ int main(int argc, char** argv) {
                     static_cast<std::size_t>(prow) + static_cast<std::size_t>(session.pool_scroll);
                 if (idx >= pitems)
                   break;
-                const bool is_preset = session.pool_kind == gma2port::PoolKind::Preset;
                 const bool is_fixture = session.pool_kind == gma2port::PoolKind::Fixture;
                 const auto& entry = (*pool_src)[idx];
                 const auto verb = gma2port::pending_verb_from_word(line.text());
-                const auto kind = is_preset ? gma2port::PoolKind::Preset
-                                            : gma2port::PoolKind::Fixture;
+                // §B4: the kind comes from the WINDOW, not from a preset/fixture binary. A group cell
+                // used to be labelled "Preset N" because only two kinds existed in this branch.
+                const auto kind = session.pool_kind;
                 const auto pc = gma2port::pool_click(kind, verb, true);
                 std::fprintf(stderr, "pool-click: row %d (%s %s) verb=%d action=%d\n", prow,
-                             is_preset ? "P" : "F", entry.number.c_str(),
+                             gma2port::pool_kind_keyword(kind), entry.number.c_str(),
                              static_cast<int>(verb), static_cast<int>(pc.action));
                 session.pool_selected_row = static_cast<int>(idx);
                 if (pc.action == gma2port::PoolAction::Refused) {
                   response_text = pc.reason != nullptr ? pc.reason : "refused";
                   session.response_ok = false;
+                } else if (kind == gma2port::PoolKind::Group) {
+                  // §B4: a group cell SELECTS the group's fixtures. That is the one thing a group cell
+                  // means on the desk, and without it the pool was a list of names. The fixtures come
+                  // from the PROGRAMMER's group store, the same source `Group N` reads, so a pool cell
+                  // and the typed command cannot disagree.
+                  int gnum = 0;
+                  for (char ch : entry.number)
+                    if (ch >= '0' && ch <= '9')
+                      gnum = gnum * 10 + (ch - '0');
+                  const auto fx = programmer.group_fixtures(gnum);
+                  if (fx.empty()) {
+                    // The show NAMES its groups but this port does not decode their fixture lists, so
+                    // there is nothing to select. Say which of the two it is.
+                    response_text = "Group " + entry.number + " (" + entry.name +
+                                    "): the show's group membership is not decoded in this port";
+                    session.response_ok = false;
+                  } else {
+                    std::string cmd = "Fixture";
+                    for (const int f : fx)
+                      cmd += " " + std::to_string(f);
+                    const auto r = programmer.apply(
+                        gma2port::parse_command(cmd, summary.attribute_names));
+                    response_text = r.ok ? "Group " + entry.number + " selected (" +
+                                               std::to_string(fx.size()) + " fixtures)"
+                                         : r.message;
+                    session.response_ok = r.ok;
+                  }
                 } else if (is_fixture) {
                   // A fixture row SELECTS the fixture; the encoders follow it. The summary carries a
                   // NAME but no id, so the patch table supplies the id in the same display order.
@@ -2433,9 +2460,16 @@ int main(int argc, char** argv) {
                     session.response_ok = r.ok;
                   }
                 } else {
+                  // The remaining kinds name themselves through pool_kind_keyword(), so a Sequence or a
+                  // Macro cell cannot answer "Preset N" -- the mislabelling this branch used to do for
+                  // every kind it did not recognise.
+                  const std::string kw = gma2port::pool_kind_keyword(kind);
+                  std::string pretty = kw;
+                  if (!pretty.empty())
+                    pretty[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(pretty[0])));
                   response_text = pc.action == gma2port::PoolAction::Store
-                                      ? "Store Preset " + entry.number
-                                      : "Preset " + entry.number;
+                                      ? "Store " + pretty + " " + entry.number
+                                      : pretty + " " + entry.number + "  " + entry.name;
                   session.response_ok = true;
                 }
                 session.response = response_text.c_str();
