@@ -34,6 +34,44 @@ std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t pos) {
 
 } // namespace
 
+std::vector<int> decode_group_members(const std::vector<std::byte>& bytes,
+                                      std::size_t payload_offset, std::size_t end_offset,
+                                      const std::string& name) {
+  std::vector<int> ids;
+  if (name.empty())
+    return ids;
+  const std::size_t beg = payload_offset;
+  const std::size_t end = std::min(end_offset, bytes.size());
+  if (beg >= end)
+    return ids;
+  // The name is not at a fixed offset from the payload start: an earlier attempt assumed +52 and read
+  // count = 2236742400 for group "All". Locate the text instead.
+  std::size_t at = std::string::npos;
+  for (std::size_t p = beg; p + name.size() <= end; ++p) {
+    if (std::memcmp(bytes.data() + p, name.data(), name.size()) == 0) {
+      at = p;
+      break;
+    }
+  }
+  if (at == std::string::npos)
+    return ids;
+  const std::size_t cp = at + name.size();
+  if (cp + 4 > end)
+    return ids;
+  const std::uint32_t count = word_at(bytes, cp);
+  if (count == 0 || count >= 2000 || cp + 4 + static_cast<std::size_t>(count) * 4 > end)
+    return ids;
+  for (std::uint32_t i = 0; i < count; ++i) {
+    const std::uint32_t v = word_at(bytes, cp + 4 + static_cast<std::size_t>(i) * 4);
+    if (v == 0 || v > 100000) {
+      ids.clear();
+      return ids;
+    }
+    ids.push_back(static_cast<int>(v));
+  }
+  return ids;
+}
+
 ShowSummary load_summary(const std::string& path) {
   const auto show = gma2::open_show(path);
   ShowSummary out;
@@ -154,39 +192,12 @@ ShowSummary load_summary(const std::string& path) {
       stack.pop_back();
       if (n->record.class_id == 75) {
         const auto nm = gma2::read_object_name(container, n->record);
-        std::vector<int> ids;
         if (nm && !nm->empty()) {
-          const std::size_t beg = n->record.payload_offset;
-          const std::size_t end = std::min(n->record.end_offset, container.bytes.size());
-          std::size_t at = std::string::npos;
-          for (std::size_t p = beg; p + nm->size() <= end; ++p) {
-            if (std::memcmp(container.bytes.data() + p, nm->data(), nm->size()) == 0) {
-              at = p;
-              break;
-            }
-          }
-          if (at != std::string::npos) {
-            const std::size_t cp = at + nm->size();
-            if (cp + 4 <= end) {
-              const std::uint32_t count = word_at(container.bytes, cp);
-              if (count > 0 && count < 2000 && cp + 4 + count * 4 <= end) {
-                bool plausible = true;
-                for (std::uint32_t i = 0; i < count; ++i) {
-                  const std::uint32_t v = word_at(container.bytes, cp + 4 + i * 4);
-                  if (v == 0 || v > 100000) {
-                    plausible = false;
-                    break;
-                  }
-                  ids.push_back(static_cast<int>(v));
-                }
-                if (!plausible)
-                  ids.clear();
-              }
-            }
-          }
+          auto ids = decode_group_members(container.bytes, n->record.payload_offset,
+                                          n->record.end_offset, *nm);
+          if (!ids.empty() && by_name.find(*nm) == by_name.end())
+            by_name.emplace(*nm, std::move(ids));
         }
-        if (nm && !nm->empty() && !ids.empty() && by_name.find(*nm) == by_name.end())
-          by_name.emplace(*nm, std::move(ids));
       }
       for (const auto& ch : n->children)
         stack.push_back(&ch);

@@ -39,4 +39,18 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch);
 std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable& patch,
                                     std::map<std::pair<int, int>, std::string>& out);
 
+// §B4: decodes a GROUP record's fixture list from its raw payload.
+//
+// Measured, not guessed: the name text sits inside the payload and immediately after it (no padding)
+// comes a 32-bit count, then that many 32-bit fixture ids. The rule is checked end-to-end -- count in
+// 1..1999, the whole array inside the record, every id in 1..100000 -- because a half-matching layout
+// would return a plausible but wrong fixture set, which is worse than none.
+//
+// Returns an empty list when the record does not fit, so the caller must say the membership is
+// unknown rather than select something.
+[[nodiscard]] std::vector<int> decode_group_members(const std::vector<std::byte>& bytes,
+                                                    std::size_t payload_offset,
+                                                    std::size_t end_offset,
+                                                    const std::string& name);
+
 } // namespace gma2port
