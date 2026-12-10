@@ -1,0 +1,477 @@
+// The physical console panel, laid out as functional blocks rather than one grid.
+//
+// The key table below is the desk, typed out. Its order IS the layout: block, then row, then
+// column. Nothing is computed from an index modulo a column count, because that is what produced a
+// uniform grid of tall keys with gaps -- the layout has to be able to say "this keypad is 4 wide"
+// and "Please spans two" and "this column is a single vertical strip", and a modulo cannot.
+#include "gma2port/console_panel.hpp"
+#include "gma2port/font.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+namespace gma2port {
+namespace {
+
+using B = ConsolePanel::Block;
+using K = ConsolePanel::KeyKind;
+
+// The desk. Read it as a drawing.
+constexpr ConsolePanel::Key kKeys[] = {
+    // ---- command block: the 3-wide column immediately right of the workspace --------------
+    {"Blind", "", K::Toggle, B::Command, 0, 0, 1},
+    {"Freeze", "", K::Toggle, B::Command, 0, 1, 1},
+    {"Prvw", "", K::Toggle, B::Command, 0, 2, 1},
+    {"Fix", "Fix ", K::Text, B::Command, 1, 0, 1},
+    {"Select", "Select ", K::Text, B::Command, 1, 1, 1},
+    {"Off", "Off ", K::Text, B::Command, 1, 2, 1},
+    {"Temp", "Temp ", K::Text, B::Command, 2, 0, 1},
+    {"Top", "Top ", K::Text, B::Command, 2, 1, 1},
+    {"On", "On ", K::Text, B::Command, 2, 2, 1},
+    {"<<<", "<<< ", K::Text, B::Command, 3, 0, 1},
+    {"Learn", "Learn ", K::Text, B::Command, 3, 1, 1},
+    {">>>", ">>> ", K::Text, B::Command, 3, 2, 1},
+    {"Go -", "Go- ", K::Text, B::Command, 4, 0, 1},
+    {"Pause", "Pause ", K::Text, B::Command, 4, 1, 1},
+    {"Go +", "Go ", K::Text, B::Command, 4, 2, 1},
+    {"Time", "Time ", K::Text, B::Command, 5, 0, 1},
+    {"Esc", "Esc ", K::Text, B::Command, 5, 1, 1},
+    {"Edit", "Edit ", K::Text, B::Command, 6, 0, 1},
+    {"Oops", "Oops ", K::Text, B::Command, 6, 1, 1},
+    {"Update", "Update ", K::Text, B::Command, 7, 0, 1},
+    {"Clear", "Clear", K::Execute, B::Command, 7, 1, 1},
+    {"Store", "Store ", K::Text, B::Command, 8, 0, 1},
+    {"Backg", "Backg ", K::Text, B::Command, 9, 0, 1},
+    {"User 1", "User 1 ", K::Text, B::Command, 10, 0, 1},
+    {"User 2", "User 2 ", K::Text, B::Command, 11, 0, 1},
+    {"List", "List ", K::Text, B::Command, 12, 0, 1},
+
+    // ---- programming block: right of the command block, above the keypad -------------------
+    {"Tools", "Tools ", K::Text, B::Program, 0, 0, 1},
+    {"Setup", "Setup ", K::Text, B::Program, 0, 1, 1},
+    {"Backup", "Backup ", K::Text, B::Program, 0, 2, 1},
+    {"Assign", "Assign ", K::Text, B::Program, 1, 0, 1},
+    {"Align", "Align ", K::Text, B::Program, 1, 1, 1},
+    {"Help", "Help ", K::Text, B::Program, 1, 2, 1},
+    {"View", "View ", K::Text, B::Program, 2, 0, 1},
+    {"Effect", "Effect ", K::Text, B::Program, 2, 1, 1},
+    {"Goto", "Goto ", K::Text, B::Program, 2, 2, 1},
+    {"Page", "Page ", K::Text, B::Program, 3, 0, 1},
+    {"Macro", "Macro ", K::Text, B::Program, 3, 1, 1},
+    {"Preset", "Preset ", K::Text, B::Program, 3, 2, 1},
+    {"Sequ", "Sequence ", K::Text, B::Program, 4, 0, 1},
+    {"Cue", "Cue ", K::Text, B::Program, 4, 1, 1},
+    {"Exec", "Executor ", K::Text, B::Program, 4, 2, 1},
+    {"Channel", "Channel ", K::Text, B::Program, 5, 0, 1},
+    {"Fixture", "Fixture ", K::Text, B::Program, 5, 1, 1},
+    {"Group", "Group ", K::Text, B::Program, 5, 2, 1},
+
+    // ---- numeric keypad -------------------------------------------------------------------
+    {"7", "7", K::Text, B::Numpad, 0, 0, 1},
+    {"8", "8", K::Text, B::Numpad, 0, 1, 1},
+    {"9", "9", K::Text, B::Numpad, 0, 2, 1},
+    {"+", "+", K::Text, B::Numpad, 0, 3, 1},
+    {"4", "4", K::Text, B::Numpad, 1, 0, 1},
+    {"5", "5", K::Text, B::Numpad, 1, 1, 1},
+    {"6", "6", K::Text, B::Numpad, 1, 2, 1},
+    {"Thru", "Thru ", K::Text, B::Numpad, 1, 3, 1},
+    {"1", "1", K::Text, B::Numpad, 2, 0, 1},
+    {"2", "2", K::Text, B::Numpad, 2, 1, 1},
+    {"3", "3", K::Text, B::Numpad, 2, 2, 1},
+    {"-", "-", K::Text, B::Numpad, 2, 3, 1},
+    {"0", "0", K::Text, B::Numpad, 3, 0, 1},
+    {".", ".", K::Text, B::Numpad, 3, 1, 1},
+    {"If", "If ", K::Text, B::Numpad, 3, 2, 1},
+    {"At", "At ", K::Text, B::Numpad, 3, 3, 1},
+    {"MA", "MA ", K::Text, B::Numpad, 4, 0, 1},
+    // Please is the desk's ENTER: it submits whatever is already in the command buffer. It is NOT
+    // the word "Please", and sending that word made the key answer "unknown command: Please" --
+    // a hard key whose only effect was an error message. Empty text marks it as "submit the
+    // buffer", which is also what makes it safe to press with nothing typed.
+    {"Please", "", K::Execute, B::Numpad, 4, 1, 2},
+
+    // ---- navigation cluster, under the keypad ---------------------------------------------
+    {"Full", "Full ", K::Text, B::Nav, 0, 0, 1},
+    {"Highlt", "Highlight ", K::Toggle, B::Nav, 0, 1, 1},
+    {"Solo", "Solo ", K::Text, B::Nav, 0, 2, 1},
+    {"Up", "Up ", K::Text, B::Nav, 1, 1, 1},
+    {"Prev", "Prev ", K::Text, B::Nav, 2, 0, 1},
+    {"Set", "Set ", K::Text, B::Nav, 2, 1, 1},
+    {"Next", "Next ", K::Text, B::Nav, 2, 2, 1},
+    {"Down", "Down ", K::Text, B::Nav, 3, 1, 1},
+
+    // ---- right-hand service column ---------------------------------------------------------
+    {"CMD", "Cmd ", K::Text, B::Right, 0, 0, 1},
+    {"Shortcut", "Shortcut ", K::Text, B::Right, 1, 0, 1},
+    {"Delete", "Delete ", K::Text, B::Right, 2, 0, 1},
+    {"Copy", "Copy ", K::Text, B::Right, 3, 0, 1},
+    {"Move", "Move ", K::Text, B::Right, 4, 0, 1},
+    {"B.O.", "Black ", K::Execute, B::Right, 5, 0, 1},
+    // §E: the four page keys. A page move is not a typed word -- the desk has these as HARD keys, so
+    // they are Screen-kind (no text) and the handler changes the session's page directly. Typing
+    // "Fd Pg+" would be a different thing, and the parser rightly rejects it.
+    {"Fd Pg+", "", K::Screen, B::Right, 6, 0, 1},
+    {"Fd Pg-", "", K::Screen, B::Right, 7, 0, 1},
+    {"Bt Pg+", "", K::Screen, B::Right, 8, 0, 1},
+    {"Bt Pg-", "", K::Screen, B::Right, 9, 0, 1},
+    {"Grand Master", "", K::Fader, B::Right, 10, 0, 1},
+
+    // ---- far column: screens and views ---------------------------------------------------
+    //
+    // These are VIEW SWITCHES, not device commands, so they must never reach the command parser.
+    // The `text` field stays empty for them: a button that only types "Masters " is not a Masters
+    // screen, and the parser answered "unknown command: Masters". The handler switches the active
+    // view instead.
+    //
+    // `Executor 1-15/16-30` switch the executor BANK (which 15 executors are shown), which is NOT
+    // the executor PAGE. The spec is explicit that these are different concepts.
+    {"Masters", "", K::Screen, B::Far, 0, 0, 1},
+    {"Extern 1", "", K::Screen, B::Far, 1, 0, 1},
+    {"Extern 2", "", K::Screen, B::Far, 2, 0, 1},
+    {"Executor 1-15", "", K::Screen, B::Far, 3, 0, 1},
+    {"Executor 16-30", "", K::Screen, B::Far, 4, 0, 1},
+    {"Screen 2", "", K::Screen, B::Far, 5, 0, 1},
+    {"Screen 3", "", K::Screen, B::Far, 6, 0, 1},
+    {"Screen 4", "", K::Screen, B::Far, 7, 0, 1},
+    {"Command Overlay", "", K::Screen, B::Far, 8, 0, 1},
+};
+
+constexpr std::size_t kKeyCount = sizeof(kKeys) / sizeof(kKeys[0]);
+
+// Block placement, as fractions of the console content rectangle. Taken from the operator's
+// coordinates at 1600x950, normalised so the structure survives any window size.
+struct BlockBox {
+    B block;
+    double x, y, w, h; // fractions of the console content rect
+    int rows, cols;
+};
+
+//   command   x 938..1125  -> 0.013..0.291 of 662 wide console
+//   program   x 1185..1375 -> 0.371..0.660
+//   keypad    x 1125..1375, y 405..715
+//   nav       x 1185..1375, y 725..950
+//   trackball x 1030..1150, y 810..930
+//   right     x 1410..1570
+constexpr BlockBox kBoxes[] = {
+    {B::Command, 0.012, 0.030, 0.290, 0.700, 13, 3},
+    {B::Program, 0.372, 0.010, 0.300, 0.330, 6, 3},
+    {B::Numpad, 0.372, 0.345, 0.300, 0.360, 5, 4},
+    {B::Nav, 0.372, 0.715, 0.300, 0.270, 4, 3},
+    {B::Trackball, 0.105, 0.760, 0.240, 0.220, 1, 1},
+    {B::Right, 0.688, 0.010, 0.148, 0.640, 11, 1},
+    {B::Far, 0.842, 0.010, 0.148, 0.960, 9, 1},
+};
+
+const BlockBox* box_for(B b) {
+    for (const auto& box : kBoxes)
+        if (box.block == b)
+            return &box;
+    return nullptr;
+}
+
+} // namespace
+
+const ConsolePanel::Key* ConsolePanel::keys() { return kKeys; }
+std::size_t ConsolePanel::key_count() { return kKeyCount; }
+
+int ConsolePanel::block_rows(Block b) {
+    const auto* box = box_for(b);
+    return box != nullptr ? box->rows : 0;
+}
+int ConsolePanel::block_cols(Block b) {
+    const auto* box = box_for(b);
+    return box != nullptr ? box->cols : 0;
+}
+
+Rect ConsolePanel::workspace_rect(int width, int height, const Theme& t) {
+    const int w = static_cast<int>(width * Theme::kWorkspaceFraction);
+    return Rect{0, t.title_bar, w, height - t.title_bar - t.status_bar};
+}
+
+Rect ConsolePanel::console_rect(int width, int height, const Theme& t) {
+    const int x = static_cast<int>(width * Theme::kWorkspaceFraction);
+    return Rect{x, t.title_bar, width - x, height - t.title_bar - t.status_bar};
+}
+
+Rect ConsolePanel::console_content_rect(int width, int height, const Theme& t) {
+    const Rect c = console_rect(width, height, t);
+    // A small inset so no key touches the frame; the gap is what makes the blocks read as islands.
+    const int pad = std::max(2, c.w / 100);
+    return Rect{c.x + pad, c.y + pad, c.w - 2 * pad, c.h - 2 * pad};
+}
+
+Rect ConsolePanel::block_rect(int width, int height, const Theme& t, Block b) {
+    const auto* box = box_for(b);
+    if (box == nullptr)
+        return Rect{};
+    const Rect c = console_content_rect(width, height, t);
+    return Rect{c.x + static_cast<int>(std::lround(c.w * box->x)),
+                c.y + static_cast<int>(std::lround(c.h * box->y)),
+                static_cast<int>(std::lround(c.w * box->w)),
+                static_cast<int>(std::lround(c.h * box->h))};
+}
+
+Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t index) {
+    if (index >= kKeyCount)
+        return Rect{};
+    const auto& k = kKeys[index];
+    const Rect area = block_rect(width, height, t, k.block);
+    if (area.empty())
+        return Rect{};
+    const int rows = block_rows(k.block);
+    const int cols = block_cols(k.block);
+    if (rows <= 0 || cols <= 0)
+        return Rect{};
+
+    // The gap between keys is a fraction of the cell, clamped so a 1-pixel cell cannot produce a
+    // key of negative size -- which is how a layout "succeeds" at small resolutions while drawing
+    // nothing.
+    const int cell_w = area.w / cols;
+    const int cell_h = area.h / rows;
+    const int gap_x = std::max(1, std::min(5, cell_w / 12));
+    const int gap_y = std::max(1, std::min(5, cell_h / 12));
+
+    const int span = std::max(1, k.span);
+    const int x = area.x + k.col * cell_w + gap_x / 2;
+    const int y = area.y + k.row * cell_h + gap_y / 2;
+    const int w = span * cell_w - gap_x;
+    const int h = cell_h - gap_y;
+    return Rect{x, y, w > 0 ? w : 0, h > 0 ? h : 0};
+}
+
+std::size_t ConsolePanel::key_at(int width, int height, const Theme& t, int px, int py) {
+    // Reverse order: the trackball is drawn last and therefore owns its area even if a block's
+    // rectangle happens to reach under it.
+    for (std::size_t i = kKeyCount; i-- > 0;) {
+        const Rect r = key_rect(width, height, t, i);
+        if (!r.empty() && r.contains(px, py))
+            return i;
+    }
+    return kNoKey;
+}
+
+bool ConsolePanel::key_is_trackball(std::size_t index) {
+    return index < kKeyCount && kKeys[index].block == B::Trackball;
+}
+bool ConsolePanel::key_is_grand_master(std::size_t index) {
+    return index < kKeyCount && std::string_view(kKeys[index].label) == "Grand Master";
+}
+
+std::size_t ConsolePanel::find(const char* label) {
+    if (label == nullptr)
+        return kNoKey;
+    for (std::size_t i = 0; i < kKeyCount; ++i)
+        if (std::string_view(kKeys[i].label) == label)
+            return i;
+    return kNoKey;
+}
+
+// One fitting rule, used by both the renderer and the geometry audit.
+//
+// A caption that does not fit on one line is WRAPPED at its last space, not shrunk to illegibility
+// and not truncated: the operator asked for every caption in full, and "Command Overlay" in a
+// narrow column is the case that proves the rule. Only a single word too wide for the face falls in
+// height, and it is never allowed below 8 pixels.
+ConsolePanel::LabelLayout ConsolePanel::fit_label(const std::string& text, int face_w,
+                                                  int face_h) {
+    LabelLayout out;
+    if (face_w <= 4 || face_h <= 4)
+        return out;
+    const int max_w = face_w - 6;
+    std::string line1 = text;
+    std::string line2;
+
+    // Two lines only fit if the face is tall enough for both plus a pixel of leading.
+    const bool can_wrap = face_h >= 24 && text.find(' ') != std::string::npos &&
+                          stroke_text_width(text, Theme::kKeyTextH) > max_w;
+    if (can_wrap) {
+        const std::size_t split = text.rfind(' ');
+        line1 = text.substr(0, split);
+        line2 = text.substr(split + 1);
+    }
+
+    int th = std::min(Theme::kKeyTextH, face_h - 2);
+    auto widest = [&](int h) {
+        return std::max(stroke_text_width(line1, h), stroke_text_width(line2, h));
+    };
+    while (th > 8 && widest(th) > max_w)
+        --th;
+
+    out.lines.push_back(line1);
+    if (!line2.empty())
+        out.lines.push_back(line2);
+    out.height = th;
+    return out;
+}
+
+namespace {
+
+// One hardware key: a nearly black slab, a gold hairline, a 5-pixel round and centred text.
+// Deliberately NOT a gradient per key -- the operator's note was exact about this, and a gradient
+// on every key is what made the whole panel look like a web form.
+void draw_key(Surface& s, const Rect& r, const Theme& t, const char* label, bool pressed,
+              bool lit, bool special) {
+    if (r.empty())
+        return;
+    const int radius = std::min(Theme::kKeyRadius, std::min(r.w, r.h) / 2);
+    const std::uint32_t face = pressed ? t.accent_dim : (lit ? t.key_face_lit : t.key_face);
+    s.rounded_rect(r.x, r.y, r.w, r.h, radius, face);
+    if (special) {
+        // A fader track or the grand master's column: a lit gold outline, because these are the
+        // controls an operator touches without looking.
+        s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 2);
+    } else {
+        s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.key_outline, 1);
+    }
+
+    const std::string text = label != nullptr ? label : "";
+    if (text.empty())
+        return;
+
+    const ConsolePanel::LabelLayout layout = ConsolePanel::fit_label(text, r.w, r.h);
+    if (layout.lines.empty())
+        return;
+    const int th = layout.height;
+    const std::uint32_t colour = (pressed || lit) ? t.key_text_lit : t.key_text;
+    if (layout.lines.size() == 1) {
+        const int tw = stroke_text_width(layout.lines[0], th);
+        stroke_text(s, r.x + (r.w - tw) / 2, r.y + (r.h - th) / 2, layout.lines[0], colour, th);
+    } else {
+        const int lh = th + 1;
+        const int y0 = r.y + (r.h - 2 * lh) / 2;
+        for (std::size_t i = 0; i < layout.lines.size(); ++i) {
+            const int tw = stroke_text_width(layout.lines[i], th);
+            stroke_text(s, r.x + (r.w - tw) / 2, y0 + static_cast<int>(i) * lh, layout.lines[i],
+                        colour, th);
+        }
+    }
+}
+
+// The trackball: a black housing with a gold rim, four triangular pointers, and a yellow ball with
+// a radial gradient and an off-centre highlight. This is one of the two controls that most said
+// "not grandMA2" before, because it used to be one flat yellow circle.
+void draw_trackball(Surface& s, const Rect& r, const Theme& t) {
+    if (r.empty())
+        return;
+    const int side = std::min(r.w, r.h);
+    const float cx = static_cast<float>(r.x + r.w / 2);
+    const float cy = static_cast<float>(r.y + r.h / 2);
+    const float outer = static_cast<float>(side) * 0.46f;
+
+    s.disc(cx, cy, outer, 0x0A0A0A);
+    s.ring(cx, cy, outer, 2.0f, t.accent_dark);
+
+    // Four triangular pointers at the cardinal points, pointing inwards at the ball.
+    const float tip = outer * 0.80f;
+    const float base = outer * 0.94f;
+    const float half = outer * 0.16f;
+    for (int i = 0; i < 4; ++i) {
+        float dx = 0.0f, dy = 0.0f;
+        switch (i) {
+        case 0: dx = 0.0f; dy = -1.0f; break;
+        case 1: dx = 1.0f; dy = 0.0f; break;
+        case 2: dx = 0.0f; dy = 1.0f; break;
+        default: dx = -1.0f; dy = 0.0f; break;
+        }
+        const float px = -dy, py = dx; // perpendicular
+        s.thick_line(cx + dx * base, cy + dy * base, cx + px * half + dx * tip,
+                     cy + py * half + dy * tip, 1.0f, t.accent);
+        s.thick_line(cx + dx * base, cy + dy * base, cx - px * half + dx * tip,
+                     cy - py * half + dy * tip, 1.0f, t.accent);
+        s.thick_line(cx + px * half + dx * tip, cy + py * half + dy * tip,
+                     cx - px * half + dx * tip, cy - py * half + dy * tip, 1.0f, t.accent);
+    }
+
+    // The ball, with a radial gradient so it reads as a sphere rather than a badge.
+    const float ball = outer * 0.52f;
+    const int steps = std::max(6, side / 8);
+    for (int i = steps; i >= 1; --i) {
+        const float f = static_cast<float>(i) / static_cast<float>(steps);
+        const std::uint32_t c = blend(0x3A2C05, t.trackball, static_cast<int>(40.0f + 215.0f * (1.0f - f)));
+        s.disc(cx, cy, ball * f, c);
+    }
+    s.ring(cx, cy, ball, 1.0f, 0x6A5208);
+    // An off-centre specular highlight: light comes from above-left on a real desk.
+    s.disc(cx - ball * 0.30f, cy - ball * 0.34f, ball * 0.20f, blend(t.trackball, 0xFFFFFF, 190));
+    s.disc(cx - ball * 0.30f, cy - ball * 0.34f, ball * 0.10f, 0xFFFFF0);
+}
+
+// The grand master: a vertical track with a handle whose position is the level. The value is drawn
+// because a fader position is not precise enough to read a percentage from.
+void draw_grand_master(Surface& s, const Rect& r, const Theme& t, int percent) {
+    if (r.empty())
+        return;
+    const int radius = std::min(Theme::kKeyRadius, r.w / 2);
+    s.rounded_rect(r.x, r.y, r.w, r.h, radius, t.key_face);
+    s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 2);
+
+    const int track_x = r.x + r.w / 2 - std::max(1, r.w / 12);
+    const int track_w = std::max(2, r.w / 6);
+    const int top = r.y + 6;
+    const int bottom = r.y + r.h - 6;
+    s.fill_rect(track_x, top, track_w, bottom - top, 0x000000);
+    s.frame_rect(track_x, top, track_w, bottom - top, t.accent_dim);
+
+    const int travel = bottom - top;
+    const int handle_h = std::max(8, travel / 10);
+    const int hy = bottom - handle_h - (travel - handle_h) * percent / 100;
+    s.fill_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent_dark);
+    s.frame_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent);
+    s.frame_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent);
+
+    const std::string label = "GM";
+    stroke_text_centered(s, r.x, r.y + 2, r.w, label, t.text_dim, 10);
+    const std::string pct = std::to_string(percent);
+    stroke_text_centered(s, r.x, bottom - 12, r.w, pct, t.accent, 11);
+}
+
+} // namespace
+
+void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std::size_t pressed,
+                          bool shift_layer, bool blind, bool freeze, bool highlight) {
+    const Rect console = console_rect(width, height, t);
+    s.fill_rect(console.x, console.y, console.w, console.h, t.background);
+    // A frame line, so the desk reads as a separate surface from the screen.
+    s.fill_rect(console.x, console.y, 2, console.h, t.frame);
+
+    // The trackball and the grand master are painted in their own block rectangles.
+    const Rect trackball = block_rect(width, height, t, B::Trackball);
+    draw_trackball(s, trackball, t);
+
+    const std::size_t gm = find("Grand Master");
+    if (gm != kNoKey)
+        draw_grand_master(s, key_rect(width, height, t, gm), t, 100);
+
+    for (std::size_t i = 0; i < kKeyCount; ++i) {
+        if (key_is_trackball(i) || key_is_grand_master(i))
+            continue;
+        const auto& k = kKeys[i];
+        const Rect r = key_rect(width, height, t, i);
+        bool lit = false;
+        const std::string_view label = k.label;
+        if (label == "Blind")
+            lit = blind;
+        else if (label == "Freeze" || label == "Prvw")
+            lit = freeze;
+        else if (label == "Highlt")
+            lit = highlight;
+        const bool is_pressed = (i == pressed);
+        draw_key(s, r, t, k.label, is_pressed, lit, false);
+    }
+
+    // A small ops strip at the bottom of the console: these are the states an operator glances at,
+    // and drawing them here means the panel is not only decoration.
+    const int sy = console.y + console.h - 16;
+    s.fill_rect(console.x + 2, sy, console.w - 2, 16, t.panel_dark);
+    std::string state = "SHIFT ";
+    state += shift_layer ? "ON" : "OFF";
+    state += "   BLIND ";
+    state += blind ? "ON" : "OFF";
+    state += "   HL ";
+    state += highlight ? "ON" : "OFF";
+    stroke_text(s, console.x + 8, sy + 3, state, t.text_dim, 10);
+}
+
+} // namespace gma2port

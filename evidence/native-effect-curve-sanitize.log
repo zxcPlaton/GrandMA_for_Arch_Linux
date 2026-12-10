@@ -1,0 +1,83 @@
+Verification mode: sanitize
+2026-12-05T14:57:05Z
+e9fcfa916df6252df554eedbf6c5e1fdeb7d1e399f00328a5da9d0846af2ff1e  include/gma2/effect_curve.hpp
+ec6c1ea6e877f417be797d7a389ab2801d1273f05f61e48407a753043e821181  src/effect_curve.cpp
+61a65382bd5d01e3e028dcfde805cd9db585de0aff0bef5208252a832748b07d  tests/effect_curve_tests.cpp
+f7e3cf92275ba18d11a3e6968dc2bb90d8c35cb00c1e0d6f612110b9a31d49ad  tests/root_start_tests.cpp
+326beedd0e2dcf8c8510aea396afeb8623d285fbdf8c67117868b8f83c844d3e  CMakeLists.txt
+-- Configuring done (3.9s)
+-- Generating done (0.1s)
+-- Build files have been written to: /root/grandma2-sanitize
+[1/2] Building CXX object CMakeFiles/root-start-tests.dir/tests/root_start_tests.cpp.o
+[2/2] Linking CXX executable root-start-tests
+UpdateCTestConfiguration  from :/root/grandma2-sanitize/DartConfiguration.tcl
+Parse Config file:/root/grandma2-sanitize/DartConfiguration.tcl
+Test project /root/grandma2-sanitize
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: container-unit
+
+1: Test command: /root/grandma2-sanitize/container-tests
+1: Working Directory: /root/grandma2-sanitize
+1: Test timeout computed to be: 1500
+1: Container tests passed: modern/legacy header, truncated/invalid header, raw/gzip byte preservation, limits, missing file, CRC and truncation
+1/7 Test #1: container-unit ...................   Passed    0.02 sec
+test 2
+    Start 2: binary-reader-unit
+
+2: Test command: /root/grandma2-sanitize/binary-reader-tests
+2: Working Directory: /root/grandma2-sanitize
+2: Test timeout computed to be: 1500
+2: Binary reader tests passed
+2/7 Test #2: binary-reader-unit ...............   Passed    0.01 sec
+test 3
+    Start 3: record-unit
+
+3: Test command: /root/grandma2-sanitize/record-tests
+3: Working Directory: /root/grandma2-sanitize
+3: Test timeout computed to be: 1500
+3: Root index tests passed
+3/7 Test #3: record-unit ......................   Passed    0.01 sec
+test 4
+    Start 4: root-start-unit
+
+4: Test command: /root/grandma2-sanitize/root-start-tests
+4: Working Directory: /root/grandma2-sanitize
+4: Test timeout computed to be: 1500
+4: Root-start tests passed
+4/7 Test #4: root-start-unit ..................   Passed    0.02 sec
+test 5
+    Start 5: effect-curve-unit
+
+5: Test command: /root/grandma2-sanitize/effect-curve-tests
+5: Working Directory: /root/grandma2-sanitize
+5: Test timeout computed to be: 1500
+5: Effect curve tests passed: 8192 inclusive samples, cubic binary32 reference, clipping, period/hold, duplicate boundaries, independent sweep and invalid inputs
+5/7 Test #5: effect-curve-unit ................   Passed    0.10 sec
+test 6
+    Start 6: record-vendor-demos
+
+6: Test command: /root/grandma2-sanitize/record-tests "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/rpu demo show.show.gz" "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/gma2_start_show.show.gz"
+6: Working Directory: /root/grandma2-sanitize
+6: Test timeout computed to be: 1500
+6: Vendor root indices passed: 29 old-format and 45 new-format records
+6: Root index tests passed
+6/7 Test #6: record-vendor-demos ..............   Passed    0.08 sec
+test 7
+    Start 7: root-start-vendor-demos
+
+7: Test command: /root/grandma2-sanitize/root-start-tests "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/rpu demo show.show.gz" "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/gma2_start_show.show.gz"
+7: Working Directory: /root/grandma2-sanitize
+7: Test timeout computed to be: 1500
+7: Official root-start metadata and seven history objects checked; exact text bytes and nested version verified
+7: Root-start tests passed
+7/7 Test #7: root-start-vendor-demos ..........   Passed    0.08 sec
+
+100% tests passed out of 7
+
+Total Test time (real) =   0.34 sec

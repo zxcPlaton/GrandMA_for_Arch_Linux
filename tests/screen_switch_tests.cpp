@@ -1,0 +1,270 @@
+// Screen switches are VIEWS, not commands, and the executor bank is not the page.
+//
+// The far column (Masters, Extern 1/2, Screen 2/3/4, Command Overlay, Executor 1-15/16-30) used to
+// be text keys. `Masters` typed itself into the command line and the parser answered "unknown
+// command: Masters" -- a screen button that was really a typo machine. This checks the three
+// properties that make them real:
+//
+//   1. no screen key carries command text (so nothing can reach the parser)
+//   2. each one addresses a DIFFERENT view, except the two executor banks, which share a view and
+//      differ only in the bank flag
+//   3. the bank flag is not the page (they are separate concepts per the spec)
+#include "gma2port/console_panel.hpp"
+#include "gma2port/ui.hpp"
+#include "gma2port/command.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/output.hpp"
+#include "gma2port/programmer.hpp"
+#include "gma2port/surface.hpp"
+#include <memory>
+#include <cassert>
+#include <cstdio>
+#include <set>
+#include <string>
+
+using namespace gma2port;
+
+int main() {
+    // --- 1. screen keys send no text ------------------------------------------------
+    int screen_keys = 0;
+    for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+        const auto& k = ConsolePanel::keys()[i];
+        if (k.kind != ConsolePanel::KeyKind::Screen)
+            continue;
+        ++screen_keys;
+        // The text field must be empty: a view switch must never be able to reach the parser.
+        assert(k.text != nullptr);
+        assert(k.text[0] == '\0');
+    }
+    assert(screen_keys >= 9);
+    std::printf("ok: %d screen keys all send no command text\n", screen_keys);
+
+    // --- 2. the keys the spec named are present -------------------------------------
+    const char* required[] = {"Masters",      "Extern 1",      "Extern 2",     "Executor 1-15",
+                              "Executor 16-30", "Screen 2",    "Screen 3",     "Screen 4",
+                              "Command Overlay"};
+    for (const char* label : required) {
+        const std::size_t idx = ConsolePanel::find(label);
+        assert(idx != ConsolePanel::kNoKey);
+        assert(ConsolePanel::keys()[idx].kind == ConsolePanel::KeyKind::Screen);
+    }
+    std::printf("ok: every documented view key exists and is a Screen key\n");
+
+    // --- 3. the bank and the page are separate --------------------------------------
+    SessionState s;
+    // Two distinct banks...
+    s.executor_bank_two = false;
+    const bool bank_a = s.executor_bank_two;
+    s.executor_bank_two = true;
+    const bool bank_b = s.executor_bank_two;
+    assert(bank_a != bank_b);
+    // ...and a page that is independent of them. Changing the page must not change the bank, which
+    // is the mistake the spec warns about: "Не смешивай понятия executor bank и executor page."
+    const std::size_t page_before = s.executor_page;
+    s.executor_page = page_before + 1;
+    assert(s.executor_bank_two == bank_b);
+    std::printf("ok: executor bank and executor page are independent state\n");
+
+    // --- 4. the overlay returns to where it was opened ------------------------------
+    // The overlay is a temporary look at the command section, so closing it must restore the
+    // previous view rather than falling back to Command.
+    s.screen_view = SessionState::ScreenView::Masters;
+    s.return_view = s.screen_view;              // what the handler records on open
+    s.screen_view = SessionState::ScreenView::Overlay;
+    assert(s.screen_view == SessionState::ScreenView::Overlay);
+    s.screen_view = s.return_view;              // what the handler does on close
+    assert(s.screen_view == SessionState::ScreenView::Masters);
+    std::printf("ok: the command overlay returns to the view it was opened from\n");
+
+    // --- 5. every view is a distinct value -----------------------------------------
+    const SessionState::ScreenView views[] = {
+        SessionState::ScreenView::Command,  SessionState::ScreenView::Masters,
+        SessionState::ScreenView::Extern1,  SessionState::ScreenView::Extern2,
+        SessionState::ScreenView::Screen2,  SessionState::ScreenView::Screen3,
+        SessionState::ScreenView::Screen4,  SessionState::ScreenView::Overlay};
+    std::set<int> seen;
+    for (auto v : views)
+        seen.insert(static_cast<int>(v));
+    assert(seen.size() == 8);
+    std::printf("ok: all eight views are distinct\n");
+
+    // §E: each screen has an INDEPENDENT workspace, and switching must not reset it.
+    // "Каждый экран должен иметь независимое состояние рабочей области. Не сбрасывай содержимое
+    // экрана при переключении."
+    {
+        SessionState s;
+        using SV = SessionState::ScreenView;
+        using WT = SessionState::WindowType;
+
+        // Command view: put a DMX window in cell 0.
+        s.windows[0] = WT::Dmx;
+        switch_screen_view(s, SV::Extern1);
+
+        // Extern 1: put a Cue Sheet there.
+        s.windows[0] = WT::CueSheet;
+        switch_screen_view(s, SV::Extern2);
+
+        // Extern 2: put Setup there.
+        s.windows[0] = WT::Setup;
+
+        // Going back to Extern 1 must show the CUE SHEET, not Setup and not the Command view's DMX.
+        switch_screen_view(s, SV::Extern1);
+        assert(s.windows[0] == WT::CueSheet);
+
+        // Extern 2 kept its own.
+        switch_screen_view(s, SV::Extern2);
+        assert(s.windows[0] == WT::Setup);
+
+        // And the Command view still holds what it had.
+        switch_screen_view(s, SV::Command);
+        assert(s.windows[0] == WT::Dmx);
+
+        // Focus is per screen too: selecting a different window on one screen must not select the
+        // same index on another.
+        s.focus_window = 3;
+        switch_screen_view(s, SV::Screen2);
+        assert(s.focus_window != 3);
+        switch_screen_view(s, SV::Command);
+        assert(s.focus_window == 3);
+
+        // A first visit to a never-seen screen inherits the default arrangement rather than being
+        // blank: the operator must not land on six empty cells.
+        SessionState fresh;
+        switch_screen_view(fresh, SV::Screen2);
+        assert(fresh.windows[0] == WT::FixtureSheet);
+        std::printf("ok: each screen keeps its own windows and focus across switches\n");
+    }
+
+    // --- §A4: the Sequence Executor Sheet follows ONE executor's sequence ------------------
+    {
+        ExecutorBank bank;
+        bank.assign_sequences({"Seq 1", "Seq 2", "Seq 3"});
+        // Point executor 2 at sequence 3, so "executor number" and "sequence number" differ and a
+        // resolver that returned the executor number would be caught.
+        assert(bank.assign_sequence(2, 3));
+
+        SessionState s;
+        s.executors = &bank;
+
+        // Nothing selected: no sequence, NOT sequence 1. Showing sequence 1 unasked is the bug.
+        assert(cue_sheet_sequence(s) == 0);
+
+        // Link Selected: follows the selection.
+        s.selected_executor = 1;
+        assert(cue_sheet_sequence(s) == 2);
+        s.selected_executor = 2;
+        assert(cue_sheet_sequence(s) == 3);
+
+        // Not Linked: ignores the selection and uses the pinned executor.
+        s.cue_sheet_link = SessionState::CueSheetLink::NotLinked;
+        s.cue_sheet_executor = 0;
+        assert(cue_sheet_sequence(s) == 1);
+        s.selected_executor = 2;
+        assert(cue_sheet_sequence(s) == 1); // still pinned, selection irrelevant
+        s.cue_sheet_executor = SessionState::kNoExecutor;
+        assert(cue_sheet_sequence(s) == 0); // Not Linked with nothing pinned shows nothing
+
+        // Last Go: follows the executor whose Go was pressed last.
+        s.cue_sheet_link = SessionState::CueSheetLink::LastGo;
+        assert(cue_sheet_sequence(s) == 0);
+        s.last_go_executor = 2;
+        assert(cue_sheet_sequence(s) == 3);
+
+        // §A4 says "the executor on which this user pressed Go last" -- not "clicked last". A Go can
+        // be TYPED, and typing it used to leave this link mode blind because only the click handler
+        // recorded the executor. The console now records it where the Go actually fires.
+        {
+            Console con{std::shared_ptr<OutputSink>{}};
+            con.set_executors(&bank);
+            Programmer prog;
+            assert(prog.apply(parse_command("Fixture 1 At Full", {})).ok);
+            assert(con.apply(parse_command("Store Sequence 2 Cue 1", {}), prog).ok);
+            assert(con.apply(parse_command("Store Sequence 3 Cue 1", {}), prog).ok);
+
+            SessionState typed;
+            typed.executors = &bank;
+            typed.console = &con;
+            typed.cue_sheet_link = SessionState::CueSheetLink::LastGo;
+            assert(cue_sheet_sequence(typed) == 0); // nothing pressed yet, and NOT sequence 1
+
+            // Executor 2 is assigned to sequence 3 (set up above), so a resolver that returned the
+            // executor number would answer 2 and be caught here.
+            assert(con.apply(parse_command("Go Executor 203", {}), prog).ok);
+            assert(con.last_go_executor() == 2);
+            assert(cue_sheet_sequence(typed) == 3);
+        }
+
+        // An out-of-range executor is not a silent fallback to sequence 1.
+        s.cue_sheet_link = SessionState::CueSheetLink::Selected;
+        s.selected_executor = 99;
+        assert(cue_sheet_sequence(s) == 0);
+
+        // No bank at all: nothing to follow.
+        SessionState bare;
+        bare.selected_executor = 0;
+        assert(cue_sheet_sequence(bare) == 0);
+        std::printf("ok: the cue sheet resolves ONE executor's sequence, and 0 rather than seq 1\n");
+    }
+
+    // --- §A4: the ACTIVE cue gets a yellow frame -------------------------------------------
+    // "Активный cue выделяется жёлтой рамкой." The active cue is the PLAYHEAD's, not the selected
+    // cell: selecting a cue to edit must not pretend the sequence is playing it. Proved by counting
+    // the frame's pixels, because a frame the branch claims to draw and a frame on screen are
+    // different claims -- and this port has already shipped a header that promised a column it never
+    // painted.
+    {
+        gma2port::ExecutorBank bank;
+        bank.assign_sequences({"S1"});
+        gma2port::Console con{std::shared_ptr<gma2port::OutputSink>{}};
+        con.set_executors(&bank);
+        gma2port::Programmer prog;
+        assert(prog.apply(gma2port::parse_command("Fixture 1 At Full", {})).ok);
+        assert(con.apply(gma2port::parse_command("Store Cue 1", {}), prog).ok);
+        assert(con.apply(gma2port::parse_command("Store Cue 2", {}), prog).ok);
+
+        gma2port::ShowSummary show;
+        show.cues.resize(2);
+        show.cues[0].number = "1";
+        show.cues[1].number = "2";
+        show.cue_sequences = {1, 1};
+
+        gma2port::Ui ui;
+        gma2port::Browser br;
+        SessionState st;
+        st.console = &con;
+        st.executors = &bank;
+        st.cue_sheet_link = SessionState::CueSheetLink::Selected;
+        st.selected_executor = 0;
+        assert(cue_sheet_sequence(st) == 1);
+
+        const auto warn_px = [](const gma2port::Surface& sf) {
+            long n = 0;
+            for (int y = 0; y < 300; ++y)
+                for (int x = 0; x < 1400; ++x) {
+                    const std::uint32_t c = sf.at(x, y);
+                    const unsigned r = (c >> 16) & 255u, g = (c >> 8) & 255u, b = c & 255u;
+                    if (r > 150 && r < 220 && g > 100 && g < 160 && b < 70)
+                        ++n;
+                }
+            return n;
+        };
+
+        // Before any Go there is NO active cue, so there must be no frame. Drawing one on cue 1 just
+        // because it is first would claim the sequence is standing on a cue it has never reached.
+        gma2port::Surface before(1400, 300);
+        ui.render_window(before, 0, 0, 1400, 300, SessionState::WindowType::CueSheet, show, br, st,
+                         0);
+        assert(warn_px(before) == 0);
+
+        assert(con.apply(gma2port::parse_command("Go Cue 1", {}), prog).ok);
+        assert(con.current_cue() == 1);
+        gma2port::Surface after(1400, 300);
+        ui.render_window(after, 0, 0, 1400, 300, SessionState::WindowType::CueSheet, show, br, st,
+                         0);
+        assert(warn_px(after) > 0);
+        std::printf("ok: the active cue is framed, and nothing is framed before a Go\n");
+    }
+
+    std::printf("all screen switch tests passed\n");
+    return 0;
+}

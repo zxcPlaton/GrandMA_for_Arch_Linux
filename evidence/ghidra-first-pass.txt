@@ -1,0 +1,45 @@
+Program: gma2onpc.exe
+Language: x86:LE:64:default
+Image base: 140000000
+Functions recovered: 62221
+Analysis is bounded; recovered functions and pseudocode may be incomplete.
+IMPORT KERNEL32.DLL::LoadLibraryA EXTERNAL:00000067
+  reference 140c144b0
+  reference 14000f5d3
+  reference 14000e0ed
+  reference 14000df88
+  reference 140b6dfbd
+  reference 140b6e0a8
+  reference 140b6e0e0
+  reference 140b6e2bb
+  reference 140b6e43c
+  reference 140b6e4df
+  reference 140b6e513
+  reference 14000d78e
+  reference 140008f70
+  reference 140008f95
+  reference 140007269
+  reference 140007287
+IMPORT KERNEL32.DLL::LoadLibraryExA EXTERNAL:00000082
+  reference 140c14588
+  reference 140b20982
+IMPORT WINUSB.DLL::WinUsb_Initialize EXTERNAL:0000025b
+  reference 140c14ca0
+IMPORT D3DX9_43.DLL::D3DXCreateEffect EXTERNAL:00000266
+  reference 140c15460
+  reference 1408f393e
+IMPORT D3D9.DLL::Direct3DCreate9 EXTERNAL:00000268
+  reference 140c15438
+  reference 1408f94ac
+  reference 1408f975f
+ENTRY 140b588a8
+
+void entry(void)
+
+{
+  FUN_140b5948c();
+  FUN_140b5873c();
+  return;
+}
+
+

@@ -1,0 +1,27 @@
+I[13:35:27.264] clangd version 22.1.0 (https://github.com/llvm/llvm-project 4434dabb69916856b824f68a64b029c67175e532)
+I[13:35:27.265] Features: windows+grpc
+I[13:35:27.265] PID: 18692
+I[13:35:27.265] Working directory: C:\Users\mman9
+I[13:35:27.265] argv[0]: C:\Users\mman9\.pi-lens\tools\clangd\bin\clangd.exe
+I[13:35:27.265] argv[1]: --check=C:/Users/mman9/grandma2-linux-research/src/container.cpp
+I[13:35:27.273] Entering check mode (no LSP server)
+I[13:35:27.273] Testing on source file C:\Users\mman9\grandma2-linux-research\src\container.cpp
+I[13:35:27.274] Loading config file at C:\Users\mman9\grandma2-linux-research\.clangd
+I[13:35:27.274] Loading compilation database...
+I[13:35:27.290] Failed to find compilation database for C:\Users\mman9\grandma2-linux-research\src\container.cpp
+I[13:35:27.290] Generic fallback command is: [C:\Users\mman9\grandma2-linux-research\src] "C:\\Users\\mman9\\.pi-lens\\tools\\clangd\\bin\\clang" -std=c++20 --target=x86_64-pc-linux-gnu -nostdinc++ -IC:/Users/mman9/grandma2-linux-research/include -isystem //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16 -isystem //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16/x86_64-pc-linux-gnu -isystem //wsl.localhost/GrandMA-Arch-Research/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -isystem //wsl.localhost/GrandMA-Arch-Research/usr/include "-resource-dir=C:\\Users\\mman9\\.pi-lens\\tools\\clangd\\lib\\clang\\22" -- "C:\\Users\\mman9\\grandma2-linux-research\\src\\container.cpp"
+I[13:35:27.290] Parsing command...
+I[13:35:27.292] internal (cc1) args are: -cc1 -triple x86_64-pc-linux-gnu -fsyntax-only -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name container.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb "-fdebug-compilation-dir=C:\\Users\\mman9\\grandma2-linux-research\\src" "-fcoverage-compilation-dir=C:\\Users\\mman9\\grandma2-linux-research\\src" -nostdinc++ -resource-dir "C:\\Users\\mman9\\.pi-lens\\tools\\clangd\\lib\\clang\\22" -isystem //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16 -isystem //wsl.localhost/GrandMA-Arch-Research/usr/include/c++/16/x86_64-pc-linux-gnu -isystem //wsl.localhost/GrandMA-Arch-Research/usr/lib/gcc/x86_64-pc-linux-gnu/16/include -isystem //wsl.localhost/GrandMA-Arch-Research/usr/include -I C:/Users/mman9/grandma2-linux-research/include -internal-isystem "C:\\Users\\mman9\\.pi-lens\\tools\\clangd\\lib\\clang\\22\\include" -internal-isystem /usr/local/include -internal-externc-isystem /include -internal-externc-isystem /usr/include -std=c++20 -fdeprecated-macro -ferror-limit 19 -fgnuc-version=4.2.1 -fno-implicit-modules -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -no-round-trip-args -faddrsig -fdwarf2-cfi-asm -x c++ "C:\\Users\\mman9\\grandma2-linux-research\\src\\container.cpp"
+I[13:35:27.293] Building preamble...
+I[13:35:29.634] Built preamble of size 9798188 for file C:\Users\mman9\grandma2-linux-research\src\container.cpp version null in 2.34 seconds
+I[13:35:29.634] Indexing headers...
+I[13:35:29.840] Building AST...
+I[13:35:30.060] Indexing AST...
+I[13:35:30.061] Building inlay hints
+I[13:35:30.061] Building semantic highlighting
+I[13:35:30.061] Testing features at each token (may be slow in large files)
+E[13:35:30.286]     tweak: ExpandDeducedType ==> FAIL: Could not expand type that isn't a simple string
+E[13:35:30.286]     tweak: ExpandDeducedType ==> FAIL: Could not expand type that isn't a simple string
+E[13:35:30.288]     tweak: ExpandDeducedType ==> FAIL: Could not expand type that isn't a simple string
+E[13:35:30.474]     tweak: ExtractFunction ==> FAIL: Cannot extract break/continue without corresponding loop/switch statement.
+I[13:35:30.552] All checks completed, 4 errors
