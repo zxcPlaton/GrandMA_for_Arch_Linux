@@ -2529,6 +2529,21 @@ int main(int argc, char** argv) {
                              : r.message;
                     session.response_ok = r.ok;
                   }
+                } else if (pc.action == gma2port::PoolAction::Store) {
+                  // §B4: Store + cell actually stores. It used to answer "Store Preset 2" and store
+                  // nothing -- a claim with no write behind it. The programmer's own values are what a
+                  // pool cell receives, so the console call is the only honest implementation.
+                  const std::string kw = gma2port::pool_kind_keyword(kind);
+                  std::string pretty = kw;
+                  if (!pretty.empty())
+                    pretty[0] = static_cast<char>(
+                        std::toupper(static_cast<unsigned char>(pretty[0])));
+                  const auto r = console.apply(
+                      gma2port::parse_command("Store " + pretty + " " + entry.number,
+                                              summary.attribute_names),
+                      programmer);
+                  response_text = r.message;
+                  session.response_ok = r.ok;
                 } else {
                   // The remaining kinds name themselves through pool_kind_keyword(), so a Sequence or a
                   // Macro cell cannot answer "Preset N" -- the mislabelling this branch used to do for
@@ -2537,9 +2552,7 @@ int main(int argc, char** argv) {
                   std::string pretty = kw;
                   if (!pretty.empty())
                     pretty[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(pretty[0])));
-                  response_text = pc.action == gma2port::PoolAction::Store
-                                      ? "Store " + pretty + " " + entry.number
-                                      : pretty + " " + entry.number + "  " + entry.name;
+                  response_text = pretty + " " + entry.number + "  " + entry.name;
                   session.response_ok = true;
                 }
                 session.response = response_text.c_str();

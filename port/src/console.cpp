@@ -590,9 +590,15 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::Store:
     // `Store Group n` is handled by the programmer, which owns groups; the
     // console only deals with cues.
-    if (cmd.container.kind == ObjectKind::Group ||
-        cmd.container.kind == ObjectKind::Preset)
-      return {false, {}};
+    if (cmd.container.kind == ObjectKind::Group)
+      return {false, "Store Group: groups are stored by the programmer, not the console"};
+    if (cmd.container.kind == ObjectKind::Preset)
+      // §C8: a refusal must SAY why. This returned an empty message, so the response line went blank
+      // and the operator could not tell a refusal from a crash. The preset pool's Store click found it:
+      // shown="" shown_ok=0.
+      return {false,
+              "Store Preset: this port decodes preset names from the show but not their levels, so "
+              "there is no preset store to write into"};
     return store(cmd, programmer);
   case CommandKind::Update:
     return update(cmd, programmer);
