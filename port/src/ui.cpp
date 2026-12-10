@@ -2747,7 +2747,28 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       s.fill_rect(x + 1, ry, w - 2, layout.row_h - 1,
                   static_cast<int>(idx) == session.pool_selected_row ? t_.tab_selected
                                                                      : t_.well);
-      const std::string text = pool_prefix + entry.number + "  " + entry.name;
+      // §B4: a group the operator has relabelled must show the NEW name here. The label lives in the
+      // Programmer and the name in the show, and until now the pool read only the show -- so
+      // `Label Group 1 "Front"` succeeded and the pool went on saying the old name, which is the
+      // "stored and never read" defect in its most misleading form: the command reported success.
+      std::string shown_name = entry.name;
+      if (session.pool_kind == gma2port::PoolKind::Group && session.programmer != nullptr) {
+        int num = 0;
+        bool digits = !entry.number.empty();
+        for (char ch : entry.number) {
+          if (ch < '0' || ch > '9') {
+            digits = false;
+            break;
+          }
+          num = num * 10 + (ch - '0');
+        }
+        if (digits) {
+          const std::string relabelled = session.programmer->group_label(num);
+          if (!relabelled.empty())
+            shown_name = relabelled;
+        }
+      }
+      const std::string text = pool_prefix + entry.number + "  " + shown_name;
       s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);
     }
     break;

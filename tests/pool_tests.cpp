@@ -6,6 +6,7 @@
 //   Copy+source+target -> copy; Move+source+target -> move; Edit+cell -> edit.
 // "Не реализовывай все пулы как одинаковый набор кнопок Go."
 #include "gma2port/pool.hpp"
+#include "gma2port/programmer.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -122,6 +123,25 @@ int main() {
         assert(std::string(pool_action_name(PoolAction::Select)) == "Select");
         assert(std::string(pool_action_name(PoolAction::Refused)) == "Refused");
         std::printf("ok: pool actions are named for tracing\n");
+    }
+
+    // --- §A1: a relabelled element shows its NEW name in the pool --------------------------
+    // `Label Group 1 "Front"` used to succeed and leave the pool showing the old name, because the
+    // label lived in the Programmer and the pool read only the show. A command that reports success
+    // and changes nothing visible is the "stored but never read" defect in its most misleading form.
+    {
+        gma2port::Programmer prog;
+        assert(prog.group_label(1).empty());
+        prog.label_group(1, "Front");
+        assert(prog.group_label(1) == "Front");
+        // A group the operator never relabelled still answers empty, so the renderer knows to fall
+        // back to the name the show carries instead of drawing a blank.
+        assert(prog.group_label(2).empty());
+        // Relabelling twice replaces rather than concatenates -- the mistake the cell editor made
+        // once, producing "H/L + PresetNEW".
+        prog.label_group(1, "Back");
+        assert(prog.group_label(1) == "Back");
+        std::printf("ok: a relabelled group reports its new label, and only that group\n");
     }
 
     std::printf("all pool tests passed\n");

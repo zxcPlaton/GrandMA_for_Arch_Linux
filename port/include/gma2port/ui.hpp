@@ -417,6 +417,13 @@ struct SessionState {
     // are different windows with different row numbering; sharing one field would light a cue row when
     // a pool row was clicked.
     int pool_selected_row = -1;
+    // §A1: "Правая кнопка мыши используется, в частности, для редактирования отдельных элементов и
+    // ячеек." The Cue Sheet's right-click already opened a cell editor; the POOL did not distinguish
+    // buttons at all, so right-clicking a preset applied it exactly like a left click and there was no
+    // way to edit an element's label at all. These two fields make the element editor real: the
+    // absolute pool index being relabelled, or -1.
+    int pool_edit_row = -1;
+    std::string pool_edit_buffer;
     // How many pool rows to skip. This show has 31 presets and the window shows 15 rows, so without
     // scrolling the FIXTURE rows below the fold cannot be reached at all -- a pool you can see the top
     // of and nothing else. Scrolling is a real requirement, not a nicety.

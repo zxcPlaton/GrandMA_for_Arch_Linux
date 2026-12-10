@@ -1288,6 +1288,39 @@ int main(int argc, char** argv) {
         session.response_ok = applied.ok;
         redraw();
       } else if (ks == XK_Return || ks == XK_KP_Enter) {
+        // The POOL element editor commits before anything else. It has its own buffer, so falling
+        // through would submit the new label as a command line statement -- exactly the mistake the
+        // cell editor's ordering already documents below.
+        if (session.pool_edit_row >= 0) {
+          const std::string value = session.pool_edit_buffer;
+          bool ok = false;
+          std::string msg;
+          if (session.programmer == nullptr) {
+            msg = "Edit Group: no programmer in this session";
+          } else if (value.empty()) {
+            // An empty label is refused rather than stored: the group would show no name at all, which
+            // is indistinguishable from a group whose name was never decoded.
+            msg = "Edit Group: a label cannot be empty";
+          } else {
+            // Group numbers in the pool are 1-based positions, like every other pool object.
+            // The LOCAL programmer is the mutable one: SessionState carries a const pointer for
+            // renderers, so writing through it is impossible by design.
+            programmer.label_group(session.pool_edit_row + 1, value);
+            ok = true;
+            msg = "Group " + std::to_string(session.pool_edit_row + 1) + " labelled \"" + value +
+                  "\"";
+          }
+          session.pool_edit_row = -1;
+          session.pool_edit_buffer.clear();
+          std::fprintf(stderr, "pool-edit-commit: ok=%d %s\n", ok ? 1 : 0, msg.c_str());
+          std::fprintf(stderr, "pool-edit-commit: group 1 label now '%s'\n",
+                       programmer.group_label(1).c_str());
+          response_text = msg;
+          session.response = response_text.c_str();
+          session.response_ok = ok;
+          redraw();
+          continue;
+        }
         // An OPEN CELL EDITOR takes Enter first: it commits the edited value and closes. Falling
         // through would submit the cell's text as a COMMAND, which is how a renamed cue would have
         // turned into a parser error.
@@ -1548,6 +1581,12 @@ int main(int argc, char** argv) {
       } else if (ks == XK_BackSpace) {
         // An open editor owns the text keys: Backspace edits the CELL, not the command line, or the
         // two would diverge into a state where the visible buffer and the editable one differ.
+        if (session.pool_edit_row >= 0) {
+          if (!session.pool_edit_buffer.empty())
+            session.pool_edit_buffer.pop_back();
+          redraw();
+          continue;
+        }
         if (session.edit_row >= 0) {
           if (!session.edit_buffer.empty())
             session.edit_buffer.pop_back();
@@ -1556,7 +1595,17 @@ int main(int argc, char** argv) {
         }
         line.backspace();
         redraw();
-      } else if (session.edit_row >= 0 && n > 0 && buf[0] >= 32 && buf[0] < 127) {
+      } else if ((session.pool_edit_row >= 0 || session.edit_row >= 0) && n > 0 && buf[0] >= 32 &&
+                 buf[0] < 127) {
+        // §A1: printable input goes into whichever element editor is OPEN. The pool element editor has
+        // its own buffer, and routing a typed letter to the command line would leave the editor
+        // showing something the operator never wrote.
+        if (session.pool_edit_row >= 0) {
+          session.pool_edit_buffer.push_back(buf[0]);
+          std::fprintf(stderr, "pool-edit: buffer=\"%s\"\n", session.pool_edit_buffer.c_str());
+          redraw();
+          continue;
+        }
         // Printable input goes into the OPEN EDITOR when one is open. Placed before the command-line
         // path so a typed "7" edits the cell rather than starting a new command.
         if (session.edit_fresh) {
@@ -2759,6 +2808,35 @@ int main(int argc, char** argv) {
                   break;
                 const bool is_fixture = session.pool_kind == gma2port::PoolKind::Fixture;
                 const auto& entry = (*pool_src)[idx];
+                // §A1: a right click edits the ELEMENT instead of acting on it. The pool had no
+                // button distinction at all, so a right click applied a preset exactly like a left click.
+                // Refused BY NAME for kinds whose label nothing can store: an editor that wrote nowhere
+                // would be a switch that lies.
+                if (ev.xbutton.button == Button3) {
+                  if (session.pool_kind == gma2port::PoolKind::Group) {
+                    const int gnum = std::atoi(entry.number.c_str());
+                    session.pool_edit_row = static_cast<int>(idx);
+                    session.pool_edit_buffer = session.programmer != nullptr
+                                                   ? session.programmer->group_label(gnum)
+                                                   : std::string();
+                    if (session.pool_edit_buffer.empty())
+                      session.pool_edit_buffer = entry.name;
+                    response_text = "Edit Group " + entry.number;
+                    session.response = response_text.c_str();
+                    session.response_ok = true;
+                    std::fprintf(stderr, "pool-edit: group %s buffer='%s'\n", entry.number.c_str(),
+                                 session.pool_edit_buffer.c_str());
+                  } else {
+                    response_text = std::string("this port cannot relabel a ") +
+                                    gma2port::pool_kind_keyword(session.pool_kind) + " element";
+                    session.response = response_text.c_str();
+                    session.response_ok = false;
+                    std::fprintf(stderr, "pool-edit: refused for kind=%s\n",
+                                 gma2port::pool_kind_keyword(session.pool_kind));
+                  }
+                  redraw();
+                  break;
+                }
                 // The command line can hold a half-typed prefix ("Copy " or "Copy Group"), so the
                 // hardware verb is the FIRST word, not the whole string. pending_verb_from_word()
                 // matches a complete word by contract, which is why this slicing lives here.
