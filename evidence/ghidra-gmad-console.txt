@@ -1,0 +1,84 @@
+INFO  Using log config file: jar:file:/C:/Users/mman9/grandma2-linux-research/toolchain/ghidra_12.2_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml (LoggingInitialization)  
+INFO  Using log file: C:\Users\mman9\grandma2-linux-research\evidence\ghidra-gmad.log (LoggingInitialization)  
+INFO  Loading user preferences: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\preferences (Preferences)  
+INFO  Searching for classes... (ClassSearcher)  
+INFO  Class search complete (690 ms) (ClassSearcher)  
+INFO  Initializing SSL Context (DefaultSSLContextInitializer)  
+INFO  Initializing Random Number Generator... (SecureRandomFactory)  
+INFO  Random Number Generator initialization complete: SHA1PRNG (SecureRandomFactory)  
+INFO  Loaded 46 trusted CA certificates from the OS trust store. (DefaultTrustManagerFactory)  
+INFO  Loaded 109 trusted CA certificates from the Java default trust store. (DefaultTrustManagerFactory)  
+INFO  Headless startup complete (2334 ms) (AnalyzeHeadless)  
+INFO  Class searcher loaded 60 extension points (19 false positives) (ClassSearcher)  
+INFO  HEADLESS Script Paths:
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Base\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\DATA\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\GnuDemangler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Swift\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\MicrosoftCodeAnalyzer\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\SystemEmulation\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\BytePatterns\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Decompiler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\WildcardAssembler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\tools
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\PIC\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Debug\Debugger-rmi-trace\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\BSim\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\PDB\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\DecompilerDependent\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\FunctionID\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\8051\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\VersionTracking\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Debug\Debugger\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\Atmel\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\PyGhidra\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\FileFormats\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\JVM\ghidra_scripts (HeadlessAnalyzer)  
+INFO  HEADLESS: execution starts (HeadlessAnalyzer)  
+INFO  Opening existing project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2 (HeadlessAnalyzer)  
+INFO  Opening project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2 (HeadlessProject)  
+INFO  REPORT: Processing input files:  (HeadlessAnalyzer)  
+INFO       project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2 (HeadlessAnalyzer)  
+INFO  IMPORTING: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad (HeadlessAnalyzer)  
+INFO  Using Loader: Executable and Linking Format (ELF) (ProgramLoader)  
+INFO  Using Language/Compiler: x86:LE:64:default:gcc (ProgramLoader)  
+INFO  Using Library Search Path: [., C:\Windows\SysWOW64, C:\Program Files\JetBrains\PyCharm 2026.2.1\jbr\bin, C:\Windows\Sun\Java\bin, C:\Windows\system32, C:\Windows, C:\Users\mman9\.pi\agent\win-git-bash\ucrt64\bin, C:\Users\mman9\.pi\agent\win-git-bash\usr\bin, C:\Users\mman9\bin, C:\Program Files (x86)\Common Files\Oracle\Java\java8path, C:\Program Files (x86)\Common Files\Oracle\Java\javapath, C:\Windows\System32\Wbem, C:\Windows\System32\WindowsPowerShell\v1.0\, C:\Windows\System32\OpenSSH\, C:\Program Files\nodejs\, C:\Program Files\Docker\Docker\resources\bin, C:\Program Files\WSL\, C:\Program Files (x86)\cloudflared\, C:\Program Files\Git\cmd, C:\Users\mman9\.pi\agent\bin, C:\Users\mman9\AppData\Local\Programs\Python\Launcher\, C:\Users\mman9\.local\bin, C:\Users\mman9\AppData\Local\Microsoft\WindowsApps, C:\Users\mman9\AppData\Local\Programs\Microsoft VS Code\bin, C:\Users\mman9\AppData\Roaming\npm, C:\Users\mman9\AppData\Local\Programs\Microsoft VS Code\bin\copilot-shim, C:\Users\mman9\AppData\Local\Unity\bin] (ProgramLoader)  
+INFO  Additional info:
+Loading file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad?MD5=63dfb1e4fac74a44f9ee335aebefdd3b...
+------------------------------------------------
+
+ (ProgramLoader)  
+INFO  IMPORTING: Loaded 0 additional files (HeadlessAnalyzer)  
+INFO  ANALYZING all memory and code: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad (HeadlessAnalyzer)  
+INFO  Unable to find DWARF information, skipping DWARF analysis (DWARFAnalyzer)  
+INFO  -----------------------------------------------------
+    Call-Fixup Installer                       0.051 secs
+    Create Function                            1.936 secs
+    DWARF                                      0.003 secs
+    Decompiler Switch Analysis                48.359 secs
+    Disassemble                                4.939 secs
+    Disassemble Entry Points                   0.096 secs
+    ELF Scalar Operand References              0.016 secs
+    Embedded Media                             0.020 secs
+    External Entry References                  0.000 secs
+    Function Start Pre Search                  0.071 secs
+    Function Start Search                      0.319 secs
+    GCC Exception Handlers                     4.588 secs
+    Non-Returning Functions - Discovered       7.208 secs
+    Non-Returning Functions - Known            0.014 secs
+    Shared Return Calls                        3.654 secs
+    Source Language Support                    0.011 secs
+    Subroutine References                      0.593 secs
+    x86 Constant Reference Analyzer           18.021 secs
+-----------------------------------------------------
+     Total Time   89 secs
+-----------------------------------------------------
+ (AutoAnalysisManager)  
+ERROR REPORT: Analysis timed out at 90 seconds. Processing not completed for file: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad (HeadlessAnalyzer)  
+INFO  REPORT: Execute script: FocusStrings.java 'C:\Users\mman9\grandma2-linux-research\evidence\gmad-focused.txt' 'ELF-HEADER' 'CMD_SEND_GMAKEY' 'CMD_RECV_GMAKEY'  (HeadlessAnalyzer)  
+INFO  SCRIPT: C:\Users\mman9\grandma2-linux-research\tools\FocusStrings.java (HeadlessAnalyzer)  
+INFO  ANALYZING changes made by post scripts: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad (HeadlessAnalyzer)  
+INFO  REPORT: Post-analysis succeeded for file: file:///C:/Users/mman9/grandma2-linux-research/vendor/rootfs/usr/sbin/gmad (HeadlessAnalyzer)  
+INFO  /gmad: file created (mman9) (LocalFileSystem)  
+INFO  REPORT: Save succeeded for: /gmad (grandma2:/gmad) (HeadlessAnalyzer)  
+INFO  REPORT: Import succeeded (HeadlessAnalyzer)  

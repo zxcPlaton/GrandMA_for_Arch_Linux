@@ -1,0 +1,530 @@
+[
+  {
+    "offset": 563598,
+    "text": "/dev/logf"
+  },
+  {
+    "offset": 870833,
+    "text": "CMD_SEND_GMAKEY"
+  },
+  {
+    "offset": 870849,
+    "text": "CMD_RECV_GMAKEY"
+  },
+  {
+    "offset": 870878,
+    "text": "ELF-HEADER"
+  },
+  {
+    "offset": 871322,
+    "text": "Usage:     %s [OPTIONS]..."
+  },
+  {
+    "offset": 881392,
+    "text": "18NETLINK_GMA_SOCKET"
+  },
+  {
+    "offset": 881440,
+    "text": "14NETLINK_SOCKET"
+  },
+  {
+    "offset": 881477,
+    "text": "GMA_FULLSIZE"
+  },
+  {
+    "offset": 881490,
+    "text": "GMA_ULTRALIGHT"
+  },
+  {
+    "offset": 881505,
+    "text": "GMA_LIGHT"
+  },
+  {
+    "offset": 881515,
+    "text": "GMA_REPLAYUNIT"
+  },
+  {
+    "offset": 881530,
+    "text": "GMA_NPU"
+  },
+  {
+    "offset": 881538,
+    "text": "GMA_CMS"
+  },
+  {
+    "offset": 881755,
+    "text": "GMA2-ULTRA"
+  },
+  {
+    "offset": 881766,
+    "text": "GMA2-LIGHT"
+  },
+  {
+    "offset": 881848,
+    "text": "/usr/lib/libmxlin.so.2.6.0"
+  },
+  {
+    "offset": 881880,
+    "text": "/usr/local/lib/libmxlin.so.2.6.0"
+  },
+  {
+    "offset": 881913,
+    "text": "/usr/lib/libmxlin2.so.2.6.0"
+  },
+  {
+    "offset": 881944,
+    "text": "/usr/local/lib/libmxlin2.so.2.6.0"
+  },
+  {
+    "offset": 881978,
+    "text": "/usr/lib/libmxlin64.so.2.6.0"
+  },
+  {
+    "offset": 882008,
+    "text": "/usr/local/lib/libmxlin64.so.2.6.0"
+  },
+  {
+    "offset": 882043,
+    "text": "/usr/lib/libmxlin642.so.2.6.0"
+  },
+  {
+    "offset": 882080,
+    "text": "/usr/local/lib/libmxlin642.so.2.6.0"
+  },
+  {
+    "offset": 883294,
+    "text": "port numbers array too small"
+  },
+  {
+    "offset": 884330,
+    "text": "LIBUSB_ERROR_NOT_SUPPORTED"
+  },
+  {
+    "offset": 886240,
+    "text": "libusb_get_port_numbers"
+  },
+  {
+    "offset": 889971,
+    "text": "/sys/bus/usb/devices"
+  },
+  {
+    "offset": 890747,
+    "text": "reporting successful submission but waiting for %d discards before reporting error"
+  },
+  {
+    "offset": 891362,
+    "text": "/dev/bus/usb"
+  },
+  {
+    "offset": 891463,
+    "text": "error checking for bulk continuation support"
+  },
+  {
+    "offset": 891508,
+    "text": "bulk continuation flag supported"
+  },
+  {
+    "offset": 891541,
+    "text": "error checking for zero length packet support"
+  },
+  {
+    "offset": 891587,
+    "text": "zero length packet flag supported"
+  },
+  {
+    "offset": 891878,
+    "text": "/dev/bus/usb/%hhd/%hhd"
+  },
+  {
+    "offset": 892444,
+    "text": "Dev %p (%s) has parent %p (%s) port %d"
+  },
+  {
+    "offset": 892713,
+    "text": "CANCEL: last URB handled, reporting"
+  },
+  {
+    "offset": 892943,
+    "text": "abnormal reap: last URB handled, reporting"
+  },
+  {
+    "offset": 893132,
+    "text": "unsupported control request"
+  },
+  {
+    "offset": 898247,
+    "text": "/dev/%s"
+  },
+  {
+    "offset": 898488,
+    "text": "/devices/"
+  },
+  {
+    "offset": 898498,
+    "text": "/sys/dev/%s/%u:%u"
+  },
+  {
+    "offset": 899267,
+    "text": "name_to_handle_at on /dev: %m"
+  },
+  {
+    "offset": 899315,
+    "text": "/proc/self/mountinfo"
+  },
+  {
+    "offset": 899435,
+    "text": "error getting socket: %m"
+  },
+  {
+    "offset": 900193,
+    "text": "/dev/kmsg"
+  },
+  {
+    "offset": 900203,
+    "text": "/dev/console"
+  },
+  {
+    "offset": 900546,
+    "text": "/dev/log"
+  },
+  {
+    "offset": 900880,
+    "text": "timespec_load"
+  },
+  {
+    "offset": 901499,
+    "text": "Failed to execute %s: %m"
+  },
+  {
+    "offset": 902256,
+    "text": "execute_command"
+  },
+  {
+    "offset": 905335,
+    "text": "/proc/self/fdinfo/%i"
+  },
+  {
+    "offset": 905368,
+    "text": "(size_t) snprintf(path, ELEMENTSOF(path), \"/proc/self/fdinfo/%i\", fd) < ELEMENTSOF(path)"
+  },
+  {
+    "offset": 905457,
+    "text": "(size_t) snprintf(path, ELEMENTSOF(path), \"/proc/self/fdinfo/%i\", subfd) < ELEMENTSOF(path)"
+  },
+  {
+    "offset": 905904,
+    "text": "/proc/self/comm"
+  },
+  {
+    "offset": 905958,
+    "text": "/proc/self/cmdline"
+  },
+  {
+    "offset": 906000,
+    "text": "/proc/self/environ"
+  },
+  {
+    "offset": 906129,
+    "text": "/dev/urandom"
+  },
+  {
+    "offset": 910194,
+    "text": "/dev/full"
+  },
+  {
+    "offset": 910204,
+    "text": "/dev/null"
+  },
+  {
+    "offset": 917604,
+    "text": "/proc/self/maps"
+  },
+  {
+    "offset": 917639,
+    "text": "/dev/tty"
+  },
+  {
+    "offset": 934104,
+    "text": "({ __typeof (self->tid) __value; if (sizeof (__value) == 1) asm volatile (\"movb %%fs:%P2,%b0\" : \"=q\" (__value) : \"0\" (0), \"i\" (__builtin_offsetof (struct pthread, tid))); else if (sizeof (__value) == 4) asm volatile (\"movl %%fs:%P1,%0\" : \"=r\" (__value) : \"i\" (__builtin_offsetof (struct pthread, tid))); else { if (sizeof (__value) != 8) abort (); asm volatile (\"movq %%fs:%P1,%q0\" : \"=r\" (__value) : \"i\" (__builtin_offsetof (struct pthread, tid))); } __value; }) != ppid"
+  },
+  {
+    "offset": 934576,
+    "text": "({ __typeof (({ struct pthread *__self; asm (\"mov %%fs:%c1,%0\" : \"=r\" (__self) : \"i\" (__builtin_offsetof (struct pthread, header.self))); __self;})->tid) __value; if (sizeof (__value) == 1) asm volatile (\"movb %%fs:%P2,%b0\" : \"=q\" (__value) : \"0\" (0), \"i\" (__builtin_offsetof (struct pthread, tid))); else if (sizeof (__value) == 4) asm volatile (\"movl %%fs:%P1,%0\" : \"=r\" (__value) : \"i\" (__builtin_offsetof (struct pthread, tid))); else { if (sizeof (__value) != 8) abort (); asm volatile (\"movq %%fs:%P1,%q0\" : \"=r\" (__value) : \"i\" (__builtin_offsetof (struct pthread, tid))); } __value; }) == ppid"
+  },
+  {
+    "offset": 935190,
+    "text": "/usr/libexec/getconf"
+  },
+  {
+    "offset": 938560,
+    "text": "/proc/self/fd/%d/%s"
+  },
+  {
+    "offset": 938580,
+    "text": "/proc/self/fd"
+  },
+  {
+    "offset": 939136,
+    "text": "/sys/devices/system/cpu/online"
+  },
+  {
+    "offset": 939227,
+    "text": "/sys/devices/system/cpu"
+  },
+  {
+    "offset": 940820,
+    "text": "LD_PRELOAD"
+  },
+  {
+    "offset": 940855,
+    "text": "LD_USE_LOAD_BIAS"
+  },
+  {
+    "offset": 941200,
+    "text": "info[9]->d_un.d_val == sizeof (Elf64_Rela)"
+  },
+  {
+    "offset": 941249,
+    "text": "WARNING: Unsupported flag value(s) of 0x%x in DT_FLAGS_1."
+  },
+  {
+    "offset": 941312,
+    "text": "elf_get_dynamic_info"
+  },
+  {
+    "offset": 945896,
+    "text": "loadlocale.c"
+  },
+  {
+    "offset": 948647,
+    "text": "loadarchive.c"
+  },
+  {
+    "offset": 948768,
+    "text": "_nl_load_locale_from_archive"
+  },
+  {
+    "offset": 1015877,
+    "text": "Exec format error"
+  },
+  {
+    "offset": 1017258,
+    "text": "Protocol not supported"
+  },
+  {
+    "offset": 1017281,
+    "text": "Socket type not supported"
+  },
+  {
+    "offset": 1017307,
+    "text": "Operation not supported"
+  },
+  {
+    "offset": 1017331,
+    "text": "Protocol family not supported"
+  },
+  {
+    "offset": 1018296,
+    "text": "Cannot exec a shared library directly"
+  },
+  {
+    "offset": 1018440,
+    "text": "Socket operation on non-socket"
+  },
+  {
+    "offset": 1018472,
+    "text": "Protocol wrong type for socket"
+  },
+  {
+    "offset": 1018504,
+    "text": "Address family not supported by protocol"
+  },
+  {
+    "offset": 1018664,
+    "text": "Transport endpoint is already connected"
+  },
+  {
+    "offset": 1018704,
+    "text": "Transport endpoint is not connected"
+  },
+  {
+    "offset": 1018744,
+    "text": "Cannot send after transport endpoint shutdown"
+  },
+  {
+    "offset": 1021396,
+    "text": "unsupported dlinfo request"
+  },
+  {
+    "offset": 1022716,
+    "text": "dl-load.c"
+  },
+  {
+    "offset": 1022872,
+    "text": "invalid ELF header"
+  },
+  {
+    "offset": 1022891,
+    "text": "ELF file OS ABI invalid"
+  },
+  {
+    "offset": 1022915,
+    "text": "ELF file ABI version invalid"
+  },
+  {
+    "offset": 1023192,
+    "text": "wrong ELF class: ELFCLASS32"
+  },
+  {
+    "offset": 1023408,
+    "text": "cannot enable executable stack as shared object requires"
+  },
+  {
+    "offset": 1023472,
+    "text": "ELF load command alignment not page-aligned"
+  },
+  {
+    "offset": 1023520,
+    "text": "ELF load command address/offset not properly aligned"
+  },
+  {
+    "offset": 1023632,
+    "text": "cannot dynamically load executable"
+  },
+  {
+    "offset": 1023672,
+    "text": "object file has no loadable segments"
+  },
+  {
+    "offset": 1023944,
+    "text": "ELF file data encoding not little-endian"
+  },
+  {
+    "offset": 1023992,
+    "text": "ELF file version ident does not match current one"
+  },
+  {
+    "offset": 1024048,
+    "text": "ELF file version does not match current one"
+  },
+  {
+    "offset": 1024096,
+    "text": "only ET_DYN and ET_EXEC can be loaded"
+  },
+  {
+    "offset": 1024136,
+    "text": "ELF file's phentsize not the expected size"
+  },
+  {
+    "offset": 1024337,
+    "text": "file=%s [%lu];  dynamically loaded by %s [%lu]"
+  },
+  {
+    "offset": 1026688,
+    "text": "elf_machine_rela_relative"
+  },
+  {
+    "offset": 1026816,
+    "text": "_dl_important_hwcaps"
+  },
+  {
+    "offset": 1026912,
+    "text": "error while loading shared libraries"
+  },
+  {
+    "offset": 1027395,
+    "text": "/proc/self/exe"
+  },
+  {
+    "offset": 1027992,
+    "text": "TLS generation counter wrapped!  Please report this."
+  },
+  {
+    "offset": 1028048,
+    "text": "cannot load any more object with static TLS"
+  },
+  {
+    "offset": 1028177,
+    "text": "idx == nloaded"
+  },
+  {
+    "offset": 1028264,
+    "text": "imap->l_type == lt_loaded"
+  },
+  {
+    "offset": 1028392,
+    "text": "(*lp)->l_idx >= 0 && (*lp)->l_idx < nloaded"
+  },
+  {
+    "offset": 1028440,
+    "text": "jmap->l_idx >= 0 && jmap->l_idx < nloaded"
+  },
+  {
+    "offset": 1028488,
+    "text": "imap->l_type == lt_loaded && (imap->l_flags_1 & 0x00000008) == 0"
+  },
+  {
+    "offset": 1028600,
+    "text": "TLS generation counter wrapped!  Please report as described in <http://www.gnu.org/software/libc/bugs.html>."
+  },
+  {
+    "offset": 1028753,
+    "text": "/etc/ld.so.cache"
+  },
+  {
+    "offset": 1028788,
+    "text": "ld.so-1.7.0"
+  },
+  {
+    "offset": 1028800,
+    "text": "glibc-ld.so.cache1.1"
+  },
+  {
+    "offset": 1028864,
+    "text": "_dl_load_cache_lookup"
+  },
+  {
+    "offset": 1038000,
+    "text": "cannot load auxiliary `%s' because of empty dynamic string token substitution"
+  },
+  {
+    "offset": 1038120,
+    "text": "load auxiliary object=%s requested by file=%s"
+  },
+  {
+    "offset": 1038168,
+    "text": "load filtered object=%s requested by file=%s"
+  },
+  {
+    "offset": 1038328,
+    "text": "Filters not supported with LD_TRACE_PRELINKING"
+  },
+  {
+    "offset": 1038436,
+    "text": "../elf/dl-runtime.c"
+  },
+  {
+    "offset": 1038583,
+    "text": "i < nloaded"
+  },
+  {
+    "offset": 1038595,
+    "text": "ns != 0 || i == nloaded"
+  },
+  {
+    "offset": 1038632,
+    "text": "ns == 0 || i == nloaded || i == nloaded - 1"
+  },
+  {
+    "offset": 1038676,
+    "text": "unsupported version "
+  },
+  {
+    "offset": 1039056,
+    "text": "RTLD_NEXT used in code not dynamically loaded"
+  },
+  {
+    "offset": 1166756,
+    "text": ".data.rel.ro"
+  }
+]

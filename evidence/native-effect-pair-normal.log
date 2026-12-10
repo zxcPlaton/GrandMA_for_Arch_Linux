@@ -1,0 +1,82 @@
+Verification mode: normal
+2026-12-05T15:07:55Z
+aa1570024cfe0e152105e822f624ef99cbe43bdd390eae5fe45fae20b0ef6069  include/gma2/effect_curve.hpp
+5ac7915edd8513e521716964534b6146988b8a73b6bd736eca3c707a7549c2b7  src/effect_curve.cpp
+91042583845b7ca8e1e2077c4394e32847cb0239ff8f08e65fb0c4d65882e464  tests/effect_curve_tests.cpp
+f7e3cf92275ba18d11a3e6968dc2bb90d8c35cb00c1e0d6f612110b9a31d49ad  tests/root_start_tests.cpp
+326beedd0e2dcf8c8510aea396afeb8623d285fbdf8c67117868b8f83c844d3e  CMakeLists.txt
+[1/4] Building CXX object CMakeFiles/gma2_effects.dir/src/effect_curve.cpp.o
+[2/4] Linking CXX static library libgma2_effects.a
+[3/4] Building CXX object CMakeFiles/effect-curve-tests.dir/tests/effect_curve_tests.cpp.o
+[4/4] Linking CXX executable effect-curve-tests
+UpdateCTestConfiguration  from :/root/grandma2-build/DartConfiguration.tcl
+Parse Config file:/root/grandma2-build/DartConfiguration.tcl
+Test project /root/grandma2-build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: container-unit
+
+1: Test command: /root/grandma2-build/container-tests
+1: Working Directory: /root/grandma2-build
+1: Test timeout computed to be: 1500
+1: Container tests passed: modern/legacy header, truncated/invalid header, raw/gzip byte preservation, limits, missing file, CRC and truncation
+1/7 Test #1: container-unit ...................   Passed    0.01 sec
+test 2
+    Start 2: binary-reader-unit
+
+2: Test command: /root/grandma2-build/binary-reader-tests
+2: Working Directory: /root/grandma2-build
+2: Test timeout computed to be: 1500
+2: Binary reader tests passed
+2/7 Test #2: binary-reader-unit ...............   Passed    0.00 sec
+test 3
+    Start 3: record-unit
+
+3: Test command: /root/grandma2-build/record-tests
+3: Working Directory: /root/grandma2-build
+3: Test timeout computed to be: 1500
+3: Root index tests passed
+3/7 Test #3: record-unit ......................   Passed    0.00 sec
+test 4
+    Start 4: root-start-unit
+
+4: Test command: /root/grandma2-build/root-start-tests
+4: Working Directory: /root/grandma2-build
+4: Test timeout computed to be: 1500
+4: Root-start tests passed
+4/7 Test #4: root-start-unit ..................   Passed    0.00 sec
+test 5
+    Start 5: effect-curve-unit
+
+5: Test command: /root/grandma2-build/effect-curve-tests
+5: Working Directory: /root/grandma2-build
+5: Test timeout computed to be: 1500
+5: Effect curve tests passed: two-point fitting/derivatives and binary32 coefficients, 8192 inclusive samples, clipping, period/hold, duplicate boundaries, independent sweep and invalid inputs
+5/7 Test #5: effect-curve-unit ................   Passed    0.03 sec
+test 6
+    Start 6: record-vendor-demos
+
+6: Test command: /root/grandma2-build/record-tests "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/rpu demo show.show.gz" "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/gma2_start_show.show.gz"
+6: Working Directory: /root/grandma2-build
+6: Test timeout computed to be: 1500
+6: Vendor root indices passed: 29 old-format and 45 new-format records
+6: Root index tests passed
+6/7 Test #6: record-vendor-demos ..............   Passed    0.07 sec
+test 7
+    Start 7: root-start-vendor-demos
+
+7: Test command: /root/grandma2-build/root-start-tests "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/rpu demo show.show.gz" "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/gma2_start_show.show.gz"
+7: Working Directory: /root/grandma2-build
+7: Test timeout computed to be: 1500
+7: Official root-start metadata and seven history objects checked; exact text bytes and nested version verified
+7: Root-start tests passed
+7/7 Test #7: root-start-vendor-demos ..........   Passed    0.07 sec
+
+100% tests passed out of 7
+
+Total Test time (real) =   0.21 sec
