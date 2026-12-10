@@ -2189,6 +2189,50 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     const int lh = flay.row_h;
     const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
     s.stroke_text_line(x + 6, y + 3, "FIXTURE   ADDRESS", t_.text_dim, th);
+    // §A2 Title Buttons: the spec lists a configurable set of buttons shown IN the sheet's own header.
+    // They were listed in the Sheet Options tables and drawn nowhere, so a user could tick "Readout"
+    // and see no header button. The set comes from the SAME SheetOptionsState the dialog writes, so the
+    // header cannot disagree with the checkbox that turned it on.
+    {
+      std::size_t tab_n = 0;
+      const auto* tabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, tab_n);
+      // Find the "Title Buttons" tab BY NAME, not by a hardcoded index: the tab order is the spec's,
+      // and a positional lookup would silently point at a different tab if the tables were reordered.
+      std::size_t tbi = tab_n;
+      for (std::size_t i = 0; i < tab_n; ++i)
+        if (std::string(tabs[i].name) == "Title Buttons")
+          tbi = i;
+      if (tbi < tab_n) {
+        const std::size_t cell = session.sheet_options_window != SessionState::kNoWindow
+                                     ? static_cast<std::size_t>(session.sheet_options_window)
+                                     : 0;
+        std::string drawn;
+        int bx = x + w - 6;
+        // Right-aligned so the buttons sit where a title bar's controls belong and never cover the
+        // headings on the left.
+        for (std::size_t c = tabs[tbi].control_count; c > 0; --c) {
+          const std::size_t idx = c - 1;
+          if (session.sheet_options[cell].value(tbi, idx) == 0)
+            continue;
+          const std::string label = tabs[tbi].controls[idx].label;
+          const int tw2 = gma2port::stroke_text_width(label, th);
+          bx -= tw2 + 8;
+          if (bx < x + 90)
+            break; // out of room: drawing over the headings would be worse than hiding a button
+          s.fill_rect(bx, y + 2, tw2 + 4, th + 2, t_.tab_selected);
+          s.stroke_text_line(bx + 2, y + 3, label, t_.text, th);
+          drawn += "[" + label + "]";
+        }
+        // Render-site evidence: a title button that exists in the options table but never reaches the
+        // header is the exact defect this block exists to fix, so the string is logged where it is drawn.
+        static std::string last_drawn = "\x01"; // sentinel, not "": otherwise "(none)" never prints
+        if (drawn != last_drawn) {
+          std::fprintf(stderr, "fixture-title-buttons: %s\n",
+                       drawn.empty() ? "(none)" : drawn.c_str());
+          last_drawn = drawn;
+        }
+      }
+    }
     // The heading is drawn at the SAME x as the values below it, from the same layout field, so the
     // header cannot drift away from its column.
     s.stroke_text_line(x + 6 + flay.level_offset, y + 3, "LEVEL", t_.text_dim, th);
