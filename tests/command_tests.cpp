@@ -1,0 +1,249 @@
+// Tests for the console command parser.
+//
+// The important property is not "it parses the good cases" but "an unsupported
+// or malformed command never looks like a success". Every negative case below
+// asserts that a specific error is produced.
+
+#include "gma2port/command.hpp"
+
+#include <cstdio>
+#include <string>
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const char* what, int line) {
+  if (!ok) {
+    std::printf("FAIL %s (line %d)\n", what, line);
+    ++failures;
+  }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+
+void test_empty() {
+  CHECK(gma2port::parse_command("").kind == gma2port::CommandKind::Empty);
+  CHECK(gma2port::parse_command("   ").kind == gma2port::CommandKind::Empty);
+}
+
+void test_clear_and_help() {
+  CHECK(gma2port::parse_command("Clear").kind == gma2port::CommandKind::Clear);
+  CHECK(gma2port::parse_command("clr").kind == gma2port::CommandKind::Clear);
+  CHECK(gma2port::parse_command("help").kind == gma2port::CommandKind::Help);
+  CHECK(gma2port::parse_command("?").kind == gma2port::CommandKind::Help);
+}
+
+void test_select_single_and_ranges() {
+  auto c = gma2port::parse_command("Fixture 1");
+  CHECK(c.kind == gma2port::CommandKind::Select);
+  CHECK(c.target.kind == gma2port::ObjectKind::Fixture);
+  CHECK(c.target.numbers().size() == 1);
+  CHECK(c.target.numbers()[0] == 1);
+
+  c = gma2port::parse_command("fixture 1 thru 5");
+  CHECK(c.kind == gma2port::CommandKind::Select);
+  CHECK(c.target.numbers() == std::vector<int>({1, 2, 3, 4, 5}));
+
+  c = gma2port::parse_command("Fixture 1 Thru 3 + 7");
+  CHECK(c.target.numbers() == std::vector<int>({1, 2, 3, 7}));
+
+  c = gma2port::parse_command("Channel 1 Thru 3 + 2");
+  // Overlapping ranges are merged, not duplicated: setting a value twice would
+  // otherwise change the reported count.
+  CHECK(c.target.numbers() == std::vector<int>({1, 2, 3}));
+}
+
+void test_set_at_variants() {
+  auto c = gma2port::parse_command("fixture 1 at 50");
+  CHECK(c.kind == gma2port::CommandKind::SetAt);
+  CHECK(c.at.mode == gma2port::AtMode::Absolute);
+  CHECK(c.at.percent == 50.0);
+
+  c = gma2port::parse_command("fixture 1 at full");
+  CHECK(c.at.mode == gma2port::AtMode::Full);
+
+  c = gma2port::parse_command("fixture 1 at zero");
+  CHECK(c.at.mode == gma2port::AtMode::Zero);
+
+  c = gma2port::parse_command("fixture 1 at +10");
+  CHECK(c.at.mode == gma2port::AtMode::RelativeAdd);
+  CHECK(c.at.percent == 10.0);
+
+  c = gma2port::parse_command("fixture 1 at -10");
+  CHECK(c.at.mode == gma2port::AtMode::RelativeSub);
+
+  c = gma2port::parse_command("fixture 1 at 75%");
+  CHECK(c.at.mode == gma2port::AtMode::Absolute);
+  CHECK(c.at.percent == 75.0);
+}
+
+void test_store_forms() {
+  auto c = gma2port::parse_command("Store Cue 5");
+  CHECK(c.kind == gma2port::CommandKind::Store);
+  CHECK(c.container.kind == gma2port::ObjectKind::Cue);
+  CHECK(c.container.numbers() == std::vector<int>({5}));
+
+  c = gma2port::parse_command("Store Sequence 2 Cue 7");
+  CHECK(c.container.kind == gma2port::ObjectKind::Sequence);
+  CHECK(c.container.numbers() == std::vector<int>({2}));
+  CHECK(c.target.kind == gma2port::ObjectKind::Cue);
+  CHECK(c.target.numbers() == std::vector<int>({7}));
+}
+
+void test_go_goto() {
+  CHECK(gma2port::parse_command("go").kind == gma2port::CommandKind::Go);
+
+  auto c = gma2port::parse_command("go sequence 3");
+  CHECK(c.kind == gma2port::CommandKind::Go);
+  CHECK(c.target.kind == gma2port::ObjectKind::Sequence);
+
+  c = gma2port::parse_command("goto cue 4");
+  CHECK(c.kind == gma2port::CommandKind::Goto);
+  CHECK(c.target.kind == gma2port::ObjectKind::Cue);
+
+  // Bare `Goto 5` means cue 5 on a console.
+  c = gma2port::parse_command("goto 5");
+  CHECK(c.kind == gma2port::CommandKind::Goto);
+  CHECK(c.target.kind == gma2port::ObjectKind::Cue);
+  CHECK(c.target.numbers() == std::vector<int>({5}));
+}
+
+void test_label_needs_quotes() {
+  auto c = gma2port::parse_command("Label Cue 1 \"intro\"");
+  CHECK(c.kind == gma2port::CommandKind::Label);
+  CHECK(c.label == "intro");
+
+  c = gma2port::parse_command("Label Cue 1 intro");
+  CHECK(c.kind == gma2port::CommandKind::Invalid);
+  CHECK(!c.error.empty());
+
+  c = gma2port::parse_command("Label Cue 1 \"unterminated");
+  CHECK(c.kind == gma2port::CommandKind::Invalid);
+}
+
+void test_negative_cases_are_explicit() {
+  struct Case {
+    const char* line;
+  };
+  const Case cases[] = {
+      {"frobnicate 1"},          // unknown command
+      {"fixture"},               // selector without number
+      {"fixture 1 at"},          // At without value
+      {"fixture 1 at 200"},      // out of 0..100
+      {"fixture 1 at abc"},      // not a number
+      {"fixture 1 2"},           // two numbers without + / Thru
+      {"fixture thru 5"},        // Thru without a left number
+      {"fixture 1 thru 0"},      // backwards range
+      {"store cue"},             // Store without number
+      {"go sequence"},           // Go without number
+      {"off flurb 1"},           // unknown object type
+      {"fixture 1 at 50 extra"}, // trailing junk
+  };
+  for (const auto& c : cases) {
+    const auto parsed = gma2port::parse_command(c.line);
+    const bool ok = parsed.kind == gma2port::CommandKind::Invalid && !parsed.error.empty();
+    if (!ok)
+      std::printf("  not rejected: \"%s\"\n", c.line);
+    CHECK(ok);
+  }
+}
+
+// Spec C8: pressing Store / Delete / Copy / Move / Update alone leaves the command WAITING for its
+// object. That is NOT the same as an unknown command, so these must parse as Incomplete with a
+// helpful message -- deliberately excluded from the invalid list above.
+void test_waiting_verbs_are_incomplete_not_invalid() {
+  for (const char* line : {"store", "delete", "copy", "move", "update", "label", "assign",
+                           "select"}) {
+    const auto c = gma2port::parse_command(line);
+    CHECK(c.kind == gma2port::CommandKind::Incomplete);
+    CHECK(!c.error.empty()); // it still says what is missing
+  }
+  // A genuinely unknown verb stays invalid; the distinction must survive.
+  CHECK(gma2port::parse_command("frobnicate").kind == gma2port::CommandKind::Invalid);
+}
+
+void test_case_insensitive() {
+  CHECK(gma2port::parse_command("CLEAR").kind == gma2port::CommandKind::Clear);
+  CHECK(gma2port::parse_command("FIXTURE 1 AT 50").kind ==
+        gma2port::CommandKind::SetAt);
+}
+
+void test_raw_is_preserved() {
+  const auto c = gma2port::parse_command("  Fixture 1 At 50  ");
+  CHECK(c.raw == "  Fixture 1 At 50  ");
+}
+
+// A decimal timing must be accepted and keep its fractional part. A regression
+// here once made "Fade 2.5" parse as an error while "Fade 2" worked, because
+// the tokenizer treated only all-digit tokens as numbers.
+void test_decimal_timing_accepted() {
+  const auto c = gma2port::parse_command("Fade 2.5");
+  CHECK(c.kind == gma2port::CommandKind::Timing);
+  CHECK(c.error.empty());
+  CHECK(c.timing_seconds == 2.5);
+
+  const auto d = gma2port::parse_command("Delay 1.25");
+  CHECK(d.kind == gma2port::CommandKind::Timing);
+  CHECK(d.timing_seconds == 1.25);
+
+  // A whole number must still work, and a bare dot must not become a number.
+  const auto e = gma2port::parse_command("Fade 3");
+  CHECK(e.kind == gma2port::CommandKind::Timing);
+  CHECK(e.timing_seconds == 3.0);
+  const auto bad = gma2port::parse_command("Fade .");
+  CHECK(bad.kind == gma2port::CommandKind::Invalid);
+}
+
+// A show brings its own attribute vocabulary. Recognising it is what lets the same
+// binary address a rig whose attributes this code has never heard of; the four cases
+// below are the whole contract.
+void test_show_vocabulary_is_used_and_scoped() {
+  // 1. Without a show, a name that only a show declares is a typo and is refused.
+  //    `Gobo1` is a real attribute in mean girls, not a word this code knew before.
+  const auto before = gma2port::parse_command("Fixture 1 At Gobo1 50");
+  CHECK(before.kind == gma2port::CommandKind::Invalid);
+
+  // 2. With the show's vocabulary, the same line parses. The show stores names
+  //    upper-case and the parser compares lower-case, so this also pins the case fold:
+  //    a plain find() matched nothing and made the whole vocabulary inert.
+  const std::vector<std::string> names = {"DIM", "GOBO1", "STROBEINTENSITY"};
+  const auto during = gma2port::parse_command("Fixture 1 At Gobo1 50", names);
+  CHECK(during.kind == gma2port::CommandKind::SetAt);
+  CHECK(during.attribute == "gobo1");
+  CHECK(during.error.empty());
+
+  // 3. The vocabulary must not leak. After the parse the name is unknown again, so a
+  //    misspelling cannot quietly become valid for the rest of the process.
+  const auto after = gma2port::parse_command("Fixture 1 At Gobo1 50");
+  CHECK(after.kind == gma2port::CommandKind::Invalid);
+
+  // 4. The set stays closed with a show loaded: a name the show does not declare is
+  //    still refused. Without this, "any word is an attribute" would be back.
+  const auto typo = gma2port::parse_command("Fixture 1 At GoboZ 50", names);
+  CHECK(typo.kind == gma2port::CommandKind::Invalid);
+}
+
+} // namespace
+
+int main() {
+  test_empty();
+  test_clear_and_help();
+  test_select_single_and_ranges();
+  test_set_at_variants();
+  test_store_forms();
+  test_go_goto();
+  test_label_needs_quotes();
+  test_negative_cases_are_explicit();
+  test_waiting_verbs_are_incomplete_not_invalid();
+  test_case_insensitive();
+  test_raw_is_preserved();
+  test_decimal_timing_accepted();
+  test_show_vocabulary_is_used_and_scoped();
+
+  if (failures == 0)
+    std::printf("command tests: all checks passed\n");
+  else
+    std::printf("command tests: %d failure(s)\n", failures);
+  return failures == 0 ? 0 : 1;
+}

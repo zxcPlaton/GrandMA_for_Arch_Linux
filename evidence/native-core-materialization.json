@@ -1,0 +1,231 @@
+{
+  "outputDirectory": "C:\\Users\\mman9\\AppData\\Local\\GrandMA2Reference\\native-core\\generated-11",
+  "sourceSHA256": "06cd8332f58494bde0e56e2b097993a4ca3cdf02edc0e7acb9607d5cce648924",
+  "preparedSHA256": "d8ba0d10fff171f540d53aa9d7ba904f84cbf781991623814bb2bb3a6a18f751",
+  "originalEntryNotUsed": true,
+  "peHeadersNotMaterialized": true,
+  "windowsDLLsNotMaterialized": true,
+  "runtimePELoader": false,
+  "tebEmulation": false,
+  "sectionCount": 11,
+  "importedNames": 626,
+  "nativeBindings": [
+    {
+      "id": 68,
+      "dll": "KERNEL32.dll",
+      "symbol": "TryEnterCriticalSection",
+      "rva": 12665760,
+      "binding": "probe_try_critical"
+    },
+    {
+      "id": 70,
+      "dll": "KERNEL32.dll",
+      "symbol": "DeleteCriticalSection",
+      "rva": 12665776,
+      "binding": "probe_delete_critical"
+    },
+    {
+      "id": 72,
+      "dll": "KERNEL32.dll",
+      "symbol": "InitializeCriticalSection",
+      "rva": 12665792,
+      "binding": "probe_initialize_critical"
+    },
+    {
+      "id": 73,
+      "dll": "KERNEL32.dll",
+      "symbol": "LeaveCriticalSection",
+      "rva": 12665800,
+      "binding": "probe_leave_critical"
+    },
+    {
+      "id": 74,
+      "dll": "KERNEL32.dll",
+      "symbol": "EnterCriticalSection",
+      "rva": 12665808,
+      "binding": "probe_enter_critical"
+    },
+    {
+      "id": 288,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "memcmp",
+      "rva": 12667600,
+      "binding": "probe_memcmp"
+    },
+    {
+      "id": 291,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "memcpy",
+      "rva": 12667624,
+      "binding": "probe_memcpy"
+    },
+    {
+      "id": 292,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "memset",
+      "rva": 12667632,
+      "binding": "probe_memset"
+    },
+    {
+      "id": 301,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "memmove",
+      "rva": 12667704,
+      "binding": "probe_memmove"
+    },
+    {
+      "id": 302,
+      "dll": "VCRUNTIME140.dll",
+      "symbol": "strchr",
+      "rva": 12667712,
+      "binding": "probe_strchr"
+    },
+    {
+      "id": 306,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "_aligned_free",
+      "rva": 12668680,
+      "binding": "probe_aligned_free"
+    },
+    {
+      "id": 307,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "_aligned_malloc",
+      "rva": 12668688,
+      "binding": "probe_aligned_malloc"
+    },
+    {
+      "id": 308,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "free",
+      "rva": 12668696,
+      "binding": "probe_free"
+    },
+    {
+      "id": 309,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "_aligned_realloc",
+      "rva": 12668704,
+      "binding": "probe_aligned_realloc"
+    },
+    {
+      "id": 312,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "realloc",
+      "rva": 12668728,
+      "binding": "probe_realloc"
+    },
+    {
+      "id": 313,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "malloc",
+      "rva": 12668736,
+      "binding": "probe_malloc"
+    },
+    {
+      "id": 314,
+      "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+      "symbol": "calloc",
+      "rva": 12668744,
+      "binding": "probe_calloc"
+    },
+    {
+      "id": 330,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "strcmp",
+      "rva": 12669768,
+      "binding": "probe_strcmp"
+    },
+    {
+      "id": 331,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "strncmp",
+      "rva": 12669776,
+      "binding": "probe_strncmp"
+    },
+    {
+      "id": 339,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "strncpy",
+      "rva": 12669840,
+      "binding": "probe_strncpy"
+    },
+    {
+      "id": 341,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "_strdup",
+      "rva": 12669856,
+      "binding": "probe_strdup"
+    },
+    {
+      "id": 342,
+      "dll": "api-ms-win-crt-string-l1-1-0.dll",
+      "symbol": "strlen",
+      "rva": 12669864,
+      "binding": "probe_strlen"
+    },
+    {
+      "id": 368,
+      "dll": "api-ms-win-crt-stdio-l1-1-0.dll",
+      "symbol": "__stdio_common_vsprintf",
+      "rva": 12669512,
+      "binding": "probe_stdio_vsprintf"
+    },
+    {
+      "id": 433,
+      "dll": "api-ms-win-crt-runtime-l1-1-0.dll",
+      "symbol": "_register_onexit_function",
+      "rva": 12669280,
+      "binding": "probe_register_onexit"
+    },
+    {
+      "id": 434,
+      "dll": "api-ms-win-crt-runtime-l1-1-0.dll",
+      "symbol": "_crt_atexit",
+      "rva": 12669288,
+      "binding": "probe_crt_atexit"
+    },
+    {
+      "id": 461,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "cos",
+      "rva": 12668864,
+      "binding": "probe_cos"
+    },
+    {
+      "id": 477,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "cosf",
+      "rva": 12668992,
+      "binding": "probe_cosf"
+    },
+    {
+      "id": 478,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "sin",
+      "rva": 12669000,
+      "binding": "probe_sin"
+    },
+    {
+      "id": 479,
+      "dll": "api-ms-win-crt-math-l1-1-0.dll",
+      "symbol": "sinf",
+      "rva": 12669008,
+      "binding": "probe_sinf"
+    },
+    {
+      "id": 507,
+      "dll": "WS2_32.dll",
+      "symbol": "ordinal:11",
+      "rva": 12668200,
+      "binding": "probe_ipv4_addr"
+    }
+  ],
+  "initializers": 2893,
+  "rootConstructor": "0x140129450",
+  "limitations": [
+    "Private fail-fast experiment, not a complete application or proven engine API.",
+    "Original C++ initializers and ROOT may require unsupported runtime contracts; errors must stop the probe.",
+    "No device/network/file-output bindings; external effects additionally require Linux syscall confinement."
+  ]
+}

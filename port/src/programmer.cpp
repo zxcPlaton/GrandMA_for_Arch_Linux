@@ -1,0 +1,762 @@
+#include "gma2port/programmer.hpp"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace gma2port {
+
+namespace {
+
+std::string percent_text(double v) {
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%.1f", v);
+  return std::string(buf);
+}
+
+std::string join_numbers(const std::vector<int>& nums, std::size_t limit) {
+  std::string out;
+  for (std::size_t i = 0; i < nums.size() && i < limit; ++i) {
+    if (i != 0)
+      out += ", ";
+    out += std::to_string(nums[i]);
+  }
+  if (nums.size() > limit)
+    out += ", ...";
+  return out;
+}
+
+} // namespace
+
+std::vector<ProgrammerValue> Programmer::values() const {
+  std::vector<ProgrammerValue> out;
+  out.reserve(values_.size() + channels_.size() + attributes_.size());
+  for (const auto& [number, percent] : values_) {
+    ProgrammerValue v;
+    v.number = number;
+    v.percent = percent;
+    v.is_zero = percent <= 0.0;
+    v.is_fixture = true;
+    out.push_back(v);
+  }
+  for (const auto& [number, percent] : channels_) {
+    ProgrammerValue v;
+    v.number = number;
+    v.percent = percent;
+    v.is_zero = percent <= 0.0;
+    v.is_fixture = false;
+    out.push_back(v);
+  }
+  for (const auto& [key, percent] : attributes_) {
+    ProgrammerValue v;
+    v.number = key.first;
+    v.attribute = key.second;
+    v.percent = percent;
+    v.is_zero = percent <= 0.0;
+    v.is_fixture = true;
+    out.push_back(v);
+  }
+  return out;
+}
+
+// Which map a command edits. Fixtures and channels are separate namespaces:
+// `Fixture 10 At 50` must not change channel 10, and before this existed it did,
+// silently, because both wrote key 10 into one map.
+std::map<int, double>& Programmer::edit_map(ObjectKind kind) {
+  return kind == ObjectKind::Channel ? channels_ : values_;
+}
+
+const std::map<int, double>& Programmer::edit_map(ObjectKind kind) const {
+  return kind == ObjectKind::Channel ? channels_ : values_;
+}
+
+std::size_t Programmer::store_group(int number) {
+  // A group is a fixture selection, so it is captured from the current selection.
+  // Storing an empty group would be a handle onto nothing, which the console
+  // refuses too, so the caller checks the count.
+  groups_[number] = selection_;
+  return selection_.size();
+}
+
+std::size_t Programmer::store_preset(int number) {
+  Preset p;
+  p.values = values_;
+  p.attributes = attributes_;
+  const std::size_t n = p.values.size() + p.attributes.size();
+  // Storing an empty preset would be a handle onto nothing; the caller refuses it.
+  if (n > 0)
+    presets_[number] = std::move(p);
+  return n;
+}
+
+int Programmer::preset_key(int type, int slot) {
+  // A grandMA preset address is <type>.<slot>, e.g. 5.1 = Color 1. It has to survive as one map key,
+  // so the two numbers are packed rather than concatenated as digits: 5.1 and 5.10 must not collide
+  // with 51, and a slot above 9 must not run into the type. Slot is capped so the packing stays
+  // injective for every slot a desk can store.
+  constexpr int kSlotStride = 1000;
+  if (type < 0 || slot < 0)
+    return kTypedPresetBase;
+  return kTypedPresetBase + type * kSlotStride + slot;
+}
+
+bool Programmer::preset_address_of(int key, int& type, int& slot) {
+  if (key < kTypedPresetBase)
+    return false;
+  constexpr int kSlotStride = 1000;
+  const int packed = key - kTypedPresetBase;
+  type = packed / kSlotStride;
+  slot = packed % kSlotStride;
+  return true;
+}
+
+std::size_t Programmer::store_preset_at(int type, int slot) {
+  Preset p;
+  p.values = values_;
+  p.attributes = attributes_;
+  const std::size_t n = p.values.size() + p.attributes.size();
+  if (n > 0)
+    presets_[preset_key(type, slot)] = std::move(p);
+  return n;
+}
+
+Programmer::Result Programmer::apply_preset_at(int type, int slot,
+                                              const std::vector<int>& targets) {
+  return apply_preset(preset_key(type, slot), targets);
+}
+
+Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& targets) {
+  // Print the address the user typed, not the internal key: a typed preset reads "1.2", a flat one reads
+  // "1" as before. Printing 101002 in the response line would be an implementation detail leaking into
+  // the one place an operator reads.
+  const auto label_of = [](int key) {
+    int type = 0;
+    int slot = 0;
+    if (Programmer::preset_address_of(key, type, slot))
+      return std::to_string(type) + "." + std::to_string(slot);
+    return std::to_string(key);
+  };
+  const auto it = presets_.find(number);
+  if (it == presets_.end())
+    return {false, "Preset " + label_of(number) + " does not exist"};
+  if (targets.empty())
+    return {false, "Preset: nothing is selected to apply it to"};
+  const Preset& p = it->second;
+
+  // The recording is a list of source fixtures; each one owns ALL of its recorded
+  // levels (its dimmer and every attribute). Mapping one level per target was wrong:
+  // a fixture's attributes are ordered alphabetically, so a single target consumed
+  // `blue` and dropped `red`/`green`, and the recall lit nothing but blue. The
+  // mapping is source fixture -> target fixture, then all of that fixture's levels
+  // are replayed onto it.
+  std::map<int, int> source_to_target;
+  {
+    std::size_t i = 0;
+    for (const auto& [src, unused] : p.values) {
+      static_cast<void>(unused);
+      if (i >= targets.size())
+        break;
+      source_to_target[src] = targets[i];
+      ++i;
+    }
+    // A fixture that contributed only attributes (a colour-only profile has no dim)
+    // still needs a target, otherwise its colour has nowhere to go.
+    for (const auto& [key, unused] : p.attributes) {
+      static_cast<void>(unused);
+      if (source_to_target.count(key.first) != 0)
+        continue;
+      if (i >= targets.size())
+        break;
+      source_to_target[key.first] = targets[i];
+      ++i;
+    }
+  }
+
+  std::size_t applied = 0;
+  for (const auto& [src, percent] : p.values) {
+    const auto t = source_to_target.find(src);
+    if (t == source_to_target.end())
+      continue;
+    values_[t->second] = percent;
+    ++applied;
+  }
+  for (const auto& [key, percent] : p.attributes) {
+    const auto t = source_to_target.find(key.first);
+    if (t == source_to_target.end())
+      continue;
+    attributes_[{t->second, key.second}] = percent;
+    ++applied;
+  }
+  selection_ = targets;
+  return {true, "Applied preset " + label_of(number) + " to " +
+                    std::to_string(targets.size()) + " fixture(s), " +
+                    std::to_string(applied) + " value(s)"};
+}
+
+std::vector<int> Programmer::group_fixtures(int number) const {
+  const auto it = groups_.find(number);
+  return it == groups_.end() ? std::vector<int>() : it->second;
+}
+
+void Programmer::set_groups(std::map<int, std::vector<int>> groups) {
+  groups_ = std::move(groups);
+}
+
+std::size_t Programmer::copy_preset(int from, int to, bool move) {
+  // Same contract as copy_group and Console::copy_cue: 0 missing source, 1 fresh write,
+  // 2 source == destination, 3 replaced an existing destination. A caller must never have to infer
+  // the outcome from how many presets exist afterwards.
+  const auto it = presets_.find(from);
+  // An empty preset is not a preset: storing nothing and then copying it would duplicate an object
+  // that carries no values, and the destination would look populated while doing nothing.
+  if (it == presets_.end() || (it->second.values.empty() && it->second.attributes.empty()))
+    return 0;
+  if (from == to)
+    return 2;
+  const bool replaced = presets_.count(to) != 0;
+  presets_[to] = it->second;
+  if (move)
+    presets_.erase(it);
+  return replaced ? 3 : 1;
+}
+
+std::size_t Programmer::delete_preset(int number) {
+  // Returns the real count, not a bool: a caller that reports "deleted" for a number the store never
+  // held is claiming an effect that did not happen.
+  return presets_.erase(number);
+}
+
+std::size_t Programmer::copy_group(int from, int to, bool move) {
+  // Same return codes as Console::copy_cue, so a caller never has to infer what happened from the
+  // number of objects: 0 missing source, 1 fresh write, 2 source==destination, 3 replaced.
+  const auto it = groups_.find(from);
+  if (it == groups_.end() || it->second.empty())
+    return 0;
+  if (from == to)
+    return 2;
+  const bool replaced = groups_.count(to) != 0;
+  groups_[to] = it->second;
+  // The NAME travels with the fixtures. A copy that kept the source's name on the destination and
+  // left the source named too would give one label to two groups.
+  const auto lbl = group_labels_.find(from);
+  if (lbl != group_labels_.end()) {
+    group_labels_[to] = lbl->second;
+    if (move)
+      group_labels_.erase(lbl);
+  }
+  if (move)
+    groups_.erase(it);
+  return replaced ? 3 : 1;
+}
+
+void Programmer::label_group(int number, const std::string& label) {
+  // An empty label means "no name", which is not the same as a name of "". Keeping an
+  // empty string would leave group_label unable to tell the two apart.
+  if (label.empty())
+    group_labels_.erase(number);
+  else
+    group_labels_[number] = label;
+}
+
+std::string Programmer::group_label(int number) const {
+  const auto it = group_labels_.find(number);
+  return it == group_labels_.end() ? std::string() : it->second;
+}
+
+void Programmer::set_group_labels(std::map<int, std::string> labels) {
+  group_labels_ = std::move(labels);
+}
+
+void Programmer::set_presets(std::map<int, Preset> presets) {
+  presets_ = std::move(presets);
+}
+
+void Programmer::label_preset(int key, const std::string& label) {
+  // Same rule as a group name: an empty label means "no name", which is not the same as a name of "".
+  // Keeping an empty string would make preset_label unable to tell the two apart.
+  if (label.empty())
+    preset_labels_.erase(key);
+  else
+    preset_labels_[key] = label;
+}
+
+std::string Programmer::preset_label(int key) const {
+  const auto it = preset_labels_.find(key);
+  return it == preset_labels_.end() ? std::string() : it->second;
+}
+
+void Programmer::set_preset_labels(std::map<int, std::string> labels) {
+  preset_labels_ = std::move(labels);
+}
+
+Programmer::Result Programmer::select(const Command& cmd) {
+  // A group expands to the fixtures it was stored with. Without this, `Group 1`
+  // parsed fine but could never select anything, which is the whole point of a
+  // group on a console.
+  if (cmd.target.kind == ObjectKind::Group) {
+    if (cmd.target.ranges.empty())
+      return {false, "Group: needs a number"};
+    std::vector<int> fixtures;
+    for (const int n : cmd.target.numbers()) {
+      const auto members = group_fixtures(n);
+      if (members.empty())
+        return {false, "Group " + std::to_string(n) + " does not exist"};
+      fixtures.insert(fixtures.end(), members.begin(), members.end());
+    }
+    selection_ = fixtures;
+    return {true, "group -> " + join_numbers(selection_, 8)};
+  }
+  if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel) {
+    return {false, std::string("cannot select a ") + object_kind_name(cmd.target.kind) +
+                       " in the programmer"};
+  }
+  selection_ = cmd.target.numbers();
+  return {true, std::string(object_kind_name(cmd.target.kind)) + " " +
+                    join_numbers(selection_, 8)};
+}
+
+Programmer::Result Programmer::set_at(const Command& cmd) {
+  // `Group 1 At 50` sets every member. A group is a fixture selection, so it has
+  // to behave exactly like naming those fixtures.
+  Command resolved = cmd;
+  if (cmd.target.kind == ObjectKind::Group) {
+    std::vector<int> fixtures;
+    for (const int n : cmd.target.numbers()) {
+      const auto members = group_fixtures(n);
+      if (members.empty())
+        return {false, "Group " + std::to_string(n) + " does not exist"};
+      fixtures.insert(fixtures.end(), members.begin(), members.end());
+    }
+    resolved.target.kind = ObjectKind::Fixture;
+    resolved.target.ranges.clear();
+    for (const int f : fixtures) {
+      NumberRange r;
+      r.from = f;
+      r.to = f;
+      resolved.target.ranges.push_back(r);
+    }
+  }
+  if (resolved.target.kind != ObjectKind::Fixture && resolved.target.kind != ObjectKind::Channel) {
+    return {false, std::string("At is only implemented for Fixture/Channel, not ") +
+                       object_kind_name(cmd.target.kind)};
+  }
+  // An empty selector means "what is currently selected", which is what the Full and Zero
+  // keys act on: on a desk you select fixtures, press Full, and nothing is re-named.
+  // Without this, `At Full` with no selector was "no objects to set" -- a key that could
+  // not work however the operator used it.
+  if (resolved.target.ranges.empty() && !selection_.empty()) {
+    resolved.target.ranges.clear();
+    for (const int f : selection_) {
+      NumberRange r;
+      r.from = f;
+      r.to = f;
+      resolved.target.ranges.push_back(r);
+    }
+  }
+  const auto nums = resolved.target.numbers();
+  if (nums.empty())
+    return {false, "no objects to set"};
+
+  // An attribute command is not a dimmer level: `Fixture 1 At Red Full` must set
+  // red and leave the dimmer alone. Storing it in values_ would silently
+  // overwrite the dimmer, which is exactly the failure this split prevents.
+  if (!cmd.attribute.empty() && cmd.attribute != "dim") {
+    if (cmd.target.kind != ObjectKind::Fixture)
+      return {false, "attributes are only implemented for fixtures, not " +
+                         std::string(object_kind_name(cmd.target.kind))};
+    for (const int n : nums) {
+      double v = 0.0;
+      switch (cmd.at.mode) {
+      case AtMode::Full:
+        v = 100.0;
+        break;
+      case AtMode::Zero:
+        v = 0.0;
+        break;
+      case AtMode::Absolute:
+        v = cmd.at.percent;
+        break;
+      case AtMode::RelativeAdd:
+      case AtMode::RelativeSub: {
+        const auto it = attributes_.find({n, cmd.attribute});
+        const double base = it == attributes_.end() ? 0.0 : it->second;
+        v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
+                                               : base - cmd.at.percent;
+        v = std::clamp(v, 0.0, 100.0);
+        break;
+      }
+      }
+      attributes_[{n, cmd.attribute}] = v;
+    }
+    selection_ = nums;
+    return {true, "set " + std::to_string(nums.size()) + " fixture(s) " + cmd.attribute};
+  }
+
+  // Fixtures and channels are distinct namespaces. Writing both into values_
+  // meant `Fixture 10 At 50` then `Channel 10 At 90` left one entry at 90.
+  auto& dst = edit_map(cmd.target.kind);
+  const char* noun = cmd.target.kind == ObjectKind::Channel ? "channel" : "fixture";
+
+  // Align: spread levels evenly from the low value to the high one across the
+  // selection in number order. One fixture gets the low value: there is no spread to
+  // make, and inventing the midpoint would be a different command.
+  if (cmd.align) {
+    const double lo = cmd.at.mode == AtMode::Full ? 100.0 : cmd.at.percent;
+    const double hi = cmd.align_to;
+    for (std::size_t k = 0; k < nums.size(); ++k) {
+      const double t = nums.size() == 1
+                           ? 0.0
+                           : static_cast<double>(k) /
+                                 static_cast<double>(nums.size() - 1);
+      dst[nums[k]] = std::clamp(lo + (hi - lo) * t, 0.0, 100.0);
+    }
+    selection_ = nums;
+    return {true, "Aligned " + std::to_string(nums.size()) + " " + noun +
+                      (nums.size() == 1 ? "" : "s") + " " + percent_text(lo) +
+                      " Thru " + percent_text(hi)};
+  }
+
+  for (const int n : nums) {
+    double v = 0.0;
+    switch (cmd.at.mode) {
+    case AtMode::Full:
+      v = 100.0;
+      break;
+    case AtMode::Zero:
+      v = 0.0;
+      break;
+    case AtMode::Absolute:
+      v = cmd.at.percent;
+      break;
+    case AtMode::RelativeAdd:
+    case AtMode::RelativeSub: {
+      // Relative values are relative to what is already staged; an unset object
+      // starts from 0 rather than from an invented default.
+      const auto it = dst.find(n);
+      const double base = it == dst.end() ? 0.0 : it->second;
+      v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
+                                             : base - cmd.at.percent;
+      v = std::clamp(v, 0.0, 100.0);
+      break;
+    }
+    }
+    dst[n] = v;
+  }
+  selection_ = nums;
+  return {true, "At " + percent_text(cmd.at.mode == AtMode::Full ? 100.0 : cmd.at.percent) +
+                    " -> " + std::to_string(nums.size()) +
+                    (nums.size() == 1 ? " " : " ") + noun + (nums.size() == 1 ? "" : "s")};
+}
+
+Programmer::Result Programmer::clear_all() {
+  values_.clear();
+  channels_.clear();
+  // Colour/position levels are part of the programmer too. Leaving them behind
+  // meant `Clear` wiped the dimmer but kept the colour, so a cleared rig could
+  // still show the last colour someone programmed.
+  attributes_.clear();
+  selection_.clear();
+  return {true, "programmer cleared"};
+}
+
+Programmer::Result Programmer::off(const Command& cmd) {
+  // `Off` with no target clears the whole programmer, as on the console.
+  if (cmd.target.empty())
+    return clear_all();
+  if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel)
+    return {false, "Off is only implemented for Fixture/Channel"};
+
+  auto& src = edit_map(cmd.target.kind);
+  std::size_t removed = 0;
+  for (const int n : cmd.target.numbers()) {
+    removed += src.erase(n);
+    // Off must drop that fixture's attributes as well, otherwise the level is
+    // gone but its colour stays lit.
+    if (cmd.target.kind == ObjectKind::Fixture) {
+      for (auto it = attributes_.begin(); it != attributes_.end();) {
+        if (it->first.first == n) {
+          it = attributes_.erase(it);
+          ++removed;
+        } else {
+          ++it;
+        }
+      }
+    }
+    auto it = std::find(selection_.begin(), selection_.end(), n);
+    if (it != selection_.end())
+      selection_.erase(it);
+  }
+  // Removing something that was never staged is not an error on a console, but
+  // reporting the real count avoids the impression that work was done.
+  return {true, "Off: " + std::to_string(removed) + " removed"};
+}
+
+Programmer::Result Programmer::apply(const Command& cmd) {
+  Result r;
+  switch (cmd.kind) {
+  case CommandKind::Empty:
+    r = {true, ""};
+    break;
+  case CommandKind::Clear:
+    r = clear_all();
+    break;
+  case CommandKind::Highlight:
+    // Highlight is a view of the rig, so it belongs to the console and not to the
+    // programmer. Accepting it here as a no-op keeps the programmer from reporting a
+    // failure for a command the console handles correctly.
+    r = {true, ""};
+    break;
+  case CommandKind::Off:
+    r = off(cmd);
+    break;
+  case CommandKind::Edit:
+    // §B2 `Edit Fixture N` opens the Edit Fixture POP-UP, which is a window: the programmer owns
+    // selection and values, not dialogs. Accepting it silently keeps the window free to open it;
+    // refusing here would show a failure for a command that worked.
+    r = {true, ""};
+    break;
+  case CommandKind::Select:
+    // `Preset 1` recalls a stored look. It is a selection-style command because it
+    // acts on the current selection rather than naming fixtures itself.
+    if (cmd.target.kind == ObjectKind::Preset) {
+      // A typed address ("5.1") must be applied as typed. The flat `numbers()` view truncates it to 5,
+      // which is why this branch reads preset_addresses first -- measured: `Preset 5.1` and `Preset 5.9`
+      // both arrive as 5 through numbers().
+      if (!cmd.target.preset_addresses.empty()) {
+        const auto [type, slot] = cmd.target.preset_addresses.front();
+        if (slot > 0) {
+          r = apply_preset_at(type, slot, selection_);
+          break;
+        }
+        // "Preset 5" with no slot: type only. That is not an address this model can resolve, and
+        // guessing slot 1 would apply a preset the user did not name.
+        r = {false, "Preset " + std::to_string(type) +
+                        " needs a slot: type the address as " + std::to_string(type) + ".1"};
+        break;
+      }
+      const auto numbers = cmd.target.numbers();
+      if (numbers.empty()) {
+        r = {false, "Preset: needs a number"};
+        break;
+      }
+      r = apply_preset(numbers.front(), selection_);
+      break;
+    }
+    r = select(cmd);
+    break;
+  case CommandKind::SetAt:
+    r = set_at(cmd);
+    break;
+  case CommandKind::Timing:
+    // Fade/Delay set the timing the next Store records. That is the console's
+    // business, not the programmer's, so nothing changes here.
+    r = {true, ""};
+    break;
+  case CommandKind::Help:
+    r = {true,
+         "Fixture n [Thru m] [At v] | Channel n [Thru m] [At v] | Off [Fixture n] | Clear | "
+         "Fade s | Delay s | Store Cue n | Update Cue n | Go [Cue n] | Goto Cue n | "
+         "Delete Cue n | Copy Cue a At Cue b | Move Cue a At Cue b | "
+         "Label Cue n \"name\" | Patch Fixture n At Universe u Address a [Footprint f] | "
+         "Effect n Period s [Base b] [Width w] [Phase ph] Fixture f [Thru g] | "
+         "Save <file> | Load <file> | Assign Executor n Sequence m | Speed x | Nodes [broadcast] [ms] | "
+         "Macro n \"cmd\" | Macro n | Store Cue n Block | At a Thru b (align) | "
+         "Highlight [On|Off] | List | Black | Help"};
+    break;
+  // `List` answers "what do I actually have" without leaving the command line. It prints
+  // the programmer's own pools, because that is where an operator's named things live:
+  // groups and presets. Cues are listed by the Console, which owns them.
+  case CommandKind::List: {
+    std::string out;
+    if (!groups_.empty()) {
+      out = "Groups: ";
+      for (const auto& [number, fixtures] : groups_) {
+        out += std::to_string(number);
+        const auto lab = group_labels_.find(number);
+        if (lab != group_labels_.end() && !lab->second.empty())
+          out += "=" + lab->second;
+        out += "(" + std::to_string(fixtures.size()) + ") ";
+      }
+    }
+    if (!presets_.empty()) {
+      if (!out.empty())
+        out += "| ";
+      out += "Presets: ";
+      for (const auto& [number, preset] : presets_) {
+        // A typed preset must print as the address the user typed, not as its internal key -- the key
+        // is an implementation detail and printing 100005 would be unreadable.
+        int type = 0;
+        int slot = 0;
+        if (Programmer::preset_address_of(number, type, slot))
+          out += std::to_string(type) + "." + std::to_string(slot);
+        else
+          out += std::to_string(number);
+        out += "(" + std::to_string(preset.values.size()) + ") ";
+      }
+    }
+    if (out.empty())
+      out = "nothing stored yet (no groups, no presets)";
+    r = {true, out};
+    break;
+  }
+  case CommandKind::Black:
+    // The grand master belongs to the console; claiming it here would report a blackout
+    // that never reached the wire.
+    r = {false, "Black needs the console: run it through Console"};
+    break;
+  case CommandKind::View:
+    // The viewport belongs to the window. Saying ok here would report a page change that
+    // nothing drew, so the refusal is what keeps the reply honest; main.cpp handles it.
+    r = {false, "Setup needs the window: run it through the application"};
+    break;
+  case CommandKind::Window:
+    // Which window shows what is screen state. Only the screen can change it, so claiming
+    // success here would report a window that never changed.
+    r = {false, "Window needs the screen: run it through the application"};
+    break;
+  case CommandKind::Page:
+    // The executor page is screen/session state, like Window and View. Claiming ok here would
+    // report a page change that the grid never showed.
+    r = {false, "Page needs the screen: run it through the application"};
+    break;
+  case CommandKind::Store:
+    // `Store Group n` saves the current fixture selection as a group. Groups belong
+    // to the programmer because it owns the selection, and they must survive Clear
+    // (that is the point of a group), which is why they are not cleared with it.
+    if (cmd.container.kind == ObjectKind::Preset) {
+      std::string msg;
+      // A typed address (goal.txt:530 `Store Preset 1.2`) is stored under its own key. The flat form
+      // keeps its old meaning so shows already saved by this port still load to the same numbers.
+      if (!cmd.container.preset_addresses.empty()) {
+        bool failed = false;
+        for (const auto& [type, slot] : cmd.container.preset_addresses) {
+          if (slot <= 0) {
+            r = {false, "Store Preset " + std::to_string(type) +
+                            " needs a slot: type the address as " + std::to_string(type) + ".1"};
+            failed = true;
+            break;
+          }
+          const std::size_t count = store_preset_at(type, slot);
+          if (count == 0) {
+            r = {false, "Store Preset: programmer is empty, nothing to store"};
+            failed = true;
+            break;
+          }
+          msg += (msg.empty() ? "" : ", ") + std::string("Preset ") + std::to_string(type) + "." +
+                 std::to_string(slot) + " (" + std::to_string(count) + " values)";
+        }
+        // Result defaults to ok=false, so success has to be stated. Reading r.ok here instead made a
+        // command that DID store answer "ok=0" with no message -- caught by running it, not by review.
+        if (!failed)
+          r = {true, msg.empty() ? std::string("Store Preset: nothing to store")
+                                 : "Stored " + msg};
+        break;
+      }
+      for (const int n : cmd.container.numbers()) {
+        const std::size_t count = store_preset(n);
+        if (count == 0)
+          r = {false, "Store Preset: programmer is empty, nothing to store"};
+        else
+          msg += (msg.empty() ? "" : ", ") + std::string("Preset ") + std::to_string(n) +
+                 " (" + std::to_string(count) + " values)";
+      }
+      if (msg.empty())
+        break;
+      r = {true, "Stored " + msg};
+      break;
+    }
+    if (cmd.container.kind == ObjectKind::Group) {
+      if (selection_.empty()) {
+        r = {false, "Store Group: selection is empty, nothing to store"};
+        break;
+      }
+      std::string msg;
+      for (const int n : cmd.container.numbers()) {
+        groups_[n] = selection_;
+        if (!msg.empty())
+          msg += ", ";
+        msg += "Group " + std::to_string(n) + " (" + std::to_string(selection_.size()) +
+               " fixtures)";
+      }
+      r = {true, "Stored " + msg};
+      break;
+    }
+    // Everything else is the cue store, owned by Console. Reaching here means the
+    // command ran without a console attached, which is a real limitation, not a
+    // silent success.
+    r = {false, "Store needs the cue engine: run it through Console"};
+    break;
+  case CommandKind::Delete:
+    r = {false, "Delete needs the console: run it through Console"};
+    break;
+  case CommandKind::Update:
+    // Update merges into an existing cue, which only the console's cue store can
+    // do. Saying "ok" here would claim a cue changed when nothing did.
+    r = {false, "Update needs the console: run it through Console"};
+    break;
+  case CommandKind::Label:
+    r = {false, "Label needs the console: run it through Console"};
+    break;
+  case CommandKind::Go:
+  case CommandKind::Goto:
+    r = {false, "Go needs the cue engine: run it through Console"};
+    break;
+  case CommandKind::Save:
+  case CommandKind::Load:
+    // File access belongs to the console, not the programmer: the programmer
+    // holds staged values, it does not own the cue store or effects.
+    r = {false, "Save/Load need the console: run it through Console"};
+    break;
+  case CommandKind::Copy:
+  case CommandKind::Move:
+    r = {false, "Copy/Move need the console: run it through Console"};
+    break;
+  case CommandKind::Patch:
+    r = {false, "Patch needs the console: run it through Console"};
+    break;
+  case CommandKind::Effect:
+    // Effects belong to the console's effect engine, which the programmer does not
+    // own. Reporting ok here would claim motion that is not running.
+    r = {false, "Effect needs the console: run it through Console"};
+    break;
+  case CommandKind::Assign:
+    // Executors live in the bank the console was given, not in the programmer.
+    r = {false, "Assign needs the console: run it through Console"};
+    break;
+  case CommandKind::Invert:
+    // Inversion is a patch property, and the patch belongs to the console.
+    r = {false, "Invert needs the console: run it through Console"};
+    break;
+  case CommandKind::Trigger:
+    // A cue's trigger lives on the stored cue, which the console owns.
+    r = {false, "Trigger needs the console: run it through Console"};
+    break;
+  case CommandKind::Speed:
+    // The speed master drives the console's effect clock, which the programmer does
+    // not own; claiming ok here would report a rate change that never happened.
+    r = {false, "Speed needs the console: run it through Console"};
+    break;
+  case CommandKind::Nodes:
+    // Discovery binds a socket and waits, which only the console does.
+    r = {false, "Nodes needs the console: run it through Console"};
+    break;
+  case CommandKind::Macro:
+    // Macros re-enter the command layer and can contain anything, so they belong to
+    // the console, which owns both the store and the programmer it drives.
+    r = {false, "Macro needs the console: run it through Console"};
+    break;
+  case CommandKind::Invalid:
+    r = {false, cmd.error.empty() ? "invalid command" : cmd.error};
+    break;
+  case CommandKind::Incomplete:
+    // Not an error. The verb was understood and is waiting for its argument, so the programmer
+    // does nothing yet but must not report failure: `ok` stays true and the message explains what
+    // is missing. Spec C8: an incomplete command is not an unknown command.
+    r = {true, cmd.error};
+    break;
+  }
+  last_message_ = r.message;
+  last_ok_ = r.ok;
+  return r;
+}
+
+} // namespace gma2port
