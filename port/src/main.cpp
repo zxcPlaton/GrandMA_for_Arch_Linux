@@ -2715,6 +2715,15 @@ int main(int argc, char** argv) {
                         session.setup_tab = SessionState::SetupTab::Patch;
                         response_text = "Patch & Fixture Schedule";
                         session.response_ok = true;
+                      } else if (e.label != nullptr &&
+                                 std::strcmp(e.label, "Fixture Types") == 0) {
+                        // §A6 lists Fixture Types among the right-hand sections of the Patch
+                        // interface. The show DOES carry them (class 35), and the Types tab already
+                        // draws the real list -- so refusing here was refusing a panel that exists.
+                        session.setup_tab = SessionState::SetupTab::Types;
+                        response_text = "Fixture Types: " +
+                                        std::to_string(summary.fixture_types.size()) + " type(s)";
+                        session.response_ok = true;
                       } else {
                         response_text = std::string(e.label) +
                                         (e.implemented ? ": not implemented in this port"
