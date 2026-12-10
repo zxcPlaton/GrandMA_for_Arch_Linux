@@ -72,11 +72,16 @@ EditFixtureModel edit_fixture_model(const SessionState& session, int fixture) {
     // empty bottom table instead of inventing zeros -- 0% is a real value and must not be faked.
     if (session.programmer != nullptr) {
         // Attribute values come from the PROGRAMMER, which is the only place this port holds live
-        // levels. raw_values() is keyed by the patch's CHANNEL index, and this unit has no channel
-        // map to attribute one to a fixture -- the Console owns it. So the bottom table stays EMPTY
-        // rather than showing another fixture's levels: a 0% row would be a real value invented.
-        // A fixture with nothing staged has no attribute rows anyway.
-        static_cast<void>(session.programmer->raw_values());
+        // levels. raw_values() is keyed by the patch's CHANNEL index (1-based, in patch order), so the
+        // channel for this fixture's offset j is (this entry's start channel + j) -- and the patch
+        // table ALREADY owns that mapping through channel_attribute_of(fixture, offset), which is what
+        // the Channel Sheet uses. Guessing the mapping here would show another fixture's levels.
+        for (int off = 0; off < static_cast<int>(it->footprint); ++off) {
+            const std::string attr = session.console->patch().channel_attribute_of(fixture, off);
+            if (attr.empty())
+                continue; // this channel drives nothing the show names
+            out.attributes.emplace_back(attr, EditFixtureField{"", false});
+        }
     }
     return out;
 }
