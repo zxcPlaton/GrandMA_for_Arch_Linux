@@ -1973,6 +1973,26 @@ void Ui::executor_column(Surface& s, int x, int y, int w, int h,
     s.text(r.x + 6, r.y + 34, e.button_on ? "ON" : "OFF",
            e.button_on ? t_.well : t_.text_dim, 1);
 
+    // §F2: "Активный cue выделяется синим фоном внутри Mini Executor." Until now the cell showed no
+    // cue at all -- only number, label and ON/OFF -- so there was nothing for a blue background to
+    // mark. The cue is read from the CONSOLE for this executor's SEQUENCE (an executor number is not
+    // a sequence number), and the blue is applied to the strip the number sits on.
+    if (session.console != nullptr && e.sequence > 0) {
+      const int cue = session.console->current_sequence() == e.sequence
+                          ? session.console->current_cue()
+                          : 0;
+      const int cue_y = r.y + 18 + btn_h - 20;
+      const int cue_h = 12;
+      if (cue_y + cue_h < r.y + r.h) {
+        const bool active_cue = cue > 0;
+        s.fill_rect(r.x + 2, cue_y, r.w - 4, cue_h,
+                    active_cue ? t_.title_blue : t_.background);
+        const std::string ct = cue > 0 ? ("Cue " + std::to_string(cue)) : std::string("Cue -");
+        s.text(r.x + 6, cue_y + 2, ct,
+               active_cue ? t_.title_blue_text : t_.text_muted, 1);
+      }
+    }
+
     // Fader: a vertical track whose filled part is proportional to the level.
     const int track_x = r.x + 8;
     const int track_y = r.y + btn_h + 4;
