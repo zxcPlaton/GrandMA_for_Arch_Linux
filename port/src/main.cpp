@@ -357,6 +357,12 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
   }
 
   // Fill the window bodies with the real window contents, using the views' own geometry.
+  //
+  // Each body is CLEARED to the well colour immediately before its own contents are drawn. Without
+  // that, `Workspace::render` fills every body first and this loop paints contents on top, so a
+  // window drawn EARLIER bleeds through a window drawn later wherever the rectangles overlap --
+  // measured as an enlarged Patch showing PATCH and CHANNEL SHEET text in the same pixels. Clearing
+  // per window makes each body opaque, which is what a floating window is.
   std::size_t slot = 0;
   for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && slot < shown; ++i) {
     const auto type = session.windows[i];
@@ -368,7 +374,10 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                                                      frame_buf[slot].w,
                                                      frame_buf[slot].h - 18}
                                     : gma2port::Workspace::window_body_rect(w, h, t, slot, shown);
-    if (!body.empty())
+    if (!body.empty()) {
+      // Opaque per-window background + frame, redrawn here rather than relying on the earlier pass.
+      s.fill_rect(body.x, body.y, body.w, body.h, t.well);
+      s.frame_rect(body.x, body.y, body.w, body.h, t.frame);
       // The scroll offset belongs to the WINDOW KIND: a Fixture Sheet scrolls its patch rows, every other
       // kind currently has no scroll of its own and gets 0. Passing a bare literal 0 was why the sheet
       // could not scroll and why a click below the fold named the wrong fixture.
@@ -376,6 +385,7 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                        type == gma2port::SessionState::WindowType::FixtureSheet
                            ? static_cast<std::size_t>(std::max(0, session.fixture_scroll))
                            : 0);
+    }
     ++slot;
   }
 
