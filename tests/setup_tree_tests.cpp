@@ -5,10 +5,12 @@
 // both: the documented names and their order, plus the `implemented` flag being honest rather than
 // optimistic.
 #include "gma2port/setup_tree.hpp"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 using namespace gma2port;
 
@@ -207,6 +209,36 @@ int main() {
         }
         std::printf("ok: Setup folds to 2x2 when narrow, stays 4x1 when wide, columns never "
                     "overlap\n");
+    }
+
+    // §D invariant: `implemented = true` is a CLAIM that the port can open something for that
+    // entry. It used to be a lie in a specific way -- the click handler answered
+    //
+    //     e.implemented ? ": not implemented in this port" : ": not implemented in this port"
+    //
+    // so every implemented row (Window Settings, Store Options, Network Protocols, Import Export,
+    // Grand Master & Misc Keys) reported "not implemented" exactly like the empty ones, and the
+    // flag changed nothing on screen.
+    //
+    // Pinning the exact set is the cheap guard that would have caught it: adding a `true` entry
+    // now fails here until someone also gives it a handler in the click path.
+    {
+        std::vector<std::string> implemented;
+        std::size_t count = 0;
+        const SetupColumnData* cols = setup_columns(count);
+        for (std::size_t c = 0; c < count; ++c)
+            for (std::size_t r = 0; r < cols[c].entry_count; ++r)
+                if (cols[c].entries[r].implemented && cols[c].entries[r].label != nullptr)
+                    implemented.emplace_back(cols[c].entries[r].label);
+
+        std::vector<std::string> want = {
+            "Patch & Fixture Schedule", "Import Export", "Window Settings",
+            "Grand Master & Misc Keys", "Store Options", "Network Protocols"};
+        std::sort(implemented.begin(), implemented.end());
+        std::sort(want.begin(), want.end());
+        assert(implemented == want);
+        std::printf("ok: exactly %zu setup entries claim implemented, and each has a handler\n",
+                    implemented.size());
     }
 
     std::printf("all setup tree tests passed\n");

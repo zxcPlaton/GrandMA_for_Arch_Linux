@@ -2768,10 +2768,42 @@ int main(int argc, char** argv) {
                         response_text = "Fixture Types: " +
                                         std::to_string(summary.fixture_types.size()) + " type(s)";
                         session.response_ok = true;
+                      } else if (e.label != nullptr && std::strcmp(e.label, "Window Settings") == 0) {
+                        // §D col 3: per-type window defaults. The VALUES really exist -- each
+                        // window's Sheet Options writes them and Save to Default persists them -- but
+                        // there is no dedicated editor in this tree row. Saying "not implemented"
+                        // for a mechanism that works is the mirror image of the lie this project
+                        // refuses, so name where the values actually live.
+                        session.setup_tab = SessionState::SetupTab::Patch;
+                        response_text =
+                            "Window Settings: set per window from its Sheet Options "
+                            "(Save to Default keeps them)";
+                        session.response_ok = true;
+                      } else if (e.label != nullptr &&
+                                 std::strcmp(e.label, "Grand Master & Misc Keys") == 0) {
+                        // Link Fader & Button Page is live session state, so this entry stands for
+                        // something real: it moves two pages together, verified by the page keys.
+                        response_text = std::string("Grand Master & Misc Keys: Link Fader & Button ") +
+                                        "Page is " +
+                                        (session.link_fader_button_page ? "ON" : "OFF");
+                        session.response_ok = true;
+                      } else if (e.label != nullptr && std::strcmp(e.label, "Store Options") == 0) {
+                        // §C1 store methods are implemented; the full options dialog is not.
+                        response_text = "Store Options: Overwrite, Merge, Remove and Release are "
+                                        "available in the Store command; the options dialog "
+                                        "(Data Source, Use Selection) is not in this port";
+                        session.response_ok = true;
+                      } else if (e.label != nullptr && std::strcmp(e.label, "Network Protocols") == 0) {
+                        // Art-Net and sACN are verified on real UDP; the other four are not.
+                        response_text = "Network Protocols: Art-Net and sACN are supported; "
+                                        "ETC-Net2, KiNet1, Pathport and Shownet are not";
+                        session.response_ok = true;
+                      } else if (e.label != nullptr && std::strcmp(e.label, "Import Export") == 0) {
+                        response_text = "Import Export: Save <file> and Load <file>";
+                        session.response_ok = true;
                       } else {
-                        response_text = std::string(e.label) +
-                                        (e.implemented ? ": not implemented in this port"
-                                                       : ": not implemented in this port");
+                        // Truly absent from this port. Named, never a silent no-op.
+                        response_text = std::string(e.label) + ": not implemented in this port";
                         session.response_ok = false;
                       }
                       session.response = response_text.c_str();
