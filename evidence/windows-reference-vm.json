@@ -1,0 +1,18 @@
+{
+  "qemu_status": {
+    "status": "running",
+    "running": true
+  },
+  "guest_network": "no NIC/no network backend",
+  "host_folder_shares": false,
+  "equipment_passthrough": false,
+  "control": "owner-only UNIX QMP/serial sockets",
+  "qmp_input_tests": "valid object plus malformed JSON/array/truncation/EOF checked",
+  "iso_sha256": "67cec5865eaa037a72ddc633a717a10a2bed50778862267223ddb9c60ef5da68",
+  "guest_os_installation": "in progress; original onPC not launched",
+  "sources": {
+    "tools/reference-vm.py": "c7cc33b76ce10be27b22da2569aea30fca42dfdf86aaeee6f10b03f93e082592",
+    "tools/reference-guest.ps1": "e5c82428adc35b22841cbbb0e5c00dec601222333983a596641a8b615f27f330",
+    "tools/prepare-reference-input.py": "73f7a219a07414e91f44ff465148fac09d4d80051f5f408a5aae3c9ff927b600"
+  }
+}
