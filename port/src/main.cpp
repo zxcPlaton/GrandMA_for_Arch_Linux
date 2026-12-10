@@ -3685,6 +3685,19 @@ int main(int argc, char** argv) {
               if (gma2port::pending_verb_from_word(line.text()) ==
                   gma2port::PendingVerb::Select) {
                 session.selected_executor = ehit.index;
+                // §F2: "Менять цель команд, относящихся к выбранному исполнителю." The session field
+                // alone colours a rectangle; the console owns the command target, so the selection has
+                // to reach it or selecting an executor retargets nothing.
+                if (session.executors != nullptr) {
+                  const auto sidx = static_cast<std::size_t>(ehit.index);
+                  if (sidx < session.executors->size()) {
+                    const int sel_seq = session.executors->sequence_of(sidx);
+                    // §F2 needs a MUTATION, and `session.console` is a `const Console*` by design --
+                    // renderers must not mutate. The mutable object in this function is `console`.
+                    console.select_executor_sequence(sel_seq);
+                    std::fprintf(stderr, "workspace: console selected sequence %d\n", sel_seq);
+                  }
+                }
                 line.set_text("");
                 response_text = "Select Executor " + std::to_string(number);
                 session.response = response_text.c_str();

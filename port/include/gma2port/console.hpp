@@ -95,6 +95,17 @@ public:
     // sequence it was assigned to.
     [[nodiscard]] int current_sequence() const { return playhead_sequence_; }
 
+    // §F2: "Выбор исполнителя должен ... Менять цель команд, относящихся к выбранному
+    // исполнителю." The click stored `selected_executor` on the SESSION, and the console never heard of
+    // it -- so selecting an executor changed a green rectangle and retargeted nothing. The console owns
+    // the command target, so the selection has to reach it.
+    void select_executor_sequence(int sequence) { selected_sequence_ = sequence; }
+    [[nodiscard]] int selected_sequence() const {
+        // Falling back to the playhead keeps every existing caller working: with nothing selected,
+        // commands about "the current sequence" still mean the one that is playing.
+        return selected_sequence_ > 0 ? selected_sequence_ : playhead_sequence_;
+    }
+
     // The state a sequence is currently holding, after tracking: every fixture any
     // cue in that sequence has touched, at its latest value. Exposed because tracking
     // is invisible otherwise, and "why is that fixture lit" is the question an
@@ -329,6 +340,9 @@ private:
     FadeTiming pending_timing_;
     int playhead_ = 0;
     int playhead_sequence_ = 1;
+    // §F2: the sequence the SELECTED executor is assigned to. 0 means "nothing selected", and then
+    // selected_sequence() falls back to the playhead so existing callers keep their meaning.
+    int selected_sequence_ = 0;
     // One playhead per sequence. A single shared playhead meant `Go Sequence 2` looked for a cue
     // AFTER sequence 1's cue number, so a show whose sequences both start at cue 1 could only ever
     // play the first one: the second Go answered "no cue after 1 in sequence 2". A console runs
