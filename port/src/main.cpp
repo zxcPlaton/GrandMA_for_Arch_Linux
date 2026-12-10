@@ -2991,7 +2991,7 @@ int main(int argc, char** argv) {
               case gma2port::PoolKind::Group: pool_src = &summary.groups; break;
               case gma2port::PoolKind::Macro: pool_src = &summary.macros; break;
               case gma2port::PoolKind::Effect: pool_src = &summary.effects; break;
-              case gma2port::PoolKind::Timer: pool_src = nullptr; break;
+              case gma2port::PoolKind::Timer: pool_src = &summary.timers; break;
               }
               const std::size_t pitems = pool_src != nullptr ? pool_src->size() : 0;
               const int prow = gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);

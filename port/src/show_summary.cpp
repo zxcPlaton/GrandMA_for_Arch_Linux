@@ -281,6 +281,9 @@ ShowSummary load_summary(const std::string& path) {
   out.groups = collect_names(75);
   out.effects = collect_names(78);
   out.macros = collect_names(93);
+  // §B4: DB_TIMER is class 297 (DB_TIMER_POOL is 296), per evidence/show-registry.tsv. The Timer pool
+  // was wired to `nullptr`, so it was permanently empty even in a show that defines timers.
+  out.timers = collect_names(297);
 
   // §B4: group MEMBERSHIP. A group cell on the desk selects fixtures, so a group without its members
   // is a name that cannot do the one thing a group does. The layout was MEASURED on two real shows, not

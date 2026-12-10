@@ -84,6 +84,11 @@ struct ShowSummary {
     std::map<std::string, std::vector<int>> group_members;
     std::vector<PoolItem> effects; // class 78
     std::vector<PoolItem> macros;  // class 93
+    // §B4: the Timer pool. `DB_TIMER` is class 297 (the pool container itself is 296), taken from
+    // evidence/show-registry.tsv, which lists "297 DB_TIMER". theatre_demo_show carries the pool
+    // (class 296 = 1) and no timers (class 297 = 0), so this pool is correctly EMPTY there -- but a
+    // show that does define timers must show them, and `pool_src = nullptr` made that impossible.
+    std::vector<PoolItem> timers;  // class 297
     std::size_t tree_nodes = 0;
     std::size_t tree_depth = 0;
     // The recovered sequence/cue hierarchy itself, so the interactive browser
