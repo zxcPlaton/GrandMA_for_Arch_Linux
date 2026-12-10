@@ -9,7 +9,10 @@
 //   - the Sequence Executor Sheet is called that, not "Cue Sheet"
 //   - a window that is not a sheet (Setup, Patch, Playback, Network) gets NO options at all
 #include "gma2port/sheet_options.hpp"
+#include "gma2port/surface.hpp"
+#include "gma2port/ui.hpp"
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -330,6 +333,63 @@ int main() {
       assert(!gma2port::control_has_backend("Merge Same Values"));
       assert(!gma2port::control_has_backend(nullptr));
       std::printf("ok: honoured sheet controls exist and unhonoured ones are refused\n");
+    }
+
+    // §A2 Title Buttons must be VISIBLE in the sheet's header, not merely a stored bit. A control that
+    // can be ticked while the header never changes is the defect this whole line of work is about, so the
+    // check is a pixel count in the header band: off and on must differ, and by MORE ink, because a button
+    // was added.
+    {
+      const auto header_lit = [](const gma2port::Surface& sf) {
+        long lit = 0;
+        for (int y = 0; y < 20; ++y)
+          for (int x = 0; x < 400; ++x) {
+            const std::uint32_t c = sf.at(x, y);
+            if ((((c >> 16) & 255u) + ((c >> 8) & 255u) + (c & 255u)) > 150u)
+              ++lit;
+          }
+        return lit;
+      };
+
+      gma2port::Ui ui;
+      gma2port::SessionState st;
+      gma2port::ShowSummary show;
+      gma2port::Browser br;
+      st.sheet_options[0].reset(SheetKind::Fixture);
+      // The sheet draws nothing but "no fixtures patched" without a patch, and it returns before the
+      // header -- measured: with an empty patch both counts were 0 and the assertion failed. A test that
+      // needs to see a header must first give the sheet rows.
+      gma2port::Console con{std::shared_ptr<gma2port::OutputSink>{}};
+      gma2port::PatchEntry pe;
+      pe.fixture = 1;
+      pe.universe = 1;
+      pe.address = 1;
+      pe.footprint = 1;
+      assert(con.patch().set(pe));
+      st.console = &con;
+
+      std::size_t tab_n = 0;
+      const auto* tl = sheet_tabs(SheetKind::Fixture, tab_n);
+      std::size_t tbi = tab_n;
+      for (std::size_t i = 0; i < tab_n; ++i)
+        if (std::string(tl[i].name) == "Title Buttons")
+          tbi = i;
+      assert(tbi < tab_n);
+
+      gma2port::Surface off_surface(400, 300);
+      ui.render_window(off_surface, 0, 0, 400, 300,
+                       gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
+      const long off = header_lit(off_surface);
+
+      // "Set1" is the seventh control on the Title Buttons tab, in the spec's own order.
+      assert(st.sheet_options[0].set_value(tbi, 6, 1));
+      gma2port::Surface on_surface(400, 300);
+      ui.render_window(on_surface, 0, 0, 400, 300,
+                       gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
+      const long on = header_lit(on_surface);
+
+      assert(on > off);
+      std::printf("ok: a Title Button reaches the header (lit %ld -> %ld)\n", off, on);
     }
 
     std::printf("all sheet options tests passed\n");
