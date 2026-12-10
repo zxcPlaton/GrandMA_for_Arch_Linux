@@ -1,0 +1,18 @@
+{
+  "sourceSHA256": "06cd8332f58494bde0e56e2b097993a4ca3cdf02edc0e7acb9607d5cce648924",
+  "section": ".ctext",
+  "rva": 12640256,
+  "virtualSize": 23137,
+  "rawBytes": 23552,
+  "preparedSHA256": "d8ba0d10fff171f540d53aa9d7ba904f84cbf781991623814bb2bb3a6a18f751",
+  "originalTextIntegrityPassed": true,
+  "originalPreparedSectionIntegrityPassed": true,
+  "vendorCodeExecuted": false,
+  "installationModified": false,
+  "cdataDecoded": false,
+  "limitations": [
+    "Static startup-analysis artifact only, not a Linux port or proof of engine separation.",
+    "Vendor-derived output remains private; no licensing/device checks are patched or evaluated."
+  ],
+  "output": "C:\\Users\\mman9\\AppData\\Local\\GrandMA2Reference\\static-analysis\\3.9.63.11-ctext.bin"
+}

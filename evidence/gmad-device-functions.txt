@@ -1,0 +1,145 @@
+Program: gmad
+FUNCTION 0041149e
+Incoming reference: 004fea40
+Incoming reference: 00410f9d
+Incoming reference: 0041163b
+Incoming reference: 004118b5
+Incoming reference: 0041194e
+
+bool FUN_0041149e(undefined8 param_1,undefined8 param_2,short param_3)
+
+{
+  short sVar1;
+  
+  sVar1 = FUN_00412544(0x3669,param_2,(int)param_3,0x55);
+  return 0 < sVar1;
+}
+
+
+FUNCTION 004114f2
+Incoming reference: 004fea60
+Incoming reference: 00410fc9
+Incoming reference: 004117d4
+
+bool FUN_004114f2(undefined8 param_1,undefined8 param_2,short param_3)
+
+{
+  short sVar1;
+  
+  sVar1 = FUN_004124c5(0x3669,param_2,(int)param_3,0x55);
+  return 0 < sVar1;
+}
+
+
+FUNCTION 00411c8e
+Incoming reference: 004fec30
+Incoming reference: 00410c72
+
+undefined8 FUN_00411c8e(long param_1)
+
+{
+  int iVar1;
+  int iVar2;
+  undefined8 uVar3;
+  
+  iVar1 = FUN_0041131c(param_1);
+  iVar2 = FUN_00411bb0(param_1,iVar1);
+  if (iVar1 < 1) {
+    FUN_0044da90(&DAT_004d73c8);
+    uVar3 = 0;
+  }
+  else {
+    FUN_0044bcf0(&DAT_004d73e5,iVar1);
+    if (iVar2 < 1) {
+      FUN_0044da90(&DAT_004d7416);
+      uVar3 = 0;
+    }
+    else {
+      FUN_0044bcf0(&DAT_004d73f8,iVar2);
+      iVar1 = FUN_00411dc0(param_1,param_1 + 4);
+      if (iVar1 == 0) {
+        FUN_0044bcf0(&DAT_004d7430,iVar2);
+        uVar3 = 0;
+      }
+      else {
+        uVar3 = 1;
+      }
+    }
+  }
+  return uVar3;
+}
+
+
+FUNCTION 00411b42
+Incoming reference: 004febc8
+Incoming reference: 00519326
+Incoming reference: 00410ed7
+
+void FUN_00411b42(long param_1)
+
+{
+  FUN_00411308(param_1);
+                    /* try { // try from 00411b62 to 00411b66 has its CatchHandler @ 00411b8f */
+  FUN_00411dac(param_1);
+  FUN_004111e8(param_1 + 4);
+  *(undefined4 *)(param_1 + 0x18) = 0;
+  *(undefined4 *)(param_1 + 0x1c) = 0;
+  return;
+}
+
+
+FUNCTION 004110b2
+Incoming reference: 004fe440
+Incoming reference: 00410c68
+
+void FUN_004110b2(undefined8 param_1,undefined8 param_2)
+
+{
+  FUN_0048a190(param_2,1,0x80);
+  return;
+}
+
+
+FUNCTION 0040f41c
+Incoming reference: 004fe0c0
+Incoming reference: 0040fb66
+
+int FUN_0040f41c(ulong param_1,int param_2,undefined8 param_3)
+
+{
+  int iVar1;
+  undefined1 auStack_38 [24];
+  ulong uStack_20;
+  ulong uStack_18;
+  ulong uStack_10;
+  
+  iVar1 = param_2;
+  if (param_2 < 0) {
+    iVar1 = param_2 + 7;
+  }
+  uStack_20 = param_1 + (long)((iVar1 >> 3) << 3);
+  uStack_18 = param_1;
+  for (uStack_10 = param_1; uStack_10 < uStack_20; uStack_10 = uStack_10 + 8) {
+    FUN_00404071(param_3,uStack_10,uStack_10 + 4);
+  }
+  FUN_00403ea2(param_1,param_2,auStack_38);
+  return (int)((long)(uStack_10 - uStack_18) >> 2) * 4;
+}
+
+
+FUNCTION 0040f50c
+Incoming reference: 004fe100
+Incoming reference: 0040fb85
+
+int FUN_0040f50c(undefined8 param_1,int param_2,undefined8 param_3,undefined8 param_4,
+                undefined8 param_5,undefined8 param_6)
+
+{
+  undefined1 auStack_18 [16];
+  
+  FUN_0040ef03(param_3,param_1,param_1,(long)param_2,param_5,param_6,param_4);
+  FUN_00403ea2(param_1,param_2,auStack_18);
+  return param_2;
+}
+
+
