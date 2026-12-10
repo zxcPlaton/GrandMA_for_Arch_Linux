@@ -1,0 +1,12 @@
+Program: gma2onpc.exe
+VTABLE 140e15ce0
+SLOT +320 -> 140129440
+
+undefined8 FUN_140129440(void)
+
+{
+  return 0;
+}
+
+
+VTABLE 00000328

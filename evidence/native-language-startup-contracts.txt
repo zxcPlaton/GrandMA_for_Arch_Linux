@@ -1,0 +1,195 @@
+Program: gma2onpc.exe
+FUNCTION 140b58654
+Incoming reference: 141b6c7d8
+Total incoming references: 1
+
+undefined8 FUN_140b58654(void)
+
+{
+  char cVar1;
+  undefined4 uVar2;
+  int iVar3;
+  undefined4 *puVar4;
+  
+  _set_app_type(2);
+  uVar2 = FUN_140b59538();
+  _set_fmode(uVar2);
+  puVar4 = (undefined4 *)__p__commode();
+  uVar2 = FUN_140129440();
+  *puVar4 = uVar2;
+  cVar1 = FUN_140b58944(1);
+  if (cVar1 == '\0') {
+                    /* WARNING: Subroutine does not return */
+    FUN_140b59578(7);
+  }
+  FUN_140b59798();
+  FUN_140b58b4c(FUN_140b597e4);
+  uVar2 = FUN_140175060();
+  iVar3 = _configure_narrow_argv(uVar2);
+  if (iVar3 != 0) {
+                    /* WARNING: Subroutine does not return */
+    FUN_140b59578(7);
+  }
+  FUN_140b5938c();
+  iVar3 = FUN_140b5955c();
+  if (iVar3 != 0) {
+    __setusermatherr(FUN_140129440);
+  }
+  _guard_check_icall();
+  _guard_check_icall();
+  uVar2 = FUN_140129440();
+  _configthreadlocale(uVar2);
+  cVar1 = FUN_1401953f0();
+  if (cVar1 != '\0') {
+    _initialize_narrow_environment();
+  }
+  FUN_140129440();
+  return 0;
+}
+
+
+FUNCTION 140b58710
+Incoming reference: 141b6c7e4
+Total incoming references: 1
+
+undefined8 FUN_140b58710(void)
+
+{
+  FUN_140b59540();
+  return 0;
+}
+
+
+FUNCTION 140b58d14
+Incoming reference: 141b6c8b0
+Total incoming references: 1
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+undefined8 FUN_140b58d14(void)
+
+{
+  byte bVar1;
+  longlong lVar2;
+  code *pcVar3;
+  ulonglong uVar4;
+  ulonglong uVar5;
+  byte bVar6;
+  
+  __vcrt_InitializeCriticalSectionEx(&DAT_141660c10,4000,0);
+  lVar2 = GetModuleHandleW(&DAT_140c1edf0);
+  if (lVar2 == 0) {
+                    /* WARNING: Subroutine does not return */
+    FUN_140b59578(7);
+  }
+  pcVar3 = (code *)GetProcAddress(lVar2,&DAT_140c1ee10);
+  uVar4 = GetProcAddress(lVar2,&DAT_140c1ee30);
+  uVar5 = GetProcAddress(lVar2,&DAT_140c1ee50);
+  if (((pcVar3 == (code *)0x0) || (uVar4 == 0)) || (uVar5 == 0)) {
+    DAT_141660c40 = CreateEventW(0,1,0);
+    if (DAT_141660c40 == 0) {
+                    /* WARNING: Subroutine does not return */
+      FUN_140b59578(7);
+    }
+  }
+  else {
+    DAT_141660c40 = 0;
+    _guard_check_icall(pcVar3);
+    (*pcVar3)(&DAT_141660c38);
+    bVar6 = 0x40 - ((byte)DAT_14138a048 & 0x3f);
+    bVar1 = bVar6 & 0x3f;
+    _DAT_141660c48 = (uVar4 >> bVar1 | uVar4 << 0x40 - bVar1) ^ DAT_14138a048;
+    bVar6 = bVar6 & 0x3f;
+    _DAT_141660c50 = (uVar5 >> bVar6 | uVar5 << 0x40 - bVar6) ^ DAT_14138a048;
+  }
+  FUN_140b58b4c(FUN_140b58e34);
+  return 0;
+}
+
+
+FUNCTION 140b58eec
+Incoming reference: 141b6c8e0
+Incoming reference: 1403033d0
+Incoming reference: 140300bc2
+Incoming reference: 140304270
+Incoming reference: 1403107ac
+Incoming reference: 140313ea6
+Incoming reference: 14032754d
+Incoming reference: 1401ccc8f
+Incoming reference: 1401cccd0
+Incoming reference: 1401cce16
+Incoming reference: 1401cce57
+Incoming reference: 1401cd0ba
+Incoming reference: 1401cd0fb
+Incoming reference: 1401cd23a
+Incoming reference: 1401cd27b
+Incoming reference: 1401a17f4
+Incoming reference: 14017ef11
+Incoming reference: 140182f3a
+Incoming reference: 14018310e
+Incoming reference: 140182fda
+Total incoming references: 88
+
+void FUN_140b58eec(int *param_1)
+
+{
+  EnterCriticalSection(&DAT_141660c10);
+  do {
+    if (*param_1 == 0) {
+      *param_1 = -1;
+LAB_140b58f40:
+                    /* WARNING: Could not recover jumptable at 0x000140b58f4c. Too many branches */
+                    /* WARNING: Treating indirect jump as call */
+      LeaveCriticalSection(&DAT_141660c10);
+      return;
+    }
+    if (*param_1 != -1) {
+      *(undefined4 *)
+       (*(longlong *)((longlong)ThreadLocalStoragePointer + (ulonglong)_tls_index * 8) + 4) =
+           DAT_14138a044;
+      goto LAB_140b58f40;
+    }
+    FUN_140b58fb0(100);
+  } while( true );
+}
+
+
+FUNCTION 140b58e8c
+Incoming reference: 141b6c8d4
+Incoming reference: 1403033f2
+Incoming reference: 140300bee
+Incoming reference: 140304292
+Incoming reference: 1403107dc
+Incoming reference: 140313ed2
+Incoming reference: 14032758a
+Incoming reference: 1401cccb8
+Incoming reference: 1401cccf9
+Incoming reference: 1401cce3f
+Incoming reference: 1401cce80
+Incoming reference: 1401cd0e3
+Incoming reference: 1401cd124
+Incoming reference: 1401cd263
+Incoming reference: 1401cd2a4
+Incoming reference: 1401a1827
+Incoming reference: 14017ef43
+Incoming reference: 140182f6c
+Incoming reference: 140183140
+Incoming reference: 14018300c
+Total incoming references: 88
+
+void FUN_140b58e8c(int *param_1)
+
+{
+  ulonglong uVar1;
+  
+  EnterCriticalSection(&DAT_141660c10);
+  uVar1 = (ulonglong)_tls_index;
+  DAT_14138a044 = DAT_14138a044 + 1;
+  *param_1 = DAT_14138a044;
+  *(int *)(*(longlong *)((longlong)ThreadLocalStoragePointer + uVar1 * 8) + 4) = DAT_14138a044;
+  LeaveCriticalSection(&DAT_141660c10);
+  FUN_140b58f54();
+  return;
+}
+
+

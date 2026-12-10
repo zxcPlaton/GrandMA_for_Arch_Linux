@@ -1,0 +1,480 @@
+2026-12-05 13:06:35 INFO  (LoggingInitialization) Using log config file: jar:file:/C:/Users/mman9/grandma2-linux-research/toolchain/ghidra_12.2_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-12-05 13:06:35 INFO  (LoggingInitialization) Using log file: C:\Users\mman9\grandma2-linux-research\evidence\ghidra-repaired.log  
+2026-12-05 13:06:35 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-12-05 13:06:36 INFO  (Preferences) Loading user preferences: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\preferences  
+2026-12-05 13:06:36 INFO  (ClassSearcher) Searching for classes...  
+2026-12-05 13:06:36 INFO  (ClassSearcher) Class search complete (807 ms)  
+2026-12-05 13:06:37 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-12-05 13:06:37 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-12-05 13:06:37 INFO  (SecureRandomFactory) Random Number Generator initialization complete: SHA1PRNG  
+2026-12-05 13:06:37 INFO  (DefaultTrustManagerFactory) Loaded 46 trusted CA certificates from the OS trust store.  
+2026-12-05 13:06:37 INFO  (DefaultTrustManagerFactory) Loaded 109 trusted CA certificates from the Java default trust store.  
+2026-12-05 13:06:37 INFO  (AnalyzeHeadless) Headless startup complete (2643 ms)  
+2026-12-05 13:06:37 INFO  (ClassSearcher) Class searcher loaded 60 extension points (19 false positives)  
+2026-12-05 13:06:37 INFO  (HeadlessAnalyzer) HEADLESS Script Paths:
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Base\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\DATA\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\GnuDemangler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Swift\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\MicrosoftCodeAnalyzer\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\SystemEmulation\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\BytePatterns\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Decompiler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\WildcardAssembler\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\tools
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\PIC\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Debug\Debugger-rmi-trace\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\BSim\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\PDB\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\DecompilerDependent\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\FunctionID\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\8051\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\VersionTracking\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Debug\Debugger\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\Atmel\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\PyGhidra\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\FileFormats\ghidra_scripts
+    C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\JVM\ghidra_scripts  
+2026-12-05 13:06:37 INFO  (HeadlessAnalyzer) HEADLESS: execution starts  
+2026-12-05 13:06:37 INFO  (HeadlessAnalyzer) Creating project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2  
+2026-12-05 13:06:37 DEBUG (DefaultProjectManager) No tools found; Installing default tools  
+2026-12-05 13:06:37 DEBUG (DefaultProjectManager) 	no recent project directories found  
+2026-12-05 13:06:38 INFO  (DefaultProject) Creating project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2  
+2026-12-05 13:06:38 INFO  (HeadlessAnalyzer) REPORT: Processing input files:   
+2026-12-05 13:06:38 INFO  (HeadlessAnalyzer)      project: C:\Users\mman9\grandma2-linux-research\ghidra\grandma2  
+2026-12-05 13:06:38 INFO  (HeadlessAnalyzer) IMPORTING: file:///C:/Program Files/MA Lighting Technologies/grandma/grandMA2 onPC 3.9.63.11/gma2onpc.exe  
+2026-12-05 13:06:40 DEBUG (SleighLanguage) Took 319ms (125ms inside lock) to initialize language C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\x86\data\languages\x86-64.slaspec -> C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Processors\x86\data\languages\x86-64.sla  
+2026-12-05 13:06:40 INFO  (ProgramLoader) Using Loader: Portable Executable (PE)  
+2026-12-05 13:06:40 INFO  (ProgramLoader) Using Language/Compiler: x86:LE:64:default:windows  
+2026-12-05 13:06:40 INFO  (ProgramLoader) Using Library Search Path: [., C:\Windows\SysWOW64, C:\Program Files\JetBrains\PyCharm 2026.2.1\jbr\bin, C:\Windows\Sun\Java\bin, C:\Windows\system32, C:\Windows, C:\Users\mman9\.pi\agent\win-git-bash\ucrt64\bin, C:\Users\mman9\.pi\agent\win-git-bash\usr\bin, C:\Users\mman9\bin, C:\Program Files (x86)\Common Files\Oracle\Java\java8path, C:\Program Files (x86)\Common Files\Oracle\Java\javapath, C:\Windows\System32\Wbem, C:\Windows\System32\WindowsPowerShell\v1.0\, C:\Windows\System32\OpenSSH\, C:\Program Files\nodejs\, C:\Program Files\Docker\Docker\resources\bin, C:\Program Files\WSL\, C:\Program Files (x86)\cloudflared\, C:\Program Files\Git\cmd, C:\Users\mman9\.pi\agent\bin, C:\Users\mman9\AppData\Local\Programs\Python\Launcher\, C:\Users\mman9\.local\bin, C:\Users\mman9\AppData\Local\Microsoft\WindowsApps, C:\Users\mman9\AppData\Local\Programs\Microsoft VS Code\bin, C:\Users\mman9\AppData\Roaming\npm, C:\Users\mman9\AppData\Local\Programs\Microsoft VS Code\bin\copilot-shim, C:\Users\mman9\AppData\Local\Unity\bin]  
+2026-12-05 13:06:40 INFO  (TLSDirectory) TLS callbacks at 140c1af78  
+2026-12-05 13:06:47 INFO  (TLSDirectory) TLS callbacks at 1801479e0  
+2026-12-05 13:06:47 WARN  (ExportDataDirectory) Invalid or missing function at 18015e3a0  
+2026-12-05 13:06:48 DEBUG (WEVTResourceDataType) Error processing Provider Element.  
+2026-12-05 13:06:49 DEBUG (WEVTResourceDataType) Error processing Provider Element.  
+2026-12-05 13:06:49 WARN  (SecurityDataDirectory) Skipping DataDirectory 'IMAGE_DIRECTORY_ENTRY_SECURITY'. RVA outside of image (RVA: 0x2b000, Size: 0x2c40). Could be a file-only data directory.  
+2026-12-05 13:06:50 WARN  (SecurityDataDirectory) Skipping DataDirectory 'IMAGE_DIRECTORY_ENTRY_SECURITY'. RVA outside of image (RVA: 0x33000, Size: 0x5c60). Could be a file-only data directory.  
+2026-12-05 13:06:52 INFO  (TLSDirectory) TLS callbacks at 1800e48a8  
+2026-12-05 13:06:52 DEBUG (WEVTResourceDataType) Error processing Provider Element.  
+2026-12-05 13:06:52 INFO  (TLSDirectory) TLS callbacks at 1800af9d8  
+2026-12-05 13:06:52 WARN  (ExportDataDirectory) Invalid or missing function at 1800c3808  
+2026-12-05 13:06:53 DEBUG (WEVTResourceDataType) Error processing Provider Element.  
+2026-12-05 13:06:53 INFO  (TLSDirectory) TLS callbacks at 180647f08  
+2026-12-05 13:06:53 WARN  (ExportDataDirectory) Invalid or missing function at 18073165c  
+2026-12-05 13:06:56 INFO  (TLSDirectory) TLS callbacks at 180040e80  
+2026-12-05 13:06:56 WARN  (ExportDataDirectory) Invalid or missing function at 1800d5a7c  
+2026-12-05 13:06:56 DEBUG (WEVTResourceDataType) Error processing Provider Element.  
+2026-12-05 13:06:57 INFO  (TLSDirectory) TLS callbacks at 18022f248  
+2026-12-05 13:06:57 DEBUG (WEVTResourceDataType) Error processing Provider Element.  
+2026-12-05 13:06:57 INFO  (TLSDirectory) TLS callbacks at 18006f2b0  
+2026-12-05 13:06:57 WARN  (ExportDataDirectory) Invalid or missing function at 1800899e4  
+2026-12-05 13:06:57 DEBUG (WEVTResourceDataType) Error processing Provider Element.  
+2026-12-05 13:06:58 WARN  (ExportDataDirectory) Invalid or missing function at 180060384  
+2026-12-05 13:06:58 DEBUG (WEVTResourceDataType) Error processing Provider Element.  
+2026-12-05 13:06:58 WARN  (SecurityDataDirectory) Skipping DataDirectory 'IMAGE_DIRECTORY_ENTRY_SECURITY'. RVA outside of image (RVA: 0x2a000, Size: 0x5a28). Could be a file-only data directory.  
+2026-12-05 13:06:58 INFO  (TLSDirectory) TLS callbacks at 18001cb10  
+2026-12-05 13:06:59 INFO  (ProgramLoader) Additional info:
+Loading file:///C:/Program Files/MA Lighting Technologies/grandma/grandMA2 onPC 3.9.63.11/gma2onpc.exe?MD5=f4805e656ac9a76d4f09574b04379c31...
+------------------------------------------------
+
+Searching 24 paths for library ADVAPI32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/advapi32.dll
+Loading file:///C:/Windows/System32/advapi32.dll?MD5=c873ef8fdf02248e9a023dda81c9330b...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\advapi32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-CONVERT-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-convert-l1-1-0.dll?MD5=986f05db158d092524d76e2161da62db...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-convert-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-ENVIRONMENT-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-environment-l1-1-0.dll?MD5=31fcf0a0e26c630aed660901018382c2...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-environment-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-FILESYSTEM-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-filesystem-l1-1-0.dll?MD5=1fcc6d0995eb2e738636984d07c42ee3...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-filesystem-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-HEAP-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-heap-l1-1-0.dll?MD5=2c07b4da3d875115660ee8420d508af2...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-heap-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-LOCALE-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-locale-l1-1-0.dll?MD5=b71c8a82bff2dee6c38cb27aa4da70f4...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-locale-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-MATH-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-math-l1-1-0.dll?MD5=69f7d3312abc3c772fd183df1e7110de...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-math-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-RUNTIME-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-runtime-l1-1-0.dll?MD5=0bb4cfc325489842cdcb76363f486d88...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-runtime-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-STDIO-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-stdio-l1-1-0.dll?MD5=b96b2fabb90d6766469361aa8a2f25b3...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-stdio-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-STRING-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-string-l1-1-0.dll?MD5=de9da653631299ac0ecc8a7e9793280b...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-string-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-TIME-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-time-l1-1-0.dll?MD5=ac452fdfa0d3cd89241b6307a36715be...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-time-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library API-MS-WIN-CRT-UTILITY-L1-1-0.DLL...
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/api-ms-win-crt-utility-l1-1-0.dll?MD5=1280786cbf3a2d8099d3ffb7459ea7d4...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-utility-l1-1-0.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library CRYPT32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/crypt32.dll
+Loading file:///C:/Windows/System32/crypt32.dll?MD5=39e61cbe022c5f3aa2b5c5651a643c10...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\crypt32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library D3D9.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/d3d9.dll
+Loading file:///C:/Windows/System32/d3d9.dll?MD5=038dd6c74e1487ad79d274edfdadbe39...
+[d3d9.dll]: failed to create WEVTResource at 1801adb28: Failed to resolve data length for WEVTResource
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\d3d9.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library D3DX9_43.DLL...
+Loading file:///C:/Program Files/MA Lighting Technologies/grandma/grandMA2 onPC 3.9.63.11/d3dx9_43.dll?MD5=7160fc226391c0b50c85571fa1a546e5...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\d3dx9_43.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library DINPUT8.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/dinput8.dll
+Loading file:///C:/Windows/System32/dinput8.dll?MD5=712430e0d5a8bff10b9930d5c8d27bd4...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\dinput8.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library DSOUND.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/dsound.dll
+Loading file:///C:/Windows/System32/dsound.dll?MD5=0b40dfb9b4c2962ac42c88b3d64d3895...
+[dsound.dll]: failed to create WEVTResource at 180092498: Failed to resolve data length for WEVTResource
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\dsound.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library GDI32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/gdi32.dll
+Loading file:///C:/Windows/System32/gdi32.dll?MD5=15928ba7f26cf88a9ce75d713a45ce24...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\gdi32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library GDIPLUS.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/GdiPlus.dll
+Loading file:///C:/Windows/System32/GdiPlus.dll?MD5=3e4bc9158a91a69e97ca3cc12abeefe5...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\gdiplus.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library IMAGEHLP.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/imagehlp.dll
+Loading file:///C:/Windows/System32/imagehlp.dll?MD5=a9cfca309322d603bfba5764cbb6c251...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\imagehlp.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library IPHLPAPI.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/IPHLPAPI.DLL
+Loading file:///C:/Windows/System32/IPHLPAPI.DLL?MD5=83dec801c76510408b01f09eb80d7590...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\iphlpapi.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library KERNEL32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/kernel32.dll
+Loading file:///C:/Windows/System32/kernel32.dll?MD5=a87115f2b32e0bdca676b0c029bf125e...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\kernel32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library MSVCP140.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/msvcp140.dll
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/msvcp140.dll?MD5=51f8d806258540883440fc51ada5cbfe...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\msvcp140.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library OLE32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/ole32.dll
+Loading file:///C:/Windows/System32/ole32.dll?MD5=6e583c8528c48b05be49e08c32b845bf...
+[ole32.dll]: failed to create WEVTResource at 180183740: Failed to resolve data length for WEVTResource
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\ole32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library OLEAUT32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/oleaut32.dll
+Loading file:///C:/Windows/System32/oleaut32.dll?MD5=9f2993e32c0738800bd40c07aa07cb0a...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\oleaut32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library SETUPAPI.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/setupapi.dll
+Loading file:///C:/Windows/System32/setupapi.dll?MD5=b5fbea668c69f2acfad110b674bb110b...
+[setupapi.dll]: failed to create WEVTResource at 18047fe28: Failed to resolve data length for WEVTResource
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\setupapi.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library SHELL32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/shell32.dll
+Loading file:///C:/Windows/System32/shell32.dll?MD5=784a002193b2b2a5641e9590fce95a60...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\shell32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library SHLWAPI.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/shlwapi.dll
+Loading file:///C:/Windows/System32/shlwapi.dll?MD5=e7fd7900bd168e6a1f30f7342b93684f...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\shlwapi.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library USER32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/user32.dll
+Loading file:///C:/Windows/System32/user32.dll?MD5=aeb97bef7364da6131d5dffdc65ab4c4...
+[user32.dll]: failed to create WEVTResource at 1800f6a70: Failed to resolve data length for WEVTResource
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\user32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library UXTHEME.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/uxtheme.dll
+Loading file:///C:/Windows/System32/uxtheme.dll?MD5=e0482293055e8e867e97b3c49636b88c...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\uxtheme.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library VCRUNTIME140.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/vcruntime140.dll
+Loading file:///C:/Program Files/JetBrains/PyCharm 2026.2.1/jbr/bin/vcruntime140.dll?MD5=2267fe13d2390bb4f8e3fa6084da82f4...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\vcruntime140.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library WININET.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/wininet.dll
+Loading file:///C:/Windows/System32/wininet.dll?MD5=14d46870211730208f41b03b5434d414...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\wininet.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library WINMM.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/winmm.dll
+Loading file:///C:/Windows/System32/winmm.dll?MD5=c4eaf56c2febc7ae98b60363a348a541...
+[winmm.dll]: failed to create WEVTResource at 180030310: Failed to resolve data length for WEVTResource
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\winmm.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library WINSPOOL.DRV...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/winspool.drv
+Loading file:///C:/Windows/System32/winspool.drv?MD5=237c9a75846c52c10979ce088ac74c09...
+[winspool.drv]: failed to create WEVTResource at 1800974b8: Failed to resolve data length for WEVTResource
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\winspool.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library WINTRUST.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/wintrust.dll
+Loading file:///C:/Windows/System32/wintrust.dll?MD5=e02472d489de78903c08766b4d6c4fd0...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\wintrust.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library WINUSB.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/winusb.dll
+Loading file:///C:/Windows/System32/winusb.dll?MD5=e726e46c95dfa4cc73db8ee415bf95a1...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\winusb.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library WS2_32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/ws2_32.dll
+Loading file:///C:/Windows/System32/ws2_32.dll?MD5=ca63522853695950d08df7f68040a9db...
+[ws2_32.dll]: failed to create WEVTResource at 18006b4b8: Failed to resolve data length for WEVTResource
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\ws2_32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 24 paths for library WTSAPI32.DLL...
+Skipping library which is the wrong architecture: file:///C:/Windows/SysWOW64/wtsapi32.dll
+Loading file:///C:/Windows/System32/wtsapi32.dll?MD5=48bace435118ebf9e78299cdc88c636b...
+Created exports file: C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\wtsapi32.exports
+Library not saved to project.
+------------------------------------------------
+
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\gdiplus.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\kernel32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\user32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\msvcp140.exports
+Applying cached symbols from WINTRUST.DLL
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\crypt32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\dsound.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\setupapi.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\vcruntime140.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-heap-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-string-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-stdio-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-time-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-filesystem-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-runtime-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-convert-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-utility-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-math-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-environment-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\api-ms-win-crt-locale-l1-1-0.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\shell32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\uxtheme.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\shlwapi.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\ws2_32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\winmm.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\iphlpapi.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\imagehlp.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\dinput8.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\wtsapi32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\gdi32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\advapi32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\ole32.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\winusb.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\wininet.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\d3dx9_43.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\d3d9.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\winspool.exports
+Applying C:\Users\mman9\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\symbols\win64\oleaut32.exports
+Linking the External Programs of 'gma2onpc.exe' to imported libraries...
+  [GDIPLUS.DLL] -> not found in project
+  [KERNEL32.DLL] -> not found in project
+  [USER32.DLL] -> not found in project
+  [MSVCP140.DLL] -> not found in project
+  [WINTRUST.DLL] -> not found in project
+  [CRYPT32.DLL] -> not found in project
+  [DSOUND.DLL] -> not found in project
+  [SETUPAPI.DLL] -> not found in project
+  [VCRUNTIME140.DLL] -> not found in project
+  [API-MS-WIN-CRT-HEAP-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-STRING-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-STDIO-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-TIME-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-FILESYSTEM-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-RUNTIME-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-CONVERT-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-UTILITY-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-MATH-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-ENVIRONMENT-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-LOCALE-L1-1-0.DLL] -> not found in project
+  [SHELL32.DLL] -> not found in project
+  [UXTHEME.DLL] -> not found in project
+  [SHLWAPI.DLL] -> not found in project
+  [WS2_32.DLL] -> not found in project
+  [WINMM.DLL] -> not found in project
+  [IPHLPAPI.DLL] -> not found in project
+  [IMAGEHLP.DLL] -> not found in project
+  [DINPUT8.DLL] -> not found in project
+  [WTSAPI32.DLL] -> not found in project
+  [GDI32.DLL] -> not found in project
+  [ADVAPI32.DLL] -> not found in project
+  [OLE32.DLL] -> not found in project
+  [WINUSB.DLL] -> not found in project
+  [WININET.DLL] -> not found in project
+  [D3DX9_43.DLL] -> not found in project
+  [D3D9.DLL] -> not found in project
+  [WINSPOOL.DRV] -> not found in project
+  [OLEAUT32.DLL] -> not found in project
+------------------------------------------------
+
+  
+2026-12-05 13:06:59 INFO  (HeadlessAnalyzer) IMPORTING: Loaded 0 additional files  
+2026-12-05 13:07:00 INFO  (HeadlessAnalyzer) ANALYZING all memory and code: file:///C:/Program Files/MA Lighting Technologies/grandma/grandMA2 onPC 3.9.63.11/gma2onpc.exe  
+2026-12-05 13:07:00 WARN  (NoReturnFunctionAnalyzer) Ignoring leading '_' chars on no-return name '___raise_securityfailure' specified in file: C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Base\data\PEFunctionsThatDoNotReturn  
+2026-12-05 13:07:00 WARN  (NoReturnFunctionAnalyzer) Ignoring leading '_' chars on no-return name '___report_rangecheckfailure' specified in file: C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Base\data\PEFunctionsThatDoNotReturn  
+2026-12-05 13:07:00 INFO  (DWARFAnalyzer) Unable to find DWARF information, skipping DWARF analysis  
+2026-12-05 13:07:00 INFO  (PdbUniversalAnalyzer) Skipping PDB processing: missing PDB information in program metadata  
+2026-12-05 13:07:00 INFO  (PackedDatabaseCache) Packed database cache: C:\Users\mman9\AppData\Local\ghidra\packed-db-cache  
+2026-12-05 13:07:00 DEBUG (PackedDatabaseCache) Caching packed database: C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Base\data\typeinfo\win32\windows_vs12_64.gdt  
+2026-12-05 13:07:00 DEBUG (PackedDatabase) Unpacking database C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Base\data\typeinfo\win32\windows_vs12_64.gdt -> C:\Users\mman9\AppData\Local\ghidra\packed-db-cache\pdb012309C3\db.1.gbf  
+2026-12-05 13:07:00 DEBUG (PackedDatabaseCache) Cache update completed: C:\Users\mman9\grandma2-linux-research\toolchain\ghidra_12.2_PUBLIC\Ghidra\Features\Base\data\typeinfo\win32\windows_vs12_64.gdt  
+2026-12-05 13:07:06 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c137f0  
+2026-12-05 13:07:07 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c137b0  
+2026-12-05 13:07:07 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c137c8  
+2026-12-05 13:07:07 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c137d4  
+2026-12-05 13:07:08 ERROR (CreateEHFuncInfoBackgroundCmd) Couldn't create UnwindMapEntry data @ 1412f071c. UnwindMapEntry data type at 1412f071c doesn't refer to a valid location for an action.  
+2026-12-05 13:07:08 ERROR (CreateEHFuncInfoBackgroundCmd) Couldn't create UnwindMapEntry data @ 1412f071c. UnwindMapEntry data type at 1412f071c doesn't refer to a valid location for an action.  
+2026-12-05 13:07:08 ERROR (CreateEHFuncInfoBackgroundCmd) Couldn't create UnwindMapEntry data @ 1412f071c. UnwindMapEntry data type at 1412f071c doesn't refer to a valid location for an action.  
+2026-12-05 13:07:09 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c13954  
+2026-12-05 13:07:09 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c13994  
+2026-12-05 13:07:09 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c139b4  
+2026-12-05 13:07:09 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c139f4  
+2026-12-05 13:07:10 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c13a38  
+2026-12-05 13:07:10 ERROR (EHDataTypeUtilities) Failed to disassemble at 140c13a55  
+2026-12-05 13:08:18 INFO  (DecompilerSwitchAnalyzer) hit non-returning function, restarting decompiler switch analyzer later  
+2026-12-05 13:08:19 WARN  (DecompileCallback) Decompiling 1402a5a10: Unable to read bytes at ram:142070100  
+2026-12-05 13:08:27 WARN  (DecompileCallback) Decompiling 14081c5d0: Unable to read bytes at ram:149090900  
+2026-12-05 13:08:40 WARN  (DecompileCallback) Decompiling 140550ba0, pcode error at 1c40fd285: Could not follow disassembly flow into non-existing memory at 1c40fd285  
+2026-12-05 13:09:38 INFO  (AutoAnalysisManager) -----------------------------------------------------
+    Call-Fixup Installer                       2.135 secs
+    Create Function                            0.392 secs
+    DWARF                                      0.003 secs
+    Decompiler Switch Analysis                 3.970 secs
+    Decompiler Switch Analysis - One Time     30.513 secs
+    Disassemble                                0.002 secs
+    Disassemble Entry Points                  42.479 secs
+    Embedded Media                             0.097 secs
+    External Entry References                  0.000 secs
+    Function Start Search                      0.281 secs
+    Non-Returning Functions - Discovered      10.045 secs
+    Non-Returning Functions - Known            0.082 secs
+    PDB Universal                              0.002 secs
+    Shared Return Calls                        5.483 secs
+    Source Language Support                    0.026 secs
+    Subroutine References                      2.367 secs
+    Windows x86 PE Exception Handling         12.648 secs
+    Windows x86 Thread Environment Block (TEB) Analyzer     0.012 secs
+    x86 Constant Reference Analyzer           47.913 secs
+-----------------------------------------------------
+     Total Time   158 secs
+-----------------------------------------------------
+  
+2026-12-05 13:09:38 ERROR (HeadlessAnalyzer) REPORT: Analysis timed out at 120 seconds. Processing not completed for file: file:///C:/Program Files/MA Lighting Technologies/grandma/grandMA2 onPC 3.9.63.11/gma2onpc.exe  
+2026-12-05 13:09:38 INFO  (HeadlessAnalyzer) REPORT: Execute script: FirstPass.java 'C:\Users\mman9\grandma2-linux-research\evidence\ghidra-first-pass.txt'   
+2026-12-05 13:09:41 INFO  (HeadlessAnalyzer) SCRIPT: C:\Users\mman9\grandma2-linux-research\tools\FirstPass.java  
+2026-12-05 13:09:41 INFO  (HeadlessAnalyzer) ANALYZING changes made by post scripts: file:///C:/Program Files/MA Lighting Technologies/grandma/grandMA2 onPC 3.9.63.11/gma2onpc.exe  
+2026-12-05 13:09:41 INFO  (HeadlessAnalyzer) REPORT: Post-analysis succeeded for file: file:///C:/Program Files/MA Lighting Technologies/grandma/grandMA2 onPC 3.9.63.11/gma2onpc.exe  
+2026-12-05 13:09:42 INFO  (LocalFileSystem) /gma2onpc.exe: file created (mman9)  
+2026-12-05 13:09:42 INFO  (HeadlessAnalyzer) REPORT: Save succeeded for: /gma2onpc.exe (grandma2:/gma2onpc.exe)  
+2026-12-05 13:09:42 INFO  (HeadlessAnalyzer) REPORT: Import succeeded  

@@ -1,0 +1,53 @@
+Program: gmad
+Function count: 1681
+STRING ELF-HEADER
+Address: 004d49de
+Reference: 0040f6b1 function: 0040f67b
+Reference: 0040f6c5 function: 0040f67b
+Reference: 0040f6ec function: 0040f6d6
+Reference: 0040f722 function: 0040f6d6
+STRING CMD_SEND_GMAKEY
+Address: 004d49b1
+STRING CMD_RECV_GMAKEY
+Address: 004d49c1
+FUNCTION 0040f67b
+
+void FUN_0040f67b(undefined8 param_1,undefined4 param_2)
+
+{
+  undefined4 uStack_18;
+  undefined4 uStack_14;
+  undefined4 uStack_10;
+  undefined4 uStack_c;
+  
+  uStack_18 = 0xadac1962;
+  uStack_14 = 0xabba0944;
+  uStack_10 = 0xcacaac07;
+  uStack_c = 0x62837401;
+  FUN_0040f23d(param_1,param_2,&uStack_18,&DAT_004d49de);
+  FUN_0040f557(param_1,param_2,&DAT_004d49de);
+  return;
+}
+
+
+FUNCTION 0040f6d6
+
+void FUN_0040f6d6(undefined8 param_1,undefined4 param_2)
+
+{
+  undefined4 uStack_18;
+  undefined4 uStack_14;
+  undefined4 uStack_10;
+  undefined4 uStack_c;
+  
+  FUN_0040f5e9(param_1,param_2,&DAT_004d49de);
+  uStack_18 = 0xadac1962;
+  uStack_14 = 0xabba0944;
+  uStack_10 = 0xcacaac07;
+  uStack_c = 0x62837401;
+  FUN_0040f2da(param_1,param_2,&uStack_18,&DAT_004d49de);
+  return;
+}
+
+
+Static, bounded decompilation; behavior and inferred types require verification.
