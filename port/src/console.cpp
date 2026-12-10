@@ -1065,9 +1065,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     }
     // Groups, presets, macros and executors live in the programmer, which answers those
     // itself. Listing them here too would print the cue list under a Groups heading.
+    //
+    // ok=true with no message means "handled elsewhere", NOT a failure: the programmer already
+    // answered `List Group` successfully, and reporting ok=false here would make a working command
+    // look refused to anything that reads the ok flag without checking for an empty message.
     if (cmd.target.kind == ObjectKind::Group || cmd.target.kind == ObjectKind::Preset ||
         cmd.target.kind == ObjectKind::Macro || cmd.target.kind == ObjectKind::Executor)
-      return {false, {}};
+      return {true, {}};
     if (cues_.empty()) {
       last_message_ = "no cues stored";
       return {true, last_message_};
