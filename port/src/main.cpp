@@ -381,7 +381,8 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
 
   // The physical console.
   gma2port::ConsolePanel::render(s, w, h, t, session.pressed_console_key, session.shift_layer,
-                                 session.blind, session.freeze, session.highlight_on);
+                                 session.blind, session.freeze, session.highlight_on,
+                                 session.grand_master);
 
   // ---- Sheet Options dialog, drawn ON TOP of everything ----------------------------------
   //
@@ -1892,20 +1893,33 @@ int main(int argc, char** argv) {
           const std::string text = k.text != nullptr ? k.text : "";
           if (label == "TRACKBALL") {
             std::fprintf(stderr, "console: TRACKBALL (no pointer control in this port)\n");
-          } else if (label == "GRAND MASTER") {
+          } else if (label == "Grand Master") {
             // The fader is drawn as a position; a click near the top is full, near the bottom is
             // zero. That is the one gesture a single-click UI can express on a fader.
+            //
+            // The label compared here used to be "GRAND MASTER". The key table spells it
+            // "Grand Master", so this branch NEVER ran: an audit measured clicks on the fader
+            // changing 0 pixels and logging "Grand Master -> empty buffer, nothing to submit".
+            // The comparison must match the table, and a test pins the table's spelling.
             const Rect r = ConsolePanel::key_rect(win.width, win.height, th, key);
             const int rel = r.h > 8 ? (my - r.y - 8) * 100 / (r.h - 16) : 50;
             session.grand_master = std::max(0, std::min(100, 100 - rel));
-            std::fprintf(stderr, "console: GRAND MASTER %d%%\n", session.grand_master);
+            std::fprintf(stderr, "console: Grand Master %d%%\n", session.grand_master);
           } else if (k.kind == ConsolePanel::KeyKind::Toggle) {
+            // These labels come from the key table and are NOT the command words. `Prvw` is the
+            // printed key, `Preview` is the command -- comparing the command word meant the toggle
+            // logged "Prvw toggled" while changing no state at all (measured: second click diff 0).
             if (label == "Blind")
               session.blind = !session.blind;
             else if (label == "Freeze")
               session.freeze = !session.freeze;
-            else if (label == "Preview")
+            else if (label == "Prvw")
               session.freeze = !session.freeze;
+            else if (label == "Highlt")
+              // Highlt is a TOGGLE in the key table, so it never reaches the Execute branch where a
+              // `label == "Highlt"` check was first added by mistake. The log said "toggled" while
+              // nothing changed: that line is printed for every Toggle, which is why it looked fine.
+              session.highlight_on = !session.highlight_on;
             std::fprintf(stderr, "console: %s toggled\n", label.c_str());
           } else if (k.kind == ConsolePanel::KeyKind::Screen) {
             // A view switch. These are NOT commands and never reach the parser: `Masters` used to
@@ -1987,7 +2001,45 @@ int main(int argc, char** argv) {
             // inserts nothing. Please used to carry the literal word "Please", so pressing it
             // parsed the verb "please" and answered "unknown command: Please" -- an error message
             // was the key's entire effect. Pressing it on an empty line is now inert, not an error.
-            if (!text.empty()) {
+            //
+            // Clear and B.O. are EXECUTE keys with their own action. They used to fall into the
+            // `insert(text)` branch below, so pressing Clear with `Fixture 1 At 50` already typed
+            // submitted "Fixture 1 At 50Clear" and answered "unknown command: nonsenseClear". An
+            // execute key must run ITS action, and must not concatenate itself onto the buffer.
+            if (label == "Clear") {
+              // Clear on the desk drops the programmer and the command line. Both, because leaving
+              // half the state behind is what made the key look inert.
+              //
+              // It goes through the PARSER rather than inventing a `programmer.clear()`: there is no
+              // such method, and the port's one definition of "what Clear means" is the command it
+              // already parses. A second, hand-rolled clear would be a second meaning.
+              //
+              // NOTE the `else if` chain rather than an early `break`. This block is NOT inside a
+              // switch, so `break` left the enclosing loop and skipped the shared redraw() at the end
+              // of the handler. Measured on B.O.: the log printed the new level, the captured frame
+              // was byte-identical, and NO `state:` line followed -- redraw() had not run.
+              const auto clr = gma2port::parse_command("Clear", summary.attribute_names);
+              const auto r1 = programmer.apply(clr);
+              const auto r2 = console.apply(clr, programmer);
+              line.clear();
+              response_text = !r2.message.empty() ? r2.message
+                              : r1.message.empty() ? std::string("Clear") : r1.message;
+              session.set_response(response_text);
+              session.response_ok = true;
+              std::fprintf(stderr, "console: Clear -> '%s'\n", response_text.c_str());
+            } else if (label == "B.O.") {
+              // Blackout is a MASTER, not a command: it takes the output to zero without touching
+              // what is programmed. `grand_master` is the field this port actually has for that
+              // (the desk's panic control), so B.O. drives it instead of typing "Black" into the
+              // command line. There is NO `session.blackout` field -- inventing one would be a
+              // second master that nothing else reads.
+              session.grand_master = session.grand_master == 0 ? 100 : 0;
+              response_text =
+                  std::string("Grand Master ") + std::to_string(session.grand_master) + "%";
+              session.set_response(response_text);
+              session.response_ok = true;
+              std::fprintf(stderr, "console: B.O. -> grand master %d%%\n", session.grand_master);
+            } else if (!text.empty()) {
               for (char ch : text)
                 line.insert(std::string(1, ch));
             } else if (line.text().empty()) {
@@ -2018,8 +2070,11 @@ int main(int argc, char** argv) {
             response_text = applied.message;
             session.set_response(response_text);
             session.response_ok = applied.ok;
-            if (label == "Highlight")
-              session.highlight_on = applied.ok;
+            if (label == "Highlight") {
+              // DEAD for the printed key, kept only because a command typed as `Highlight` still
+              // parses. The hardware key is "Highlt" and is handled in the Toggle branch above.
+              session.highlight_on = !session.highlight_on;
+            }
             // A command still waiting for its argument opens its own dialog. This is what makes
             // `Store` with nothing typed a real panel instead of a silent no-op: section C asks for
             // the Choose Store Method + Store Options behaviour, and a waiting command is exactly

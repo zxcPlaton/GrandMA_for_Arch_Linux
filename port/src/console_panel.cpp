@@ -430,7 +430,8 @@ void draw_grand_master(Surface& s, const Rect& r, const Theme& t, int percent) {
 } // namespace
 
 void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std::size_t pressed,
-                          bool shift_layer, bool blind, bool freeze, bool highlight) {
+                          bool shift_layer, bool blind, bool freeze, bool highlight,
+                          int grand_master) {
     const Rect console = console_rect(width, height, t);
     s.fill_rect(console.x, console.y, console.w, console.h, t.background);
     // A frame line, so the desk reads as a separate surface from the screen.
@@ -442,7 +443,8 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
 
     const std::size_t gm = find("Grand Master");
     if (gm != kNoKey)
-        draw_grand_master(s, key_rect(width, height, t, gm), t, 100);
+        draw_grand_master(s, key_rect(width, height, t, gm), t,
+                          std::max(0, std::min(100, grand_master)));
 
     for (std::size_t i = 0; i < kKeyCount; ++i) {
         if (key_is_trackball(i) || key_is_grand_master(i))

@@ -88,8 +88,13 @@ public:
     };
     static LabelLayout fit_label(const std::string& text, int face_w, int face_h);
 
+    // `grand_master` is the fader's LEVEL, 0..100. It used to be hard-coded to 100 inside render(),
+    // so the fader drew full whatever the session held -- measured: a click set `Grand Master 0%` in
+    // the model and the repaint differed by 0 pixels. A control whose value nothing reads is a switch
+    // that lies, and here the lie was inside the drawing code.
     static void render(Surface& s, int width, int height, const Theme& t, std::size_t pressed,
-                       bool shift_layer, bool blind, bool freeze, bool highlight);
+                       bool shift_layer, bool blind, bool freeze, bool highlight,
+                       int grand_master = 100);
 };
 
 } // namespace gma2port
