@@ -1,0 +1,125 @@
+#! /bin/bash
+
+pushd $(dirname $0) > /dev/null
+
+# Some Debug-related stuff
+CWD=/usr/local/bin   # $(pwd)
+[ "$(basename $0)" == "bashdb" ] && CWD=$BASH_DIR_TO_DBG
+
+PATH=$CWD:$PATH
+
+source $CWD/gma2tools
+source $CWD/gma2globals
+source $CWD/gma2dialogs
+
+IMG_NAME="*gMA2Console_v*.tar.gz"
+MNT_DIR=/tmp/update_mnt 
+FORCED_DEST=/data
+TMP_MOUNT_DATA=$FORCED_DEST
+TMP_MOUNT_BOOT=$TMP_MOUNT_DATA/boot
+GRUB_DIR=$FORCED_DEST/boot/grub
+
+OLD_ACTDIR=$FORCED_DEST/ma/old_act
+cp -d $FORCED_DEST/ma/actual $OLD_ACTDIR
+
+export DESKTYP=$(service licence desktyp)
+
+APP_FILE=`find $MNT_DIR -name $IMG_NAME`
+echo "Update name = $APP_FILE"
+if [ -z "$APP_FILE" ]
+then
+	print_error_and_stop "Update file not found!"
+fi
+
+FILE=$(basename $APP_FILE)
+DIR=$(dirname $APP_FILE)
+
+declare -i SUM=0
+declare -i AVAILABLE=0
+declare -i EXCLUDED=0
+
+#check_deps_and_space $APP_FILE > /dev/null
+	
+#if [ -z "$ERROR" ]
+#then
+#    echo "Dependency check OK"
+#    AVAILABLE=$(df $FORCED_DEST | awk 'END {print $4}')
+
+#    declare -i NEEDED
+#    let NEEDED=$SUM+10240-$EXCLUDED #todo calculate excluded
+#    echo "FREE = $AVAILABLE kB, NEEDED = $NEEDED"
+
+#    if [ $NEEDED -gt $AVAILABLE ]
+#    then
+#	print_error_and_stop "Error on $IP_ADDR: No free space. Available on disk $AVAILABLE kB. Update needs $NEEDED kB disk space"
+#    fi
+#else
+#    print_error_and_stop "Error on $IP_ADDR: File $ERROR not found"
+#fi
+
+#update_bootmenu $GRUB_DIR $APP_FILE
+
+echo "* * *   Copying Files   * * *"
+
+if [ "$DESKTYP" == "NPU" ]
+then
+    clean_gma2 $FORCED_DEST
+fi
+
+install_files $APP_FILE
+set_bootmenu_to_actual
+rm -f $TMP_MOUNT_BOOT/SpecialBoot*
+copy_actual_kernel_as_rescue $TMP_MOUNT_BOOT/kernel
+
+BIN_DIR=$FORCED_DEST/ma/actual/gma2/bin
+mkdir $BIN_DIR/update -p
+
+if [ "$DESKTYP" != "NPU" ] 
+then
+    cp $MNT_DIR/MAxPort_v*.update $BIN_DIR/
+#    cp $MNT_DIR/MABridge_v*.update $BIN_DIR/ #NO Bridge for 3.2
+fi
+
+echo "Install files finished! (gma2 autoupdate)"
+
+
+#install_file $APP_FILE $BIN_DIR
+
+#KERNEL_FILE=`find $DIR/ -name "kernel-*-ma64#*.tar.gz"`
+#KERNEL_DEST=$FORCED_DEST/kernel/
+#install_file $KERNEL_FILE $KERNEL_DEST
+
+echo "* * * syncing * * *"
+sync
+
+popd > /dev/null
+
+umount $MNT_DIR
+
+if [ "$DESKTYP" != "NPU" ] 
+then
+    TMP_IMAGE_3_1=/tmp/gma2update.file
+    if [ -f $TMP_IMAGE_3_1 ] 
+    then
+	UPDATE_NAME=$(echo $FILE | sed 's/tar.gz/update/')
+	cp $TMP_IMAGE_3_1 $BIN_DIR/$UPDATE_NAME
+	sync
+    fi
+
+    mv $OLD_ACTDIR/gma2/bin/gMA2Console_v*.update $BIN_DIR/
+    rm $OLD_ACTDIR
+    sync
+fi
+
+echo "* * *   Success   * * *"
+
+#sleep 15
+reboot
+cat  # stops this starting script (wait for input forever)
+
+exit $RA_REBOOT
+
+
+
+
+

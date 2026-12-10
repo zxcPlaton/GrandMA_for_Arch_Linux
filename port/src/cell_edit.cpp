@@ -1,0 +1,430 @@
+#include "gma2port/cell_edit.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cctype>
+
+namespace gma2port {
+
+const char* cue_column_name(CueColumn c) {
+    switch (c) {
+    case CueColumn::Number:
+        return "Number";
+    case CueColumn::Name:
+        return "Name";
+    case CueColumn::Trig:
+        return "Trig";
+    case CueColumn::TrigTime:
+        return "Trig Time";
+    case CueColumn::Fade:
+        return "Fade";
+    case CueColumn::OutFade:
+        return "Out Fade";
+    case CueColumn::Delay:
+        return "Delay";
+    case CueColumn::OutDelay:
+        return "Out Delay";
+    case CueColumn::Cmd:
+        return "CMD";
+    case CueColumn::Info:
+        return "Info";
+    }
+    return "";
+}
+
+const char* cue_column_heading(CueColumn c) { return cue_column_name(c); }
+
+CueColumn cue_column_at(std::size_t i) {
+    const CueColumn all[kCueColumnCount] = {
+        CueColumn::Number, CueColumn::Name,   CueColumn::Trig,  CueColumn::TrigTime,
+        CueColumn::Fade,   CueColumn::OutFade, CueColumn::Delay, CueColumn::OutDelay,
+        CueColumn::Cmd,    CueColumn::Info};
+    return i < kCueColumnCount ? all[i] : CueColumn::Number;
+}
+
+// The cell's TYPE chooses the editor. Returning None for anything unrecognised is deliberate: a
+// generic text box on a timing cell would happily write "abc" into a fade.
+CellEditor cue_column_editor(CueColumn c) {
+    switch (c) {
+    case CueColumn::Number:
+        return CellEditor::Number;
+    case CueColumn::Name:
+    case CueColumn::Info:
+        return CellEditor::Text;
+    case CueColumn::Trig:
+        return CellEditor::Choice;
+    case CueColumn::TrigTime:
+    case CueColumn::Fade:
+    case CueColumn::OutFade:
+    case CueColumn::Delay:
+    case CueColumn::OutDelay:
+        return CellEditor::Time;
+    case CueColumn::Cmd:
+        return CellEditor::Command;
+    }
+    return CellEditor::None;
+}
+
+const char* trigger_choice_name(std::size_t i) {
+    switch (i) {
+    case 0:
+        return "Go";
+    case 1:
+        return "Time";
+    case 2:
+        return "Follow";
+    default:
+        return "";
+    }
+}
+
+int trigger_choice_from_name(const std::string& word) {
+    std::string lower = word;
+    for (char& ch : lower)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    for (std::size_t i = 0; i < kTriggerChoiceCount; ++i) {
+        std::string name = trigger_choice_name(i);
+        for (char& ch : name)
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (lower == name)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+CueCell cue_cell(const CueCellValues& v, CueColumn c) {
+    CueCell cell;
+    cell.column = c;
+    cell.editor = cue_column_editor(c);
+    switch (c) {
+    case CueColumn::Number:
+        cell.text = std::to_string(v.number);
+        break;
+    case CueColumn::Name:
+        cell.text = v.name;
+        break;
+    case CueColumn::Trig:
+        cell.text = v.trigger;
+        cell.choice = trigger_choice_from_name(v.trigger);
+        break;
+    case CueColumn::TrigTime:
+        cell.text = v.trigger_time;
+        // A trigger time only means something when the trigger is Time or Follow. Marking it
+        // non-editable (rather than silently accepting a value) is the honest answer.
+        cell.editable = trigger_choice_from_name(v.trigger) > 0;
+        break;
+    case CueColumn::Fade:
+        cell.text = v.fade;
+        break;
+    case CueColumn::OutFade:
+        cell.text = v.out_fade;
+        break;
+    case CueColumn::Delay:
+        cell.text = v.delay;
+        break;
+    case CueColumn::OutDelay:
+        cell.text = v.out_delay;
+        break;
+    case CueColumn::Cmd:
+        cell.text = v.cmd;
+        break;
+    case CueColumn::Info:
+        cell.text = v.info;
+        break;
+    }
+    return cell;
+}
+
+std::vector<CueCell> cue_row_cells(const CueCellValues& v) {
+    std::vector<CueCell> out;
+    out.reserve(kCueColumnCount);
+    for (std::size_t i = 0; i < kCueColumnCount; ++i)
+        out.push_back(cue_cell(v, cue_column_at(i)));
+    return out;
+}
+
+const char* executor_editor_action_name(std::size_t i) {
+    switch (i) {
+    case 0:
+        return "Edit Previous Cue";
+    case 1:
+        return "Edit Current Cue";
+    case 2:
+        return "Edit Next Cue";
+    case 3:
+        return "Cmd Disable";
+    case 4:
+        return "Test Cmd";
+    case 5:
+        return "Label";
+    default:
+        return "";
+    }
+}
+
+bool fixture_sheet_click_selects(int fixture_id) { return fixture_id > 0; }
+
+const char* patch_column_heading(PatchColumn c) {
+    switch (c) {
+    case PatchColumn::FixID:
+        return "FixID";
+    case PatchColumn::ChaID:
+        return "ChaID";
+    case PatchColumn::Name:
+        return "Name";
+    case PatchColumn::FixtureType:
+        return "Fixture Type";
+    case PatchColumn::Patch:
+        return "Patch";
+    }
+    return "";
+}
+
+CellEditor patch_column_editor(PatchColumn c) {
+    switch (c) {
+    case PatchColumn::FixID:
+    case PatchColumn::ChaID:
+        return CellEditor::Number;
+    case PatchColumn::Name:
+        return CellEditor::Text;
+    case PatchColumn::FixtureType:
+        return CellEditor::Choice;
+    case PatchColumn::Patch:
+        return CellEditor::Text; // "universe.address", e.g. 1.101
+    }
+    return CellEditor::None;
+}
+
+const char* wizard_field_name(std::size_t i) {
+    switch (i) {
+    case 0:
+        return "Fixture Type";
+    case 1:
+        return "Library Type";
+    case 2:
+        return "Quantity";
+    case 3:
+        return "Fixture ID";
+    case 4:
+        return "Channel ID";
+    case 5:
+        return "Start Address";
+    case 6:
+        return "Apply";
+    default:
+        return "";
+    }
+}
+
+namespace {
+bool overlaps(const DmxRange& a, const DmxRange& b) {
+    if (a.universe != b.universe)
+        return false; // different universes never collide
+    return !(a.end() < b.address || b.end() < a.address);
+}
+} // namespace
+
+bool dmx_overlaps(const DmxRange& probe, const std::vector<DmxRange>& existing) {
+    return dmx_first_collision(probe, existing) >= 0;
+}
+
+int dmx_first_collision(const DmxRange& probe, const std::vector<DmxRange>& existing) {
+    for (std::size_t i = 0; i < existing.size(); ++i)
+        if (overlaps(probe, existing[i]))
+            return static_cast<int>(i);
+    return -1;
+}
+
+CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h) {
+    CueColumnLayout l;
+    l.header_h = 14;
+    // Rows are 14px tall like every other list in this port, at least three of them.
+    const int avail = sheet_h - l.header_h - 2;
+    l.row_h = 14;
+    if (avail < l.row_h * 3)
+        l.row_h = std::max(8, avail / 3);
+    // Proportional weights: Number and the times are narrow, Name/CMD/Info are wide. Sum = 100.
+    static const int kWeight[kCueColumnCount] = {8, 20, 7, 8, 8, 8, 8, 8, 15, 10};
+    int total = 0;
+    for (int i = 0; i < static_cast<int>(kCueColumnCount); ++i)
+        total += kWeight[i];
+    int cx = sheet_x + 1;
+    const int usable = std::max(0, sheet_w - 2);
+    int acc = 0;
+    for (std::size_t i = 0; i < kCueColumnCount; ++i) {
+        acc += kWeight[i];
+        const int next = sheet_x + 1 + static_cast<int>(static_cast<long long>(usable) * acc / total);
+        l.x[i] = cx;
+        l.w[i] = std::max(0, next - cx);
+        cx = next;
+    }
+    static_cast<void>(sheet_y);
+    return l;
+}
+
+std::size_t cue_visible_columns(int sheet_w) {
+    // Below 240px the wide columns are dropped; below 120px only Number and Name remain. Refusing to
+    // draw a column is better than drawing it two pixels wide.
+    if (sheet_w < 120)
+        return 2;
+    if (sheet_w < 240)
+        return 5;
+    if (sheet_w < 420)
+        return 8;
+    return kCueColumnCount;
+}
+
+// ---- §A4 Set1-Set5 ------------------------------------------------------------------------------
+namespace {
+// Intent, not invention: each set groups columns the spec itself names. Membership beyond Set1 is
+// DERIVED and marked unverified, because the spec states what the sets DO but not what they contain.
+const CueColumnSet kColumnSets[kCueColumnSetCount] = {
+    {"Set1", "all decoded columns", true},
+    {"Set2", "cue identity and timing (unverified grouping)", false},
+    {"Set3", "triggering and mode (unverified grouping)", false},
+    {"Set4", "commands and notes (unverified grouping)", false},
+    {"Set5", "timing in and out together (unverified grouping)", false},
+};
+} // namespace
+
+const CueColumnSet& cue_column_set(std::size_t index) {
+    return kColumnSets[index < kCueColumnSetCount ? index : 0];
+}
+
+bool cue_column_in_set(std::size_t set_index, CueColumn column) {
+    // Set1 is everything; an out-of-range index falls back to everything rather than to nothing, so a
+    // bad index cannot blank the sheet.
+    if (set_index == 0 || set_index >= kCueColumnSetCount)
+        return true;
+    // Number and Name are never dropped: a cue sheet that cannot say which cue it is, is not a cue sheet.
+    if (column == CueColumn::Number || column == CueColumn::Name)
+        return true;
+    switch (set_index) {
+    case 1: // identity + timing
+        return column == CueColumn::TrigTime || column == CueColumn::Fade ||
+               column == CueColumn::Delay;
+    case 2: // triggering
+        return column == CueColumn::Trig;
+    case 3: // commands + notes
+        return column == CueColumn::Cmd || column == CueColumn::Info;
+    case 4: // all timing, in and out
+        return column == CueColumn::TrigTime || column == CueColumn::Fade ||
+               column == CueColumn::Delay || column == CueColumn::OutFade ||
+               column == CueColumn::OutDelay;
+    default:
+        return true;
+    }
+}
+
+std::size_t cue_visible_columns(std::size_t set_index, int sheet_w) {
+    // The width cap still applies, but a SET is a narrower list, so the count is the number of decoded
+    // columns the set admits, capped by what fits. Counting only admitted columns keeps the header and
+    // the body in step -- a header drawn from the set and a body drawn from the full list would put
+    // "Fade" over a Cmd value.
+    const std::size_t fit = cue_visible_columns(sheet_w);
+    std::size_t admitted = 0;
+    for (std::size_t i = 0; i < kCueColumnCount; ++i)
+        if (cue_column_in_set(set_index, cue_column_at(i)))
+            ++admitted;
+    return admitted < fit ? admitted : fit;
+}
+
+bool cue_column_is_timing(CueColumn c) {
+    switch (c) {
+    case CueColumn::TrigTime:
+    case CueColumn::Fade:
+    case CueColumn::OutFade:
+    case CueColumn::Delay:
+    case CueColumn::OutDelay:
+        return true;
+    case CueColumn::Number:
+    case CueColumn::Name:
+    case CueColumn::Trig:
+    case CueColumn::Cmd:
+    case CueColumn::Info:
+        return false;
+    }
+    return false;
+}
+
+bool cue_cell_visible(bool hide_timing_countdown, CueColumn c) {
+    // Only timing cells are affected, and only when the switch is on. Everything else stays, so the row
+    // keeps its layout and a click cannot land in the column next door.
+    return !(hide_timing_countdown && cue_column_is_timing(c));
+}
+
+std::size_t cue_autoscroll_start(bool autoscroll, std::size_t current_row, std::size_t visible_rows,
+                                 std::size_t manual_scroll) {
+    // Off: the operator's scroll is theirs. Returning anything else here would make the switch act
+    // even when it is off.
+    if (!autoscroll || visible_rows == 0)
+        return manual_scroll;
+    // Above the window: bring it to the top.
+    if (current_row < manual_scroll)
+        return current_row;
+    // Already visible: leave the view alone. This is the difference between autoscroll and "jump to the
+    // playhead" -- the operator keeps the context they were reading.
+    if (current_row < manual_scroll + visible_rows)
+        return manual_scroll;
+    // Below the window: scroll by the smallest amount that shows it, i.e. put it on the LAST visible
+    // row rather than at the top.
+    return current_row - visible_rows + 1;
+}
+
+int cue_column_at_point(const CueColumnLayout& layout, int sheet_y, int px, int py) {
+    if (py < sheet_y + layout.header_h)
+        return -1;
+    for (std::size_t i = 0; i < kCueColumnCount; ++i) {
+        if (layout.w[i] > 0 && px >= layout.x[i] && px < layout.x[i] + layout.w[i])
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+int cue_row_at_point(const CueColumnLayout& layout, int sheet_x, int sheet_y, int px, int py) {
+    // px matters: a point past the LAST column is outside the sheet, and refusing it here is what
+    // stops a click beyond the table from selecting a row that is not there.
+    const int right = layout.x[kCueColumnCount - 1] + layout.w[kCueColumnCount - 1];
+    if (px < sheet_x || px > right + 1)
+        return -1;
+    const int top = sheet_y + layout.header_h;
+    if (py < top || layout.row_h <= 0)
+        return -1;
+    return (py - top) / layout.row_h;
+}
+
+std::string format_time(const std::optional<double>& seconds) {
+    if (!seconds.has_value())
+        return std::string(); // absent is NOT zero: zero is an instant time
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.3f", *seconds);
+    std::string s(buf);
+    // Trim trailing zeros but keep at least one decimal, so 2.000 reads as "2.0".
+    while (s.size() > 2 && s.back() == '0' && s[s.size() - 2] != '.')
+        s.pop_back();
+    return s;
+}
+
+FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h) {
+    FixtureSheetLayout l;
+    l.rows_top = sheet_y + l.header_h;
+    // At least one row must exist in a usable window; a sheet so short that no row fits reports
+    // zero rather than pretending to hold a row it cannot draw.
+    const int below = sheet_y + sheet_h - l.rows_top;
+    l.max_rows = below <= 0 ? 0 : below / l.row_h;
+    return l;
+}
+
+int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, int py) {
+    const int top = layout.rows_top;
+    if (py < top || layout.row_h <= 0)
+        return -1;
+    const int last = top + layout.max_rows * layout.row_h;
+    if (py >= last)
+        return -1; // below the last drawn row: empty space, not a row
+    static_cast<void>(sheet_y);
+    static_cast<void>(px);
+    return (py - top) / layout.row_h;
+}
+
+} // namespace gma2port
