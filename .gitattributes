@@ -1,0 +1,18 @@
+# Shell scripts must keep LF endings even when checked out on Windows.
+#
+# Found the hard way: a checkout on Windows re-committed CRLF, so `tests/cli_args_test.sh`
+# arrived in a fresh clone as `set: pipefail\r: invalid option name` and failed for a reason
+# that has nothing to do with the code. A shell script with CRLF breaks at the FIRST line,
+# which makes it look like a broken script rather than a broken checkout.
+*.sh   text eol=lf
+*.cjs  text eol=lf
+PKGBUILD text eol=lf
+*.desktop text eol=lf
+*.cpp  text
+*.hpp  text
+*.c    text
+*.h    text
+*.md   text
+*.txt  text
+*.png  binary
+*.gz   binary

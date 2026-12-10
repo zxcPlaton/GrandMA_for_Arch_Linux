@@ -1,0 +1,46 @@
+Program: gma2onpc.exe
+FUNCTION 14014af20
+Incoming reference: 141af6680
+Incoming reference: 141206250
+Incoming reference: 14014af0b
+Incoming reference: 140a87039
+Total incoming references: 4
+
+undefined8 *
+FUN_14014af20(undefined8 *param_1,undefined8 param_2,undefined8 param_3,undefined8 param_4)
+
+{
+  undefined8 uVar1;
+  
+  uVar1 = 0xfffffffffffffffe;
+  FUN_140174110();
+  *param_1 = &DAT_140d9cd40;
+  param_1[1] = &DAT_140d9ccb0;
+  param_1[5] = &DAT_140d9ccd8;
+  param_1[6] = &DAT_140d9cc90;
+  param_1[7] = &DAT_140d9cca0;
+  param_1[8] = &DAT_140d9cc80;
+  *(undefined4 *)(param_1 + 0x13) = 0xffffffff;
+  *(undefined4 *)((longlong)param_1 + 0xac) = 0xffffffff;
+  *(undefined4 *)(param_1 + 0x19) = 0xffffffff;
+  param_1[0x1a] = 0;
+  param_1[0x1b] = 0;
+  param_1[0x1c] = param_1;
+  DAT_1416e181c = DAT_1416e181c + 1;
+  param_1[0x13] = 0;
+  *(undefined4 *)(param_1 + 0x14) = 0;
+  *(undefined4 *)(param_1 + 0x15) = 0;
+  *(undefined8 *)((longlong)param_1 + 0xac) = 0xffffffffffffffff;
+  *(undefined4 *)((longlong)param_1 + 0xb4) = 0xbf800000;
+  param_1[0x17] = 0xffffffffbf800000;
+  *(undefined4 *)(param_1 + 0x1d) = 0;
+  *(undefined4 *)(param_1 + 0x18) = 0;
+  *(uint *)(param_1 + 10) = *(uint *)(param_1 + 10) | 0x4000000;
+  *(undefined4 *)((longlong)param_1 + 0xcc) = 0;
+  *(undefined8 *)((longlong)param_1 + 0xec) = 0xffffffffffffffff;
+  *(undefined4 *)((longlong)param_1 + 0xf4) = 0;
+  FUN_1401750b0(param_1,0x60,param_3,param_4,uVar1);
+  return param_1;
+}
+
+
