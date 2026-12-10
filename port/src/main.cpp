@@ -3231,6 +3231,19 @@ int main(int argc, char** argv) {
                 redraw();
                 break;
               }
+              // §A6: the bottom bar belongs to whichever TABLE is active, and nothing ever set this
+              // back to false. Once a layer was clicked the Fixtures table became UNREACHABLE: its bar
+              // was drawn but no path in the running program could make it the target. A press on a
+              // fixture row makes the Fixtures table active, which is the table just acted on.
+              {
+                const int fx_row = ui.patch_table_row_at(win.width, win.height, mx, my);
+                if (fx_row >= 0 && session.patch_layers_active) {
+                  session.patch_layers_active = false;
+                  std::fprintf(stderr, "patch-table: fixtures table active (row %d)\n", fx_row);
+                  redraw();
+                  break;
+                }
+              }
               const int bb =
                   gma2port::patch_bar_at(body.x + 4, bar_y + 2, body.w - 8, mx, my);
               // §A6: the bottom bar's buttons depend on WHICH TABLE is active. Checking the Layers bar
