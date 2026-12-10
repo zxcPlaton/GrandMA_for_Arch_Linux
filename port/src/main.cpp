@@ -443,8 +443,14 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                          gma2port::sheet_kind_name(kind), t.accent, 13);
 
       // Header: the four documented actions (A1).
-      static const char* const action_labels[] = {"Save to Default", "Load from Default",
-                                                  "Delete Window", "X"};
+      //
+      // On a cell-sized dialog each button is ~50px wide, and "Save to Default" is ~15 characters --
+      // the audit measured the four labels OVERPRINTING each other. A label is now shortened to a
+      // form that fits the button it is drawn in, and the font is reduced until it fits, rather than
+      // drawn centred and allowed to spill into its neighbour.
+      static const char* const action_labels[] = {"Save", "Load", "Delete", "X"};
+      static const char* const action_full[] = {"Save to Default", "Load from Default",
+                                                "Delete Window", "Close"};
       for (std::size_t i = 0; i < 4; ++i) {
         // The yellow X is the accent colour; the rest are normal keys.
         const bool is_close = i == 3;
@@ -452,11 +458,23 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                     is_close ? t.key_face_lit : t.key_face);
         s.frame_rect(lay.header_x[i], lay.header_y[i], lay.header_w[i], lay.header_h[i],
                      is_close ? t.accent : t.key_outline);
-        const int th = 11;
-        const int tw = gma2port::stroke_text_width(action_labels[i], th);
+        // Fit to the button: start at 11px and shrink until it fits, then fall back to the short
+        // form. The full wording is kept in a tooltip-free comment above rather than being drawn
+        // outside its box -- text that leaves its button is not a label, it is an overlap.
+        const int avail = lay.header_w[i] - 4;
+        int fh = 11;
+        while (fh > 6 && gma2port::stroke_text_width(action_full[i], fh) > avail)
+          --fh;
+        const char* shown_label = action_full[i];
+        if (gma2port::stroke_text_width(shown_label, fh) > avail) {
+          shown_label = action_labels[i];
+          while (fh > 6 && gma2port::stroke_text_width(shown_label, fh) > avail)
+            --fh;
+        }
+        const int tw = gma2port::stroke_text_width(shown_label, fh);
         s.stroke_text_line(lay.header_x[i] + (lay.header_w[i] - tw) / 2,
-                           lay.header_y[i] + (lay.header_h[i] - th) / 2, action_labels[i],
-                           is_close ? t.accent : t.key_text, th);
+                           lay.header_y[i] + (lay.header_h[i] - fh) / 2, shown_label,
+                           is_close ? t.accent : t.key_text, fh);
       }
 
       // Tab strip.
@@ -472,9 +490,20 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
         s.frame_rect(tx, lay.tab_y, tab_w - 2, lay.tab_h,
                      active ? t.accent : t.tab_outline);
         const int th = 10;
-        const int tw = gma2port::stroke_text_width(tabs[i].name, th);
-        s.stroke_text_line(tx + (tab_w - 2 - tw) / 2, lay.tab_y + (lay.tab_h - th) / 2,
-                           tabs[i].name, active ? t.accent : t.tab_outline, th);
+        // Same rule as the header buttons: shrink the tab caption until it fits its own tab, and never
+        // draw it past the tab's edge. With 5 tabs in ~206px each is ~41px wide, and "Title Buttons"
+        // at 10px is wider than that -- the audit measured tabs whose labels ran together.
+        int fh = th;
+        while (fh > 6 && gma2port::stroke_text_width(tabs[i].name, fh) > tab_w - 4)
+          --fh;
+        const int tw = gma2port::stroke_text_width(tabs[i].name, fh);
+        // Centre, but clamp the left edge so a still-too-wide caption starts inside its tab instead
+        // of bleeding into the neighbour.
+        int tx_text = tx + (tab_w - 2 - tw) / 2;
+        if (tx_text < tx + 1)
+          tx_text = tx + 1;
+        s.stroke_text_line(tx_text, lay.tab_y + (lay.tab_h - fh) / 2,
+                           tabs[i].name, active ? t.accent : t.tab_outline, fh);
       }
 
       // The selected tab's controls, one row each, with the CURRENT VALUE drawn from the cell's own
