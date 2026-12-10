@@ -2230,7 +2230,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (fx > 0 && session.programmer != nullptr) {
           const auto vals = session.programmer->values();
           for (const auto& v : vals) {
-            if (v.number == fx && v.is_fixture) {
+            // A LEVEL column means the DIMMER level. Taking any value for the fixture made
+            // `Fixture 1 At Red Full` print 100% in the level column, which reads as "dimmer at full" --
+            // measured on a live run, so the filter is on the attribute being empty, not on the value
+            // merely existing. Colour and other attributes live in the programmer panel, not here.
+            if (v.number == fx && v.is_fixture && v.attribute.empty()) {
               char buf[24];
               std::snprintf(buf, sizeof buf, "%d%%", static_cast<int>(v.percent + 0.5));
               level = buf;
