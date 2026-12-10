@@ -1,0 +1,119 @@
+#pragma once
+#include "gma2port/console.hpp"
+#include "gma2port/patch.hpp"
+#include "gma2port/executor.hpp"
+
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// The port's own show format.
+//
+// This is NOT grandMA2's format and makes no attempt to be. The original show
+// container is a compressed binary object graph whose property layer is
+// populated at runtime; writing it back would be a claim the port cannot back.
+// Instead the port saves what it can actually own: stored cues with their
+// timings, effects, and executor levels.
+//
+// The file is a small, readable text format so a user can inspect and diff it,
+// and so a mismatch is obvious rather than hidden inside a binary blob.
+//
+// Layout:
+//   gma2port-show 1
+//   cue <seq> <number> fade=<f|-> delay=<d|->
+//   v <fixture> <percent>
+//   ...
+//   effect <number> base=<b> width=<w> period=<p> phase=<ph>
+//   efixture <fixture>
+//   ...
+//   executor <number> fader=<level> on=<0|1>
+struct SavedCue {
+    int sequence = 1;
+    int number = 1;
+    FadeTiming timing;
+    std::map<int, double> values;
+    // Colour/position levels. Saving only `values` would drop every colour a cue
+    // holds, so a reloaded show would play intensity from memory and colour from
+    // nothing.
+    std::map<std::pair<int, std::string>, double> attributes;
+    // Block flag. A block cue holds the whole picture; without this a reloaded show
+    // could not tell a block from a delta, so the intent would be lost even though
+    // the values themselves survive.
+    bool block = false;
+    // Name set by `Label`. Missing here for a long time, and the consequence was
+    // visible in the product, not just in code: a show saved through the port came
+    // back with every cue label gone, because the writer had no field to write and
+    // the reader had no field to fill. Measured on a two-cue file: in memory
+    // label='second', after reload no label at all.
+    std::string label;
+};
+
+struct SavedExecutor {
+    int number = 1;
+    // Sequence this executor drives. Without it a reloaded show reset every executor
+    // to sequence N and the operator's assignment vanished.
+    int sequence = 1;
+    std::string label;
+    double fader = 1.0;
+    bool button_on = false;
+};
+
+struct SavedEffect {
+    int number = 1;
+    std::string name;
+    std::vector<int> fixtures;
+    double base = 0.0;
+    double width = 100.0;
+    double period = 1.0;
+    double phase = 0.0;
+};
+
+// A stored look as written to the show file: the dimmer levels and the attribute
+// levels of each recorded fixture.
+struct SavedPreset {
+    std::map<int, double> values;
+    std::map<std::pair<int, std::string>, double> attributes;
+};
+
+struct SavedShow {
+    std::vector<SavedCue> cues;
+    std::vector<SavedEffect> effects;
+    std::vector<SavedExecutor> executors;
+    // Patch entries. Without these the patch is lost on every save, and a reloaded
+    // show would light fixture N on channel N instead of its real address.
+    std::vector<PatchEntry> patches;
+    // Fixture types keyed by fixture. Kept parallel to `patches` rather than inside
+    // PatchEntry so that struct stays a four-field aggregate; without this a saved
+    // RGBW would reload as a plain dimmer and its colours would go dark.
+    std::map<int, std::string> patch_types;
+    // Pan/tilt inversion, keyed by fixture: bit 1 pan, bit 2 tilt. A mirrored axis is
+    // a property of how a mover is hung, so it is show data. Losing it on reload would
+    // point every mover the wrong way and look like a broken patch.
+    std::map<int, unsigned char> patch_inverted;
+    // Groups: an operator's fixture selections ("the back truss"). They live in the
+    // programmer, and leaving them out of the file meant every save silently lost
+    // them -- a reloaded show answered `Group 1 does not exist`.
+    std::map<int, std::vector<int>> groups;
+    // Group names. Kept beside the fixture lists rather than inside them, so an
+    // unnamed group stays absent instead of carrying a fake empty name.
+    std::map<int, std::string> group_labels;
+    // Presets: stored looks, keyed by preset number. A preset is show data, not
+    // transient programmer state, so losing one costs the whole recorded look.
+    std::map<int, SavedPreset> presets;
+};
+
+// Writes the show. Returns false and sets `error` on failure instead of throwing,
+// so a failed save can be reported in the command line response.
+[[nodiscard]] bool save_show(const std::string& path, const SavedShow& show,
+                             std::string& error);
+
+// Reads a show written by save_show. Returns false on a malformed file; a partial
+// file must never load as if it were complete.
+[[nodiscard]] bool load_show(const std::string& path, SavedShow& out, std::string& error);
+
+// Bridges the live console into the saved representation and back.
+[[nodiscard]] SavedShow snapshot(const Console& console, const ExecutorBank& bank);
+void restore(const SavedShow& show, Console& console, ExecutorBank& bank);
+
+} // namespace gma2port
