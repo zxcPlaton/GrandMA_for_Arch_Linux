@@ -1,4 +1,5 @@
 #include "gma2port/show_save.hpp"
+#include "gma2port/programmer.hpp"
 
 #include <cassert>
 #include <cstdio>
@@ -347,8 +348,53 @@ void test_cue_label_for_missing_cue_is_refused() {
   std::cout << "ok: a cue label naming a missing cue is refused\n";
 }
 
+// A typed preset (goal.txt:530 `Store Preset 1.2`) must be written as the address a user types, not as
+// the internal map key. The key still has to come back correctly -- an opaque number round-trips fine
+// and would hide the defect from any test that only checked the loaded values, so this checks the FILE
+// TEXT and the loaded key together.
+void test_typed_preset_address_is_written_as_an_address() {
+  gma2port::SavedShow in;
+  gma2port::SavedPreset p;
+  p.values = {{1, 100.0}};
+  in.presets[gma2port::Programmer::preset_key(1, 2)] = p;
+  gma2port::SavedPreset flat;
+  flat.values = {{2, 40.0}};
+  in.presets[7] = flat; // a flat preset keeps its plain integer
+
+  const std::string path = "/tmp/gma2port_typedpreset.show";
+  std::string err;
+  assert(gma2port::save_show(path, in, err));
+
+  // The file must show the address and must NOT show the internal key.
+  std::string text;
+  {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    assert(f != nullptr);
+    char buf[4096];
+    const std::size_t n = std::fread(buf, 1, sizeof buf, f);
+    std::fclose(f);
+    text.assign(buf, n);
+  }
+  assert(text.find("preset 1.2") != std::string::npos);
+  assert(text.find("preset 7") != std::string::npos);
+  assert(text.find("101002") == std::string::npos);
+
+  gma2port::SavedShow out;
+  assert(gma2port::load_show(path, out, err));
+  std::remove(path.c_str());
+  assert(out.presets.size() == 2);
+  // The address survives as the same key the model uses.
+  assert(out.presets.count(gma2port::Programmer::preset_key(1, 2)) == 1);
+  assert(out.presets.count(7) == 1);
+  assert(out.presets.at(gma2port::Programmer::preset_key(1, 2)).values.at(1) == 100.0);
+  // And it must not have been mistaken for the flat preset 7.
+  assert(out.presets.at(7).values.at(2) == 40.0);
+  std::cout << "ok: a typed preset is saved as its address and reloads to the same key\n";
+}
+
 int main() {
   test_round_trip_preserves_everything();
+  test_typed_preset_address_is_written_as_an_address();
   test_unset_timing_stays_unset();
   test_foreign_file_rejected();
   test_malformed_rejected();

@@ -124,7 +124,14 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   for (const auto& [number, preset] : show.presets) {
     if (preset.values.empty() && preset.attributes.empty())
       continue; // an empty preset is not a look; do not write a handle onto nothing
-    f << "preset " << number << "\n";
+    // Typed presets are written as the address a user types ("1.2"); flat ones keep their integer, so
+    // files written before typed addresses existed still read back identically.
+    int type = 0;
+    int slot = 0;
+    if (Programmer::preset_address_of(number, type, slot))
+      f << "preset " << type << "." << slot << "\n";
+    else
+      f << "preset " << number << "\n";
     for (const auto& [fx, pct] : preset.values)
       f << "pv " << fx << " " << pct << "\n";
     // Separate records for dimmer and attribute levels, for the same reason cues
@@ -420,10 +427,26 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       cur_cue = nullptr;
       cur_effect = nullptr;
     } else if (kind == "preset") {
-      int number = 0;
-      if (!(is >> number)) {
+      // The record carries the address a user would type: "1.2" for a typed preset, a bare integer
+      // for a flat one. Writing the internal key (101002) would still round-trip, but a saved show is
+      // a file a person reads, and an opaque number there is one nobody can check by eye.
+      std::string token;
+      if (!(is >> token)) {
         error = "line " + std::to_string(line_no) + ": bad preset";
         return false;
+      }
+      int number = 0;
+      const auto dot = token.find('.');
+      if (dot != std::string::npos) {
+        const int type = std::atoi(token.substr(0, dot).c_str());
+        const int slot = std::atoi(token.substr(dot + 1).c_str());
+        if (slot <= 0) {
+          error = "line " + std::to_string(line_no) + ": preset address needs a slot";
+          return false;
+        }
+        number = Programmer::preset_key(type, slot);
+      } else {
+        number = std::atoi(token.c_str());
       }
       result.presets[number] = SavedPreset{};
       cur_preset = &result.presets[number];
