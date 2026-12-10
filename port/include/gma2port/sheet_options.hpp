@@ -59,6 +59,14 @@ struct SheetTab {
     std::size_t control_count = 0;
 };
 
+// Whether `label` is a control this port actually HONOURS -- a control whose value something reads.
+//
+// The list is explicit rather than "everything not marked unsupported": that inverted default is how 40
+// switches ended up flipping their own checkbox while changing nothing on screen. A control without a
+// backend must be REFUSED BY NAME at the click site, never silently toggled. This function is the single
+// place that decides, so the renderer (dimming) and the handler (refusing) cannot disagree.
+[[nodiscard]] bool control_has_backend(const char* label);
+
 // The four header actions every Sheet Options dialog carries (A1).
 enum class SheetAction {
     SaveToDefault,

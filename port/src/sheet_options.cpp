@@ -255,11 +255,40 @@ const SheetTab* sheet_tabs(SheetKind kind, std::size_t& count) {
     return nullptr;
 }
 
+bool control_has_backend(const char* label) {
+    if (label == nullptr)
+        return false;
+    // Exactly the controls whose value a renderer or handler READS. A literal list rather than an
+    // inferred one, so adding a control without wiring it fails sheet_options_tests.cpp instead of
+    // shipping a switch that lies.
+    static const char* const kHonoured[] = {
+        "Columns",               // A5 DMX: channel column count
+        "Release All",           // A5 DMX: releases the programmer
+        "Show Additional",       // A5 DMX readout variant
+        "DMX Readout Absolute",  // A5 DMX
+        "Show Only Selected",    // A5 DMX
+        "Programmer Colors",     // A5 DMX
+        "Channel ID",            // A3 Channel Sheet column
+        "Fixture ID",            // A3 Channel Sheet column
+        "Hide Empty Cells",      // A3 Channel Sheet filter
+        "Enable Mask",           // A3 Layer Mask filter
+        "Channel Sort",          // A3 column ordering
+        "Hide Timing Countdown", // A4 Sequence Executor Sheet
+        "Autoscroll",            // A4 Sequence Executor Sheet
+        "Auto Scroll",           // A4 Title Buttons name for the same switch
+        "Link Mode",             // A4 which executor the sheet follows
+        "Set1", "Set2", "Set3", "Set4", "Set5" // A4 column sets
+    };
+    for (const char* name : kHonoured)
+        if (std::strcmp(name, label) == 0)
+            return true;
+    return false;
+}
+
 const char* sheet_kind_name(SheetKind kind) {
     switch (kind) {
     case SheetKind::Fixture:
-        return "Fixture Sheet";
-    case SheetKind::Channel:
+        return "Fixture Sheet";    case SheetKind::Channel:
         return "Channel Sheet";
     case SheetKind::SequenceExec:
         // The spec explicitly rejects the invented name "Cue Sheet" for this window.

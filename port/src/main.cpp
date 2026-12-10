@@ -466,11 +466,18 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
         for (std::size_t c = static_cast<std::size_t>(first);
              c < tab.control_count && y + lay.row_h < lay.y + lay.h; ++c) {
           const auto& ctl = tab.controls[c];
-          const std::uint32_t fg = ctl.unsupported ? t.text_dim : t.text;
+          // The SAME predicate the click handler refuses with. A control whose value nothing reads is
+          // dimmed and labelled "unsupported" instead of showing a confident On/Off -- a checkbox that
+          // says "On" when no code reads it is the decorative stub this spec rejects.
+          const bool dead = ctl.unsupported ||
+                            ((ctl.kind == gma2port::ControlKind::Toggle ||
+                              ctl.kind == gma2port::ControlKind::Choice) &&
+                             !gma2port::control_has_backend(ctl.label));
+          const std::uint32_t fg = dead ? t.text_dim : t.text;
           s.stroke_text_line(lay.row_x + 4, y + 5, ctl.label, fg, 11);
           // The value, right-aligned: choice name, On/Off, or "(unsupported)".
           std::string val;
-          if (ctl.unsupported) {
+          if (dead) {
             val = "unsupported";
           } else if (ctl.kind == gma2port::ControlKind::Choice) {
             const int v = state.value(state.active_tab, c);
@@ -2289,14 +2296,11 @@ int main(int argc, char** argv) {
                 if (ctl.unsupported) {
                   std::fprintf(stderr, "sheet: '%s' is unsupported, refused\n", ctl.label);
                 } else if (ctl.kind == gma2port::ControlKind::Toggle) {
-                  // §A5: a toggle whose value NOTHING reads is a switch that lies. `Link Encoders` is
-                  // offered twice on the DMX sheet and no encoder strip reads it, and `Columns` is
-                  // declared unsupported for the same reason. Refuse by name and leave the stored
-                  // value alone, so the cell keeps painting what is actually true.
+                  // One rule for every toggle, not a hard-coded pair. "Not marked unsupported" is NOT
+                  // the same as "somebody reads this value", and conflating the two is how 40 switches
+                  // came to flip their own checkbox while changing nothing on screen.
                   const std::string tlabel = ctl.label;
-                  const bool no_backend =
-                      (sk == gma2port::SheetKind::Dmx &&
-                       (tlabel == "Link Encoders" || tlabel == "Columns"));
+                  const bool no_backend = !gma2port::control_has_backend(ctl.label);
                   if (no_backend) {
                     response_text = tlabel + ": no backend in this port, value left unchanged";
                     session.response = response_text.c_str();
@@ -2309,14 +2313,26 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "sheet: '%s' -> %d\n", ctl.label, cur ? 0 : 1);
                   }
                 } else if (ctl.kind == gma2port::ControlKind::Choice) {
-                  // Cycle to the next documented value. A choice list is not a checkbox, and
-                  // cycling is what the desk's own cell does when clicked.
-                  const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
-                  const int next = ctl.choice_count == 0
-                                       ? 0
-                                       : (cur + 1) % static_cast<int>(ctl.choice_count);
-                  (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
-                  std::fprintf(stderr, "sheet: '%s' -> %s\n", ctl.label, ctl.choices[next]);
+                  // A Choice is held to the SAME rule as a Toggle. Cycling Readout through
+                  // Natural/Percent/Decimal while no renderer reads it is the same lie as a checkbox
+                  // that says On: the value looks applied and nothing on screen changes.
+                  if (!gma2port::control_has_backend(ctl.label)) {
+                    response_text =
+                        std::string(ctl.label) + ": no backend in this port, value left unchanged";
+                    session.response = response_text.c_str();
+                    session.response_ok = false;
+                    std::fprintf(stderr, "sheet: '%s' has no backend, refused (choice kept)\n",
+                                 ctl.label);
+                  } else {
+                    // Cycle to the next documented value. A choice list is not a checkbox, and
+                    // cycling is what the desk's own cell does when clicked.
+                    const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
+                    const int next = ctl.choice_count == 0
+                                         ? 0
+                                         : (cur + 1) % static_cast<int>(ctl.choice_count);
+                    (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
+                    std::fprintf(stderr, "sheet: '%s' -> %s\n", ctl.label, ctl.choices[next]);
+                  }
                 } else {
                   // §A5: a Button control is an ACTION. `Release All` was drawn and then only
                   // logged "is an action, not a value" -- a key that exists, is clickable, and does

@@ -11,6 +11,7 @@
 #include "gma2port/sheet_options.hpp"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 using namespace gma2port;
@@ -277,6 +278,58 @@ int main() {
         assert(c.load_from_default());
         assert(c.value(2, 0) == 1);
         std::printf("ok: an empty instance cannot erase the type's saved default\n");
+    }
+
+    // §A: every control this port claims to HONOUR must actually exist in the documented tables, and
+    // every toggle that is not honoured must be refused. Without this pair of assertions the honoured
+    // list could name a control that was renamed or removed, and the UI would dim a control that works.
+    {
+      // 1. Each honoured label exists somewhere in the tables.
+      const char* honoured[] = {"Columns",
+                                "Release All",
+                                "Show Additional",
+                                "DMX Readout Absolute",
+                                "Show Only Selected",
+                                "Programmer Colors",
+                                "Channel ID",
+                                "Fixture ID",
+                                "Hide Empty Cells",
+                                "Enable Mask",
+                                "Channel Sort",
+                                "Hide Timing Countdown",
+                                "Autoscroll",
+                                "Auto Scroll",
+                                "Link Mode",
+                                "Set1",
+                                "Set2",
+                                "Set3",
+                                "Set4",
+                                "Set5"};
+      const gma2port::SheetKind kinds[] = {gma2port::SheetKind::Fixture, gma2port::SheetKind::Channel,
+                                          gma2port::SheetKind::SequenceExec,
+                                          gma2port::SheetKind::Dmx};
+      for (const char* want : honoured) {
+        bool found = false;
+        for (const auto kind : kinds) {
+          std::size_t tn = 0;
+          const auto* tabs = gma2port::sheet_tabs(kind, tn);
+          for (std::size_t t = 0; t < tn && !found; ++t)
+            for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+              if (std::strcmp(tabs[t].controls[c].label, want) == 0) {
+                found = true;
+                break;
+              }
+        }
+        assert(found);
+        assert(gma2port::control_has_backend(want));
+      }
+      // 2. A control the tables actually carry but that is NOT honoured must be refused -- so no
+      //    switch can silently flip. "Font" is such a control on the Fixture Sheet.
+      assert(!gma2port::control_has_backend("Font"));
+      assert(!gma2port::control_has_backend("Namefield"));
+      assert(!gma2port::control_has_backend("Merge Same Values"));
+      assert(!gma2port::control_has_backend(nullptr));
+      std::printf("ok: honoured sheet controls exist and unhonoured ones are refused\n");
     }
 
     std::printf("all sheet options tests passed\n");
