@@ -1,6 +1,7 @@
 #include "gma2port/output.hpp"
 #include "gma2port/setup_bar.hpp"
 #include "gma2port/setup_tree.hpp"
+#include "gma2port/edit_fixture.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
@@ -619,6 +620,62 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
     }
   }
 
+  // §B2: the Edit Fixture pop-up. Two tables as the spec describes: the fixture's MODULES and their
+  // properties on top, the module ATTRIBUTES below. Editable fields look different from read-only
+  // ones, and the header carries Previous / Next / close -- all three are drawn and hit-tested below.
+  if (session.edit_fixture > 0) {
+    const int px = w / 8;
+    const int py = h / 6;
+    const int pw = w * 3 / 4;
+    const int ph = h * 2 / 3;
+    s.blend_rect(px, py, pw, ph, 0x000000, 150);
+    s.fill_rect(px, py, pw, ph, t.panel_dark);
+    s.frame_rect(px, py, pw, ph, t.accent);
+    s.stroke_text_line(px + 6, py + 6,
+                       "EDIT FIXTURE " + std::to_string(session.edit_fixture), t.accent, 12);
+    for (std::size_t i = 0; i < gma2port::kEditFixtureHeaderCount; ++i) {
+      const auto r = gma2port::edit_fixture_header_rect(px, py, pw, i);
+      if (r.w <= 0)
+        continue;
+      s.fill_rect(r.x, r.y, r.w, r.h, t.panel);
+      s.frame_rect(r.x, r.y, r.w, r.h, t.frame);
+      s.stroke_text_line(r.x + 4, r.y + 3, gma2port::edit_fixture_header_label(i), t.text, 9);
+    }
+    const auto model = gma2port::edit_fixture_model(session, session.edit_fixture);
+    int ty = py + gma2port::kEditFixtureBodyTop;
+    s.stroke_text_line(px + 6, ty, "MODULE / PROPERTY", t.text_dim, 9);
+    s.stroke_text_line(px + pw / 2, ty, "VALUE", t.text_dim, 9);
+    ty += 14;
+    for (const auto& row : model.modules) {
+      if (ty + 12 > py + ph - 16)
+        break;
+      s.stroke_text_line(px + 6, ty, row.first, t.text, 9);
+      // An editable property is drawn in the accent and on a filled cell; a read-only one is dim.
+      // §B2 requires the two to be visually different, not merely different in code.
+      if (row.second.editable) {
+        s.fill_rect(px + pw / 2 - 2, ty - 2, pw / 2 - 8, 12, t.well);
+        s.stroke_text_line(px + pw / 2, ty, row.second.value, t.accent, 9);
+      } else {
+        s.stroke_text_line(px + pw / 2, ty, row.second.value, t.text_dim, 9);
+      }
+      ty += 12;
+    }
+    ty += 6;
+    s.stroke_text_line(px + 6, ty, "ATTRIBUTES", t.text_dim, 9);
+    ty += 14;
+    for (const auto& row : model.attributes) {
+      if (ty + 12 > py + ph - 6)
+        break;
+      s.stroke_text_line(px + 6, ty, row.first, t.text, 9);
+      s.stroke_text_line(px + pw / 2, ty, row.second.value,
+                         row.second.editable ? t.accent : t.text_dim, 9);
+      ty += 12;
+    }
+    if (model.modules.empty())
+      s.stroke_text_line(px + 6, py + gma2port::kEditFixtureBodyTop + 14,
+                         "this fixture has no decoded modules", t.text_dim, 9);
+  }
+
   // The status strip along the very bottom, kept because the network and frame counters are the
   // only way to tell "no rig connected" from "rig talking and nothing patched to it".
   const int sy = h - t.status_bar;
@@ -1138,6 +1195,17 @@ int main(int argc, char** argv) {
         // Sheet Options is a modal panel too. Without this branch Escape fell through to Clear, so an
         // operator with the options dialog open cleared the programmer instead of dismissing it -- and
         // the dialog kept swallowing every click.
+        // §B2: the Edit Fixture pop-up is modal as well and must be dismissible FIRST, or it becomes
+        // the same trap Assign was: every click and key swallowed with no visible way out.
+        if (session.edit_fixture > 0) {
+          std::fprintf(stderr, "edit-fixture: closed with escape\n");
+          session.edit_fixture = -1;
+          response_text = "Edit Fixture closed";
+          session.response = response_text.c_str();
+          session.response_ok = true;
+          redraw();
+          break;
+        }
         if (session.sheet_options_window != gma2port::SessionState::kNoWindow) {
           std::fprintf(stderr, "sheet: closed with escape (window kept)\n");
           session.sheet_options_window = gma2port::SessionState::kNoWindow;
@@ -1282,6 +1350,22 @@ int main(int argc, char** argv) {
         if (!console_result.message.empty()) {
           applied.ok = console_result.ok;
           applied.message = console_result.message;
+        }
+        // `Edit Fixture N` (§B2): the Edit Fixture pop-up is a WINDOW, so the screen opens it and
+        // says which fixtures it is for. The programmer accepted the command silently, so without
+        // this branch the command would report success and nothing would appear -- the "green build,
+        // empty screen" failure the project refuses.
+        if (parsed.kind == gma2port::CommandKind::Edit) {
+          const auto nums = parsed.target.numbers();
+          if (nums.empty()) {
+            applied.ok = false;
+            applied.message = "Edit Fixture needs a number";
+          } else {
+            session.edit_fixture = nums.front();
+            applied.ok = true;
+            applied.message = "Edit Fixture " + std::to_string(nums.front()) +
+                              ": modules and attributes";
+          }
         }
         // The viewport is the window's business, not the console's: the console has no window and
         // could only report "ok" about a page nobody drew. Handled here so the command and the

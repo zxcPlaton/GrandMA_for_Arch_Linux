@@ -466,6 +466,36 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  if (head == "edit") {
+    // §B2 `Edit Fixture N` opens the Edit Fixture pop-up. Only Fixture is accepted: the spec names
+    // that one, and accepting `Edit Cue` here would claim a dialog this command path does not open.
+    ++i;
+    if (i >= toks.size()) {
+      cmd.error = "Edit needs an object, e.g. Edit Fixture 1";
+      return cmd;
+    }
+    const std::string what = lower(toks[i].text);
+    if (what != "fixture" && what != "fixtures") {
+      cmd.error = "Edit: only Edit Fixture is implemented (got " + toks[i].text + ")";
+      return cmd;
+    }
+    ++i;
+    std::vector<NumberRange> ranges;
+    if (!parse_number_list(toks, i, ranges, cmd.error))
+      return cmd;
+    if (ranges.empty()) {
+      cmd.error = "Edit Fixture needs a number";
+      return cmd;
+    }
+    cmd.kind = CommandKind::Edit;
+    cmd.target.kind = ObjectKind::Fixture;
+    cmd.target.ranges = ranges;
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
   if (head == "invert") {
     // Invert Pan|Tilt for the selected fixtures, or for named ones. The axis must be
     // named: guessing which one the user meant would silently mirror the wrong axis,

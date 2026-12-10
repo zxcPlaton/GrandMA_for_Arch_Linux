@@ -444,6 +444,12 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::Off:
     r = off(cmd);
     break;
+  case CommandKind::Edit:
+    // §B2 `Edit Fixture N` opens the Edit Fixture POP-UP, which is a window: the programmer owns
+    // selection and values, not dialogs. Accepting it silently keeps the window free to open it;
+    // refusing here would show a failure for a command that worked.
+    r = {true, ""};
+    break;
   case CommandKind::Select:
     // `Preset 1` recalls a stored look. It is a selection-style command because it
     // acts on the current selection rather than naming fixtures itself.

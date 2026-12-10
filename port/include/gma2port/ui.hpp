@@ -251,6 +251,10 @@ struct SessionState {
     // renderer paints the selected item and the click handler sets it; two separate notions would let
     // a button look selected while a different one was active.
     int setup_bar_item = -1;
+    // §B2: which fixture the Edit Fixture pop-up is open for, or -1. A separate field rather than
+    // reusing `edit_row` because that one belongs to a SHEET CELL: an Edit Fixture pop-up is not a
+    // cell editor, and sharing the row would make closing one close the other.
+    int edit_fixture = -1;
 
     // ---- The screen is a grid of windows ---------------------------------------------
     //

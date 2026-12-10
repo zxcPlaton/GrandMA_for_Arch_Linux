@@ -90,6 +90,10 @@ enum class CommandKind {
     // down runs its pan and tilt backwards, and the console fixes that in the patch so
     // every cue afterwards is right instead of every cue being wrong.
     Invert,
+    // Edit Fixture N: open the Edit Fixture pop-up for the named fixtures. §B2 lists this as one of
+    // the three ways to reach that dialog (hold the name, Edit + click, Edit Fixture N) and the
+    // parser had no Edit verb at all, so the whole dialog was unreachable by command.
+    Edit,
     Help,
     // List [Sequence|Cue|Group|Preset|Fixture]: print pool contents on the command line.
     // The console has a `List` key, and it is how an operator answers "what do I actually
