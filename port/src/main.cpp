@@ -2378,9 +2378,9 @@ int main(int argc, char** argv) {
               case gma2port::PoolKind::Preset: pool_src = &summary.presets; break;
               case gma2port::PoolKind::Fixture: pool_src = &summary.fixtures; break;
               case gma2port::PoolKind::Sequence: pool_src = &summary.sequences; break;
-              case gma2port::PoolKind::Group:
-              case gma2port::PoolKind::Macro:
-              case gma2port::PoolKind::Effect:
+              case gma2port::PoolKind::Group: pool_src = &summary.groups; break;
+              case gma2port::PoolKind::Macro: pool_src = &summary.macros; break;
+              case gma2port::PoolKind::Effect: pool_src = &summary.effects; break;
               case gma2port::PoolKind::Timer: pool_src = nullptr; break;
               }
               const std::size_t pitems = pool_src != nullptr ? pool_src->size() : 0;

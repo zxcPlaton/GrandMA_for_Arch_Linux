@@ -54,6 +54,16 @@ struct ShowSummary {
     // Real pool contents, read from the show rather than drawn as decoration.
     std::vector<PoolItem> presets;  // class 45
     std::vector<PoolItem> fixtures; // class 57
+    // §B4: the other pool kinds. Class ids were found by walking the DECODED tree of two real shows and
+    // reading the names each class carries -- not guessed:
+    //   75 -> group names   ("All", "RGB row 4")
+    //   78 -> effect names  ("Circle", "Swing")
+    //   93 -> macro names   ("start", "scene 16")
+    // A class whose names are not readable in a given show yields an empty list, and that pool then says
+    // so instead of drawing invented cells.
+    std::vector<PoolItem> groups;  // class 75
+    std::vector<PoolItem> effects; // class 78
+    std::vector<PoolItem> macros;  // class 93
     std::size_t tree_nodes = 0;
     std::size_t tree_depth = 0;
     // The recovered sequence/cue hierarchy itself, so the interactive browser

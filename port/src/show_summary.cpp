@@ -124,6 +124,12 @@ ShowSummary load_summary(const std::string& path) {
   };
   out.presets = collect_names(45);
   out.fixtures = collect_names(57);
+  // §B4: the other pool kinds. The class ids were measured on two real shows by walking the decoded
+  // tree and reading the names each class carries (see ui.hpp); a class whose names are not readable
+  // yields an empty list, so the pool says it is empty instead of drawing invented cells.
+  out.groups = collect_names(75);
+  out.effects = collect_names(78);
+  out.macros = collect_names(93);
 
   // Fixture types the show defines (class 35). The name is a bare NUL-free string at payload +28:
   // measured by dumping the record's bytes, which read "Universal Attributes" there, not a

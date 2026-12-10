@@ -2278,14 +2278,26 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       pool_prefix = "S ";
       break;
     case gma2port::PoolKind::Group:
+      // §B4: real group names, read from class 75 of the show ("All", "RGB row 4").
+      pool_items = &show.groups;
+      pool_title = "GROUP POOL";
+      pool_prefix = "G ";
+      break;
     case gma2port::PoolKind::Macro:
+      pool_items = &show.macros;
+      pool_title = "MACRO POOL";
+      pool_prefix = "M ";
+      break;
     case gma2port::PoolKind::Effect:
+      pool_items = &show.effects;
+      pool_title = "EFFECT POOL";
+      pool_prefix = "E ";
+      break;
     case gma2port::PoolKind::Timer:
-      // These kinds have a MODEL (pool_click answers them) but the show summary does not carry their
-      // contents, so there is nothing real to draw. Saying so is the only honest option: a grid of
-      // invented cells would be worse than an empty window.
+      // Timers were not located in the show with any confidence, so this pool stays empty and says
+      // WHY. A guessed class id would fill the window with another object kind's names.
       pool_items = nullptr;
-      pool_title = gma2port::pool_kind_name(session.pool_kind);
+      pool_title = "TIMER POOL";
       break;
     }
     const std::size_t items = pool_items != nullptr ? pool_items->size() : 0;
