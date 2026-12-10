@@ -163,6 +163,27 @@ void test_waiting_verbs_are_incomplete_not_invalid() {
   CHECK(gma2port::parse_command("frobnicate").kind == gma2port::CommandKind::Invalid);
 }
 
+void test_slash_question_asks_for_that_verbs_options() {
+  // §C8: the console takes a trailing "/?" as a help request on the named verb. Before this,
+  // `Store /?` answered "Store: unknown object type /?" -- the help request was treated as a
+  // misspelled object, which is the opposite of what the operator asked.
+  for (const char* line : {"Store /?", "Assign /?", "Update /?", "Delete /?", "Copy /?",
+                           "Move /?", "Goto /?"}) {
+    const auto c = gma2port::parse_command(line);
+    CHECK(c.kind == gma2port::CommandKind::Help);
+    // The verb survives, because the answer is about THAT command's options.
+    CHECK(!c.label.empty());
+  }
+  // Trailing whitespace is not part of the request.
+  CHECK(gma2port::parse_command("Store /?  ").kind == gma2port::CommandKind::Help);
+  // A verb with no object after it is still Incomplete, not Help: the two must not be confused
+  // just because both leave a message.
+  CHECK(gma2port::parse_command("Store").kind == gma2port::CommandKind::Incomplete);
+  // "/?" on a command that already has an object is NOT a documented form, so it must not be
+  // guessed into one; it stays invalid rather than pretending to be help.
+  CHECK(gma2port::parse_command("Store Cue 1 /?").kind == gma2port::CommandKind::Invalid);
+}
+
 void test_case_insensitive() {
   CHECK(gma2port::parse_command("CLEAR").kind == gma2port::CommandKind::Clear);
   CHECK(gma2port::parse_command("FIXTURE 1 AT 50").kind ==
@@ -236,6 +257,7 @@ int main() {
   test_label_needs_quotes();
   test_negative_cases_are_explicit();
   test_waiting_verbs_are_incomplete_not_invalid();
+  test_slash_question_asks_for_that_verbs_options();
   test_case_insensitive();
   test_raw_is_preserved();
   test_decimal_timing_accepted();

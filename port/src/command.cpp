@@ -327,6 +327,34 @@ const char* object_kind_name(ObjectKind kind) {
 
 Command parse_command(const std::string& line) {
   Command cmd = parse_command_inner(line);
+  // §C8: "Store /?" and "Assign /?" ask for the OPTIONS of that command. The console takes
+  // the trailing "?" as a help request on the named verb, not as an object called "/?".
+  // Without this the parser answered "Store: unknown object type /?" -- it treated the help
+  // request as a misspelled object, the opposite of what the operator asked.
+  //
+  // Handled before the invalid-kind flattening below on purpose: a help request is neither
+  // broken nor waiting, so it must survive as Help with the verb kept for the printed options.
+  {
+    std::string trimmed = line;
+    while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\t'))
+      trimmed.pop_back();
+    if (trimmed.size() >= 2 && trimmed.compare(trimmed.size() - 2, 2, "/?") == 0) {
+      std::string verb_text = trimmed.substr(0, trimmed.size() - 2);
+      while (!verb_text.empty() && (verb_text.back() == ' ' || verb_text.back() == '\t'))
+        verb_text.pop_back();
+      // Only a bare verb becomes help. "Store Cue 1 /?" is not a documented form, and inventing
+      // one would be guessing at the console's grammar.
+      if (!verb_text.empty() && verb_text.find(' ') == std::string::npos &&
+          verb_text.find('\t') == std::string::npos) {
+        Command help_cmd;
+        help_cmd.kind = CommandKind::Help;
+        // The verb the options belong to. `label` is the existing free-text slot on Command, so
+        // this costs no new field for a value the command line only echoes.
+        help_cmd.label = verb_text;
+        return help_cmd;
+      }
+    }
+  }
   // Invariant enforced in one place instead of at every early return: a command
   // that reports an error must never also present a success kind. Without this,
   // `Store` with no destination was reported as CommandKind::Store plus an

@@ -561,6 +561,36 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     r = {true, ""};
     break;
   case CommandKind::Help:
+    // §C8: `Store /?` / `Assign /?` ask for the OPTIONS OF THAT VERB. When the parser recognised a
+    // trailing "/?" it keeps the verb in cmd.label, so answer for that verb instead of dumping the
+    // whole command list -- a help request that ignores which command was named is not help.
+    //
+    // A verb with no documented option list here says so plainly rather than borrowing another
+    // verb's options, which would be inventing syntax.
+    if (!cmd.label.empty()) {
+      std::string verb = cmd.label;
+      for (char& ch : verb)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      if (verb == "store")
+        r = {true, "Store options: Store Cue n | Store Cue n Block | Store Group n | "
+                       "Store Preset n | Store Preset t.s | Store Preset t.s / Merge"};
+      else if (verb == "assign")
+        r = {true, "Assign options: Assign Executor n Sequence m | Assign Fixture n | "
+                       "Assign Group n"};
+      else if (verb == "update")
+        r = {true, "Update options: Update Cue n"};
+      else if (verb == "delete")
+        r = {true, "Delete options: Delete Cue n | Delete Group n | Delete Preset n"};
+      else if (verb == "copy")
+        r = {true, "Copy options: Copy Cue a At Cue b | Copy Group a At Group b"};
+      else if (verb == "move")
+        r = {true, "Move options: Move Cue a At Cue b"};
+      else if (verb == "goto")
+        r = {true, "Goto options: Goto Cue n | Goto Cue n Executor e"};
+      else
+        r = {false, cmd.label + " has no option list in this port"};
+      break;
+    }
     r = {true,
          "Fixture n [Thru m] [At v] | Channel n [Thru m] [At v] | Off [Fixture n] | Clear | "
          "Fade s | Delay s | Store Cue n | Update Cue n | Go [Cue n] | Goto Cue n | "
