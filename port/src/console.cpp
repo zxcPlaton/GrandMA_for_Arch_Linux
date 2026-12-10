@@ -52,6 +52,24 @@ std::size_t Console::release_sequence(int sequence) {
   return released;
 }
 
+// §A5 DMX Tester: a manual level parked on an address, layered over the show and independent of it.
+void Console::set_tester_level(int address, double percent) {
+  if (address <= 0)
+    return;
+  tester_[address] = std::clamp(percent, 0.0, 100.0);
+  dirty_ = true;
+}
+
+void Console::clear_tester() {
+  // Release All is what the DMX Sheet's key sends. It drops the TESTER only: the programmer, the
+  // cues, the executors and the masters all keep doing exactly what they were doing, because the
+  // spec says release does not switch the show off.
+  if (tester_.empty())
+    return;
+  tester_.clear();
+  dirty_ = true;
+}
+
 bool Console::sequence_active(int sequence) const {
   return seats_.count(sequence) != 0 || tracked_channels_.count(sequence) != 0 ||
          tracked_.count(sequence) != 0 || attr_seats_.count(sequence) != 0 ||
@@ -1473,6 +1491,11 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
         raw[address] = v;
     }
   }
+  // §A5 DMX Tester: the monitor must show the tester too, or the monitor and the wire disagree about
+  // a channel the operator is deliberately overriding by hand -- and the DMX Sheet is exactly where
+  // they would look to check it. Layered last, same rule as tick().
+  for (const auto& [address, percent] : tester_)
+    raw[address] = percent;
   apply_raw_channels(levels, raw);
   return levels;
 }
@@ -1629,6 +1652,11 @@ std::map<int, double> Console::tick(double now, bool emit) {
         raw[address] = v;
     }
   }
+  // §A5 DMX Tester: layered LAST, over the show AND the programmer, because the tester is a manual
+  // override an operator parks on a channel to find it -- not another contributor competing HTP.
+  // A tester at 0 must be able to darken a channel the show holds at 100, which HTP could not do.
+  for (const auto& [address, percent] : tester_)
+    raw[address] = percent;
   if (emit) {
     if (output_)
       // The patch table is always supplied; an empty table falls back to the

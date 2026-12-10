@@ -1771,6 +1771,65 @@ void test_black_moves_the_grand_master_both_ways() {
     std::cout << "ok: Black toggles the grand master\n";
 }
 
+// §A5: "Release All снимает воздействие DMX Tester, а не выключает всё шоу."
+//
+// The DMX Sheet's Release All sent `Clear`, which pushes the PROGRAMMER to the wire -- the opposite
+// of releasing -- and left the show untouched rather than the tester. These assertions pin the two
+// halves that make the sentence meaningful: the tester exists and overrides the show, and releasing
+// drops it while leaving the show exactly where it was.
+void test_release_all_clears_the_tester_not_the_show() {
+    auto console = gma2port::Console{};
+    auto programmer = gma2port::Programmer{};
+    // The documented contract: the PROGRAMMER applies first, then the console. Doing it the other
+    // way round leaves the console with nothing to read, which is what made the first version of this
+    // test fail on its own setup rather than on the feature.
+    auto run = [&](const std::string& text) {
+        const auto cmd = gma2port::parse_command(text, {});
+        static_cast<void>(programmer.apply(cmd));
+        return console.apply(cmd, programmer);
+    };
+    // Read the WIRE, not output_values(): channel levels bypass the patch and reach the sink through
+    // the raw-channel path, so output_values() (which carries the fixture map) is the wrong question.
+    auto dmx = [&](std::uint16_t universe, int channel) {
+        const auto frame = console.dmx_frame(universe);
+        return channel >= 1 && static_cast<std::size_t>(channel) <= frame.size()
+                   ? static_cast<int>(frame[static_cast<std::size_t>(channel - 1)])
+                   : -1;
+    };
+
+    // Give the SHOW something to hold: channel 5 at full through the programmer.
+    assert(run("Channel 5 At Full").ok);
+    console.tick(0.0);
+    assert(dmx(1, 5) == 255);
+
+    // The tester parks a DIFFERENT address, layered over everything.
+    assert(!console.tester_active());
+    console.set_tester_level(9, 42.0);
+    assert(console.tester_active());
+    console.tick(1.0);
+    // The tester's own address carries its manual level...
+    assert(dmx(1, 9) > 100 && dmx(1, 9) < 115);
+    // ...and the show's channel is untouched by it.
+    assert(dmx(1, 5) == 255);
+
+    // A tester at 0 must DARKEN a channel the show holds at 100. HTP could not do this, which is
+    // exactly why the tester is layered LAST instead of merged with the other contributors.
+    console.set_tester_level(5, 0.0);
+    console.tick(2.0);
+    assert(dmx(1, 5) == 0);
+
+    // RELEASE ALL drops the tester only. The show must come straight back.
+    console.clear_tester();
+    assert(!console.tester_active());
+    console.tick(3.0);
+    assert(dmx(1, 5) == 255);          // the show was never switched off
+    assert(dmx(1, 9) == 0);            // the tester's address is gone
+    // A second release is a no-op, not an error.
+    console.clear_tester();
+    assert(!console.tester_active());
+    std::cout << "ok: Release All clears the DMX Tester and leaves the show running\n";
+}
+
 // §C5/C6: Copy and Move must also work on GROUPS, which already exist in the Programmer.
 //
 // The command path answered "only cues are supported" for every non-cue object, so a group -- a thing
@@ -2076,6 +2135,7 @@ int main() {
   test_follow_trigger_waits_for_the_fade_to_finish();
   test_list_reports_the_stored_sequences();
   test_black_moves_the_grand_master_both_ways();
+  test_release_all_clears_the_tester_not_the_show();
   std::cout << "all console tests passed\n";
   return 0;
 }

@@ -2417,14 +2417,21 @@ int main(int argc, char** argv) {
                   // nothing. On the DMX sheet it releases the programmer, which is what the desk's
                   // own Release All does.
                   if (sk == gma2port::SheetKind::Dmx && std::string(ctl.label) == "Release All") {
-                    // Goes through the same parsed command the Clear key uses, so `Release All` and
-                    // the hardware Clear key cannot drift apart: one implementation, one effect.
-                    const auto rel = console.apply(gma2port::parse_command("Clear"), programmer);
-                    response_text =
-                        rel.ok ? "Release All: programmer released" : "Release All: " + rel.message;
+                    // §A5: "Release All снимает воздействие DMX Tester, а не выключает всё шоу."
+                    //
+                    // This used to send `Clear`, which pushes the PROGRAMMER to the wire -- the exact
+                    // opposite of releasing: it switched the programmer on and called that releasing,
+                    // and left the show untouched rather than the tester. Now it drops the tester and
+                    // nothing else: cues, executors, masters and the programmer keep running, which is
+                    // what makes the key mean what the spec says.
+                    const bool had = console.tester_active();
+                    console.clear_tester();
+                    response_text = had ? "Release All: DMX Tester cleared"
+                                        : "Release All: no DMX Tester levels to clear";
                     session.response = response_text.c_str();
-                    session.response_ok = rel.ok;
-                    std::fprintf(stderr, "sheet: Release All -> ok=%d\n", rel.ok ? 1 : 0);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "sheet: Release All -> tester had=%d, show untouched\n",
+                                 had ? 1 : 0);
                   } else {
                     response_text = std::string(ctl.label) + ": no backend in this port";
                     session.response = response_text.c_str();

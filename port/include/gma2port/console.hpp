@@ -240,6 +240,22 @@ public:
     [[nodiscard]] int last_go_executor() const { return last_go_executor_; }
     void note_go_executor(int index) { last_go_executor_ = index; }
 
+    // §A5: "Release All снимает воздействие DMX Tester, а не выключает всё шоу."
+    //
+    // So a DMX Tester has to EXIST for that sentence to mean anything, and the port did not
+    // have one: `Release All` on the DMX Sheet sent `Clear`, which pushes the programmer to
+    // the wire -- the opposite of what the spec describes. It turned the show on and called
+    // that releasing.
+    //
+    // The Tester is a manual level parked on an address, layered ON TOP of everything else
+    // (programmer, cues, masters) and independent of all of them. Setting one changes nothing
+    // in the show; clearing them changes nothing in the show either. That is the whole point of
+    // the distinction the spec draws.
+    void set_tester_level(int address, double percent);
+    void clear_tester();
+    [[nodiscard]] bool tester_active() const { return !tester_.empty(); }
+    [[nodiscard]] const std::map<int, double>& tester_levels() const { return tester_; }
+
     // Macros: named sequences of commands, stored as the text the user typed and
     // re-parsed when run. Re-parsing is deliberate: one representation cannot drift
     // from what the command line accepts.
@@ -300,6 +316,10 @@ private:
     ExecutorBank* executors_ = nullptr;
     // §A4 Link Last Go: index of the executor whose Go fired last, -1 when none.
     int last_go_executor_ = -1;
+    // §A5 DMX Tester: manual levels keyed by 1-based absolute address, layered over the show.
+    // Separate from `channels_` (which IS the programmer's raw contribution) because the two are
+    // cleared by different keys and one must never be mistaken for the other.
+    std::map<int, double> tester_;
     // Macros, keyed by number. Commands are kept as text.
     std::map<int, std::vector<std::string>> macros_;
     // Macros currently running, so a self-call is caught instead of recursing. A
