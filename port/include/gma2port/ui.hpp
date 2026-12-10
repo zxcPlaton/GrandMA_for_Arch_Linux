@@ -247,6 +247,10 @@ struct SessionState {
     // column or the command line are doing.
     enum class SetupTab { Patch, Types, Network, Live };
     SetupTab setup_tab = SetupTab::Patch;
+    // §A7: which item of the Setup header bar is selected, or -1. The bar is state because the
+    // renderer paints the selected item and the click handler sets it; two separate notions would let
+    // a button look selected while a different one was active.
+    int setup_bar_item = -1;
 
     // ---- The screen is a grid of windows ---------------------------------------------
     //

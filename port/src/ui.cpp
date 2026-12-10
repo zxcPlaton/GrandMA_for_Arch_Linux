@@ -4,6 +4,7 @@
 #include "gma2port/fixture_profile.hpp"
 #include "gma2port/font.hpp"
 #include "gma2port/setup_tree.hpp"
+#include "gma2port/setup_bar.hpp"
 #include "gma2port/cell_edit.hpp"
 #include "gma2port/playback_window.hpp"
 // One pool geometry source for the renderer AND the click handler. Including it here is the point:
@@ -1957,9 +1958,40 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     break;
 
   case SessionState::WindowType::Patch:
-  case SessionState::WindowType::Setup:
     patch_table(s, x, y, w, h, session);
     break;
+
+  case SessionState::WindowType::Setup: {
+    // §A7: Setup is a dialog with its OWN top bar, not a sheet. The bar is drawn through
+    // setup_bar_rect(), the same function the click handler uses, so a press lands on the box it was
+    // aimed at. The patch table below keeps its existing geometry.
+    s.fill_rect(x, y, w, h, t_.well);
+    s.frame_rect(x, y, w, h, t_.frame);
+    s.fill_rect(x + 1, y + 1, w - 2, gma2port::kSetupBarHeight, t_.accent_dark);
+    for (std::size_t i = 0; i < gma2port::kSetupBarCount; ++i) {
+      const auto r = gma2port::setup_bar_rect(x + 1, y + 1, w - 2, i);
+      if (r.w <= 0)
+        continue;
+      // The yellow X is colour-coded on the desk; drawing it like the others would make the close
+      // control the hardest thing to find.
+      const auto item = gma2port::setup_bar_item(i);
+      if (item == gma2port::SetupBarItem::Close) {
+        s.fill_rect(r.x, r.y, r.w, r.h - 1, t_.warn);
+        s.text(r.x + (r.w - 9) / 2, r.y + 5, gma2port::setup_bar_label(item), t_.well, 1);
+      } else {
+        const bool active = session.setup_bar_item == static_cast<int>(i);
+        if (active)
+          s.fill_rect(r.x, r.y, r.w, r.h - 1, t_.tab_selected);
+        s.text(r.x + 4, r.y + 5, gma2port::setup_bar_label(item),
+               active ? t_.text : t_.text_dim, 1);
+      }
+    }
+    const int body_y = y + 1 + gma2port::kSetupBarHeight + 2;
+    const int body_h = std::max(0, h - (body_y - y) - 1);
+    if (body_h > 4)
+      patch_table(s, x + 1, body_y, w - 2, body_h, session);
+    break;
+  }
 
   case SessionState::WindowType::Dmx:
     dmx_monitor(s, x, y, w, h, session);

@@ -1,4 +1,5 @@
 #include "gma2port/output.hpp"
+#include "gma2port/setup_bar.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/show_summary.hpp"
@@ -2302,7 +2303,8 @@ int main(int argc, char** argv) {
           }
           if (cell_idx != SessionState::kNoWindow &&
               (session.windows[cell_idx] == SessionState::WindowType::Pool ||
-               session.windows[cell_idx] == SessionState::WindowType::ChannelSheet)) {
+               session.windows[cell_idx] == SessionState::WindowType::ChannelSheet ||
+               session.windows[cell_idx] == SessionState::WindowType::Setup)) {
             // A POOL window, or a CHANNEL SHEET. The Channel Sheet was missing from this guard, so
             // its click handler below could never run: every click on a channel row fell through to
             // the focus branch and only focused the window. Measured: four clicks on channel rows
@@ -2326,6 +2328,53 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
+              // §A7: the Setup header bar. Checked FIRST because it covers the top of the body and
+              // every other Setup rule would otherwise see a click meant for a bar button.
+              if (session.windows[cell_idx] == SessionState::WindowType::Setup) {
+                const int bar = gma2port::setup_bar_at(body.x + 1, body.y + 1, body.w - 2, mx, my);
+                if (bar >= 0) {
+                  const auto item = gma2port::setup_bar_item(static_cast<std::size_t>(bar));
+                  session.setup_bar_item = bar;
+                  switch (item) {
+                  case gma2port::SetupBarItem::Setup:
+                    session.setup_tab = SessionState::SetupTab::Patch;
+                    response_text = "Setup";
+                    session.response_ok = true;
+                    break;
+                  case gma2port::SetupBarItem::SetupHome:
+                    session.setup_tab = SessionState::SetupTab::Types;
+                    response_text = "Setup Home: fixture types";
+                    session.response_ok = true;
+                    break;
+                  case gma2port::SetupBarItem::ChangeScreen:
+                    // Same meaning as the panel's Change Screen: it chooses WHICH cell on the
+                    // screen is being configured. Nothing on the desk changes a screen from here
+                    // without a pick, so naming the step is the honest answer.
+                    response_text = "Change Screen: pick the window cell to reconfigure";
+                    session.response_ok = false;
+                    break;
+                  case gma2port::SetupBarItem::Close:
+                    session.windows[cell_idx] = SessionState::WindowType::Empty;
+                    session.setup_bar_item = -1;
+                    response_text = "Setup closed";
+                    session.response_ok = true;
+                    break;
+                  case gma2port::SetupBarItem::Tools:
+                  case gma2port::SetupBarItem::Backup:
+                    // No backend: no tools panel and no backup target in this port. A button that
+                    // silently ignores a press is the decorative control the spec rejects.
+                    response_text = std::string(gma2port::setup_bar_label(item)) +
+                                    ": not implemented in this port";
+                    session.response_ok = false;
+                    break;
+                  }
+                  session.response = response_text.c_str();
+                  std::fprintf(stderr, "setup-bar: item %d '%s' ok=%d\n", bar,
+                               gma2port::setup_bar_label(item), session.response_ok ? 1 : 0);
+                  redraw();
+                  break;
+                }
+              }
               // §A3/§B2: a click on a Channel Sheet row selects that channel's FIXTURE in the
               // programmer, which is the one link the two identifiers genuinely have. Checked before
               // the pool block because a Channel Sheet is not a pool: it has channel rows.
