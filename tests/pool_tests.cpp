@@ -7,6 +7,10 @@
 // "Не реализовывай все пулы как одинаковый набор кнопок Go."
 #include "gma2port/pool.hpp"
 #include "gma2port/programmer.hpp"
+// The pixel test renders a pool window, so it needs the renderer and the session state.
+#include "gma2port/browser.hpp"
+#include "gma2port/surface.hpp"
+#include "gma2port/ui.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -142,6 +146,42 @@ int main() {
         prog.label_group(1, "Back");
         assert(prog.group_label(1) == "Back");
         std::printf("ok: a relabelled group reports its new label, and only that group\n");
+    }
+
+    // --- §A1: a preset label REACHES THE SCREEN ---------------------------------------------
+    // The label existing in the Programmer is not the same claim as the label appearing in the pool.
+    // Rendering the pool twice and comparing pixels catches the case the model test cannot: a correct
+    // store that the renderer never reads. Measured 92 changed pixels.
+    {
+        gma2port::ShowSummary show;
+        gma2port::PoolItem it;
+        it.number = "1.2";
+        it.name = "oldName";
+        show.presets.push_back(it);
+
+        gma2port::Programmer prog;
+        gma2port::SessionState st;
+        st.programmer = &prog;
+        st.pool_kind = gma2port::PoolKind::Preset;
+
+        gma2port::Browser br;
+        gma2port::Ui ui;
+        gma2port::Surface before(400, 300);
+        ui.render_window(before, 0, 0, 400, 300, gma2port::SessionState::WindowType::Pool, show,
+                         br, st, 0);
+
+        prog.label_preset(gma2port::Programmer::preset_key(1, 2), "red");
+        gma2port::Surface after(400, 300);
+        ui.render_window(after, 0, 0, 400, 300, gma2port::SessionState::WindowType::Pool, show, br,
+                         st, 0);
+
+        long changed = 0;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x)
+                if (before.at(x, y) != after.at(x, y))
+                    ++changed;
+        assert(changed > 0);
+        std::printf("ok: a labelled preset changes the pool's pixels (%ld px)\n", changed);
     }
 
     std::printf("all pool tests passed\n");

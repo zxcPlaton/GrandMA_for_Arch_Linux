@@ -2799,6 +2799,22 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             shown_name = relabelled;
         }
       }
+      // §A1: a preset the operator labelled must show its NEW name here. Same defect the group case
+      // documents: `Label Preset 1.2 "red"` would report success and the pool would keep showing the
+      // name from the file, so the label would live nowhere the eye could reach.
+      if (session.pool_kind == gma2port::PoolKind::Preset && session.programmer != nullptr) {
+        const auto dot = entry.number.find('.');
+        const int ptype = dot == std::string::npos
+                              ? 0
+                              : std::atoi(entry.number.substr(0, dot).c_str());
+        const int pslot = dot == std::string::npos
+                              ? std::atoi(entry.number.c_str())
+                              : std::atoi(entry.number.substr(dot + 1).c_str());
+        const std::string relabelled = session.programmer->preset_label(
+            gma2port::Programmer::preset_key(ptype, pslot));
+        if (!relabelled.empty())
+          shown_name = relabelled;
+      }
       const std::string text = pool_prefix + entry.number + "  " + shown_name;
       s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);
     }

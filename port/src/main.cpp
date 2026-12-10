@@ -2859,6 +2859,32 @@ int main(int argc, char** argv) {
                     session.response_ok = true;
                     std::fprintf(stderr, "pool-edit: group %s buffer='%s'\n", entry.number.c_str(),
                                  session.pool_edit_buffer.c_str());
+                  } else if (session.pool_kind == gma2port::PoolKind::Preset) {
+                    // §A1: a preset can now be named (Programmer::label_preset), so the pool editor must
+                    // reach it instead of refusing. The element's `number` is already the typed address
+                    // "<type>.<slot>", which is exactly what preset_key() packs -- so a typed preset and a
+                    // flat one with the same digits keep separate names.
+                    // PoolItem carries only the address text, so the type and slot come from `number`,
+                    // which is already "<type>.<slot>" -- the form the operator types.
+                    const auto dot = entry.number.find('.');
+                    const int ptype = dot == std::string::npos
+                                          ? 0
+                                          : std::atoi(entry.number.substr(0, dot).c_str());
+                    const int pslot = dot == std::string::npos
+                                          ? std::atoi(entry.number.c_str())
+                                          : std::atoi(entry.number.substr(dot + 1).c_str());
+                    const int pkey = gma2port::Programmer::preset_key(ptype, pslot);
+                    session.pool_edit_row = static_cast<int>(idx);
+                    session.pool_edit_buffer = session.programmer != nullptr
+                                                   ? session.programmer->preset_label(pkey)
+                                                   : std::string();
+                    if (session.pool_edit_buffer.empty())
+                      session.pool_edit_buffer = entry.name;
+                    response_text = "Edit Preset " + entry.number;
+                    session.response = response_text.c_str();
+                    session.response_ok = true;
+                    std::fprintf(stderr, "pool-edit: preset %s key=%d buffer='%s'\n",
+                                 entry.number.c_str(), pkey, session.pool_edit_buffer.c_str());
                   } else {
                     response_text = std::string("this port cannot relabel a ") +
                                     gma2port::pool_kind_keyword(session.pool_kind) + " element";
