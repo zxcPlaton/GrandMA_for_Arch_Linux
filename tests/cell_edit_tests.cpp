@@ -10,6 +10,7 @@
 #include "gma2port/programmer.hpp"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 
@@ -430,6 +431,52 @@ int main() {
         assert(sc != nullptr);
         assert(!sc->block); // stored normally, so the mode is Normal and NOT Block
         std::printf("ok: Mode is blank when unknown and reports the cue's real block flag\n");
+    }
+
+    {
+        // §A2 Fixture Sort and the choice-name helpers. The manual's wording is what is pinned here:
+        // "The selected fixtures are displayed first in the sheets and they are displayed in the
+        // selection order" -- NOT sheet order, which is the whole reason the sort is worth having.
+        const std::vector<int> numbers{1, 2, 3, 4};
+
+        // Selection order 4 then 2 => 4 first, then 2, then the untouched 1 and 3 in ORIGINAL order.
+        const std::vector<int> sel{4, 2};
+        const auto order = gma2port::fixture_sort_order(numbers.size(), sel, numbers);
+        assert(order.size() == 4);
+        assert(numbers[order[0]] == 4);
+        assert(numbers[order[1]] == 2);
+        assert(numbers[order[2]] == 1);
+        assert(numbers[order[3]] == 3);
+
+        // Order is SELECTION order, not numeric order: 3 then 1 must come out 3, 1.
+        const std::vector<int> sel2{3, 1};
+        const auto o2 = gma2port::fixture_sort_order(numbers.size(), sel2, numbers);
+        assert(numbers[o2[0]] == 3);
+        assert(numbers[o2[1]] == 1);
+
+        // An empty selection is the identity permutation -- an unsorted sheet looks unchanged.
+        const auto o3 = gma2port::fixture_sort_order(numbers.size(), {}, numbers);
+        for (std::size_t i = 0; i < numbers.size(); ++i)
+            assert(o3[i] == i);
+
+        // A selected number that is not in the sheet is SKIPPED, not invented as a row.
+        const std::vector<int> sel4{99, 2};
+        const auto o4 = gma2port::fixture_sort_order(numbers.size(), sel4, numbers);
+        assert(o4.size() == 4);
+        assert(numbers[o4[0]] == 2);
+
+        // The documented choice names. These are what the dialog prints, so a renumbering of the
+        // enum without these changing would make the sheet claim a different feature.
+        using FD = gma2port::FixtureDisplay;
+        assert(std::strcmp(gma2port::symbol_output_name(FD::SymbolOutput::None), "None") == 0);
+        assert(std::strcmp(gma2port::symbol_output_name(FD::SymbolOutput::Auto), "Auto") == 0);
+        assert(std::strcmp(gma2port::symbol_output_name(FD::SymbolOutput::ValueLayer), "Value Layer") == 0);
+        assert(std::strcmp(gma2port::symbol_output_name(FD::SymbolOutput::OutputLayer), "Output Layer") == 0);
+        assert(std::strcmp(gma2port::symbol_output_name(FD::SymbolOutput::DmxLayer), "DMX Layer") == 0);
+        assert(std::strcmp(gma2port::cue_colors_name(FD::CueColors::Off), "Off") == 0);
+        assert(std::strcmp(gma2port::cue_colors_name(FD::CueColors::On), "On") == 0);
+        assert(std::strcmp(gma2port::cue_colors_name(FD::CueColors::MyExec), "My Exec") == 0);
+        std::printf("ok: Fixture Sort is selection order and the choice names match the manual\n");
     }
 
     std::printf("all cell edit tests passed\n");

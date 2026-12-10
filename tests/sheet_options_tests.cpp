@@ -329,10 +329,75 @@ int main() {
       // 2. A control the tables actually carry but that is NOT honoured must be refused -- so no
       //    switch can silently flip. "Font" is such a control on the Fixture Sheet.
       assert(!gma2port::control_has_backend("Font"));
-      assert(!gma2port::control_has_backend("Namefield"));
       assert(!gma2port::control_has_backend("Merge Same Values"));
       assert(!gma2port::control_has_backend(nullptr));
+      // 3. These WERE in the refused list until they were actually wired. Now the renderer and the
+      //    click handler both read them, so asserting otherwise would be asserting a defect.
+      assert(gma2port::control_has_backend("Namefield"));
+      assert(gma2port::control_has_backend("Sheet Style"));
+      assert(gma2port::control_has_backend("Fixture Sort"));
+      assert(gma2port::control_has_backend("Cue Colors"));
+      assert(gma2port::control_has_backend("Symbol Output"));
+      assert(gma2port::control_has_backend("Readout"));
+      assert(gma2port::control_has_backend("Hide Empty Cells"));
       std::printf("ok: honoured sheet controls exist and unhonoured ones are refused\n");
+    }
+
+    // The (SHEET, LABEL) form. This is the assertion that would have caught the 26-dead-controls defect:
+    // a label can be live on one sheet and dead on another, and the label-only form cannot express that.
+    {
+      using gma2port::SheetKind;
+      // Live on Fixture, dead on Channel -- the SAME label. If this pair ever collapses, the sheet is
+      // reporting a switch it does not honour.
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Namefield"));
+      assert(!gma2port::control_has_backend(SheetKind::Channel, "Namefield"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Sheet Style"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Fixture Sort"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Symbol Output"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Cue Colors"));
+
+      // Readout is honoured on Fixture AND Channel -- one model, two sheets. It must NOT be honoured on
+      // DMX, whose renderer formats cells through dmx_cell_text instead.
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Readout"));
+      assert(gma2port::control_has_backend(SheetKind::Channel, "Readout"));
+      assert(!gma2port::control_has_backend(SheetKind::Dmx, "Readout"));
+
+      // Per-sheet members that do not leak across sheets.
+      assert(gma2port::control_has_backend(SheetKind::Channel, "Channel Sort"));
+      assert(gma2port::control_has_backend(SheetKind::Dmx, "Release All"));
+      assert(gma2port::control_has_backend(SheetKind::SequenceExec, "Link Mode"));
+      assert(!gma2port::control_has_backend(SheetKind::Fixture, "Release All"));
+
+      // A control marked unsupported in the table must never report a backend, on ANY sheet: the two
+      // sources of "no" must not contradict each other.
+      for (const auto kind : {SheetKind::Fixture, SheetKind::Channel, SheetKind::SequenceExec,
+                              SheetKind::Dmx}) {
+        std::size_t tn = 0;
+        const auto* tabs = gma2port::sheet_tabs(kind, tn);
+        for (std::size_t t = 0; t < tn; ++t)
+          for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+            if (tabs[t].controls[c].unsupported)
+              assert(!gma2port::control_has_backend(kind, tabs[t].controls[c].label));
+      }
+      assert(!gma2port::control_has_backend(SheetKind::Fixture, nullptr));
+      assert(!gma2port::control_has_backend(SheetKind::Channel, ""));
+      std::printf("ok: the per-sheet answer separates a live control from a dead one\n");
+    }
+
+    // Every refusal that has a recorded reason must NAME something: an empty reason is a refusal without
+    // an explanation, which is indistinguishable from a bug.
+    {
+      for (const char* l : {"RDM Info", "Font", "Preset Readout", "Marker", "Follow Mask",
+                            "Save Mask Always", "Link Encoders"}) {
+        const char* why = gma2port::control_unsupported_reason(l);
+        assert(why != nullptr);
+        assert(why[0] != '\0');
+      }
+      // A control that IS honoured must not carry a refusal reason -- otherwise the dialog could say
+      // "unsupported: ..." over a switch that works.
+      assert(gma2port::control_unsupported_reason("Namefield") == nullptr);
+      assert(gma2port::control_unsupported_reason(nullptr) == nullptr);
+      std::printf("ok: every recorded refusal explains itself\n");
     }
 
     // §A2 Title Buttons must be VISIBLE in the sheet's header, not merely a stored bit. A control that

@@ -260,7 +260,8 @@ bool control_has_backend(const char* label) {
         return false;
     // Exactly the controls whose value a renderer or handler READS. A literal list rather than an
     // inferred one, so adding a control without wiring it fails sheet_options_tests.cpp instead of
-    // shipping a switch that lies.
+    // shipping a switch that lies. "Live on AT LEAST ONE sheet" is what this form answers; the
+    // per-sheet question is control_has_backend(SheetKind, label) below.
     static const char* const kHonoured[] = {
         "Columns",               // A5 DMX: channel column count
         "Release All",           // A5 DMX: releases the programmer
@@ -277,7 +278,17 @@ bool control_has_backend(const char* label) {
         "Autoscroll",            // A4 Sequence Executor Sheet
         "Auto Scroll",           // A4 Title Buttons name for the same switch
         "Link Mode",             // A4 which executor the sheet follows
-        "Set1", "Set2", "Set3", "Set4", "Set5" // A4 column sets
+        "Set1", "Set2", "Set3", "Set4", "Set5", // A4 column sets
+        // §A2 Fixture Sheet. Before this, all 48 of its controls were dead; every entry below is now
+        // READ by the renderer, which is the only thing that makes membership here honest.
+        "Sheet Style",    // A2 Horizontal/Vertical fixture list
+        "Namefield",      // A2 draw the fixture name
+        "Fixture Sort",  // A2 selected first, in selection order (documented)
+        "Cue Colors",    // A2 colour a value by its source
+        "Symbol Output", // A2 the intensity square beside the name
+        // Readout is documented for Fixture, Channel and Sequence Executor sheets. ONE model
+        // (gma2port/readout.hpp) drives all three, so one entry covers them.
+        "Readout"
     };
     for (const char* name : kHonoured)
         if (std::strcmp(name, label) == 0)
@@ -285,9 +296,107 @@ bool control_has_backend(const char* label) {
     return false;
 }
 
-const char* sheet_kind_name(SheetKind kind) {
-    switch (kind) {
+// The (sheet, label) answer. Each list below was READ OFF the renderer, not guessed from the spec:
+// these are the reads that actually exist in port/src/ui.cpp and port/src/main.cpp. A control that is
+// absent from its sheet's list is REFUSED AT THE CLICK SITE, which is the only way a dead switch stops
+// pretending -- the measured defect was 26 of the Channel Sheet's 33 controls flipping while nothing
+// on screen changed.
+//
+// `Readout`, `Namefield`, `Cue Colors` and `Symbol Output` are deliberately NOT in the Channel list:
+// the Fixture Sheet's renderer reads them, the Channel Sheet's does not. This asymmetry is the whole
+// reason the pair form exists.
+bool control_has_backend(SheetKind sheet, const char* label) {
+    if (label == nullptr)
+        return false;
+    static const char* const kFixture[] = {
+        "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
+        "Readout", "Hide Empty Cells"
+    };
+    static const char* const kChannel[] = {
+        "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Channel Sort",
+        // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
+        // the Fixture Sheet uses. Documented for both sheets, wired for both.
+        "Readout"
+    };
+    static const char* const kSequenceExec[] = {
+        "Hide Timing Countdown", "Autoscroll", "Auto Scroll", "Link Mode",
+        "Set1", "Set2", "Set3", "Set4", "Set5"
+    };
+    static const char* const kDmx[] = {
+        // NOTE: "Columns" is deliberately ABSENT. The previous list carried it, but a grep of the whole
+        // renderer found ZERO reads of a column count -- the DMX sheet draws a fixed 512-byte universe.
+        // Listing it made the sheet advertise a switch that changes nothing. The test in
+        // sheet_options_tests.cpp now asserts unsupported==true implies no backend, which is what
+        // caught this.
+        "Release All", "Show Additional", "DMX Readout Absolute",
+        "Show Only Selected", "Programmer Colors"
+    };
+    const char* const* list = nullptr;
+    std::size_t n = 0;
+    switch (sheet) {
     case SheetKind::Fixture:
+        list = kFixture;
+        n = std::size(kFixture);
+        break;
+    case SheetKind::Channel:
+        list = kChannel;
+        n = std::size(kChannel);
+        break;
+    case SheetKind::SequenceExec:
+        list = kSequenceExec;
+        n = std::size(kSequenceExec);
+        break;
+    case SheetKind::Dmx:
+        list = kDmx;
+        n = std::size(kDmx);
+        break;
+    }
+    for (std::size_t i = 0; i < n; ++i)
+        if (std::strcmp(list[i], label) == 0)
+            return true;
+    return false;
+}
+
+// WHY a control is refused. Grouped by the ACTUAL missing thing, because the same label can be refused
+// for different reasons on different sheets, and because "the port cannot read this" and "the show has
+// no such data" are different statements that an operator deserves to tell apart.
+const char* control_unsupported_reason(const char* label) {
+    if (label == nullptr)
+        return nullptr;
+    struct Entry {
+        const char* label;
+        const char* reason;
+    };
+    static const Entry kReasons[] = {
+        // --- gaps in the SHOW DATA, which would stay gaps in onPC too ---
+        {"RDM Info", "the show carries no RDM strings (class 320 has 0 strings in both demo shows)"},
+        {"Symbol Feature", "needs fixture-profile feature data that this port does not decode"},
+        {"MixColor Readout", "needs a colour-mixing attribute model that this port does not decode"},
+        {"Merge Same Values", "needs attribute values per cell; the sheets draw level only"},
+        {"Preset Readout", "the sheets have no preset-id column yet, so there is nothing to relabel"},
+        {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
+        {"Marker", "the show carries no marker objects"},
+        {"Font", "this port uses one built-in bitmap font; it has no font set to choose from"},
+        {"Multi Control", "needs several simultaneously open sheet contexts; the port shows one"},
+        // --- gaps in THIS PORT's feature coverage ---
+        {"Preset Control", "the preset toolbar half is not wired to a preset-type selector"},
+        {"Layer Control", "layer selection is not modelled; only the Layer Mask tab exists"},
+        {"Mask Control", "mask storage is not modelled, so a mask cannot be named or recalled"},
+        {"Select Mask", "mask storage is not modelled (see Mask Control)"},
+        {"Follow Selected Mask", "needs a stored mask to follow; none is modelled"},
+        {"Save Mask Always", "needs somewhere to save a mask; none is modelled"},
+        {"Link Faders", "fader pages are not modelled as a linkable unit here"},
+        {"Follow Mask", "needs a stored mask to follow; none is modelled"},
+        {"Link Encoders", "the encoder bank is not linkable to a sheet in this port"},
+    };
+    for (const auto& e : kReasons)
+        if (std::strcmp(e.label, label) == 0)
+            return e.reason;
+    return nullptr;
+}
+
+const char* sheet_kind_name(SheetKind kind) {
+    switch (kind) {    case SheetKind::Fixture:
         return "Fixture Sheet";    case SheetKind::Channel:
         return "Channel Sheet";
     case SheetKind::SequenceExec:

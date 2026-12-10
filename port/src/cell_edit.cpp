@@ -457,6 +457,66 @@ std::string format_time(const std::optional<double>& seconds) {
     return s;
 }
 
+// Fixture Sort. The manual is explicit: "The selected fixtures are displayed first in the sheets and
+// they are displayed in the selection order." That is exactly implementable because the programmer
+// keeps an ORDERED selection vector -- so this is a real sort, not a pretend one.
+//
+// Returns indices into the caller's arrays. A fixture number in `selection` that is not present in
+// `numbers` is skipped rather than inventing a row for it; a number appearing twice in `numbers`
+// keeps both original rows (the secondary pass is stable and never drops data).
+const char* symbol_output_name(FixtureDisplay::SymbolOutput s) {
+    switch (s) {
+    case FixtureDisplay::SymbolOutput::None:
+        return "None";
+    case FixtureDisplay::SymbolOutput::Auto:
+        return "Auto";
+    case FixtureDisplay::SymbolOutput::ValueLayer:
+        return "Value Layer";
+    case FixtureDisplay::SymbolOutput::OutputLayer:
+        return "Output Layer";
+    case FixtureDisplay::SymbolOutput::DmxLayer:
+        return "DMX Layer";
+    }
+    return "";
+}
+
+const char* cue_colors_name(FixtureDisplay::CueColors c) {
+    switch (c) {
+    case FixtureDisplay::CueColors::Off:
+        return "Off";
+    case FixtureDisplay::CueColors::On:
+        return "On";
+    case FixtureDisplay::CueColors::MyExec:
+        return "My Exec";
+    }
+    return "";
+}
+
+std::vector<std::size_t> fixture_sort_order(std::size_t count,
+                                           const std::vector<int>& selection,
+                                           const std::vector<int>& numbers) {
+    std::vector<std::size_t> order;
+    order.reserve(count);
+    std::vector<bool> taken(count, false);
+
+    // Selected fixtures first, in SELECTION order (not in sheet order) -- that is the documented
+    // behaviour and the reason the sort is worth having.
+    for (const int sel : selection) {
+        for (std::size_t i = 0; i < count && i < numbers.size(); ++i) {
+            if (!taken[i] && numbers[i] == sel) {
+                taken[i] = true;
+                order.push_back(i);
+                break;
+            }
+        }
+    }
+    // Then everything else in its original order. Stable, so an unselected sheet looks unchanged.
+    for (std::size_t i = 0; i < count; ++i)
+        if (!taken[i])
+            order.push_back(i);
+    return order;
+}
+
 FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h) {
     FixtureSheetLayout l;
     l.rows_top = sheet_y + l.header_h;

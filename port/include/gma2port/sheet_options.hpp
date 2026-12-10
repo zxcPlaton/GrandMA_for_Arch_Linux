@@ -19,7 +19,6 @@
 #include <array>
 #include <cstddef>
 #include <string>
-#include <vector>
 
 namespace gma2port {
 
@@ -48,7 +47,7 @@ struct SheetControl {
     const char* const* choices = nullptr;
     std::size_t choice_count = 0;
     // True when this port cannot honour the setting yet. Drawn and listed, but not clickable, and
-    // never silently applied. The spec allows exactly this rather than a simulation.
+    // never silently applied. The spec allows exactly this -- rather than a simulation.
     bool unsupported = false;
 };
 
@@ -66,6 +65,22 @@ struct SheetTab {
 // backend must be REFUSED BY NAME at the click site, never silently toggled. This function is the single
 // place that decides, so the renderer (dimming) and the handler (refusing) cannot disagree.
 [[nodiscard]] bool control_has_backend(const char* label);
+
+// The same question asked about a (SHEET, LABEL) PAIR, which is the only honest form of it.
+//
+// `control_has_backend("Namefield")` is true because the FIXTURE Sheet's renderer reads it. That does
+// NOT mean the CHANNEL Sheet reads it -- and the Channel Sheet was measured to have 26 of its 33
+// controls dead. A label-only answer therefore reports genuinely dead switches as live, which is the
+// "switch that lies" this project keeps digging out. The click site asks the pair form.
+[[nodiscard]] bool control_has_backend(SheetKind sheet, const char* label);
+
+// WHY a control is unsupported, or nullptr when it is honoured (or has no recorded reason).
+//
+// A bare flag tells an operator "no" without saying what is missing. The reason distinguishes a gap in
+// THIS PORT from a gap in the SHOW FILE, which are very different things: "needs the fixture profile's
+// From/To ranges, which this port does not decode" is honest about the port, while "the show has no
+// RDM strings" is a fact about the file that would stay true in onPC too.
+[[nodiscard]] const char* control_unsupported_reason(const char* label);
 
 // The four header actions every Sheet Options dialog carries (A1).
 enum class SheetAction {

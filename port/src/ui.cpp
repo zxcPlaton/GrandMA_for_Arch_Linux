@@ -2395,8 +2395,34 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // The heading is drawn at the SAME x as the values below it, from the same layout field, so the
     // header cannot drift away from its column.
     s.stroke_text_line(x + 6 + flay.level_offset, y + 3, "LEVEL", t_.text_dim, th);
+    // §A2 Fixture Sort: the manual says selected fixtures come first IN SELECTION ORDER. The order is
+    // computed once per frame through the same pure function a test uses, so "the row that is drawn"
+    // and "the row a click hits" cannot disagree -- sel_row keeps indexing the UNSORTED list, which is
+    // why the mapping below is explicit rather than implied.
+    std::vector<std::size_t> order(patch_items.size());
+    for (std::size_t k = 0; k < order.size(); ++k)
+      order[k] = k;
+    if (session.fixture_display.fixture_sort && session.programmer != nullptr) {
+      std::vector<int> nums;
+      nums.reserve(patch_items.size());
+      for (const auto& e : patch_items) {
+        int fno = 0;
+        for (char c : e.number) {
+          if (c < '0' || c > '9')
+            break;
+          fno = fno * 10 + (c - '0');
+        }
+        nums.push_back(fno);
+      }
+      order = gma2port::fixture_sort_order(patch_items.size(),
+                                           session.programmer->selection(), nums);
+    }
+
     for (int i = 0; i < flay.max_rows; ++i) {
-      const std::size_t idx = scroll + static_cast<std::size_t>(i);
+      const std::size_t slot = scroll + static_cast<std::size_t>(i);
+      if (slot >= order.size())
+        break;
+      const std::size_t idx = order[slot];
       if (idx >= patch_items.size())
         break;
       const int ry = flay.rows_top + i * lh;
@@ -2424,6 +2450,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // is not a column.
       const int level_x = x + 6 + flay.level_offset;
       std::string level = "-";
+      int level_8bit = -1; // -1 = nothing staged; the Symbol Output square treats this as empty
       {
         int fx = 0;
         try {
@@ -2445,6 +2472,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
               // 8-bit level the readout formats (the same 0..255 scale the DMX wire uses).
               const int lvl = static_cast<int>(v.percent * 255.0 / 100.0 + 0.5);
               level = gma2port::readout_text(session.readout, lvl);
+              level_8bit = lvl;
               break;
             }
           }
@@ -2467,6 +2495,24 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         const bool empty = level == "-" || level == gma2port::readout_text(session.readout, 0);
         if (empty)
           continue;
+      }
+      // §A2 Symbol Output: "a small square next to the fixture name showing the combined intensity and
+      // color output". This port has intensity and decodes no colour, so the square's ramp is built
+      // from intensity ONLY -- it fills proportionally to the level rather than pretending to know a
+      // colour. None hides it entirely, which is the documented meaning of that choice.
+      if (session.fixture_display.symbol_output != gma2port::FixtureDisplay::SymbolOutput::None) {
+        // The square's fill comes from the REAL 8-bit level. An earlier version of this block wrote
+        // `lvl8 = 128` as a "neutral" value, which was an invented number -- exactly the fabrication
+        // this project refuses. Nothing staged (level_8bit < 0) now draws an empty square, which says
+        // "no output" instead of implying a value.
+        const int sq = std::max(4, th);
+        const int sx = x + w - sq - 6;
+        s.frame_rect(sx, ry + 1, sq, sq, t_.text_dim);
+        if (level_8bit >= 0) {
+          const int fill = static_cast<int>((sq - 2) * (level_8bit / 255.0));
+          if (fill > 0)
+            s.fill_rect(sx + 1, ry + 1 + (sq - 2 - fill), sq - 2, fill, t_.accent);
+        }
       }
       s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
       s.stroke_text_line(level_x, ry + 1, level, t_.text, th);
@@ -2550,7 +2596,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       if (session.channel_display.fixture_id)
         text += (row.fixture > 0 ? std::to_string(row.fixture) : std::string("-")) + "  ";
       text += std::to_string(row.address) + "  ";
-      text += std::to_string(value);
+      // §A3 Readout: the channel VALUE is a raw DMX byte (0..255), which is exactly what readout_text
+      // formats -- so the SAME model that drives the Fixture Sheet's LEVEL column drives this one. It
+      // used to print std::to_string(value), i.e. always Decimal, while the Display tab offered seven
+      // readouts. A control whose value nothing reads is a switch that lies.
+      text += gma2port::readout_text(session.readout, value);
       if (!row.attribute.empty())
         text += "  " + row.attribute;
       s.stroke_text_line(x + 6, ry, text, selected ? t_.text : t_.text_dim, th);

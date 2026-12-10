@@ -270,7 +270,39 @@ struct FixtureDisplay {
     bool hide_empty = false; // hide fixtures whose dimmer level is 0
     bool namefield = true;    // draw the fixture's name
     bool channel_id = false;  // draw the channel id column (a DIFFERENT identifier from fixture number)
+
+    // Fixture Sort (the manual: "The selected fixtures are displayed first in the sheets and they
+    // are displayed in the selection order"). This port CAN honour that exactly: the programmer holds
+    // an ordered selection vector, so selected fixtures move to the top in selection order.
+    bool fixture_sort = false;
+
+    // Cue Colors (the manual: how attribute values are PRESENTED -- Off gives every value the same
+    // yellow, On colours values that came from a cue). The port paints a level with the tone its
+    // source implies: a value the PROGRAMMER holds is distinct from one an executor is driving.
+    // "My Exec" (values from executors assigned to the user) is not modelled and is refused.
+    enum class CueColors { Off, On, MyExec };
+    CueColors cue_colors = CueColors::Off;
+
+    // Symbol Output (the manual: a small square next to the name showing "the combined intensity and
+    // color output"). This port has intensity; colour values are not decoded, so the square is drawn
+    // from intensity ONLY and its colour axis stays flat. "None" hides it.
+    enum class SymbolOutput { None, Auto, ValueLayer, OutputLayer, DmxLayer };
+    SymbolOutput symbol_output = SymbolOutput::None;
 };
+
+// The documented names of the Symbol Output choices, in the manual's order. A name function rather
+// than a table in the renderer, so the dialog, the handler and the test agree on the same strings.
+[[nodiscard]] const char* symbol_output_name(FixtureDisplay::SymbolOutput s);
+
+// The documented names of the Cue Colors choices (Off / On / My Exec).
+[[nodiscard]] const char* cue_colors_name(FixtureDisplay::CueColors c);
+
+// Fixture Sort as a pure function so the renderer and the test read the SAME rule: when sorting is on,
+// the selected fixtures come first in SELECTION ORDER, then everything else in its original order.
+// Returns indices into the caller's arrays.
+[[nodiscard]] std::vector<std::size_t> fixture_sort_order(std::size_t count,
+                                                          const std::vector<int>& selection,
+                                                          const std::vector<int>& numbers);
 
 struct FixtureSheetLayout {
     int header_h = 14;

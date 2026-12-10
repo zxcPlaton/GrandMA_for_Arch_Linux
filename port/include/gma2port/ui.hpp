@@ -1,11 +1,11 @@
 #pragma once
+#include "gma2port/readout.hpp"
 #include "gma2port/browser.hpp"
 #include "gma2port/cell_edit.hpp"
 #include "gma2/cue_levels.hpp"
 #include "gma2port/command_dialogs.hpp"
 #include "gma2port/channel_sheet.hpp"
 #include "gma2port/dmx_sheet.hpp"
-#include "gma2port/readout.hpp"
 #include "gma2port/command_line.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"

@@ -478,7 +478,7 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
           const bool dead = ctl.unsupported ||
                             ((ctl.kind == gma2port::ControlKind::Toggle ||
                               ctl.kind == gma2port::ControlKind::Choice) &&
-                             !gma2port::control_has_backend(ctl.label));
+                             !gma2port::control_has_backend(kind, ctl.label));
           const std::uint32_t fg = dead ? t.text_dim : t.text;
           s.stroke_text_line(lay.row_x + 4, y + 5, ctl.label, fg, 11);
           // The value, right-aligned: choice name, On/Off, or "(unsupported)".
@@ -2388,10 +2388,15 @@ int main(int argc, char** argv) {
                   // One rule for every toggle, not a hard-coded pair. "Not marked unsupported" is NOT
                   // the same as "somebody reads this value", and conflating the two is how 40 switches
                   // came to flip their own checkbox while changing nothing on screen.
-                  const std::string tlabel = ctl.label;
-                  const bool no_backend = !gma2port::control_has_backend(ctl.label);
+                  const bool no_backend = !gma2port::control_has_backend(sk, ctl.label);
                   if (no_backend) {
-                    response_text = tlabel + ": no backend in this port, value left unchanged";
+                    // Say WHAT is missing, not just "no". A refusal without a reason is
+                    // indistinguishable from a bug, and the reason separates this port's gap from the
+                    // show file's -- two things that must never be reported the same way.
+                    const char* why = gma2port::control_unsupported_reason(ctl.label);
+                    response_text = std::string(ctl.label) + ": " +
+                                    (why != nullptr ? why : "no backend in this port") +
+                                    "; value left unchanged";
                     session.response = response_text.c_str();
                     session.response_ok = false;
                     std::fprintf(stderr, "sheet: '%s' has no backend, refused (value kept)\n",
@@ -2405,9 +2410,12 @@ int main(int argc, char** argv) {
                   // A Choice is held to the SAME rule as a Toggle. Cycling Readout through
                   // Natural/Percent/Decimal while no renderer reads it is the same lie as a checkbox
                   // that says On: the value looks applied and nothing on screen changes.
-                  if (!gma2port::control_has_backend(ctl.label)) {
+                  if (!gma2port::control_has_backend(sk, ctl.label)) {
+                    const char* why = gma2port::control_unsupported_reason(ctl.label);
                     response_text =
-                        std::string(ctl.label) + ": no backend in this port, value left unchanged";
+                        std::string(ctl.label) + ": " +
+                        (why != nullptr ? why : "no backend in this port") +
+                        "; value left unchanged";
                     session.response = response_text.c_str();
                     session.response_ok = false;
                     std::fprintf(stderr, "sheet: '%s' has no backend, refused (choice kept)\n",
@@ -2585,6 +2593,45 @@ int main(int argc, char** argv) {
                                     (fv != 0 ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: namefield -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Fixture Sort") {
+                    // The manual: "The selected fixtures are displayed first in the sheets and they
+                    // are displayed in the selection order." Honoured exactly, because the programmer
+                    // keeps an ORDERED selection -- this is why the sort is a real one and not a
+                    // cosmetic tick. (The Display row is a Choice in the table but the manual
+                    // documents it as a plain on/off, so any non-zero value means ON.)
+                    session.fixture_display.fixture_sort = fv != 0;
+                    response_text = std::string("Fixture Sort: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: sort -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Cue Colors") {
+                    // Choice: Off / On / My Exec. "My Exec" is refused below because this port does
+                    // not model per-user executor assignment, so it cannot be honoured honestly.
+                    const int clamped = (fv < 0 || fv > 2) ? 0 : fv;
+                    session.fixture_display.cue_colors =
+                        clamped == 1 ? gma2port::FixtureDisplay::CueColors::On
+                        : clamped == 2 ? gma2port::FixtureDisplay::CueColors::MyExec
+                                       : gma2port::FixtureDisplay::CueColors::Off;
+                    if (clamped == 2) {
+                      response_text = "Cue Colors: My Exec is not modelled in this port; "
+                                      "showing Off";
+                      session.response_ok = false;
+                      session.fixture_display.cue_colors = gma2port::FixtureDisplay::CueColors::Off;
+                    } else {
+                      response_text = std::string("Cue Colors: ") + (clamped == 1 ? "On" : "Off");
+                      session.response_ok = true;
+                    }
+                    std::fprintf(stderr, "fixture: cue colors -> %d\n", clamped);
+                  } else if (flbl == "Symbol Output") {
+                    // Choice with five documented values. The square shows "combined intensity and
+                    // color output"; this port has intensity and decodes no colour values, so the
+                    // square is drawn from intensity ONLY rather than inventing a colour axis.
+                    const int clamped = (fv < 0 || fv > 4) ? 0 : fv;
+                    session.fixture_display.symbol_output =
+                        static_cast<gma2port::FixtureDisplay::SymbolOutput>(clamped);
+                    response_text = std::string("Symbol Output: ") +
+                                    gma2port::symbol_output_name(session.fixture_display.symbol_output);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: symbol output -> %d\n", clamped);
                   } else if (flbl == "Channel ID") {
                     // DELIBERATELY NOT WIRED. A probe rendered the sheet with this on and measured
                     // diff=0 pixels: the renderer has no channel-id column to draw, because a
