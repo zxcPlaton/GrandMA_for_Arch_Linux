@@ -121,6 +121,9 @@ public:
     // 1 fresh write, 2 source==destination, 3 replaced an existing preset. §C5/C6 asks for Copy/Move
     // on presets; the model already holds them, so refusing was a gap in the command path.
     std::size_t copy_preset(int from, int to, bool move);
+    // Erases preset `number`. Returns how many presets were removed (0 or 1), so a caller cannot
+    // report "deleted" for a number that was never stored.
+    std::size_t delete_preset(int number);
 
     // Bulk replacement, used when a saved show is loaded. Loading replaces rather
     // than merges: a leftover group from the previous show would resolve to fixtures

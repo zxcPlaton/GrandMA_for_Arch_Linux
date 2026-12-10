@@ -1968,6 +1968,62 @@ void test_copy_and_move_executor() {
   std::printf("ok: Copy/Move reach executors, clear the source on move, and report conflicts (§C5/C6)\n");
 }
 
+void test_delete_preset_and_sequence() {
+  // §C5/C6: Delete must reach the same objects Copy/Move do. An operator who can duplicate a preset but
+  // never remove it is stuck with it.
+
+  // ---- PRESETS --------------------------------------------------------------------------------
+  Harness p;
+  p.run("Fixture 1 Thru 2");
+  p.run("At 40");
+  p.run("Store Preset 1");
+  p.run("Fixture 3");
+  p.run("At 80");
+  p.run("Store Preset 2");
+  assert(p.programmer.presets().size() == 2);
+
+  const auto apply_p = [&](const std::string& line) {
+    return p.console.apply(gma2port::parse_command(line), p.programmer);
+  };
+
+  const auto del1 = apply_p("Delete Preset 1");
+  assert(del1.ok);
+  assert(p.programmer.presets().count(1) == 0);   // gone
+  assert(p.programmer.presets().count(2) == 1);   // neighbour untouched
+
+  // A preset that was never stored is refused with the real reason, not a silent success.
+  const auto missing = apply_p("Delete Preset 1");
+  assert(!missing.ok);
+  assert(missing.message.find("nothing to delete") != std::string::npos);
+
+  // ---- SEQUENCES ------------------------------------------------------------------------------
+  Harness s;
+  s.run("Fixture 1 At 50");
+  s.run("Store Cue 1");
+  s.run("Fixture 2 At 70");
+  s.run("Store Cue 2");
+  const auto seq_copy = s.console.apply(gma2port::parse_command("Copy Sequence 1 At Sequence 2"),
+                                        s.programmer);
+  assert(seq_copy.ok);
+  assert(s.console.cues().size() == 4);
+
+  const auto count_seq = [&](int seq) {
+    return std::count_if(s.console.cues().begin(), s.console.cues().end(),
+                         [&](const auto& c) { return c.sequence == seq; });
+  };
+
+  const auto delseq = s.console.apply(gma2port::parse_command("Delete Sequence 2"), s.programmer);
+  assert(delseq.ok);
+  assert(count_seq(2) == 0);  // every cue of that sequence went
+  assert(count_seq(1) == 2);  // the other sequence is untouched
+
+  const auto nomore = s.console.apply(gma2port::parse_command("Delete Sequence 2"), s.programmer);
+  assert(!nomore.ok);
+  assert(nomore.message.find("no sequence 2") != std::string::npos);
+
+  std::printf("ok: Delete reaches presets and sequences, and refuses what is not there\n");
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1987,6 +2043,7 @@ int main() {
   test_copy_and_move_group();
   test_copy_and_move_preset_and_sequence();
   test_copy_and_move_executor();
+  test_delete_preset_and_sequence();
   test_copy_requires_at();
   test_label_cue();
   test_set_cue_timing();

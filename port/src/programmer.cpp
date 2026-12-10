@@ -173,6 +173,12 @@ std::size_t Programmer::copy_preset(int from, int to, bool move) {
   return replaced ? 3 : 1;
 }
 
+std::size_t Programmer::delete_preset(int number) {
+  // Returns the real count, not a bool: a caller that reports "deleted" for a number the store never
+  // held is claiming an effect that did not happen.
+  return presets_.erase(number);
+}
+
 std::size_t Programmer::copy_group(int from, int to, bool move) {
   // Same return codes as Console::copy_cue, so a caller never has to infer what happened from the
   // number of objects: 0 missing source, 1 fresh write, 2 source==destination, 3 replaced.

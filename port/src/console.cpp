@@ -684,8 +684,41 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::Empty:
     return {true, {}};
   case CommandKind::Delete: {
+    // §C5/C6: Delete must work on the same objects Copy/Move do, or the operator can duplicate a member
+    // and never be rid of it. Each branch names the object it deleted, so a success is not inferred from
+    // the absence of an error.
+    if (cmd.target.kind == ObjectKind::Preset) {
+      if (cmd.target.ranges.empty())
+        return {false, "Delete: no preset number"};
+      std::size_t removed = 0;
+      for (const int n : cmd.target.numbers())
+        removed += programmer.delete_preset(n);
+      if (removed == 0)
+        return {false, "Delete Preset: preset " +
+                           std::to_string(cmd.target.ranges.front().from) +
+                           " has no stored values in this port, so there is nothing to delete"};
+      last_message_ = "Deleted " + std::to_string(removed) + " preset(s)";
+      return {true, last_message_};
+    }
+    if (cmd.target.kind == ObjectKind::Sequence) {
+      if (cmd.target.ranges.empty())
+        return {false, "Delete: no sequence number"};
+      std::size_t removed_total = 0;
+      for (const int seq : cmd.target.numbers()) {
+        const auto before = cues_.size();
+        cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
+                                   [&](const StoredCue& c) { return c.sequence == seq; }),
+                    cues_.end());
+        removed_total += before - cues_.size();
+      }
+      if (removed_total == 0)
+        return {false, "Delete Sequence: no sequence " +
+                           std::to_string(cmd.target.ranges.front().from)};
+      last_message_ = "Deleted " + std::to_string(removed_total) + " cue(s) with the sequence";
+      return {true, last_message_};
+    }
     if (cmd.target.kind != ObjectKind::Cue)
-      return {false, "Delete: only cues can be deleted"};
+      return {false, "Delete: cues, presets and sequences can be deleted"};
     if (cmd.target.ranges.empty())
       return {false, "Delete: no cue number"};
     // Which sequence the cue lives in. `Delete Sequence 95 Cue 1` names it in the
