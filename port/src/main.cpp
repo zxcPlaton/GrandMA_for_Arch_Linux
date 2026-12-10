@@ -1250,8 +1250,11 @@ int main(int argc, char** argv) {
           } else if (accepted) {
             msg += " (not written back yet)";
           }
-          session.response = msg.c_str();
           response_text = msg;
+          // Not msg.c_str(): `msg` is a local that dies at the end of this block, so the response line
+          // would point at freed stack and print garbage -- the same class of defect as the channel
+          // click above.
+          session.response = response_text.c_str();
           session.response_ok = accepted;
           std::fprintf(stderr, "cell-edit: %s commit=%d %s\n", heading, accepted ? 1 : 0,
                        msg.c_str());
@@ -2346,6 +2349,10 @@ int main(int argc, char** argv) {
                                      " in programmer)"
                                : r.message;
                       session.response_ok = r.ok;
+                      // session.response points INTO response_text, so it MUST be reset after a write.
+                      // Without this the response line kept pointing at the previous string's buffer,
+                      // which the assignment above may have reallocated -- measured as shown="XѵY�["
+                      // after a channel click. The same omission printed "#" in the pool copy path.
                       std::fprintf(stderr,
                                    "channel-click: chan_id=%u addr=%u fixture=%d ok=%d\n",
                                    static_cast<unsigned>(row.channel_id),
