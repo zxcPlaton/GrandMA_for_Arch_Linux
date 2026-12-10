@@ -1917,6 +1917,57 @@ void test_copy_and_move_preset_and_sequence() {
   std::printf("ok: Copy/Move work on presets and sequences, replace and report (§C5/C6)\n");
 }
 
+void test_copy_and_move_executor() {
+  // §C5/C6: an executor is a slot in the bank holding a sequence link, so copying one copies the link.
+  gma2port::Console console{std::shared_ptr<gma2port::OutputSink>()};
+  gma2port::Programmer programmer;
+  gma2port::ExecutorBank bank;
+  bank.assign_sequences({"one", "two", "three", "four"});
+  console.set_executors(&bank);
+
+  const auto apply = [&](const std::string& line) {
+    return console.apply(gma2port::parse_command(line), programmer);
+  };
+
+  assert(bank.sequence_of(0) == 1);
+  assert(bank.sequence_of(1) == 2);
+
+  // Copy executor 1 -> 3: the destination now drives sequence 1, and the SOURCE still does.
+  const auto copied = apply("Copy Executor 1 At Executor 3");
+  assert(copied.ok);
+  assert(bank.sequence_of(2) == 1);
+  assert(bank.sequence_of(0) == 1); // a copy leaves the source playing
+
+  // Move executor 2 -> 4: destination drives sequence 2 and the SOURCE IS CLEARED.
+  const auto moved = apply("Move Executor 2 At Executor 4");
+  assert(moved.ok);
+  assert(bank.sequence_of(3) == 2);
+  assert(bank.sequence_of(1) == 0); // move cleared it
+
+  // An executor with nothing assigned has nothing to copy -- and the reply must say so, not "copied".
+  const auto empty = apply("Copy Executor 2 At Executor 3");
+  assert(!empty.ok);
+  assert(empty.message.find("no sequence assigned") != std::string::npos);
+
+  // Out of range is refused by NAME, not silently wrapped onto slot 0.
+  const auto oob = apply("Copy Executor 1 At Executor 99");
+  assert(!oob.ok);
+  assert(oob.message.find("no executor 99") != std::string::npos);
+
+  // Source == destination is a no-op that says so.
+  const auto self = apply("Copy Executor 1 At Executor 1");
+  assert(self.ok);
+  assert(self.message.find("nothing to do") != std::string::npos);
+
+  // Replacing an occupied destination is REPORTED (§C6).
+  const auto replaced = apply("Copy Executor 1 At Executor 4");
+  assert(replaced.ok);
+  assert(replaced.message.find("replaced") != std::string::npos);
+  assert(bank.sequence_of(3) == 1);
+
+  std::printf("ok: Copy/Move reach executors, clear the source on move, and report conflicts (§C5/C6)\n");
+}
+
 int main() {
   test_store_refuses_empty_programmer();
   test_store_then_go_snaps();
@@ -1935,6 +1986,7 @@ int main() {
   test_copy_cue_onto_itself_is_not_missing();
   test_copy_and_move_group();
   test_copy_and_move_preset_and_sequence();
+  test_copy_and_move_executor();
   test_copy_requires_at();
   test_label_cue();
   test_set_cue_timing();

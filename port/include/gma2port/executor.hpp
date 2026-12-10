@@ -47,6 +47,10 @@ public:
     // or leaves numbers unused, so the link has to be settable. Returns false for an
     // out-of-range index or a non-positive sequence rather than doing nothing quietly.
     [[nodiscard]] bool assign_sequence(std::size_t index, int sequence);
+    // Empties executor `index`, so it drives nothing. Separate from assign_sequence() because that one
+    // refuses a non-positive sequence -- which made `Move Executor 2 At Executor 4` unable to clear its
+    // source, so the bank ended with TWO executors on one sequence and the reply still said "Moved".
+    [[nodiscard]] bool clear_assignment(std::size_t index);
     // Sequence executor `index` drives, or 0 when the index does not exist.
     [[nodiscard]] int sequence_of(std::size_t index) const;
 

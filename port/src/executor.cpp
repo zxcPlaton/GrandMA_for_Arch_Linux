@@ -38,6 +38,15 @@ bool ExecutorBank::assign_sequence(std::size_t index, int sequence) {
   return true;
 }
 
+bool ExecutorBank::clear_assignment(std::size_t index) {
+  if (index >= executors_.size())
+    return false;
+  // 0 is the bank's own "drives nothing" value (sequence_of() returns 0 for it), so clearing needs no
+  // second sentinel. Out of range is refused rather than silently ignored.
+  executors_[index].sequence = 0;
+  return true;
+}
+
 int ExecutorBank::sequence_of(std::size_t index) const {
   if (index >= executors_.size())
     return 0;

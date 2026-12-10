@@ -760,6 +760,48 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {true, last_message_};
     }
 
+    // §C5/C6 for EXECUTORS. An executor here is a SLOT in the bank holding a sequence link, so copying
+    // one copies that link. Refusing was a limit of the command path: sequence_of() and
+    // assign_sequence() already exist and are what Assign itself uses.
+    if (cmd.target.kind == ObjectKind::Executor) {
+      if (executors_ == nullptr)
+        return {false, std::string(verb) + " Executor: no executor bank in this view"};
+      const int from = cmd.container.ranges.front().from;
+      const int to = cmd.target.ranges.front().from;
+      if (from < 1 || to < 1)
+        return {false, std::string(verb) + " Executor: executor numbers start at 1"};
+      if (from == to) {
+        last_message_ = std::string(move ? "Move" : "Copy") + " executor " +
+                        std::to_string(from) + " -> itself: nothing to do";
+        return {true, last_message_};
+      }
+      const auto src = static_cast<std::size_t>(from - 1);
+      const auto dst = static_cast<std::size_t>(to - 1);
+      if (src >= executors_->size())
+        return {false, std::string(verb) + " Executor: no executor " + std::to_string(from)};
+      if (dst >= executors_->size())
+        return {false, std::string(verb) + " Executor: no executor " + std::to_string(to)};
+      const int seq = executors_->sequence_of(src);
+      // An executor pointing at nothing has nothing to copy: reporting a copy would leave the operator
+      // with a destination that still plays nothing.
+      if (seq <= 0)
+        return {false, std::string(verb) + " Executor: executor " + std::to_string(from) +
+                           " has no sequence assigned, so there is nothing to copy"};
+      const bool replaced = executors_->sequence_of(dst) > 0;
+      if (!executors_->assign_sequence(dst, seq))
+        return {false, std::string(verb) + " Executor: assignment refused"};
+      // A MOVE clears the source; a COPY leaves it, which is legal on the desk (several executors may
+      // drive one sequence).
+      if (move)
+        static_cast<void>(executors_->clear_assignment(src));
+      last_message_ = std::string(move ? "Moved" : "Copied") + " executor " +
+                      std::to_string(from) + " -> " + std::to_string(to) + " (sequence " +
+                      std::to_string(seq) + ")";
+      if (replaced)
+        last_message_ += " (replaced the existing assignment on " + std::to_string(to) + ")";
+      return {true, last_message_};
+    }
+
     if (cmd.target.kind != ObjectKind::Cue && cmd.target.kind != ObjectKind::Preset &&
         cmd.target.kind != ObjectKind::Sequence)
       return {false, std::string(verb) + ": only cues, groups, presets and sequences are supported"};
