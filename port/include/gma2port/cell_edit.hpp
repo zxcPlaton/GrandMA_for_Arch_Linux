@@ -60,6 +60,15 @@ const char* trigger_choice_name(std::size_t i);
 // treated as "go": a wrong trigger starts a cue at the wrong moment, which is very visible.
 int trigger_choice_from_name(const std::string& word);
 
+// The Trig cell for a cue read out of a SHOW FILE.
+//
+// A show file carries no trigger: evidence/property-schema.tsv lists no such property on the cue class,
+// and the part bodies measured 203-228 bytes with no trigger word in them. So this asks the CONSOLE --
+// which does hold a trigger per cue -- and returns "" when the console has never heard of that cue.
+// "" is the honest answer: the trigger is unknown, not Go. Trig Time then refuses to be edited, because
+// a trigger time without a trigger means nothing.
+std::string cue_trigger_from_console(const class Console* console, int sequence, int number);
+
 // One cell of one row, as the editor needs to know it.
 struct CueCell {
     CueColumn column = CueColumn::Number;
@@ -75,7 +84,12 @@ struct CueCell {
 struct CueCellValues {
     int number = 1;
     std::string name;
-    std::string trigger = "Go";
+    // EMPTY by default, deliberately. It used to default to "Go", which meant any caller that did not
+    // fill it in silently claimed every cue was a Go cue. A cue read out of a show file has NO decoded
+    // trigger (class 96 carries no such property -- measured in evidence/property-schema.tsv), so the
+    // honest cell is blank, not "Go". An empty string also makes trigger_choice_from_name() return -1,
+    // so Trig Time correctly refuses to be edited for a trigger nobody knows.
+    std::string trigger;
     std::string trigger_time;
     std::string fade;
     std::string out_fade;

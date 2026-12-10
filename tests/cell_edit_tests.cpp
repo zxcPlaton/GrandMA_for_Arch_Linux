@@ -4,8 +4,13 @@
 // type-appropriate cell editors plus commands. This test pins the type->editor mapping, because a
 // generic text box on a timing cell would accept words where a number belongs.
 #include "gma2port/cell_edit.hpp"
+#include "gma2port/command.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/output.hpp"
+#include "gma2port/programmer.hpp"
 #include <cassert>
 #include <cstdio>
+#include <memory>
 #include <string>
 
 using namespace gma2port;
@@ -339,6 +344,36 @@ int main() {
       // An out-of-range index falls back to EVERYTHING, so a bad index cannot blank the sheet.
       assert(gma2port::cue_column_in_set(99, gma2port::CueColumn::Cmd));
       std::printf("ok: Set1-Set5 narrow the sheet, never invent a column, and keep Number/Name\n");
+    }
+
+    // --- an UNKNOWN trigger is blank, never "Go" --------------------------------------------
+    // A cue read from a show file has no trigger: the cue class carries no such property and the part
+    // bodies contain no trigger word. The struct used to DEFAULT to "Go", which meant every cue in every
+    // show silently claimed to be hand-fired. This pins the two halves of the honest answer.
+    {
+        CueCellValues blank;
+        assert(blank.trigger.empty());
+        assert(!cue_cell(blank, CueColumn::Trig).editable ||
+               cue_cell(blank, CueColumn::Trig).text.empty());
+        assert(cue_cell(blank, CueColumn::Trig).text.empty());
+        // No trigger means no trigger time to edit -- a time without a trigger is meaningless.
+        assert(!cue_cell(blank, CueColumn::TrigTime).editable);
+
+        // A console that has never heard of the cue also answers blank rather than guessing.
+        assert(cue_trigger_from_console(nullptr, 1, 1).empty());
+        Console con{std::shared_ptr<OutputSink>{}};
+        assert(cue_trigger_from_console(&con, 1, 1).empty());
+
+        // And when the console DOES hold the cue, its own trigger comes through unchanged.
+        // An empty programmer is refused by Store (`Store: programmer is empty, nothing to store`),
+        // which is correct behaviour and not something to work around: stage a value first.
+        Programmer prog;
+        Console c2{std::shared_ptr<OutputSink>{}};
+        assert(prog.apply(parse_command("Fixture 1 At Full", {})).ok);
+        const auto stored = c2.apply(parse_command("Store Cue 1", {}), prog);
+        assert(stored.ok);
+        assert(cue_trigger_from_console(&c2, 1, 1) == "Go");
+        std::printf("ok: an unknown trigger is blank, and a known one comes from the console\n");
     }
 
     std::printf("all cell edit tests passed\n");

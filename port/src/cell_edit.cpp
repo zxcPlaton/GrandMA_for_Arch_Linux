@@ -1,4 +1,5 @@
 #include "gma2port/cell_edit.hpp"
+#include "gma2port/console.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -90,6 +91,23 @@ int trigger_choice_from_name(const std::string& word) {
             return static_cast<int>(i);
     }
     return -1;
+}
+
+std::string cue_trigger_from_console(const Console* console, int sequence, int number) {
+    if (console == nullptr)
+        return std::string();
+    const StoredCue* cue = console->find_cue(sequence, number);
+    if (cue == nullptr)
+        return std::string();
+    switch (cue->timing.trigger) {
+    case CueTrigger::Go:
+        return std::string("Go");
+    case CueTrigger::Time:
+        return std::string("Time");
+    case CueTrigger::Follow:
+        return std::string("Follow");
+    }
+    return std::string();
 }
 
 CueCell cue_cell(const CueCellValues& v, CueColumn c) {

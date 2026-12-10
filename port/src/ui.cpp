@@ -2530,7 +2530,26 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (ch >= '0' && ch <= '9')
           v.number = v.number * 10 + (ch - '0');
       v.name = cue.name;
-      v.trigger = "Go";
+      // The trigger is NOT in the show file (no such property on the cue class -- measured, and the part
+      // bodies carry no trigger word). It is taken from the console, which does hold one per cue, and is
+      // left EMPTY when the console has never heard of this cue. Writing "Go" for every row would be
+      // inventing the one field an operator uses to tell a self-running sequence from a hand-fired one.
+      {
+        int cue_seq = 0;
+        if (i < show.cue_sequences.size())
+          cue_seq = static_cast<int>(show.cue_sequences[i]);
+        int cue_num = 0;
+        for (char ch : cue.number)
+          if (ch >= '0' && ch <= '9')
+            cue_num = cue_num * 10 + (ch - '0');
+        v.trigger = gma2port::cue_trigger_from_console(session.console, cue_seq, cue_num);
+        v.trigger_time.clear();
+        if (session.console != nullptr) {
+          const gma2port::StoredCue* sc = session.console->find_cue(cue_seq, cue_num);
+          if (sc != nullptr)
+            v.trigger_time = gma2port::format_time(sc->timing.trigger_time);
+        }
+      }
       if (i < show.cue_timings.size()) {
         const auto& tm = show.cue_timings[i];
         v.fade = gma2port::format_time(tm.in_fade);

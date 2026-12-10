@@ -3040,7 +3040,15 @@ int main(int argc, char** argv) {
                   if (ch >= '0' && ch <= '9')
                     v.number = v.number * 10 + (ch - '0');
                 v.name = cue.name;
-                v.trigger = "Go";
+                // Same rule as the sheet's renderer: the trigger comes from the console or is blank. Two
+                // sites seeding the same editor from two different answers is how the value shown and the
+                // value edited drift apart.
+                {
+                  int cue_seq = 0;
+                  if (static_cast<std::size_t>(row) < summary.cue_sequences.size())
+                    cue_seq = static_cast<int>(summary.cue_sequences[static_cast<std::size_t>(row)]);
+                  v.trigger = gma2port::cue_trigger_from_console(session.console, cue_seq, v.number);
+                }
                 if (static_cast<std::size_t>(row) < summary.cue_timings.size()) {
                   const auto& tm = summary.cue_timings[static_cast<std::size_t>(row)];
                   v.fade = gma2port::format_time(tm.in_fade);
