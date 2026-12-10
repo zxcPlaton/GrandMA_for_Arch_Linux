@@ -1,0 +1,129 @@
+// Pool semantics (§B4): a cell responds to the CURRENT hardware command, and a pool is not a uniform
+// row of Go buttons.
+//
+// The spec's Group Pool example is the model:
+//   click existing group -> select its fixtures; Store+cell -> store; Delete+cell -> delete;
+//   Copy+source+target -> copy; Move+source+target -> move; Edit+cell -> edit.
+// "Не реализовывай все пулы как одинаковый набор кнопок Go."
+#include "gma2port/pool.hpp"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+using namespace gma2port;
+
+int main() {
+    // --- the pool kinds and their parser keywords -------------------------------------------
+    {
+        assert(std::string(pool_kind_name(PoolKind::Group)) == "Group");
+        assert(std::string(pool_kind_keyword(PoolKind::Group)) == "group");
+        assert(std::string(pool_kind_keyword(PoolKind::Preset)) == "preset");
+        assert(std::string(pool_kind_keyword(PoolKind::Sequence)) == "sequence");
+        std::printf("ok: pool kinds carry real parser keywords\n");
+    }
+
+    // --- ONLY a sequence pool has a Go -----------------------------------------------------
+    // A group, preset, macro, effect, fixture and timer have no playhead. A pool that drew Go on all of
+    // them is exactly the uniform fake the spec forbids.
+    {
+        assert(pool_kind_has_go(PoolKind::Sequence));
+        assert(!pool_kind_has_go(PoolKind::Group));
+        assert(!pool_kind_has_go(PoolKind::Preset));
+        assert(!pool_kind_has_go(PoolKind::Macro));
+        assert(!pool_kind_has_go(PoolKind::Effect));
+        assert(!pool_kind_has_go(PoolKind::Fixture));
+        assert(!pool_kind_has_go(PoolKind::Timer));
+        std::printf("ok: only the sequence pool offers Go\n");
+    }
+
+    // --- pending verbs parse, case-insensitively -------------------------------------------
+    {
+        assert(pending_verb_from_word("Store") == PendingVerb::Store);
+        assert(pending_verb_from_word("DELETE") == PendingVerb::Delete);
+        assert(pending_verb_from_word("copy") == PendingVerb::Copy);
+        assert(pending_verb_from_word("move") == PendingVerb::Move);
+        assert(pending_verb_from_word("edit") == PendingVerb::Edit);
+        assert(pending_verb_from_word("update") == PendingVerb::Update);
+        assert(pending_verb_from_word("off") == PendingVerb::Off);
+        assert(pending_verb_from_word("") == PendingVerb::None);
+        assert(pending_verb_from_word("frobnicate") == PendingVerb::None);
+        std::printf("ok: the eight pending verbs are recognised, unknown words are not\n");
+    }
+
+    // --- the Group Pool example from the spec, action by action ----------------------------
+    {
+        // click an existing group -> select
+        auto r = pool_click(PoolKind::Group, PendingVerb::None, true);
+        assert(r.action == PoolAction::Select);
+        // Store + cell -> store (works even into an empty cell: it creates one)
+        r = pool_click(PoolKind::Group, PendingVerb::Store, false);
+        assert(r.action == PoolAction::Store);
+        // Delete + cell -> delete
+        r = pool_click(PoolKind::Group, PendingVerb::Delete, true);
+        assert(r.action == PoolAction::Delete);
+        // Copy + source -> takes a source and waits for a target
+        r = pool_click(PoolKind::Group, PendingVerb::Copy, true);
+        assert(r.action == PoolAction::Copy);
+        assert(r.expects_target);
+        // Move + source -> same contract
+        r = pool_click(PoolKind::Group, PendingVerb::Move, true);
+        assert(r.action == PoolAction::Move);
+        assert(r.expects_target);
+        // Edit + cell -> edit
+        r = pool_click(PoolKind::Group, PendingVerb::Edit, true);
+        assert(r.action == PoolAction::Edit);
+        std::printf("ok: the Group Pool follows the documented six interactions\n");
+    }
+
+    // --- acting on an EMPTY cell refuses with a reason, never a silent success -------------
+    {
+        auto r = pool_click(PoolKind::Group, PendingVerb::None, false);
+        assert(r.action == PoolAction::Refused);
+        assert(r.reason != nullptr && std::strlen(r.reason) > 0);
+
+        r = pool_click(PoolKind::Group, PendingVerb::Delete, false);
+        assert(r.action == PoolAction::Refused);
+        r = pool_click(PoolKind::Group, PendingVerb::Copy, false);
+        assert(r.action == PoolAction::Refused);
+        r = pool_click(PoolKind::Group, PendingVerb::Move, false);
+        assert(r.action == PoolAction::Refused);
+        r = pool_click(PoolKind::Group, PendingVerb::Edit, false);
+        assert(r.action == PoolAction::Refused);
+        std::printf("ok: an empty cell refuses select/delete/copy/move/edit with a reason\n");
+    }
+
+    // --- Update and Off do NOT apply everywhere --------------------------------------------
+    // This is the anti-uniformity rule: a pool that accepted every verb would be the same buttons
+    // pretending to be different pools.
+    {
+        // Update applies to presets and cues...
+        assert(pool_click(PoolKind::Preset, PendingVerb::Update, true).action == PoolAction::Edit);
+        assert(pool_click(PoolKind::Sequence, PendingVerb::Update, true).action == PoolAction::Edit);
+        // ...and not to a group or a macro.
+        assert(pool_click(PoolKind::Group, PendingVerb::Update, true).action == PoolAction::Refused);
+        assert(pool_click(PoolKind::Macro, PendingVerb::Update, true).action == PoolAction::Refused);
+
+        // Off applies to a sequence (an executor can be released), not to a group.
+        assert(pool_click(PoolKind::Sequence, PendingVerb::Off, true).action == PoolAction::Select);
+        assert(pool_click(PoolKind::Group, PendingVerb::Off, true).action == PoolAction::Refused);
+        std::printf("ok: Update and Off are refused outside the pools they belong to\n");
+    }
+
+    // --- a macro cell RUNS on a plain click ------------------------------------------------
+    {
+        const auto r = pool_click(PoolKind::Macro, PendingVerb::None, true);
+        assert(r.action == PoolAction::Select); // recall/run, not "select for editing"
+        std::printf("ok: a macro cell runs on a plain click\n");
+    }
+
+    // --- every action has a name -----------------------------------------------------------
+    {
+        assert(std::string(pool_action_name(PoolAction::Select)) == "Select");
+        assert(std::string(pool_action_name(PoolAction::Refused)) == "Refused");
+        std::printf("ok: pool actions are named for tracing\n");
+    }
+
+    std::printf("all pool tests passed\n");
+    return 0;
+}

@@ -1,0 +1,136 @@
+#pragma once
+#include "gma2port/fixture_profile.hpp"
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace gma2port {
+
+// Per-attribute programmer levels, keyed by (fixture, attribute name) exactly as
+// the user typed the attribute. Kept as its own type so the parameter order can
+// never be confused with the dimmer map.
+using AttributeLevels = std::map<std::pair<int, std::string>, double>;
+
+// One patch entry: where a fixture's channels actually live on the wire.
+//
+// The console patches a fixture to a universe and a start address; a fixture
+// then occupies `footprint` consecutive channels. Without this, output could only
+// assume fixture N is channel N, which is wrong for every real show.
+struct PatchEntry {
+    int fixture = 1;
+    // Universe is 1-based, the same number a user types. The Art-Net sender is
+    // 0-based on the wire, so exactly one place converts: the sender. Storing
+    // 0-based here as well would make the two disagree silently.
+    std::uint16_t universe = 1; // 1-based, 1..65535
+    std::uint16_t address = 1;  // 1-based, 1..512
+    std::uint16_t footprint = 1;
+};
+
+// Fixture patch table. Addresses are validated: a fixture whose channels would
+// run past 512 is rejected instead of wrapping into the next universe, because
+// silent wrapping would light the wrong fixtures.
+class PatchTable {
+public:
+    static constexpr std::uint16_t kMaxAddress = 512;
+
+    // Adds or replaces the entry for `fixture`. Returns false and sets `error`
+    // when the address range is impossible or the footprint is zero.
+    bool set(const PatchEntry& entry);
+    [[nodiscard]] std::string error() const { return error_; }
+
+    [[nodiscard]] const PatchEntry* find(int fixture) const;
+
+    // Fixture type name for a fixture, or "" when it is a plain dimmer. Held in the
+    // table rather than in PatchEntry so adding types did not force every existing
+    // aggregate initialiser to spell an empty string.
+    void set_type(int fixture, std::string type);
+    [[nodiscard]] std::string type_of(int fixture) const;
+    [[nodiscard]] const std::map<int, std::string>& types() const { return types_; }
+
+    // Which attribute a fixture's channel drives, by 0-based channel offset inside the
+    // fixture, e.g. (fixture 2, offset 4) -> "GOBO1".
+    //
+    // The names come from the show's own attribute table, so a rig whose channel
+    // layout this binary has never seen still resolves correctly -- that is the whole
+    // point. A fixture with no entry falls back to the built-in profiles, which keeps
+    // a hand-patched fixture working.
+    void set_channel_attribute(int fixture, int offset, std::string name);
+    // The attribute name for (fixture, 0-based channel offset), or empty when the show did not
+    // resolve one. The Channel Sheet needs a READER: without it the names could be stored and never
+    // shown, and the sheet would draw an unlabelled grid.
+    [[nodiscard]] std::string channel_attribute_of(int fixture, int offset) const;
+    // Channel offset that drives `attribute`, or -1. Compared case-insensitively
+    // because the show stores GOBO1 while a user types `Gobo1`.
+    [[nodiscard]] int channel_of_attribute(int fixture, const std::string& attribute) const;
+    [[nodiscard]] std::size_t channel_attribute_count() const {
+        return channel_attributes_.size();
+    }
+    [[nodiscard]] std::size_t size() const { return entries_.size(); }
+    [[nodiscard]] const std::vector<PatchEntry>& entries() const { return entries_; }
+
+    // Mirroring for pan and tilt.
+    //
+    // A moving head hung upside-down or facing the wrong way has its pan and tilt
+    // running backwards. On the console that is a patch property, not a per-cue
+    // correction: you invert once and every cue afterwards is right. Without it the
+    // only way to make such a fixture behave is to reverse every value by hand,
+    // which no real show does.
+    //
+    // Kept beside `types_` rather than in PatchEntry for the same reason the type is:
+    // PatchEntry stays a plain aggregate so existing code cannot quietly break.
+    void set_inverted(int fixture, bool pan, bool tilt);
+    // Sets both axes from the packed byte a saved show carries: bit 1 pan, bit 2
+    // tilt. Lives here rather than in the save/load code so the packing is known in
+    // exactly one place -- a file reader that re-derives it is how the bits end up
+    // swapped between the writer and the reader.
+    void set_inverted_bits(int fixture, unsigned char bits);
+    // True when the axis is inverted. An unpatched or unknown fixture is not
+    // inverted, so the common case needs no stored entry at all.
+    [[nodiscard]] bool pan_inverted(int fixture) const;
+    [[nodiscard]] bool tilt_inverted(int fixture) const;
+
+    void clear() {
+        entries_.clear();
+        types_.clear();
+        inverted_.clear();
+    }
+
+    // Largest universe referenced, so a sender knows how many universes to emit.
+    [[nodiscard]] std::uint16_t max_universe() const;
+
+private:
+    std::vector<PatchEntry> entries_;
+    std::map<int, std::string> types_;
+    // (fixture, channel offset) -> attribute name, from the show's attribute table.
+    std::map<std::pair<int, int>, std::string> channel_attributes_;
+    // Bit 1 = pan inverted, bit 2 = tilt inverted. A struct would read better but
+    // would need an operator== for the map; a byte is enough and cannot disagree
+    // with itself.
+    std::map<int, unsigned char> inverted_;
+    std::string error_;
+};
+
+// Writes programmer percentages into a full DMX frame for one universe, using
+// the patch table. `universe` is 1-based, matching both the command and the patch
+// entry. Fixtures that are not patched are skipped rather than being placed at a
+// guessed address.
+//
+// `attributes` carries per-attribute levels keyed by (fixture, attribute name),
+// and is what makes an RGBW fixture actually output colour instead of lighting
+// only its first channel. An attribute the fixture's type does not have is
+// ignored here; the console refuses it at command time instead.
+[[nodiscard]] std::vector<std::uint8_t> percent_to_dmx_patched(
+    const std::map<int, double>& values, const PatchTable& patch, std::uint16_t universe,
+    const std::map<std::pair<int, std::string>, double>& attributes = {});
+
+// Overlays raw channel levels, 1-based channel number -> percent, onto a frame.
+// This is the channel layer: `Channel 10 At 50` drives wire channel 10 without
+// going through the patch. Channels past 512 are ignored rather than wrapping
+// into the next universe, which would light a different rig.
+void apply_raw_channels(std::vector<std::uint8_t>& frame,
+                        const std::map<int, double>& channels);
+
+} // namespace gma2port
