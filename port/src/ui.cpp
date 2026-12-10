@@ -1988,8 +1988,58 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     const int body_y = y + 1 + gma2port::kSetupBarHeight + 2;
     const int body_h = std::max(0, h - (body_y - y) - 1);
-    if (body_h > 4)
-      patch_table(s, x + 1, body_y, w - 2, body_h, session);
+    if (body_h <= 4)
+      break;
+    // §A7 says the dialog's main content is section D's tree, and until now the LIVE renderer drew
+    // only the patch table -- the tree existed solely in Ui::render, which the application never
+    // calls. So the window an operator saw was not the dialog the spec describes.
+    switch (session.setup_tab) {
+    case SessionState::SetupTab::Types:
+      // "Setup Home": the fixture types the show defines.
+      s.fill_rect(x + 1, body_y, w - 2, body_h, t_.well);
+      s.stroke_text_line(x + 6, body_y + 3, "FIXTURE TYPES", t_.accent_dark, 10);
+      for (std::size_t i = 0; i < show.fixture_types.size(); ++i) {
+        const int ry = body_y + 18 + static_cast<int>(i) * 13;
+        if (ry + 13 > body_y + body_h)
+          break;
+        s.text(x + 8, ry + 2, show.fixture_types[i], t_.text, 1);
+      }
+      if (show.fixture_types.empty())
+        s.text(x + 8, body_y + 18, "this show defines no fixture types", t_.text_dim, 1);
+      break;
+    case SessionState::SetupTab::Network:
+    case SessionState::SetupTab::Patch:
+    default: {
+      // The four-column tree of section D, drawn through setup_layout() so the columns the renderer
+      // paints are the columns a click resolves against.
+      const auto l = gma2port::setup_layout(x + 2, body_y + 2, w - 4, body_h - 4);
+      std::size_t col_n = 0;
+      const auto* cols = gma2port::setup_columns(col_n);
+      for (std::size_t c = 0; c < col_n; ++c) {
+        const int cx = l.col_x[c];
+        const int ctop = l.col_y_of[c] - l.title_h - 2;
+        s.fill_rect(cx, ctop, l.col_w, l.title_h, t_.panel_dark);
+        s.frame_rect(cx, ctop, l.col_w, l.title_h, t_.panel);
+        s.stroke_text_line(cx + 4, ctop + 5, cols[c].title, t_.accent, 10);
+        const int label_avail = l.col_w - 10;
+        for (std::size_t i = 0; i < cols[c].entry_count; ++i) {
+          const auto& e = cols[c].entries[i];
+          const int ry = l.col_y_of[c] + static_cast<int>(i) * l.row_h;
+          if (ry + l.row_h > l.col_y_of[c] + l.col_h)
+            break;
+          // An entry without a backend is DIMMED with a marker, never drawn as if it worked.
+          const std::uint32_t fg = e.implemented ? t_.text : t_.text_dim;
+          int fh = 9;
+          while (fh > 6 && gma2port::stroke_text_width(e.label, fh) > label_avail)
+            --fh;
+          s.stroke_text_line(cx + 4, ry + 4, e.label, fg, fh);
+          if (!e.implemented)
+            s.text(cx + l.col_w - 10, ry + 4, "-", t_.text_dim, 1);
+        }
+      }
+      break;
+    }
+    }
     break;
   }
 
