@@ -421,6 +421,11 @@ struct SessionState {
     // scrolling the FIXTURE rows below the fold cannot be reached at all -- a pool you can see the top
     // of and nothing else. Scrolling is a real requirement, not a nicety.
     int pool_scroll = 0;
+    // The Fixture Sheet's first visible row. Separate from pool_scroll because the sheet and the pool
+    // scroll independently -- one shared offset made a wheel over the pool move the sheet and vice versa.
+    // Measured before adding it: render_window was always handed a literal 0, so the sheet could not
+    // scroll at all, and a click below the fold used the VISIBLE row as the absolute index.
+    int fixture_scroll = 0;
     // §B4: the click that supplied the SOURCE of a Copy/Move from a pool. A pool copy is two clicks --
     // source then target -- and the second click needs to know what the first one picked. -1 means no
     // copy/move is in progress. The KIND is stored too, because a source picked in the Group pool must

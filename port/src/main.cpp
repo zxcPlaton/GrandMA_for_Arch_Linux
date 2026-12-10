@@ -362,7 +362,13 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
                                                      frame_buf[slot].h - 18}
                                     : gma2port::Workspace::window_body_rect(w, h, t, slot, shown);
     if (!body.empty())
-      ui.render_window(s, body.x, body.y, body.w, body.h, type, summary, browser, session, 0);
+      // The scroll offset belongs to the WINDOW KIND: a Fixture Sheet scrolls its patch rows, every other
+      // kind currently has no scroll of its own and gets 0. Passing a bare literal 0 was why the sheet
+      // could not scroll and why a click below the fold named the wrong fixture.
+      ui.render_window(s, body.x, body.y, body.w, body.h, type, summary, browser, session,
+                       type == gma2port::SessionState::WindowType::FixtureSheet
+                           ? static_cast<std::size_t>(std::max(0, session.fixture_scroll))
+                           : 0);
     ++slot;
   }
 
@@ -1635,6 +1641,25 @@ int main(int argc, char** argv) {
           if (cnt > 0 && static_cast<std::size_t>(next) < cnt) {
             session.sheet_options[scell].row_scroll = static_cast<std::size_t>(next);
             std::fprintf(stderr, "sheet-wheel: scroll=%d\n", next);
+            redraw();
+            break;
+          }
+        }
+        // §A2: the Fixture Sheet is longer than its window on every real rig (theatre_demo_show has 33
+        // patched fixtures against ~11 visible rows), so a sheet without a wheel cannot reach most of
+        // its own data. Checked BEFORE the pool wheel on purpose: the pool branch accepts every Button5
+        // unconditionally (`pool_scroll > 0 || button == Button5`), so anything below it can never see a
+        // wheel-down at all -- measured, the sheet stayed on row 1 through three wheel clicks.
+        if (session.focus_window != gma2port::SessionState::kNoWindow &&
+            static_cast<std::size_t>(session.focus_window) < session.windows.size() &&
+            session.windows[static_cast<std::size_t>(session.focus_window)] ==
+                gma2port::SessionState::WindowType::FixtureSheet) {
+          const int step = (ev.xbutton.button == Button4) ? -1 : 1;
+          const int patched = static_cast<int>(console.patch().entries().size());
+          const int next = session.fixture_scroll + step;
+          if (next >= 0 && next < std::max(1, patched)) {
+            session.fixture_scroll = next;
+            std::fprintf(stderr, "fixture-wheel: scroll=%d\n", next);
             redraw();
             break;
           }
@@ -3121,7 +3146,14 @@ int main(int argc, char** argv) {
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
               const auto flay = gma2port::fixture_sheet_layout(body.y, body.h);
-              const int frow = gma2port::fixture_row_at_point(flay, body.y, mx, my);
+              // fixture_row_at_point() answers the VISIBLE row. The list may be scrolled, so the absolute
+              // entry is the visible row plus the offset -- the same rule the pool click needed. Without
+              // this, clicking the first visible row after scrolling selected whatever fixture happened to
+              // be at index 0 of the patch, not the one under the pointer.
+              const int visible_row = gma2port::fixture_row_at_point(flay, body.y, mx, my);
+              const int frow = visible_row < 0
+                                   ? -1
+                                   : visible_row + std::max(0, session.fixture_scroll);
               const auto fitems = console.patch().entries();
               if (frow >= 0 && static_cast<std::size_t>(frow) < fitems.size()) {
                 // The renderer lists patch entries in console order, so the row index is the entry
