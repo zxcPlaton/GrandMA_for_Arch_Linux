@@ -2396,7 +2396,12 @@ int main(int argc, char** argv) {
                   break;
                 const bool is_fixture = session.pool_kind == gma2port::PoolKind::Fixture;
                 const auto& entry = (*pool_src)[idx];
-                const auto verb = gma2port::pending_verb_from_word(line.text());
+                // The command line can hold a half-typed prefix ("Copy " or "Copy Group"), so the
+                // hardware verb is the FIRST word, not the whole string. pending_verb_from_word()
+                // matches a complete word by contract, which is why this slicing lives here.
+                const std::string line_text = line.text();
+                const std::string first_word = line_text.substr(0, line_text.find(' '));
+                const auto verb = gma2port::pending_verb_from_word(first_word);
                 // §B4: the kind comes from the WINDOW, not from a preset/fixture binary. A group cell
                 // used to be labelled "Preset N" because only two kinds existed in this branch.
                 const auto kind = session.pool_kind;
@@ -2405,6 +2410,51 @@ int main(int argc, char** argv) {
                              gma2port::pool_kind_keyword(kind), entry.number.c_str(),
                              static_cast<int>(verb), static_cast<int>(pc.action));
                 session.pool_selected_row = static_cast<int>(idx);
+                // §B4: Copy / Move from a pool is TWO clicks -- source, then target -- and the model
+                // already says so (pool_click returns expects_target). Until now the handler ignored
+                // that flag, so a Copy click reported a copy and copied nothing.
+                if (pc.action == gma2port::PoolAction::Copy ||
+                    pc.action == gma2port::PoolAction::Move) {
+                  const bool is_move = pc.action == gma2port::PoolAction::Move;
+                  if (session.pool_copy_source >= 0) {
+                    if (session.pool_copy_kind != kind) {
+                      response_text = "copy/move source is in a different pool; start again";
+                      session.response_ok = false;
+                      session.pool_copy_source = -1;
+                    } else {
+                      const int from = session.pool_copy_source;
+                      const std::string src = (*pool_src)[static_cast<std::size_t>(from)].number;
+                      const std::string dst = entry.number;
+                      const std::string kw = gma2port::pool_kind_keyword(kind);
+                      std::string verb_word = session.pool_copy_is_move ? "Move " : "Copy ";
+                      std::string pretty = kw;
+                      if (!pretty.empty())
+                        pretty[0] = static_cast<char>(
+                            std::toupper(static_cast<unsigned char>(pretty[0])));
+                      const auto r = console.apply(
+                          gma2port::parse_command(verb_word + pretty + " " + src + " At " +
+                                                      pretty + " " + dst,
+                                                  summary.attribute_names),
+                          programmer);
+                      response_text = r.message;
+                      session.response_ok = r.ok;
+                      session.pool_copy_source = -1;
+                    }
+                  } else {
+                    session.pool_copy_source = static_cast<int>(idx);
+                    session.pool_copy_kind = kind;
+                    session.pool_copy_is_move = is_move;
+                    response_text = std::string(is_move ? "Move " : "Copy ") + entry.number +
+                                    " -> now click the target cell";
+                    session.response_ok = true;
+                  }
+                  // session.response points INTO response_text, so it must be reset after every
+                  // write. Leaving it stale made the response line print "#" -- the byte the old
+                  // buffer happened to be overwritten with -- while the console had answered fine.
+                  session.response = response_text.c_str();
+                  redraw();
+                  break;
+                }
                 if (pc.action == gma2port::PoolAction::Refused) {
                   response_text = pc.reason != nullptr ? pc.reason : "refused";
                   session.response_ok = false;

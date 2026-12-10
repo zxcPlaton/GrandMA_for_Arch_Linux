@@ -388,6 +388,13 @@ struct SessionState {
     // scrolling the FIXTURE rows below the fold cannot be reached at all -- a pool you can see the top
     // of and nothing else. Scrolling is a real requirement, not a nicety.
     int pool_scroll = 0;
+    // §B4: the click that supplied the SOURCE of a Copy/Move from a pool. A pool copy is two clicks --
+    // source then target -- and the second click needs to know what the first one picked. -1 means no
+    // copy/move is in progress. The KIND is stored too, because a source picked in the Group pool must
+    // not be used to overwrite a preset cell.
+    int pool_copy_source = -1;
+    PoolKind pool_copy_kind = PoolKind::Preset;
+    bool pool_copy_is_move = false;
     // §B4: WHICH pool a Pool window shows. The spec gives each object kind its own semantics and says
     // outright "Не реализовывай все пулы как одинаковый набор кнопок Go". One combined
     // presets+fixtures list could not express that: a group cell selects fixtures, a macro cell RUNS,
