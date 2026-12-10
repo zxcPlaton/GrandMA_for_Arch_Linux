@@ -2553,6 +2553,47 @@ int main(int argc, char** argv) {
                 // (SessionState::cue_sheet_link + gma2port::cue_sheet_sequence) already existed and the
                 // choice row was already drawn; nothing wrote the choice into it, so the sheet always
                 // behaved as Link Selected whatever the operator picked.
+                // §A2: the Fixture Sheet's Display/Layer-Mask switches. Measured before this: ALL 48
+                // controls of that sheet had no handler anywhere in the click path, so every one of
+                // them flipped only its own stored value while the sheet looked identical.
+                //
+                // Only the switches this sheet can actually honour are wired. The rest keep refusing
+                // by name, which is honest; wiring one to a value nothing paints would be worse.
+                if (sk == gma2port::SheetKind::Fixture) {
+                  const std::string flbl = ctl.label;
+                  const int fv = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  if (flbl == "Sheet Style") {
+                    // Documented as exactly Horizontal/Vertical. Vertical is honoured for the fixture
+                    // LIST (fixtures become columns); the attribute columns this port has no data for
+                    // are not invented to fill the other axis.
+                    session.fixture_display.style =
+                        fv == 1 ? gma2port::FixtureDisplay::Style::Vertical
+                                : gma2port::FixtureDisplay::Style::Horizontal;
+                    response_text = std::string("Fixture Sheet style: ") +
+                                    (fv == 1 ? "Vertical" : "Horizontal");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: style -> %s\n", fv == 1 ? "vertical" : "horizontal");
+                  } else if (flbl == "Hide Empty Cells") {
+                    session.fixture_display.hide_empty = fv != 0;
+                    response_text = std::string("Fixture Sheet: hide empty ") +
+                                    (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: hide empty -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Namefield") {
+                    session.fixture_display.namefield = fv != 0;
+                    response_text = std::string("Fixture Sheet: name field ") +
+                                    (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: namefield -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Channel ID") {
+                    // DELIBERATELY NOT WIRED. A probe rendered the sheet with this on and measured
+                    // diff=0 pixels: the renderer has no channel-id column to draw, because a
+                    // fixture's channel id is a DIFFERENT identifier from its number and this sheet
+                    // reads a PoolItem that carries only number/name/active. Wiring it to a value
+                    // nothing paints would be the exact lie this project refuses, so it falls through
+                    // to the refusal below instead.
+                  }
+                }
                 if (sk == gma2port::SheetKind::SequenceExec) {
                   const std::string slbl = ctl.label;
                   const int sv = st.value(st.active_tab, static_cast<std::size_t>(row));

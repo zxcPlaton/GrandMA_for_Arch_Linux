@@ -187,6 +187,9 @@ struct SessionState {
     // §A3: the Channel Sheet's display switches, read by the renderer so a hidden column cannot keep
     // its heading and a hidden row cannot leave a gap in what the sheet claims to list.
     ChannelDisplay channel_display;
+    // §A2: the Fixture Sheet's own switches. Same rule as the channel sheet -- ONE model, read by the
+    // renderer, because measured before this ALL 48 Fixture-sheet controls had no handler at all.
+    FixtureDisplay fixture_display;
     //
     // A vector of rows rather than (address -> id) pairs, because the sheet needs the fixture each
     // channel is patched to and that is a lookup the patch table can only answer once it is filled.

@@ -2402,8 +2402,6 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const int ry = flay.rows_top + i * lh;
       if (ry + lh > y + h)
         break;
-      // A selected fixture is highlighted. session.sel_row carries the absolute row index into the
-      // pool list, so scrolling does not move the highlight to a different fixture.
       const bool selected = session.sel_row == static_cast<int>(idx) &&
                             session.sel_window != SessionState::kNoWindow;
       if (selected)
@@ -2411,7 +2409,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const auto& e = patch_items[idx];
       std::string row = e.number;
       while (row.size() < 10) row += ' ';
-      row += e.name;
+      // §A2 Namefield: the fixture's NAME is its own display switch. Off leaves the row to the
+      // number and columns, which is what an operator reading a rig by number wants.
+      if (session.fixture_display.namefield)
+        row += e.name;
       // §A2: the sheet's own heading promises a LEVEL column, and until now the column was never
       // drawn -- the header said "FIXTURE ADDRESS LEVEL" over two columns of data. The level comes
       // from the programmer's real values, never from a made-up default: a fixture with nothing
@@ -2458,6 +2459,14 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                        level.c_str());
           last_pair = pair;
         }
+      }
+      if (session.fixture_display.hide_empty) {
+        // §A2 Hide Empty Cells: a fixture with nothing staged is still a patched fixture, so it is
+        // FILTERED OUT of the drawing rather than drawn as an empty row. No gap is left because the
+        // row is skipped before anything is painted at its y.
+        const bool empty = level == "-" || level == gma2port::readout_text(session.readout, 0);
+        if (empty)
+          continue;
       }
       s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
       s.stroke_text_line(level_x, ry + 1, level, t_.text, th);

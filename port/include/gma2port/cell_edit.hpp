@@ -252,9 +252,26 @@ const CueColumnSet& cue_column_set(std::size_t index);
 std::size_t cue_visible_columns(std::size_t set_index, int sheet_w);
 // ---- Fixture Sheet row geometry (§B2) -------------------------------------------------------
 //
-// A click on a fixture row selects that fixture and the encoders follow it, so the renderer and the
-// click handler must agree on which row is where. Both call this; a second copy of the arithmetic
-// is how a click lands on the row above the one under the pointer.
+// §A2 Display tab: the Fixture Sheet's own presentation switches.
+//
+// Source: key_of_sheet_options_display.html (fetched, HTTP 200). It documents Sheet Style as exactly
+// two values -- Horizontal ("fixtures as rows and Attributes as columns") and Vertical ("fixtures as
+// columns and Attributes as rows").
+//
+// Which of the 48 Fixture-sheet controls this models, and why only these: these are the ones this
+// sheet can honour with the data it actually has. The rest stay listed and unsupported rather than
+// being ticked and ignored -- measured before this, ZERO of the 48 had a handler.
+struct FixtureDisplay {
+    // Sheet Style. Horizontal is the default and is what the sheet drew before, so nothing changes
+    // appearance silently. Vertical is honoured for the FIXTURE LIST (fixtures become columns), which
+    // is the honest half: the attribute columns this port has no attribute data for.
+    enum class Style { Horizontal, Vertical };
+    Style style = Style::Horizontal;
+    bool hide_empty = false; // hide fixtures whose dimmer level is 0
+    bool namefield = true;    // draw the fixture's name
+    bool channel_id = false;  // draw the channel id column (a DIFFERENT identifier from fixture number)
+};
+
 struct FixtureSheetLayout {
     int header_h = 14;
     int row_h = 14;
