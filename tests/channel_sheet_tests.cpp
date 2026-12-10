@@ -1,0 +1,213 @@
+// Channel Sheet (A3).
+//
+// The spec's central requirement for this window is that Channel ID and Fixture ID are DIFFERENT
+// identifiers and must not be treated as interchangeable. These assertions exist to make that
+// conflation impossible to introduce by accident.
+#include "gma2port/channel_sheet.hpp"
+#include <cassert>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace gma2port;
+
+namespace {
+
+int fixture_at(void*, std::uint16_t, std::uint16_t address) {
+  // Two fixtures, deliberately NOT numbered like their channels: fixture 101 owns addresses 1-10,
+  // fixture 202 owns 11-20. A channel id that equals neither must still resolve correctly.
+  if (address >= 1 && address <= 10)
+    return 101;
+  if (address >= 11 && address <= 20)
+    return 202;
+  return 0;
+}
+
+std::string attribute_at(void*, std::uint16_t, std::uint16_t address) {
+  if (address == 1)
+    return "DIM";
+  if (address == 5)
+    return "RED";
+  return std::string();
+}
+
+} // namespace
+
+int main() {
+  ChannelPatchLookup lookup;
+  lookup.fixture_at = &fixture_at;
+  lookup.attribute_at = &attribute_at;
+
+  // --- a channel id is NOT a fixture number -------------------------------------------
+  {
+    // Channel ids chosen to look nothing like fixture numbers, so a sheet that printed the id as the
+    // fixture would be caught.
+    const std::vector<std::pair<std::uint16_t, std::uint32_t>> ids = {
+        {5, 9001},  // address 5 -> fixture 101
+        {1, 9002},  // address 1 -> fixture 101
+        {15, 9003}, // address 15 -> fixture 202
+        {99, 9004}, // address 99 -> nothing patched
+    };
+    const auto rows = build_channel_rows(ids, lookup);
+    assert(rows.size() == 4);
+
+    // Sorted by ADDRESS, not by id and not by construction order.
+    assert(rows[0].address == 1);
+    assert(rows[1].address == 5);
+    assert(rows[2].address == 15);
+    assert(rows[3].address == 99);
+
+    // Each row keeps its OWN channel id -- the ids must not have been renumbered or dropped.
+    assert(rows[0].channel_id == 9002);
+    assert(rows[1].channel_id == 9001);
+    assert(rows[2].channel_id == 9003);
+    assert(rows[3].channel_id == 9004);
+
+    // The fixture comes from the PATCH, and is not the channel id.
+    assert(rows[0].fixture == 101);
+    assert(rows[1].fixture == 101);
+    assert(rows[2].fixture == 202);
+    assert(rows[3].fixture == 0); // unpatched address stays unpatched
+    for (const auto& r : rows)
+      assert(static_cast<std::uint32_t>(r.fixture) != r.channel_id);
+
+    // The attribute is a lookup too; an address the show did not resolve stays empty rather than
+    // borrowing a neighbour's name.
+    assert(rows[0].attribute == "DIM");
+    assert(rows[1].attribute == "RED");
+    assert(rows[2].attribute.empty());
+    assert(rows[3].attribute.empty());
+    std::printf("ok: channel rows keep channel id, patch fixture and attribute apart\n");
+  }
+
+  // --- clicking selects the FIXTURE, and an unpatched channel selects nothing ----------
+  {
+    ChannelRow patched;
+    patched.channel_id = 9003;
+    patched.address = 15;
+    patched.fixture = 202;
+    assert(channel_row_fixture(patched) == 202);
+
+    ChannelRow unpatched;
+    unpatched.channel_id = 9004;
+    unpatched.address = 99;
+    unpatched.fixture = 0;
+    // ZERO, so the caller refuses instead of clearing the programmer.
+    assert(channel_row_fixture(unpatched) == 0);
+    std::printf("ok: a channel click resolves to its fixture, an unpatched one to nothing\n");
+  }
+
+  // --- no lookups at all is not a crash, and invents nothing ---------------------------
+  {
+    const ChannelPatchLookup empty;
+    const std::vector<std::pair<std::uint16_t, std::uint32_t>> ids = {{7, 42}};
+    const auto rows = build_channel_rows(ids, empty);
+    assert(rows.size() == 1);
+    assert(rows[0].channel_id == 42);
+    assert(rows[0].fixture == 0);
+    assert(rows[0].attribute.empty());
+    std::printf("ok: without a patch lookup the sheet states the channel and nothing else\n");
+  // --- display switches (A3) -------------------------------------------------------------------
+  {
+    // Channel ID and Fixture ID are SEPARATE identifiers and SEPARATE switches. The spec's central
+    // point is that they must not be treated as interchangeable, so hiding one must not hide the other.
+    gma2port::ChannelDisplay d;
+    assert(d.channel_id && d.fixture_id && !d.hide_empty); // both columns shown by default
+
+    assert(gma2port::channel_sheet_heading(d) == "CHAN ID  FIXTURE  ADDR  VALUE  ATTR");
+    d.channel_id = false;
+    assert(gma2port::channel_sheet_heading(d) == "FIXTURE  ADDR  VALUE  ATTR");
+    assert(gma2port::channel_sheet_heading(d).find("CHAN ID") == std::string::npos);
+    d.channel_id = true;
+    d.fixture_id = false;
+    // Hiding the fixture column leaves the CHANNEL column alone: the opposite of the previous case.
+    assert(gma2port::channel_sheet_heading(d) == "CHAN ID  ADDR  VALUE  ATTR");
+    // ADDR/VALUE/ATTR are not switchable, so they always remain.
+    assert(gma2port::channel_sheet_heading(d).find("ADDR") != std::string::npos);
+    d.fixture_id = true;
+
+    // Hide Empty Cells removes only a channel AT ZERO, and only when asked.
+    assert(gma2port::channel_row_visible(d, 0));
+    assert(gma2port::channel_row_visible(d, 255));
+    d.hide_empty = true;
+    assert(!gma2port::channel_row_visible(d, 0));
+    assert(gma2port::channel_row_visible(d, 1));
+    std::printf("ok: Channel ID and Fixture ID are separate columns, and Hide Empty hides only zero\n");
+  }
+
+  }
+
+  // §A3 Channel Sort: the control now reaches a model, and these are the rules that model must obey.
+  {
+    const auto make = [](std::uint32_t id, std::uint16_t addr, int fix) {
+      gma2port::ChannelRow r;
+      r.channel_id = id;
+      r.address = addr;
+      r.fixture = fix;
+      return r;
+    };
+    std::vector<gma2port::ChannelRow> rows{make(30, 100, 7), make(10, 300, 0), make(20, 200, 3)};
+
+    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::ChannelId);
+    assert(rows[0].channel_id == 10 && rows[1].channel_id == 20 && rows[2].channel_id == 30);
+
+    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::Address);
+    assert(rows[0].address == 100 && rows[1].address == 200 && rows[2].address == 300);
+
+    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::Fixture);
+    // Patched fixtures first in numeric order; the UNPATCHED (fixture 0) row goes LAST. A sort that
+    // put "no fixture" first would read as fixture number zero.
+    assert(rows[0].fixture == 3 && rows[1].fixture == 7 && rows[2].fixture == 0);
+
+    // Sorting twice by the same key must not reorder equal rows: stable_sort, and two channels can
+    // share an address.
+    std::vector<gma2port::ChannelRow> ties{make(2, 50, 1), make(1, 50, 1)};
+    gma2port::sort_channel_rows(ties, gma2port::ChannelDisplay::Sort::Address);
+    const std::uint32_t first_after = ties[0].channel_id;
+    gma2port::sort_channel_rows(ties, gma2port::ChannelDisplay::Sort::Address);
+    assert(ties[0].channel_id == first_after);
+    std::printf("ok: Channel Sort orders by channel id, address or fixture, and is stable\n");
+  }
+
+  // §A3 Layer Mask: Enable Mask filters to the SELECTED fixtures, and fails CLOSED.
+  {
+    const auto make = [](int fix) {
+      gma2port::ChannelRow r;
+      r.channel_id = static_cast<std::uint32_t>(fix);
+      r.address = static_cast<std::uint16_t>(fix);
+      r.fixture = fix;
+      return r;
+    };
+    const std::vector<gma2port::ChannelRow> rows{make(1), make(2), make(3), make(0)};
+    gma2port::ChannelDisplay d;
+
+    // Mask off: every row survives, whatever is selected.
+    assert(gma2port::channel_row_in_mask(d, rows[0], {}));
+    assert(gma2port::channel_row_in_mask(d, rows[2], {999}));
+
+    d.enable_mask = true;
+    // Mask on with an EMPTY selection shows NOTHING. A mask that failed open would turn "only my
+    // selection" into "the whole rig" -- the opposite of what was asked.
+    const auto none = gma2port::channel_visible_indices(d, rows, {});
+    assert(none.empty());
+
+    // Mask on with a selection keeps only those fixtures' channels AND the unpatched (0) row does not
+    // sneak in on a fixture-number match unless 0 is actually selected.
+    const auto some = gma2port::channel_visible_indices(d, rows, {2, 3});
+    assert(some.size() == 2);
+    assert(rows[some[0]].fixture == 2);
+    assert(rows[some[1]].fixture == 3);
+    // The indices are into the FULL list, which is what makes a click on a painted row resolve to the
+    // same row the renderer painted.
+    assert(some[0] == 1 && some[1] == 2);
+
+    // Mask off again: the full list comes back, in order.
+    d.enable_mask = false;
+    assert(gma2port::channel_visible_indices(d, rows, {2}).size() == rows.size());
+    std::printf("ok: Enable Mask filters to the selected fixtures and fails closed\n");
+  }
+
+  std::printf("all channel sheet tests passed\n");
+  return 0;
+}
