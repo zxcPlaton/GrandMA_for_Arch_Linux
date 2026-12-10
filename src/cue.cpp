@@ -142,7 +142,17 @@ constexpr std::size_t kPartInDelay = 0x34;
 constexpr std::size_t kPartOutDelay = 0x38;
 // The slots are only valid for the canonical part shape. In one 515-part show,
 // 35 bodies were longer and held unrelated data at 0x2c, so they must not be
-// read. 196 is the shape every cue part had in every show measured.
+// read. 196 was the shape every cue part had in the shows measured when this was
+// written -- but theatre_demo_show's 17 parts are 198..228 bytes, and reading
+// 0x2c..0x38 there yields 3.000, 2.000, a 7.27e31 misread and -1 sentinels. The
+// guard is therefore doing its job: it refuses rather than misreads.
+//
+// The cost is real and stated rather than hidden: that show gets NO recovered
+// timing (measured timing_recovered=0 over 14 cues with 17 parts). A generic
+// offset was SEARCHED for and not found: every 4-byte offset from the body start
+// and from the body end gave values that are 0.000 in essentially every part (so
+// there is nothing staged to recover) or implausible ones. Inventing an offset
+// would put a made-up fade into a cue sheet, which is worse than an empty cell.
 constexpr std::size_t kCanonicalPartBody = 196;
 constexpr float kUnset = -1.0f;
 
