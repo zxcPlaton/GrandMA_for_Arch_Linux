@@ -1,6 +1,7 @@
 #include "gma2port/ui.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/console.hpp"
+#include "gma2port/assign_executor.hpp"
 #include "gma2port/fixture_profile.hpp"
 #include "gma2port/font.hpp"
 #include "gma2port/setup_tree.hpp"
@@ -2343,6 +2344,43 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // behaviour the spec names as wrong.
     const int sheet_seq = gma2port::cue_sheet_sequence(session);
     if (sheet_seq == 0) {
+      // §A4 Assign Executor: in Not Linked with nothing chosen yet, the sheet offers the CHOOSER
+      // instead of a dead end. A mode that can be selected but offers no way to point it at an
+      // executor is the "drawn but dead" defect -- the operator could pick Not Linked and be stuck.
+      if (session.cue_sheet_link == SessionState::CueSheetLink::NotLinked &&
+          session.executors != nullptr) {
+        std::vector<std::string> names;
+        names.reserve(session.executors->size());
+        std::vector<int> seqs;
+        seqs.reserve(session.executors->size());
+        for (std::size_t i = 0; i < session.executors->size(); ++i) {
+          const int seq = session.executors->sequence_of(i);
+          seqs.push_back(seq);
+          // The label is the sequence NAME the show carries, not a made-up string.
+          std::string nm = "Seq " + std::to_string(seq);
+          if (seq > 0 && static_cast<std::size_t>(seq - 1) < show.sequences.size())
+            nm = show.sequences[static_cast<std::size_t>(seq - 1)].name;
+          names.push_back(nm);
+        }
+        const auto chooser_rows = gma2port::assign_executor_rows(names, seqs);
+        const auto alay = gma2port::assign_executor_layout(x, y + lay.header_h, w, h - lay.header_h);
+        s.stroke_text_line(alay.x + 4, alay.y + 3, "ASSIGN EXECUTOR (Not Linked)", t_.accent_dark,
+                           th);
+        if (chooser_rows.empty()) {
+          s.stroke_text_line(alay.x + 4, alay.rows_top + 2,
+                             "no executor in this show carries a sequence", t_.text_dim, th);
+        }
+        for (int i = 0; i < alay.max_rows && static_cast<std::size_t>(i) < chooser_rows.size(); ++i) {
+          const auto& r = chooser_rows[static_cast<std::size_t>(i)];
+          const int ry = alay.rows_top + i * alay.row_h;
+          const bool pinned = r.executor == session.cue_sheet_executor;
+          if (pinned)
+            s.fill_rect(alay.x + 1, ry, alay.w - 2, alay.row_h, t_.tab_selected);
+          s.text(alay.x + 4, ry + 2, "Exec " + std::to_string(r.executor), t_.text, 1);
+          s.text(alay.x + 70, ry + 2, r.label, pinned ? t_.text : t_.text_dim, 1);
+        }
+        break;
+      }
       s.stroke_text_line(x + 6, y + lay.header_h + 2, "not linked to an executor", t_.text_dim, th);
       break;
     }

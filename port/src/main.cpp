@@ -9,6 +9,7 @@
 #include "gma2port/input.hpp"
 #include "gma2port/ui.hpp"
 #include "gma2port/masters.hpp"
+#include "gma2port/assign_executor.hpp"
 #include "gma2port/cell_edit.hpp"
 #include "gma2port/pool.hpp"
 #include "gma2port/workspace.hpp"
@@ -2897,6 +2898,42 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
+              // §A4 Assign Executor: when the sheet is in Not Linked with nothing pinned, the body IS
+              // the chooser, so the press belongs to it and must be resolved BEFORE the cue cells --
+              // otherwise a click on an executor row would select whatever cue happens to be under it.
+              if (session.cue_sheet_link == gma2port::SessionState::CueSheetLink::NotLinked &&
+                  gma2port::cue_sheet_sequence(session) == 0 && session.executors != nullptr) {
+                std::vector<std::string> names;
+                std::vector<int> seqs;
+                for (std::size_t i = 0; i < session.executors->size(); ++i) {
+                  const int seq = session.executors->sequence_of(i);
+                  seqs.push_back(seq);
+                  std::string nm = "Seq " + std::to_string(seq);
+                  if (seq > 0 && static_cast<std::size_t>(seq - 1) < summary.sequences.size())
+                    nm = summary.sequences[static_cast<std::size_t>(seq - 1)].name;
+                  names.push_back(nm);
+                }
+                const auto chooser_rows = gma2port::assign_executor_rows(names, seqs);
+                const auto alay = gma2port::assign_executor_layout(
+                    body.x, body.y + gma2port::cue_column_layout(body.x, body.y, body.w, body.h)
+                                    .header_h,
+                    body.w,
+                    body.h - gma2port::cue_column_layout(body.x, body.y, body.w, body.h).header_h);
+                const int crow =
+                    gma2port::assign_executor_row_at(alay, chooser_rows.size(), mx, my);
+                if (crow >= 0 && static_cast<std::size_t>(crow) < chooser_rows.size()) {
+                  const auto& picked = chooser_rows[static_cast<std::size_t>(crow)];
+                  session.cue_sheet_executor = picked.executor - 1; // stored 0-based
+                  response_text = "Assign Executor " + std::to_string(picked.executor) + ": " +
+                                  picked.label;
+                  session.response = response_text.c_str();
+                  session.response_ok = true;
+                  std::fprintf(stderr, "assign-executor: exec=%d seq=%d '%s'\n", picked.executor,
+                               picked.sequence, picked.label.c_str());
+                  redraw();
+                  break;
+                }
+              }
               const auto lay = gma2port::cue_column_layout(body.x, body.y, body.w, body.h);
               const int col = gma2port::cue_column_at_point(lay, body.y, mx, my);
               const int row = gma2port::cue_row_at_point(lay, body.x, body.y, mx, my);
