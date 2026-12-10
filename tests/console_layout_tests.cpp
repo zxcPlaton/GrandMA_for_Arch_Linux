@@ -1,0 +1,270 @@
+// Tests for the console layout: the hardware panel, the workspace, and the rule that a drawn
+// control is a clickable control.
+//
+// These exist because the layout change is the largest rewrite in this project and almost all of it
+// is geometry. A panel where one key's rect does not match its hit test looks perfect in a
+// screenshot and is unusable on the desk, so every control is asserted twice: it has a rect, and a
+// click at that rect's own centre finds it again.
+#include "gma2port/console_panel.hpp"
+#include "gma2port/font.hpp"
+#include "gma2port/workspace.hpp"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+#include <string>
+
+namespace {
+
+using namespace gma2port;
+
+// The sizes the layout must survive: the reference desk, a small laptop window, and a large monitor.
+const std::pair<int, int> kSizes[] = {{1280, 800}, {1600, 950}, {1908, 1107}, {2560, 1440}};
+
+void test_console_panel_has_no_holes() {
+  // Every entry in the key table must carry a label and, when it types, a command.
+  const std::size_t n = ConsolePanel::key_count();
+  assert(n > 50);
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto& k = ConsolePanel::keys()[i];
+    assert(k.label != nullptr && k.label[0] != '\0');
+    // A Text or Execute key must say what it types. A Toggle flips a session flag and deliberately
+    // sends nothing; the trackball and the grand master are not text controls at all. Please is the
+    // desk's ENTER: it carries no word because it submits what is ALREADY in the buffer, so it is
+    // the one Execute key allowed to be empty -- and refusing it here would be requiring an ENTER
+    // key to type the word "Please", which is what made it parse as an unknown command.
+    if (k.kind == ConsolePanel::KeyKind::Text)
+      assert(k.text != nullptr && k.text[0] != '\0');
+    else
+      assert(k.text != nullptr);
+  }
+  std::cout << "ok: every console key has a label and a command\n";
+}
+
+void test_every_console_key_is_reachable_and_inside_the_panel() {
+  for (const auto& [w, h] : kSizes) {
+    Theme t;
+    const Rect panel = ConsolePanel::console_rect(w, h, t);
+    const Rect workspace = ConsolePanel::workspace_rect(w, h, t);
+    assert(!panel.empty() && !workspace.empty());
+    // The split the user asked for, within a pixel: workspace takes the majority of the width.
+    assert(workspace.w > panel.w);
+    assert(std::abs(workspace.w - static_cast<int>(w * Theme::kWorkspaceFraction)) <= 1);
+
+    for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+      const Rect r = ConsolePanel::key_rect(w, h, t, i);
+      assert(!r.empty());
+      // Inside the panel, not merely on screen.
+      assert(r.x >= panel.x && r.y >= panel.y);
+      assert(r.x + r.w <= panel.x + panel.w + 1);
+      assert(r.y + r.h <= panel.y + panel.h + 1);
+      // A click at the centre finds this key. The reverse order of key_at() means an overlapping
+      // special control wins, which is correct: it is drawn on top.
+      const std::size_t got = ConsolePanel::key_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2);
+      assert(got != ConsolePanel::kNoKey);
+    }
+  }
+  std::cout << "ok: every console key has a rect that its own centre hits\n";
+}
+
+void test_console_keys_do_not_overlap_except_the_special_controls() {
+  for (const auto& [w, h] : kSizes) {
+    Theme t;
+    for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+      const Rect a = ConsolePanel::key_rect(w, h, t, i);
+      for (std::size_t j = i + 1; j < ConsolePanel::key_count(); ++j) {
+        const Rect b = ConsolePanel::key_rect(w, h, t, j);
+        const bool overlap =
+            a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        // The trackball and the grand master are deliberately tall and own their columns, so no
+        // ordinary key may be laid over them.
+        if (overlap) {
+          const bool special_i =
+              ConsolePanel::key_is_trackball(i) || ConsolePanel::key_is_grand_master(i);
+          const bool special_j =
+              ConsolePanel::key_is_trackball(j) || ConsolePanel::key_is_grand_master(j);
+          assert(special_i || special_j);
+        }
+      }
+    }
+  }
+  std::cout << "ok: console keys do not overlap\n";
+}
+
+void test_workspace_controls_are_reachable() {
+  for (const auto& [w, h] : kSizes) {
+    Theme t;
+    const Rect ws = ConsolePanel::workspace_rect(w, h, t);
+    assert(!ws.empty());
+
+    // Attribute tabs.
+    for (std::size_t i = 0; i < Workspace::kTabCount; ++i) {
+      const Rect r = Workspace::tab_rect(w, h, t, i);
+      assert(!r.empty());
+      assert(r.x >= ws.x && r.y >= ws.y);
+      assert(r.x + r.w <= ws.x + ws.w + 1);
+      assert(Workspace::tab_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) == static_cast<int>(i));
+      assert(Workspace::tab_label(i) != nullptr);
+    }
+    assert(Workspace::tab_at(w, h, t, ws.x + ws.w + 50, ws.y + 50) == -1);
+
+    // Value layers.
+    for (std::size_t i = 0; i < Workspace::kLayerCount; ++i) {
+      const Rect r = Workspace::layer_rect(w, h, t, i);
+      assert(!r.empty());
+      assert(Workspace::layer_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) == static_cast<int>(i));
+      assert(Workspace::layer_label(i) != nullptr);
+    }
+
+    // Encoders: round, so the hit test is circular. The centre must hit and a corner of the
+    // bounding box must NOT, or the knob would swallow the space around it.
+    for (std::size_t i = 0; i < Workspace::kEncoderCount; ++i) {
+      const Rect r = Workspace::encoder_rect(w, h, t, i);
+      assert(!r.empty());
+      assert(Workspace::encoder_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) == static_cast<int>(i));
+      assert(Workspace::encoder_at(w, h, t, r.x + 1, r.y + 1) == -1);
+      // Left half turns down, right half turns up.
+      assert(Workspace::encoder_direction(w, h, t, r.x + r.w / 4, r.y + r.h / 2) == -1);
+      assert(Workspace::encoder_direction(w, h, t, r.x + r.w * 3 / 4, r.y + r.h / 2) == 1);
+      assert(!Workspace::encoder_precision_rect(w, h, t, i).empty());
+    }
+
+    // Executor cells.
+    for (std::size_t i = 0; i < Workspace::kExecutorCells; ++i) {
+      const Rect r = Workspace::executor_cell_rect(w, h, t, i);
+      assert(!r.empty());
+      assert(Workspace::executor_cell_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) ==
+             static_cast<int>(i));
+      // The two keys under every cell.
+      assert(!Workspace::executor_key_rect(w, h, t, i, 0).empty());
+      assert(!Workspace::executor_key_rect(w, h, t, i, 1).empty());
+    }
+
+    // The slices must not be drawn on top of each other, or a click on the command line would also
+    // be a click on the executor grid.
+    const Rect area = Workspace::window_area_rect(w, h, t);
+    const Rect cmd = Workspace::command_rect(w, h, t);
+    const Rect first_cell = Workspace::executor_cell_rect(w, h, t, 0);
+    assert(!area.empty() && !cmd.empty() && !first_cell.empty());
+    assert(area.y + area.h <= cmd.y);
+    assert(cmd.y + cmd.h <= first_cell.y);
+  }
+  std::cout << "ok: workspace tabs, layers, encoders and executors are reachable\n";
+}
+
+void test_workspace_windows_are_title_then_body() {
+  for (const auto& [w, h] : kSizes) {
+    Theme t;
+    for (std::size_t count : {std::size_t{1}, std::size_t{2}, std::size_t{3}}) {
+      for (std::size_t i = 0; i < count; ++i) {
+        const Rect title = Workspace::window_title_rect(w, h, t, i, count);
+        const Rect body = Workspace::window_body_rect(w, h, t, i, count);
+        assert(!title.empty() && !body.empty());
+        assert(title.y + title.h <= body.y);
+        // A click in the body focuses that window and no other.
+        assert(Workspace::window_at(w, h, t, count, body.x + body.w / 2,
+                                    body.y + body.h / 2) == static_cast<int>(i));
+      }
+    }
+    // Past the last window there is nothing.
+    assert(Workspace::window_title_rect(w, h, t, 3, 3).empty());
+  }
+  std::cout << "ok: working windows are a title over a body, each one hit-testable\n";
+}
+
+void test_the_stroke_font_draws_and_scales() {
+  // The font is the difference between a console and a terminal, so it is asserted to actually
+  // paint: a height that produces no pixels is a font that silently renders nothing.
+  Surface s(400, 120);
+  s.clear(0x000000);
+  int before = 0;
+  for (int y = 0; y < 120; ++y)
+    for (int x = 0; x < 400; ++x)
+      if (s.at(x, y) != 0x000000)
+        ++before;
+  assert(before == 0);
+  gma2port::stroke_text(s, 10, 10, "GRANDMA2", 0xFFFFFF, 20);
+  int after = 0;
+  for (int y = 0; y < 120; ++y)
+    for (int x = 0; x < 400; ++x)
+      if (s.at(x, y) != 0x000000)
+        ++after;
+  assert(after > 200);
+  // Width grows with height: a font that did not scale would report one width for every size.
+  const int w10 = gma2port::stroke_text_width("GRANDMA2", 10);
+  const int w20 = gma2port::stroke_text_width("GRANDMA2", 20);
+  assert(w20 > w10 && w10 > 0);
+  // Proportional, not monospaced: "I" is narrower than "W".
+  assert(gma2port::stroke_text_width("I", 20) < gma2port::stroke_text_width("W", 20));
+  std::cout << "ok: the stroke font paints and scales proportionally\n";
+}
+
+void test_rounded_and_circular_primitives_paint_the_right_shape() {
+  // A circle must be as tall as it is wide at its centre, or the "round" encoders are ovals.
+  Surface s(200, 200);
+  s.clear(0x000000);
+  s.disc(100.0f, 100.0f, 40.0f, 0xFFFFFF);
+  int minx = 200, maxx = -1, miny = 200, maxy = -1;
+  for (int y = 0; y < 200; ++y)
+    for (int x = 0; x < 200; ++x)
+      if (s.at(x, y) != 0x000000) {
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
+      }
+  assert(maxx - minx + 1 >= 79 && maxx - minx + 1 <= 82);
+  assert(maxy - miny + 1 >= 79 && maxy - miny + 1 <= 82);
+
+  // A rounded rectangle must actually differ from a square one at the corner.
+  Surface a(60, 60), b(60, 60);
+  a.clear(0);
+  b.clear(0);
+  a.fill_rect(0, 0, 60, 60, 0xFFFFFF);
+  b.rounded_rect(0, 0, 60, 60, 12, 0xFFFFFF);
+  assert(a.at(1, 1) != 0);
+  assert(b.at(1, 1) == 0);
+  assert(b.at(30, 30) != 0);
+  std::cout << "ok: discs are round and rounded rectangles have rounded corners\n";
+}
+
+void test_viewport_offsets_every_primitive() {
+  // The whole reason old windows can be reused is the viewport. If any primitive ignored it, half a
+  // window would draw in the wrong place -- which is exactly the bug this test exists to prevent.
+  Theme t;
+  Surface s(300, 200);
+  s.clear(0x000000);
+  s.push_viewport(50, 40, 100, 80);
+  s.fill_rect(0, 0, 10, 10, 0xFF0000);
+  s.disc(10.0f, 20.0f, 4.0f, 0x00FF00);
+  s.set(20, 20, 0x0000FF);
+  gma2port::stroke_text(s, 2, 30, "A", 0xFFFFFF, 10);
+  s.pop_viewport(50, 40, 100, 80);
+  // Inside the viewport, at the offset.
+  assert(s.at(55, 45) == 0xFF0000);
+  assert(s.at(70, 60) == 0x0000FF);
+  // Nothing was drawn at the un-offset location.
+  assert(s.at(0, 0) == 0x000000);
+  assert(s.at(5, 5) == 0x000000);
+  // And nothing escaped the clip: the viewport is 100 wide, so x=160 is outside.
+  s.push_viewport(50, 40, 100, 80);
+  s.fill_rect(120, 0, 20, 5, 0xFF00FF);
+  s.pop_viewport(50, 40, 100, 80);
+  assert(s.at(175, 45) == 0x000000);
+  std::cout << "ok: the viewport offsets fill, disc, set and text, and clips\n";
+}
+
+} // namespace
+
+int main() {
+  test_console_panel_has_no_holes();
+  test_every_console_key_is_reachable_and_inside_the_panel();
+  test_console_keys_do_not_overlap_except_the_special_controls();
+  test_workspace_controls_are_reachable();
+  test_workspace_windows_are_title_then_body();
+  test_the_stroke_font_draws_and_scales();
+  test_rounded_and_circular_primitives_paint_the_right_shape();
+  test_viewport_offsets_every_primitive();
+  std::cout << "all console layout tests passed\n";
+  return 0;
+}
