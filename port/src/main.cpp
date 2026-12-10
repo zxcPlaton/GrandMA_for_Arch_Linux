@@ -2417,17 +2417,23 @@ int main(int argc, char** argv) {
                   for (char ch : entry.number)
                     if (ch >= '0' && ch <= '9')
                       gnum = gnum * 10 + (ch - '0');
-                  const auto fx = programmer.group_fixtures(gnum);
+                  // §B4: the show's OWN membership first. `Group N` in the programmer only knows groups
+                  // this session stored, so a group that exists in the file would otherwise select
+                  // nothing. The pool entry carries the ids decoded from the show.
+                  std::vector<int> fx;
+                  const auto gmit = summary.group_members.find(entry.name);
+                  if (gmit != summary.group_members.end())
+                    fx = gmit->second;
+                  if (fx.empty())
+                    fx = programmer.group_fixtures(gnum);
                   if (fx.empty()) {
-                    // The show NAMES its groups but this port does not decode their fixture lists, so
-                    // there is nothing to select. Say which of the two it is.
                     response_text = "Group " + entry.number + " (" + entry.name +
-                                    "): the show's group membership is not decoded in this port";
+                                    "): the show does not carry fixture ids for this group";
                     session.response_ok = false;
                   } else {
                     std::string cmd = "Fixture";
-                    for (const int f : fx)
-                      cmd += " " + std::to_string(f);
+                    for (std::size_t i = 0; i < fx.size(); ++i)
+                      cmd += (i == 0 ? " " : " + ") + std::to_string(fx[i]);
                     const auto r = programmer.apply(
                         gma2port::parse_command(cmd, summary.attribute_names));
                     response_text = r.ok ? "Group " + entry.number + " selected (" +

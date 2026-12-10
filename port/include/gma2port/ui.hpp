@@ -62,6 +62,10 @@ struct ShowSummary {
     // A class whose names are not readable in a given show yields an empty list, and that pool then says
     // so instead of drawing invented cells.
     std::vector<PoolItem> groups;  // class 75
+    // §B4: fixture numbers per GROUP, keyed by the group's NAME (the identity the pool itself uses,
+    // because collect_names deduplicates names and an index-matched list could pair one group's
+    // fixtures with another group's label). A group absent from this map has no decoded membership.
+    std::map<std::string, std::vector<int>> group_members;
     std::vector<PoolItem> effects; // class 78
     std::vector<PoolItem> macros;  // class 93
     std::size_t tree_nodes = 0;

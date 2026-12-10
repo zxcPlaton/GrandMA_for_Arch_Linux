@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -130,6 +131,72 @@ ShowSummary load_summary(const std::string& path) {
   out.groups = collect_names(75);
   out.effects = collect_names(78);
   out.macros = collect_names(93);
+
+  // §B4: group MEMBERSHIP. A group cell on the desk selects fixtures, so a group without its members
+  // is a name that cannot do the one thing a group does. The layout was MEASURED on two real shows, not
+  // guessed: inside a class-75 record the name text sits in the payload, and immediately after the name
+  // (no padding) comes a 32-bit count then that many 32-bit fixture ids. 37/37 groups in `mean girls`
+  // and the one in `theatre_demo_show` satisfy it, and the ids land on real patched fixture numbers
+  // (group "All" -> 14, 15, 16..., which are patched fixtures 14 and up).
+  //
+  // A record that does not fit the layout keeps an EMPTY member list, so the click path says the
+  // membership is unknown instead of selecting a plausible-looking wrong set.
+  {
+    std::vector<const gma2::TreeNode*> stack;
+    for (const auto& r : roots)
+      stack.push_back(&r);
+    // Keyed by NAME, not by position: collect_names() deduplicates names, so an index-matched list
+    // could pair one group's fixtures with another group's label. A name is the identity the pool
+    // itself uses.
+    std::map<std::string, std::vector<int>> by_name;
+    while (!stack.empty()) {
+      const auto* n = stack.back();
+      stack.pop_back();
+      if (n->record.class_id == 75) {
+        const auto nm = gma2::read_object_name(container, n->record);
+        std::vector<int> ids;
+        if (nm && !nm->empty()) {
+          const std::size_t beg = n->record.payload_offset;
+          const std::size_t end = std::min(n->record.end_offset, container.bytes.size());
+          std::size_t at = std::string::npos;
+          for (std::size_t p = beg; p + nm->size() <= end; ++p) {
+            if (std::memcmp(container.bytes.data() + p, nm->data(), nm->size()) == 0) {
+              at = p;
+              break;
+            }
+          }
+          if (at != std::string::npos) {
+            const std::size_t cp = at + nm->size();
+            if (cp + 4 <= end) {
+              const std::uint32_t count = word_at(container.bytes, cp);
+              if (count > 0 && count < 2000 && cp + 4 + count * 4 <= end) {
+                bool plausible = true;
+                for (std::uint32_t i = 0; i < count; ++i) {
+                  const std::uint32_t v = word_at(container.bytes, cp + 4 + i * 4);
+                  if (v == 0 || v > 100000) {
+                    plausible = false;
+                    break;
+                  }
+                  ids.push_back(static_cast<int>(v));
+                }
+                if (!plausible)
+                  ids.clear();
+              }
+            }
+          }
+        }
+        if (nm && !nm->empty() && !ids.empty() && by_name.find(*nm) == by_name.end())
+          by_name.emplace(*nm, std::move(ids));
+      }
+      for (const auto& ch : n->children)
+        stack.push_back(&ch);
+    }
+    for (auto& g : out.groups) {
+      const auto it = by_name.find(g.name);
+      if (it != by_name.end())
+        out.group_members.emplace(g.name, it->second);
+    }
+  }
 
   // Fixture types the show defines (class 35). The name is a bare NUL-free string at payload +28:
   // measured by dumping the record's bytes, which read "Universal Attributes" there, not a
