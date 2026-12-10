@@ -2735,6 +2735,32 @@ int main(int argc, char** argv) {
               // programmer, which is the one link the two identifiers genuinely have. Checked before
               // the pool block because a Channel Sheet is not a pool: it has channel rows.
               bool channel_handled = false;
+              // §A8: a press on a playback-window cell must respect Direct Action. With it OFF an
+              // Action Buttons cell is a status readout and a way into settings, NOT a Go -- the spec
+              // forbids giving every cell an unconditional Go. Checked before the pool block because
+              // these windows hold executor cells, not pool rows.
+              if (session.windows[cell_idx] == SessionState::WindowType::PlaybackBig ||
+                  session.windows[cell_idx] == SessionState::WindowType::PlaybackSmall ||
+                  session.windows[cell_idx] == SessionState::WindowType::ActionButtons) {
+                const auto wtype = session.windows[cell_idx];
+                const auto kind = wtype == SessionState::WindowType::PlaybackBig
+                                      ? gma2port::PlaybackWindowKind::PlaybackBig
+                                  : wtype == SessionState::WindowType::PlaybackSmall
+                                      ? gma2port::PlaybackWindowKind::PlaybackSmall
+                                      : gma2port::PlaybackWindowKind::ActionButtons;
+                const auto& st = session.playback_settings.at(
+                    static_cast<std::size_t>(kind));
+                if (!gma2port::playback_press_runs(kind, st)) {
+                  // A real, named refusal instead of a silent click that did nothing.
+                  response_text = std::string(gma2port::playback_window_name(kind)) +
+                                  ": Direct Action is off, the cell shows state only";
+                  session.response = response_text.c_str();
+                  session.response_ok = false;
+                  std::fprintf(stderr, "playback-window: press refused, direct_action=0\n");
+                  redraw();
+                  break;
+                }
+              }
               if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {
                 const int visual = ui.channel_row_at(body.h, mx - body.x, my - body.y);
                 if (visual >= 0) {

@@ -265,6 +265,60 @@ int main() {
         std::printf("ok: the active cue is framed, and nothing is framed before a Go\n");
     }
 
+    // --- §A8: Direct Action is VISIBLE, not just stored -----------------------------------
+    // The model (playback_window.cpp) was complete and tested, but nothing in the UI read it: the
+    // setting was a switch nobody could observe. These assert the renderer paints from the same
+    // `playback_press_runs()` the click handler refuses with, so an armed Action Buttons window is
+    // distinguishable from a read-only one.
+    {
+        gma2port::ExecutorBank bank;
+        bank.assign_sequences({"S1"});
+        gma2port::Ui ui;
+        gma2port::Browser br;
+        gma2port::ShowSummary show;
+        SessionState st;
+        st.executors = &bank;
+
+        const auto warn_px = [](const gma2port::Surface& sf) {
+            long n = 0;
+            for (int y = 0; y < 300; ++y)
+                for (int x = 0; x < 600; ++x) {
+                    const std::uint32_t c = sf.at(x, y);
+                    const unsigned r = (c >> 16) & 255u, g = (c >> 8) & 255u, b = c & 255u;
+                    if (r > 150 && r < 220 && g > 100 && g < 160 && b < 70)
+                        ++n;
+                }
+            return n;
+        };
+        const auto idx = static_cast<std::size_t>(gma2port::PlaybackWindowKind::ActionButtons);
+
+        st.playback_settings[idx].direct_action = false;
+        gma2port::Surface off(600, 300);
+        ui.render_window(off, 0, 0, 600, 300, SessionState::WindowType::ActionButtons, show, br, st,
+                         0);
+        const long off_px = warn_px(off);
+
+        st.playback_settings[idx].direct_action = true;
+        gma2port::Surface on(600, 300);
+        ui.render_window(on, 0, 0, 600, 300, SessionState::WindowType::ActionButtons, show, br, st,
+                         0);
+        const long on_px = warn_px(on);
+
+        // Direct Action OFF must draw NO armed frame; ON must draw some. Both directions, because a
+        // renderer that always painted would pass a one-sided check.
+        assert(off_px == 0);
+        assert(on_px > 0);
+
+        // And a FADER window never arms a cell this way -- a bare press there is not a Go either.
+        const auto big = static_cast<std::size_t>(gma2port::PlaybackWindowKind::PlaybackBig);
+        st.playback_settings[big].direct_action = true; // refused by the model, honoured nowhere
+        gma2port::Surface bigsf(600, 300);
+        ui.render_window(bigsf, 0, 0, 600, 300, SessionState::WindowType::PlaybackBig, show, br, st,
+                         0);
+        assert(warn_px(bigsf) == 0);
+        std::printf("ok: Direct Action is visible (armed %ld px vs %ld px off)\n", on_px, off_px);
+    }
+
     std::printf("all screen switch tests passed\n");
     return 0;
 }

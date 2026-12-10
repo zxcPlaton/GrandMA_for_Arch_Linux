@@ -9,6 +9,7 @@
 #include "gma2port/input.hpp"
 #include "gma2port/pool.hpp"
 #include "gma2port/patch_layers.hpp"
+#include "gma2port/playback_window.hpp"
 #include "gma2port/programmer.hpp"
 #include "gma2port/sheet_options.hpp"
 #include "gma2port/surface.hpp"
@@ -156,6 +157,15 @@ struct SessionState {
     DmxAdditional dmx_additional = DmxAdditional::OnlyValues;
     bool dmx_readout_absolute = false;
     bool dmx_only_selected = false;
+    // §A8: per-window playback settings, held ONCE per window kind so the renderer and the click
+    // handler read the same values. Before this the model (playback_window.cpp) existed and was
+    // fully tested, but nothing in the UI ever consulted it: Direct Action, the fader mode and the
+    // page sources were settings no pixel and no click could observe, which is exactly the
+    // "switch that lies" the port is supposed to refuse.
+    std::array<gma2port::PlaybackWindowSettings, gma2port::kPlaybackWindowKindCount>
+        playback_settings{};
+    // The live current page, 1-based, that a Floating window resolves to.
+    int current_page = 1;
     // §A5 Programmer Colors: paint a cell in the programmer's colour when the programmer holds that
     // channel. Off by default, because colouring every programmed cell is a choice, not a default.
     bool dmx_programmer_colors = false;

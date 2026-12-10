@@ -2162,6 +2162,16 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       if (cy + cell_h - 4 > y + h)
         break;
       s.frame_rect(cx, cy, 70, cell_h - 4, t_.frame);
+      // §A8: the settings must be OBSERVABLE, not just stored. An Action Buttons window with
+      // Direct Action ON is armed -- a press would run the assigned action -- so it is marked; with
+      // Direct Action OFF the same cell is a status readout. Colouring it from the same
+      // playback_press_runs() the click handler uses is what keeps the picture and the behaviour
+      // from drifting apart.
+      const bool armed =
+          gma2port::playback_press_runs(kind, session.playback_settings.at(
+                                                  static_cast<std::size_t>(kind)));
+      if (armed && kind == gma2port::PlaybackWindowKind::ActionButtons)
+        s.frame_rect(cx, cy, 70, cell_h - 4, t_.warn);
       // A fader window draws a level bar; Action Buttons has NO fader -- it draws a button body.
       if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
         const int bar_h = cell_h - 12;
