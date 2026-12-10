@@ -1595,11 +1595,22 @@ int main(int argc, char** argv) {
         }
         line.backspace();
         redraw();
-      } else if ((session.pool_edit_row >= 0 || session.edit_row >= 0) && n > 0 && buf[0] >= 32 &&
-                 buf[0] < 127) {
+      } else if ((session.pool_edit_row >= 0 || session.edit_row >= 0 ||
+                  (session.fixture_wizard >= 0 && session.wizard_field >= 0)) &&
+                 n > 0 && buf[0] >= 32 && buf[0] < 127) {
         // §A1: printable input goes into whichever element editor is OPEN. The pool element editor has
         // its own buffer, and routing a typed letter to the command line would leave the editor
         // showing something the operator never wrote.
+        if (session.fixture_wizard >= 0 && session.wizard_field >= 0 &&
+            static_cast<std::size_t>(session.wizard_field) < gma2port::kWizardFieldCount) {
+          // §B3: a wizard field takes typed text. Without this the seven fields could be selected and
+          // never filled -- a form that cannot be filled is not a form.
+          session.wizard_values[static_cast<std::size_t>(session.wizard_field)].push_back(buf[0]);
+          std::fprintf(stderr, "wizard: field %d buffer=\"%s\"\n", session.wizard_field,
+                       session.wizard_values[static_cast<std::size_t>(session.wizard_field)].c_str());
+          redraw();
+          continue;
+        }
         if (session.pool_edit_row >= 0) {
           session.pool_edit_buffer.push_back(buf[0]);
           std::fprintf(stderr, "pool-edit: buffer=\"%s\"\n", session.pool_edit_buffer.c_str());
@@ -3412,6 +3423,41 @@ int main(int argc, char** argv) {
               }
               const int bb =
                   gma2port::patch_bar_at(body.x + 4, bar_y + 2, body.w - 8, mx, my);
+              // §B3: the wizard is modal -- a press inside it edits a field and a press outside closes
+              // it. Checked BEFORE the bars so an open wizard cannot be clicked through into a Layer
+              // command underneath it.
+              if (session.fixture_wizard >= 0) {
+                const int ww = std::min(body.w - 16, 260);
+                const int wh = 6 + static_cast<int>(gma2port::kWizardFieldCount) * 16 + 8;
+                const int wx = body.x + (body.w - ww) / 2;
+                const int wy = body.y + (body.h - wh) / 2;
+                if (mx >= wx && mx < wx + ww && my >= wy && my < wy + wh) {
+                  const int rel = my - (wy + 4 + 16);
+                  const int field = rel >= 0 ? rel / 16 : -1;
+                  if (field >= 0 &&
+                      static_cast<std::size_t>(field) < gma2port::kWizardFieldCount) {
+                    session.wizard_field = field;
+                    response_text = std::string(gma2port::wizard_field_name(
+                                        static_cast<std::size_t>(field))) +
+                                    ": " +
+                                    (session.wizard_values[static_cast<std::size_t>(field)].empty()
+                                         ? std::string("(empty)")
+                                         : session.wizard_values[static_cast<std::size_t>(field)]);
+                    session.response = response_text.c_str();
+                    session.response_ok = true;
+                    std::fprintf(stderr, "wizard: field %d '%s'\n", field,
+                                 gma2port::wizard_field_name(static_cast<std::size_t>(field)));
+                    redraw();
+                    break;
+                  }
+                  redraw();
+                  break;
+                }
+                session.fixture_wizard = -1;
+                session.wizard_field = -1;
+                redraw();
+                break;
+              }
               // §A6: the bottom bar's buttons depend on WHICH TABLE is active. Checking the Layers bar
               // unconditionally meant the Fixtures table's own buttons could never be pressed, so the
               // "corresponding operations" existed on screen and nowhere else.

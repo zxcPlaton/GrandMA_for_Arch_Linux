@@ -1001,6 +1001,32 @@ void Ui::patch_table(Surface& s, int x, int y, int w, int h,
             : std::to_string(sel_fixtures.size()) + " selected";
     s.text(x + w - 4 - static_cast<int>(sel_note.size()) * 7, bar_y + 6, sel_note, t_.text_dim, 1);
   }
+
+  // ---- §B3 Add Fixtures wizard ----------------------------------------------------------------
+  // "Äîáàâëåíèå ïðèáîðà îòêðûâàåò Fixture Wizard", with the seven documented fields. Those seven names
+  // existed only as strings in cell_edit.cpp and in one test: nothing opened a wizard, so the whole
+  // master was unreachable. Drawn from wizard_field_name() so the text on screen IS the model's text.
+  if (session.fixture_wizard >= 0) {
+    const int ww = std::min(w - 16, 260);
+    const int wh = 6 + static_cast<int>(gma2port::kWizardFieldCount) * 16 + 8;
+    const int wx = x + (w - ww) / 2;
+    const int wy = y + (h - wh) / 2;
+    s.fill_rect(wx, wy, ww, wh, t_.panel);
+    s.frame_rect(wx, wy, ww, wh, t_.accent);
+    s.text(wx + 5, wy + 4, "ADD FIXTURES", t_.accent, 1);
+    for (std::size_t f = 0; f < gma2port::kWizardFieldCount; ++f) {
+      const int fy = wy + 4 + 16 + static_cast<int>(f) * 16;
+      s.text(wx + 6, fy, gma2port::wizard_field_name(f), t_.text_dim, 1);
+      // The value box: an editable field is drawn differently from a label, as §B2 requires of the
+      // Edit Fixture pop-up, and for the same reason -- a field that looks read-only is not editable.
+      const int vx = wx + ww / 2;
+      s.fill_rect(vx, fy - 1, ww - (vx - wx) - 6, 13, t_.well);
+      s.frame_rect(vx, fy - 1, ww - (vx - wx) - 6, 13, t_.frame);
+      s.text(vx + 3, fy,
+             session.wizard_values[f].empty() ? std::string("-") : session.wizard_values[f],
+             session.wizard_values[f].empty() ? t_.text_muted : t_.text, 1);
+    }
+  }
 }
 
 Ui::Rect Ui::patch_table_rect(int width, int height) const {

@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/browser.hpp"
+#include "gma2port/cell_edit.hpp"
 #include "gma2/cue_levels.hpp"
 #include "gma2port/command_dialogs.hpp"
 #include "gma2port/channel_sheet.hpp"
@@ -199,6 +200,16 @@ struct SessionState {
     // renderer and the hit test read one value, which is the only way the box drawn and the box
     // pressed can be the same box.
     int executor_editor = kNoExecutor;
+    // §B3: the Add Fixtures wizard. Adding a fixture opens it, and it carries the seven fields the
+    // spec lists. -1 means closed. Like the executor editor these seven names existed only as strings:
+    // nothing in the program opened a wizard, so the whole master was unreachable.
+    int fixture_wizard = -1;
+    // Which wizard field a typed key goes into, or -1 when none is focused. Without it a typed address
+    // would go to the command line and the wizard fields could never be filled at all.
+    int wizard_field = -1;
+    // The wizard's own field values, in WizardField order. Kept as text so a half-typed address cannot
+    // become a wrong number behind the operator's back.
+    std::array<std::string, gma2port::kWizardFieldCount> wizard_values{};
     // Which executor's Assign Menu is open (red title on the desk), or kNoExecutor.
     int assign_executor = kNoExecutor;
     // Which executor's temporary sequence editor is open (dark red title), or kNoExecutor.
