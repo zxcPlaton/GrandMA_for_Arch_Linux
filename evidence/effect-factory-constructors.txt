@@ -1,0 +1,39 @@
+Program: gma2onpc.exe
+FUNCTION 1402bbf30
+Incoming reference: 141b0a870
+Incoming reference: 140066bd7
+Total incoming references: 2
+
+void FUN_1402bbf30(undefined4 param_1,undefined8 param_2)
+
+{
+  longlong lVar1;
+  
+  lVar1 = _aligned_malloc(0x138,0x10);
+  if (lVar1 == 0) {
+    return;
+  }
+  FUN_1402bbf80(lVar1,param_1,param_2);
+  return;
+}
+
+
+FUNCTION 1401c4c40
+Incoming reference: 141afd4b4
+Incoming reference: 14002fd87
+Total incoming references: 2
+
+void FUN_1401c4c40(undefined4 param_1,undefined8 param_2)
+
+{
+  longlong lVar1;
+  
+  lVar1 = _aligned_malloc(0x2c0,0x10);
+  if (lVar1 == 0) {
+    return;
+  }
+  FUN_1401c4c90(lVar1,param_1,param_2);
+  return;
+}
+
+
