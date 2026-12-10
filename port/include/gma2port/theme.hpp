@@ -1,0 +1,139 @@
+#pragma once
+#include <cstdint>
+
+namespace gma2port {
+
+// The console's colours, measured rather than chosen.
+//
+// Two captures were measured. Scr/cap A (evidence/wine-onpc-ui-2026-12-06.png, 676x400) and the
+// user's own full-size capture (Screenshot_284.png, 1919x1145) agree on the dominant values, which
+// is why they are trusted:
+//
+//     rgb(0,0,0)      41.8%   window BODIES, key faces, the screen itself
+//     rgb(26,26,26)   24.7%   chrome: title bars, the frame around the screen
+//     rgb(48,48,48)    0.7%   a few raised panel faces
+//     rgb(80,80,80)    0.6%   the thin line that separates one window from the next
+//
+// The first version of this file had those numbers right and applied them upside down: every
+// window body was filled with the panel grey and black was kept for thin insets. That single
+// inversion is why the port looked like a settings dialog. A console is a black screen with a few
+// grey controls on it, not a grey dialog with a black inset.
+struct Theme {
+    // --- surfaces ---------------------------------------------------------------
+    //
+    // The operator gave exact values for these and they agree with the measured capture, so they
+    // are used as given rather than re-derived.
+    std::uint32_t background = 0x191919; // #191919  the desk's general background
+    std::uint32_t panel = 0x303030;
+    std::uint32_t panel_dark = 0x282828;
+    std::uint32_t well = 0x000000;
+    std::uint32_t frame = 0x3A3A3A;
+
+    // --- the console's own accent colours ---------------------------------------
+    std::uint32_t accent = 0xFFFF00;      // #FFFF00  an ACTIVE label
+    std::uint32_t accent_dark = 0xB88D00; // #B88D00  the key outline
+    std::uint32_t accent_dim = 0x6A5208;
+    std::uint32_t gold_face = 0x2A2205;
+
+    // A key is a NEARLY BLACK slab with a gold hairline. The earlier grey gradient was the single
+    // biggest reason the panel still read as a web form: 72 grey tiles in a grid.
+    std::uint32_t key_face = 0x050505;
+    std::uint32_t key_face_lit = 0x2E2A10; // a lit key keeps its gold tint, not a grey fill
+    std::uint32_t key_outline = 0xB88D00;
+    std::uint32_t key_text = 0xB5B5B5;
+    std::uint32_t key_text_lit = 0xFFFF00;
+
+    // --- semantic colours measured on the original ------------------------------
+    std::uint32_t tab_outline = 0x7FBF7F;   // light green hairline around every attribute tab
+    std::uint32_t tab_selected = 0x4A5A46;  // grey-green face of the chosen tab
+    std::uint32_t tab_green = 0x2E6B2E;
+    std::uint32_t tab_green_lit = 0x6FCF6F;
+    std::uint32_t title_blue = 0x103A64;    // saturated navy, not pale grey-blue
+    std::uint32_t title_blue_text = 0xCFE2F5;
+    std::uint32_t command_teal = 0x0E3B3B;
+    std::uint32_t command_text = 0x4FE0D8;
+    std::uint32_t trackball = 0xD8B22E;
+
+    // --- text -------------------------------------------------------------------
+    std::uint32_t text = 0xEDEDED;
+    std::uint32_t text_dim = 0x9A9A9A;
+    std::uint32_t text_muted = 0x606060;
+    std::uint32_t text_black = 0x101010;
+
+    // Semantic states used by the console UI
+    std::uint32_t ok = 0x4C9A4C;
+    std::uint32_t warn = 0xC08020;
+    // §F2 gives the Mini Executor title five distinct colours. Red and dark red were absent, and a
+    // state without its own colour must borrow one from another state -- which is exactly how two
+    // different states end up looking identical.
+    std::uint32_t exec_assign = 0xC02020; // RED: Assign Menu open
+    std::uint32_t exec_editor = 0x701010; // DARK RED: temporary sequence editor open
+
+    // --- metrics ----------------------------------------------------------------
+    //
+    // At 1600x950 the original's hardware keys are about 60x55 pixels and its text is comfortably
+    // readable. These are that layout expressed as fractions and minimums so it scales to any
+    // window instead of being pinned to one resolution.
+    int title_bar = 26;
+    int status_bar = 22;
+    int command_bar = 34;   // kept for callers that still ask; the new command line is taller
+    int button_height = 22;
+    int gap = 2;
+
+    // The reference layout at 1600x950, as fractions so it scales instead of being pinned to one
+    // resolution. The numbers in the comments are the operator's coordinates.
+    static constexpr double kWorkspaceFraction = 0.58; // 0..930 of 1600
+    static constexpr double kConsoleFraction = 0.42;   // 930..1600
+
+    static constexpr int kKeyW = 60;
+    static constexpr int kKeyH = 55;
+    static constexpr int kKeyRadius = 5;
+    static constexpr int kKeyTextH = 15;   // 14..16 px at 1600x950, as asked
+    static constexpr int kLabelH = 15;
+    static constexpr int kSmallLabelH = 11;
+
+    // Vertical bands of the workspace, as fractions of the content height. Derived from the
+    // operator's Y coordinates (25..295 attributes, 295..635 windows, 635..670 command line,
+    // 670..855 two executor rows, 855..950 executor keys) over a 925-pixel content height.
+    static constexpr double kAttrBand = 0.292;    // 270/925
+    static constexpr double kWindowBand = 0.368;  // 340/925
+    static constexpr double kCommandBand = 0.038; //  35/925
+    static constexpr double kExecBand = 0.200;    // 185/925
+    static constexpr double kExecKeyBand = 0.102;
+};
+
+
+inline std::uint32_t rgb(int r, int g, int b) {
+    return (static_cast<std::uint32_t>(r) << 16) | (static_cast<std::uint32_t>(g) << 8) |
+           static_cast<std::uint32_t>(b);
+}
+
+inline int red_of(std::uint32_t c) { return static_cast<int>((c >> 16) & 0xFF); }
+inline int green_of(std::uint32_t c) { return static_cast<int>((c >> 8) & 0xFF); }
+inline int blue_of(std::uint32_t c) { return static_cast<int>(c & 0xFF); }
+
+// Blends src over dst with 0..255 alpha.
+inline std::uint32_t blend(std::uint32_t dst, std::uint32_t src, int alpha) {
+    const int inv = 255 - alpha;
+    const int r = (red_of(src) * alpha + red_of(dst) * inv) / 255;
+    const int g = (green_of(src) * alpha + green_of(dst) * inv) / 255;
+    const int b = (blue_of(src) * alpha + blue_of(dst) * inv) / 255;
+    return rgb(r, g, b);
+}
+
+// Darkens a colour towards black by `percent` (0..100). Used to build a key's gradient from one
+// base colour, so a caller names the key's colour once instead of two hex values that can drift.
+inline std::uint32_t shade(std::uint32_t c, int percent) {
+    const int keep = 100 - (percent < 0 ? 0 : (percent > 100 ? 100 : percent));
+    return rgb(red_of(c) * keep / 100, green_of(c) * keep / 100, blue_of(c) * keep / 100);
+}
+
+// Lightens towards white by `percent`.
+inline std::uint32_t tint(std::uint32_t c, int percent) {
+    const int p = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    return rgb(red_of(c) + (255 - red_of(c)) * p / 100,
+               green_of(c) + (255 - green_of(c)) * p / 100,
+               blue_of(c) + (255 - blue_of(c)) * p / 100);
+}
+
+} // namespace gma2port
