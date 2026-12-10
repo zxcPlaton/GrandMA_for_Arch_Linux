@@ -1,0 +1,109 @@
+Program: gma2onpc.exe
+VTABLE 140e0f158
+SLOT +278 -> 1402c9620
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_1402c9620(longlong param_1,longlong *param_2,int param_3)
+
+{
+  undefined8 uVar1;
+  longlong lStack_28;
+  undefined8 uStack_20;
+  undefined8 uStack_18;
+  undefined4 uStack_10;
+  
+  if (param_3 == 0) {
+    FUN_140114f30(param_1 + 0xd8);
+    lStack_28 = param_1 + 0xec;
+    uStack_10 = 0;
+    uStack_20 = _DAT_14107f920;
+    uStack_18 = _UNK_14107f928;
+    (**(code **)(*param_2 + 0x48))(param_2,&uStack_20,4);
+    (**(code **)(*param_2 + 0x48))(param_2,lStack_28,uStack_20);
+  }
+  else {
+    uVar1 = FUN_140339300(*(undefined8 *)(param_1 + 0xd8));
+    uStack_18 = _UNK_14107f928;
+    uStack_20 = _DAT_14107f920;
+    *(undefined8 *)(param_1 + 0xd8) = uVar1;
+    lStack_28 = param_1 + 0xec;
+    uStack_10 = 0;
+    FUN_1403280e0(&lStack_28,param_2);
+  }
+  FUN_14016e010(param_1,param_2,param_3);
+  return;
+}
+
+
+VTABLE 140e0e968
+SLOT +278 -> 1402ca1e0
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_1402ca1e0(longlong param_1,longlong *param_2,int param_3)
+
+{
+  undefined8 *puVar1;
+  undefined8 uVar2;
+  longlong lStack_28;
+  undefined8 uStack_20;
+  undefined8 uStack_18;
+  undefined4 uStack_10;
+  
+  puVar1 = (undefined8 *)(param_1 + 0xd8);
+  if (param_3 == 0) {
+    FUN_140114f30(puVar1);
+  }
+  else {
+    uVar2 = FUN_140339300(*puVar1);
+    *puVar1 = uVar2;
+  }
+  FUN_14016e010(param_1,param_2,param_3);
+  lStack_28 = param_1 + 0x140;
+  uStack_20 = _DAT_14107f960;
+  uStack_18 = _UNK_14107f968;
+  uStack_10 = 0;
+  if (param_3 == 0) {
+    (**(code **)(*param_2 + 0x48))(param_2,&uStack_20,4);
+    (**(code **)(*param_2 + 0x48))(param_2,lStack_28,uStack_20);
+  }
+  else {
+    FUN_1403280e0(&lStack_28,param_2);
+    if ((*(uint *)(param_2 + 2) & 0xffffff00) < 0x2093f00) {
+      uVar2 = FUN_140339300(*puVar1,param_2);
+      *puVar1 = uVar2;
+      return;
+    }
+  }
+  return;
+}
+
+
+VTABLE 140e0e2e8
+SLOT +278 -> 1402c7ce0
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_1402c7ce0(longlong param_1,longlong *param_2,int param_3)
+
+{
+  longlong lStack_28;
+  undefined8 uStack_20;
+  undefined8 uStack_18;
+  undefined4 uStack_10;
+  
+  lStack_28 = param_1 + 0xc0;
+  uStack_10 = 0;
+  uStack_20 = _DAT_14107f960;
+  uStack_18 = _UNK_14107f968;
+  if (param_3 == 0) {
+    (**(code **)(*param_2 + 0x48))(param_2,&uStack_20,4);
+    (**(code **)(*param_2 + 0x48))(param_2,lStack_28,uStack_20);
+    return;
+  }
+  FUN_1403280e0(&lStack_28);
+  return;
+}
+
+

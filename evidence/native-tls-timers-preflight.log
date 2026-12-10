@@ -1,0 +1,30 @@
+06cd8332f58494bde0e56e2b097993a4ca3cdf02edc0e7acb9607d5cce648924  /mnt/c/Users/mman9/AppData/Local/GrandMA2Reference/native-core/generated-13-tls-timers/original-bytes.bin
+d8ba0d10fff171f540d53aa9d7ba904f84cbf781991623814bb2bb3a6a18f751  /mnt/c/Users/mman9/AppData/Local/GrandMA2Reference/native-core/generated-13-tls-timers/prepared-ctext.bin
+8f6e7f7f2990470fd127d5333371088ba08ebfc33baee4cd8e96501ceed2add9  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/probe.c
+403036d1b779deea4498cbc1e24445215a12318bee5bc70ea9e83a70ffd5d012  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/sync.c
+38e6ca7acd6c6f434c1cbeeb2dcb8ba59d32c5e92b45289fff9365f668419725  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/format.c
+8086fb4dca7f445ff75ddf2266bd1377bc05ae4b58507bfc363a4aacdc02d554  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/values.c
+e68061338e31cb07ba78a598898e8628220de8d9f0f5fa1f377bd193dafcb7bc  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/math.c
+1f8200e8a9420df97167b7097514ffb9b3cc762794fee9ed6b873ece481fdea3  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/heap.c
+c0bf487b6e38a9de27df8b81c7b4c17e65707c43b503d8f223cc2fff8d97fdfd  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/threadlocal.c
+3904e75b225767a793361318d7f1626e12f0371972a15e6b8a91cac17a08eef4  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/language.c
+5049e8bb1a83d7a336f4413d6ab1d836c611700bad16e8436e56643054962cc5  /mnt/c/Users/mman9/grandma2-linux-research/experiments/native-core/build-and-probe.sh
+1791f2c23f8c464f5db647bc665cd7d1fca94c7a26b9ae880a23117fee154271  /root/grandma2-native-core-probe/native-core-probe
+Native critical-section recursion/contention/try/ownership/destruction test passed; no vendor code executed.
+Native dynamic TLS/free/reuse and monotonic timer backend tests passed; no vendor code executed.
+ELF TLS instruction/flags, thread isolation, guard abort/retry/publication tests passed; no vendor code executed.
+Native MS-to-SysV variadic formatting tests passed (narrow integer/string subset only).
+Native IPv4 scalar parsing tests passed; no sockets or network I/O.
+Native scalar libm MS-ABI bridge tests passed; not an original-runtime oracle.
+Native MS-ABI callback table growth/storage/LIFO test passed; no vendor code executed.
+GUARD socket PASSED
+GUARD file PASSED
+GUARD device PASSED
+GUARD exec PASSED
+GUARD thread PASSED
+GUARD read PASSED
+GUARD other-fd PASSED
+GUARD exec-memory PASSED
+GUARD exec-protect PASSED
+Blocked wait terminated by native 5-second deadline
+Native-only preflight complete; vendor code NOT executed
