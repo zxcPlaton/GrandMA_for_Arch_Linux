@@ -1,0 +1,161 @@
+Program: gmad
+FUNCTION 0040f23d
+Incoming reference: 004fe060
+Incoming reference: 00410566
+Incoming reference: 0040f6b9
+Incoming reference: 0040f7c3
+Incoming reference: 0040f84d
+Incoming reference: 0040fea5
+
+int FUN_0040f23d(ulong param_1,int param_2,undefined8 param_3)
+
+{
+  int iVar1;
+  undefined1 auStack_38 [24];
+  ulong uStack_20;
+  ulong uStack_18;
+  ulong uStack_10;
+  
+  iVar1 = param_2;
+  if (param_2 < 0) {
+    iVar1 = param_2 + 7;
+  }
+  uStack_20 = param_1 + (long)((iVar1 >> 3) << 3);
+  uStack_18 = param_1;
+  FUN_00403ea2(param_1,param_2,auStack_38);
+  for (uStack_10 = uStack_18; uStack_10 < uStack_20; uStack_10 = uStack_10 + 8) {
+    FUN_0040f059(uStack_10,param_3);
+  }
+  return (int)((long)(uStack_10 - uStack_18) >> 2) * 4;
+}
+
+
+FUNCTION 0040f2da
+Incoming reference: 004fe080
+Incoming reference: 00410642
+Incoming reference: 0040f72a
+Incoming reference: 0040f808
+Incoming reference: 0040f892
+Incoming reference: 0040fb47
+
+int FUN_0040f2da(ulong param_1,int param_2,undefined8 param_3)
+
+{
+  int iVar1;
+  undefined1 auStack_38 [24];
+  ulong uStack_20;
+  ulong uStack_18;
+  ulong uStack_10;
+  
+  iVar1 = param_2;
+  if (param_2 < 0) {
+    iVar1 = param_2 + 7;
+  }
+  uStack_20 = param_1 + (long)((iVar1 >> 3) << 3);
+  uStack_18 = param_1;
+  for (uStack_10 = param_1; uStack_10 < uStack_20; uStack_10 = uStack_10 + 8) {
+    FUN_0040f149(uStack_10,param_3);
+  }
+  FUN_00403ea2(param_1,param_2,auStack_38);
+  return (int)((long)(uStack_10 - uStack_18) >> 2) * 4;
+}
+
+
+FUNCTION 0040f557
+Incoming reference: 004fe120
+Incoming reference: 0040f6cf
+Incoming reference: 0040ff00
+
+int FUN_0040f557(ulong param_1,int param_2)
+
+{
+  int iVar1;
+  undefined1 auStack_38 [24];
+  ulong uStack_20;
+  ulong uStack_18;
+  ulong uStack_10;
+  
+  iVar1 = param_2;
+  if (param_2 < 0) {
+    iVar1 = param_2 + 7;
+  }
+  uStack_20 = param_1 + (long)((iVar1 >> 3) << 3);
+  uStack_18 = param_1;
+  FUN_00403ea2(param_1,param_2,auStack_38);
+  for (uStack_10 = uStack_18; uStack_10 < uStack_20; uStack_10 = uStack_10 + 8) {
+    FUN_0040ff74(uStack_10);
+  }
+  return (int)((long)(uStack_10 - uStack_18) >> 2) * 4;
+}
+
+
+FUNCTION 0040f5e9
+Incoming reference: 004fe140
+Incoming reference: 0040f6f6
+Incoming reference: 0040fba2
+
+int FUN_0040f5e9(ulong param_1,int param_2)
+
+{
+  int iVar1;
+  undefined1 auStack_38 [24];
+  ulong uStack_20;
+  ulong uStack_18;
+  ulong uStack_10;
+  
+  iVar1 = param_2;
+  if (param_2 < 0) {
+    iVar1 = param_2 + 7;
+  }
+  uStack_20 = param_1 + (long)((iVar1 >> 3) << 3);
+  uStack_18 = param_1;
+  for (uStack_10 = param_1; uStack_10 < uStack_20; uStack_10 = uStack_10 + 8) {
+    FUN_0040ff55(uStack_10);
+  }
+  FUN_00403ea2(param_1,param_2,auStack_38);
+  return (int)((long)(uStack_10 - uStack_18) >> 2) * 4;
+}
+
+
+FUNCTION 0040f67b
+Incoming reference: 004fe160
+
+void FUN_0040f67b(undefined8 param_1,undefined4 param_2)
+
+{
+  undefined4 uStack_18;
+  undefined4 uStack_14;
+  undefined4 uStack_10;
+  undefined4 uStack_c;
+  
+  uStack_18 = 0xadac1962;
+  uStack_14 = 0xabba0944;
+  uStack_10 = 0xcacaac07;
+  uStack_c = 0x62837401;
+  FUN_0040f23d(param_1,param_2,&uStack_18,&DAT_004d49de);
+  FUN_0040f557(param_1,param_2,&DAT_004d49de);
+  return;
+}
+
+
+FUNCTION 0040f6d6
+Incoming reference: 004fe180
+
+void FUN_0040f6d6(undefined8 param_1,undefined4 param_2)
+
+{
+  undefined4 uStack_18;
+  undefined4 uStack_14;
+  undefined4 uStack_10;
+  undefined4 uStack_c;
+  
+  FUN_0040f5e9(param_1,param_2,&DAT_004d49de);
+  uStack_18 = 0xadac1962;
+  uStack_14 = 0xabba0944;
+  uStack_10 = 0xcacaac07;
+  uStack_c = 0x62837401;
+  FUN_0040f2da(param_1,param_2,&uStack_18,&DAT_004d49de);
+  return;
+}
+
+
