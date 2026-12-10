@@ -202,6 +202,22 @@ struct SessionState {
     // "needs the console" refusal -- a success displayed as a failure.
     const char* response = nullptr;
     bool response_ok = true;
+    // The text `response` points at, OWNED HERE.
+    //
+    // `response` used to be set to `local_text.c_str()` for a std::string on the HANDLER'S STACK. When
+    // the handler returned the pointer dangled and the next repaint read freed bytes -- measured as
+    // SIGSEGV (-11) when Symbol Output was changed, and as corrupted `shown=` output on other Display
+    // controls. Keeping the text in the session makes the pointer's lifetime equal the session's,
+    // which is what the field always assumed.
+    std::string response_text;
+    // The ONE way to set a response. Callers must not assign `response` directly: doing so is exactly
+    // what produced the dangling pointer, and a single helper is the only thing that keeps the
+    // invariant true as handlers are added.
+    void set_response(std::string text, bool ok = true) {
+        response_text = std::move(text);
+        response = response_text.c_str();
+        response_ok = ok;
+    }
     // First executor shown in the right column. A real show has 243 sequences; with
     // 12 cells visible, 231 executors existed and could not be reached by mouse at
     // all. Paging is how the console solves the same problem.

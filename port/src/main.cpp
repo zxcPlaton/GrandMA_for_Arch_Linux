@@ -240,9 +240,12 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
 
   // Which windows to show, and their titles. The types come from the session, so `Window 1 DMX`
   // and a click on a title both change this list rather than a separate drawing decision.
-  static const char* const type_titles[] = {"EMPTY",   "FIXTURE SHEET", "CHANNEL SHEET",
-                                            "SEQUENCE EXECUTOR SHEET", "PLAYBACK",   "SETUP",
-                                            "PATCH",   "DMX",           "NETWORK"};
+  //
+  // There used to be a LOCAL 9-entry title array here, indexed by the WindowType enum. The enum grew
+  // to 13 when PlaybackBig/PlaybackSmall/ActionButtons/Pool were added, and `Window 1 Playback Big`
+  // indexed past the end of a 9-entry array -- an out-of-bounds read of a static pointer table, which
+  // measured as SIGSEGV (-11). The fix is not a longer local table: it is to ask the ONE function that
+  // owns the mapping, which is checked against window_type_count() by a test.
   static const char* titles[kVisibleWindows];
   const std::size_t shown = visible_window_count(session);
   {
@@ -251,7 +254,11 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
       const auto type = session.windows[i];
       if (type == gma2port::SessionState::WindowType::Empty)
         continue;
-      titles[slot++] = type_titles[static_cast<std::size_t>(type)];
+      const std::size_t idx = static_cast<std::size_t>(type);
+      const char* name = gma2port::Ui::window_type_name(idx);
+      // Never a null into a std::string, and never a silent empty label: an unknown index is a
+      // hard-coded table/count mismatch, so say so on screen instead of crashing.
+      titles[slot++] = name != nullptr ? name : "UNNAMED WINDOW TYPE";
     }
   }
 
@@ -1214,7 +1221,7 @@ int main(int argc, char** argv) {
           session.dialog_selected_row = 0;
           session.assign_executor = gma2port::SessionState::kNoExecutor;
           response_text = "dialog closed";
-          session.response = response_text.c_str();
+          session.set_response(response_text);
           session.response_ok = true;
           redraw();
           break;
@@ -1228,7 +1235,7 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "edit-fixture: closed with escape\n");
           session.edit_fixture = -1;
           response_text = "Edit Fixture closed";
-          session.response = response_text.c_str();
+          session.set_response(response_text);
           session.response_ok = true;
           redraw();
           break;
@@ -1237,7 +1244,7 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "sheet: closed with escape (window kept)\n");
           session.sheet_options_window = gma2port::SessionState::kNoWindow;
           response_text = "sheet options closed";
-          session.response = response_text.c_str();
+          session.set_response(response_text);
           session.response_ok = true;
           redraw();
           break;
@@ -1266,7 +1273,7 @@ int main(int argc, char** argv) {
           applied.message = console_result.message;
         }
         response_text = applied.message;
-        session.response = response_text.c_str();
+        session.set_response(response_text);
         session.response_ok = applied.ok;
         redraw();
       } else if (ks == XK_q && (ev.xkey.state & ControlMask) != 0) {
@@ -1284,7 +1291,7 @@ int main(int argc, char** argv) {
           applied.message = console_result.message;
         }
         response_text = applied.message;
-        session.response = response_text.c_str();
+        session.set_response(response_text);
         session.response_ok = applied.ok;
         redraw();
       } else if (ks == XK_Return || ks == XK_KP_Enter) {
@@ -1316,7 +1323,7 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "pool-edit-commit: group 1 label now '%s'\n",
                        programmer.group_label(1).c_str());
           response_text = msg;
-          session.response = response_text.c_str();
+          session.set_response(response_text);
           session.response_ok = ok;
           redraw();
           continue;
@@ -1384,7 +1391,7 @@ int main(int argc, char** argv) {
           // Not msg.c_str(): `msg` is a local that dies at the end of this block, so the response line
           // would point at freed stack and print garbage -- the same class of defect as the channel
           // click above.
-          session.response = response_text.c_str();
+          session.set_response(response_text);
           session.response_ok = accepted;
           std::fprintf(stderr, "cell-edit: %s commit=%d %s\n", heading, accepted ? 1 : 0,
                        msg.c_str());
@@ -1575,7 +1582,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
                      applied.ok ? 1 : 0, applied.message.c_str());
         response_text = applied.message;
-        session.response = response_text.c_str();
+        session.set_response(response_text);
         session.response_ok = applied.ok;
         redraw();
       } else if (ks == XK_BackSpace) {
@@ -1777,7 +1784,7 @@ int main(int argc, char** argv) {
                 response_text = "Edit Fixture " + std::to_string(session.edit_fixture);
                 session.response_ok = true;
               }
-              session.response = response_text.c_str();
+              session.set_response(response_text);
               std::fprintf(stderr, "edit-fixture: header %d '%s' -> %d\n", hb, label.c_str(),
                            session.edit_fixture);
               redraw();
@@ -1809,14 +1816,14 @@ int main(int argc, char** argv) {
                 session.dialog_selected_row = 0;
                 session.assign_executor = gma2port::SessionState::kNoExecutor;
                 response_text = "Assign Menu closed";
-                session.response = response_text.c_str();
+                session.set_response(response_text);
                 session.response_ok = true;
               } else {
                 // The other three have no backend yet. Say so by NAME instead of pretending the press
                 // did something: a header button that silently ignores a click is the decorative
                 // control the spec rejects.
                 response_text = label + ": not implemented in this port";
-                session.response = response_text.c_str();
+                session.set_response(response_text);
                 session.response_ok = false;
               }
               redraw();
@@ -1840,7 +1847,7 @@ int main(int argc, char** argv) {
                   session.assign_type = static_cast<gma2port::AssignType>(row);
                   response_text = std::string("Assign type ") +
                                   gma2port::assign_type_name(session.assign_type);
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   session.response_ok = true;
                   std::fprintf(stderr, "dialog: assign type -> %s\n",
                                gma2port::assign_type_name(session.assign_type));
@@ -1857,7 +1864,7 @@ int main(int argc, char** argv) {
                   session.dialog = DialogKind::Closed;
                 if (!act.message.empty()) {
                   response_text = act.message;
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   session.response_ok = act.effect != DialogEffect::NoOp;
                 }
                 std::fprintf(stderr, "dialog: activated row %d -> %s\n", row,
@@ -1942,7 +1949,7 @@ int main(int argc, char** argv) {
               response_text = std::string(label) + " -> Page " +
                               std::to_string(session.fader_page + 1) + " (fader), " +
                               std::to_string(session.button_page + 1) + " (button)";
-              session.response = response_text.c_str();
+              session.set_response(response_text);
               session.response_ok = true;
               std::fprintf(stderr, "console: %s fader=%zu button=%zu link=%d\n", label.c_str(),
                            session.fader_page, session.button_page,
@@ -2009,7 +2016,7 @@ int main(int argc, char** argv) {
               }
             }
             response_text = applied.message;
-            session.response = response_text.c_str();
+            session.set_response(response_text);
             session.response_ok = applied.ok;
             if (label == "Highlight")
               session.highlight_on = applied.ok;
@@ -2097,7 +2104,7 @@ int main(int argc, char** argv) {
             applied.message = console_result.message;
           }
           response_text = applied.message;
-          session.response = response_text.c_str();
+          session.set_response(response_text);
           session.response_ok = applied.ok;
           std::fprintf(stderr, "workspace: encoder %s %s -> ok=%d\n", attr,
                        dir < 0 ? "-" : "+", applied.ok ? 1 : 0);
@@ -2215,7 +2222,7 @@ int main(int argc, char** argv) {
             line.set_text("Patch Fixture " + std::to_string(fixture) + " At Universe " +
                          std::to_string(pe.universe) + " Address ");
             response_text = "type the address, Enter to patch (overlaps are refused)";
-            session.response = response_text.c_str();
+            session.set_response(response_text);
             session.response_ok = true;
             std::fprintf(stderr, "patch-addr: fixture=%d universe=%u command prefilled\n", fixture,
                          static_cast<unsigned>(pe.universe));
@@ -2229,7 +2236,7 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "patch-row: row=%d fixture=%d ok=%d %s\n", prow, fixture,
                        r.ok ? 1 : 0, r.message.c_str());
           response_text = r.ok ? "Selected fixture " + std::to_string(fixture) : r.message;
-          session.response = response_text.c_str();
+          session.set_response(response_text);
           session.response_ok = r.ok;
           redraw();
           break;
@@ -2258,7 +2265,7 @@ int main(int argc, char** argv) {
                            row.label.c_str(), v, ok ? 1 : 0);
               response_text = ok ? row.label + " = " + std::to_string(static_cast<int>(v * 100.0 + 0.5)) + "%"
                                   : row.label + " is not writable in this port";
-              session.response = response_text.c_str();
+              session.set_response(response_text);
               session.response_ok = ok;
               redraw();
               break;
@@ -2397,7 +2404,7 @@ int main(int argc, char** argv) {
                     response_text = std::string(ctl.label) + ": " +
                                     (why != nullptr ? why : "no backend in this port") +
                                     "; value left unchanged";
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = false;
                     std::fprintf(stderr, "sheet: '%s' has no backend, refused (value kept)\n",
                                  ctl.label);
@@ -2416,7 +2423,7 @@ int main(int argc, char** argv) {
                         std::string(ctl.label) + ": " +
                         (why != nullptr ? why : "no backend in this port") +
                         "; value left unchanged";
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = false;
                     std::fprintf(stderr, "sheet: '%s' has no backend, refused (choice kept)\n",
                                  ctl.label);
@@ -2447,13 +2454,13 @@ int main(int argc, char** argv) {
                     console.clear_tester();
                     response_text = had ? "Release All: DMX Tester cleared"
                                         : "Release All: no DMX Tester levels to clear";
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = true;
                     std::fprintf(stderr, "sheet: Release All -> tester had=%d, show untouched\n",
                                  had ? 1 : 0);
                   } else {
                     response_text = std::string(ctl.label) + ": no backend in this port";
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = false;
                     std::fprintf(stderr, "sheet: '%s' is an action with no backend, refused\n",
                                  ctl.label);
@@ -2483,7 +2490,7 @@ int main(int argc, char** argv) {
                                     " needs fixture-profile ranges; showing Percent instead";
                     session.response_ok = false;
                   }
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   std::fprintf(stderr, "sheet: Readout -> %s (supported=%d)\n",
                                gma2port::readout_name(want),
                                gma2port::readout_supported(want) ? 1 : 0);
@@ -2829,7 +2836,7 @@ int main(int argc, char** argv) {
                     session.response_ok = false;
                     break;
                   }
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   std::fprintf(stderr, "setup-bar: item %d '%s' ok=%d\n", bar,
                                gma2port::setup_bar_label(item), session.response_ok ? 1 : 0);
                   redraw();
@@ -2923,7 +2930,7 @@ int main(int argc, char** argv) {
                         response_text = std::string(e.label) + ": not implemented in this port";
                         session.response_ok = false;
                       }
-                      session.response = response_text.c_str();
+                      session.set_response(response_text);
                       std::fprintf(stderr, "setup-tree: col %d row %d '%s' ok=%d\n", col, row,
                                    e.label != nullptr ? e.label : "?",
                                    session.response_ok ? 1 : 0);
@@ -3034,7 +3041,7 @@ int main(int argc, char** argv) {
                         break;
                       }
                       }
-                      session.response = response_text.c_str();
+                      session.set_response(response_text);
                       std::fprintf(stderr, "executor-editor: %s ok=%d\n", name,
                                    session.response_ok ? 1 : 0);
                       redraw();
@@ -3055,7 +3062,7 @@ int main(int argc, char** argv) {
                   // A real, named refusal instead of a silent click that did nothing.
                   response_text = std::string(gma2port::playback_window_name(kind)) +
                                   ": Direct Action is off, the cell shows state only";
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   session.response_ok = false;
                   std::fprintf(stderr, "playback-window: press refused, direct_action=0\n");
                   redraw();
@@ -3084,7 +3091,7 @@ int main(int argc, char** argv) {
                         session.executor_editor = idx_hit;
                         session.selected_executor = idx_hit;
                         response_text = "Edit Executor " + std::to_string(idx_hit + 1);
-                        session.response = response_text.c_str();
+                        session.set_response(response_text);
                         session.response_ok = true;
                         std::fprintf(stderr, "executor-editor: open on %d\n", idx_hit);
                         redraw();
@@ -3123,7 +3130,7 @@ int main(int argc, char** argv) {
                       // successful branch wrote response_text and left session.response aimed at the
                       // PREVIOUS string, so a channel click printed "shown=Z\u04б4$" -- a dangling
                       // read, and a live crash followed in the renderer.
-                      session.response = response_text.c_str();
+                      session.set_response(response_text);
                       std::fprintf(stderr,
                                    "channel-click: chan_id=%u addr=%u fixture=%d ok=%d\n",
                                    static_cast<unsigned>(row.channel_id),
@@ -3132,7 +3139,7 @@ int main(int argc, char** argv) {
                       // An unpatched channel must NOT clear the programmer by selecting nothing.
                       response_text = "Channel " + std::to_string(row.channel_id) +
                                       " is not patched to a fixture";
-                      session.response = response_text.c_str();
+                      session.set_response(response_text);
                       session.response_ok = false;
                       std::fprintf(stderr, "channel-click: chan_id=%u addr=%u unpatched, refused\n",
                                    static_cast<unsigned>(row.channel_id),
@@ -3188,7 +3195,7 @@ int main(int argc, char** argv) {
                     if (session.pool_edit_buffer.empty())
                       session.pool_edit_buffer = entry.name;
                     response_text = "Edit Group " + entry.number;
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = true;
                     std::fprintf(stderr, "pool-edit: group %s buffer='%s'\n", entry.number.c_str(),
                                  session.pool_edit_buffer.c_str());
@@ -3214,14 +3221,14 @@ int main(int argc, char** argv) {
                     if (session.pool_edit_buffer.empty())
                       session.pool_edit_buffer = entry.name;
                     response_text = "Edit Preset " + entry.number;
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = true;
                     std::fprintf(stderr, "pool-edit: preset %s key=%d buffer='%s'\n",
                                  entry.number.c_str(), pkey, session.pool_edit_buffer.c_str());
                   } else {
                     response_text = std::string("this port cannot relabel a ") +
                                     gma2port::pool_kind_keyword(session.pool_kind) + " element";
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = false;
                     std::fprintf(stderr, "pool-edit: refused for kind=%s\n",
                                  gma2port::pool_kind_keyword(session.pool_kind));
@@ -3284,7 +3291,7 @@ int main(int argc, char** argv) {
                   // session.response points INTO response_text, so it must be reset after every
                   // write. Leaving it stale made the response line print "#" -- the byte the old
                   // buffer happened to be overwritten with -- while the console had answered fine.
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   redraw();
                   break;
                 }
@@ -3401,7 +3408,7 @@ int main(int argc, char** argv) {
                     session.response_ok = true;
                   }
                 }
-                session.response = response_text.c_str();
+                session.set_response(response_text);
                 redraw();
                 break;
               }
@@ -3454,7 +3461,7 @@ int main(int argc, char** argv) {
                   session.cue_sheet_executor = picked.executor - 1; // stored 0-based
                   response_text = "Assign Executor " + std::to_string(picked.executor) + ": " +
                                   picked.label;
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   session.response_ok = true;
                   std::fprintf(stderr, "assign-executor: exec=%d seq=%d '%s'\n", picked.executor,
                                picked.sequence, picked.label.c_str());
@@ -3582,7 +3589,7 @@ int main(int argc, char** argv) {
                     std::to_string(
                         session.patch_layers.layers[session.patch_layers.active].fixtures.size()) +
                     " fixtures)";
-                session.response = response_text.c_str();
+                session.set_response(response_text);
                 session.response_ok = true;
                 std::fprintf(stderr, "patch-layer: active=%d sites=%zu\n", lrow,
                              session.patch_layers.layers[session.patch_layers.active]
@@ -3625,7 +3632,7 @@ int main(int argc, char** argv) {
                                     (session.wizard_values[static_cast<std::size_t>(field)].empty()
                                          ? std::string("(empty)")
                                          : session.wizard_values[static_cast<std::size_t>(field)]);
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = true;
                     std::fprintf(stderr, "wizard: field %d '%s'\n", field,
                                  gma2port::wizard_field_name(static_cast<std::size_t>(field)));
@@ -3655,7 +3662,7 @@ int main(int argc, char** argv) {
                         std::string(gma2port::patch_fixture_button_label(fbutton)) +
                         ": not available in " + gma2port::patch_mode_name(session.patch_mode) +
                         " (it changes the show structure)";
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = false;
                     std::fprintf(stderr, "patch-fx-bar: refused in live: %s\n",
                                  gma2port::patch_fixture_button_label(fbutton));
@@ -3670,7 +3677,7 @@ int main(int argc, char** argv) {
                       [&](int fixture) { return console.patch().erase(fixture); });
                   response_text = std::string(gma2port::patch_fixture_button_label(fbutton)) +
                                   ": " + fres.reason;
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   session.response_ok = fres.ok;
                   std::fprintf(stderr,
                                "patch-fx-bar: %s ok=%d removed=%zu refused=%zu %s\n",
@@ -3690,7 +3697,7 @@ int main(int argc, char** argv) {
                                   ": not available in " +
                                   gma2port::patch_mode_name(session.patch_mode) +
                                   " (it changes the show structure)";
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   session.response_ok = false;
                   std::fprintf(stderr, "patch-bar: refused in live: %s\n",
                                gma2port::patch_bar_label(button));
@@ -3700,7 +3707,7 @@ int main(int argc, char** argv) {
                 std::string why;
                 const bool changed = gma2port::patch_layers_apply(session.patch_layers, button, why);
                 response_text = std::string(gma2port::patch_bar_label(button)) + ": " + why;
-                session.response = response_text.c_str();
+                session.set_response(response_text);
                 session.response_ok = changed;
                 std::fprintf(stderr, "patch-bar: %s changed=%d %s\n",
                              gma2port::patch_bar_label(button), changed ? 1 : 0, why.c_str());
@@ -3761,7 +3768,7 @@ int main(int argc, char** argv) {
                   session.edit_fixture = fitems[static_cast<std::size_t>(frow)].fixture;
                   line.set_text("");
                   response_text = "Edit Fixture " + fxnum + ": modules and attributes";
-                  session.response = response_text.c_str();
+                  session.set_response(response_text);
                   session.response_ok = true;
                   std::fprintf(stderr, "edit-fixture: opened by Edit+click on row %d fixture %s\n",
                                frow, fxnum.c_str());
@@ -3778,7 +3785,7 @@ int main(int argc, char** argv) {
                   sres.message = cres.message;
                 }
                 response_text = sres.message.empty() ? "Fixture " + fxnum : sres.message;
-                session.response = response_text.c_str();
+                session.set_response(response_text);
                 session.response_ok = sres.ok;
                 std::fprintf(stderr, "fixture-select: row %d fixture %s -> ok=%d selection=%zu\n",
                              frow, fxnum.c_str(), sres.ok ? 1 : 0,
@@ -3840,7 +3847,7 @@ int main(int argc, char** argv) {
                 applied.message = console_result.message;
               }
               response_text = applied.message;
-              session.response = response_text.c_str();
+              session.set_response(response_text);
               session.response_ok = applied.ok;
               std::fprintf(stderr, "workspace: %s -> ok=%d\n", cmd.c_str(), applied.ok ? 1 : 0);
             };
@@ -3868,7 +3875,7 @@ int main(int argc, char** argv) {
                 }
                 line.set_text("");
                 response_text = "Select Executor " + std::to_string(number);
-                session.response = response_text.c_str();
+                session.set_response(response_text);
                 session.response_ok = true;
                 std::fprintf(stderr, "workspace: select executor %d (no Go)\n", number);
                 redraw();
@@ -3886,7 +3893,7 @@ int main(int argc, char** argv) {
               session.dialog_window = SessionState::kNoWindow;
               session.dialog_selected_row = -1;
               response_text = "Assign Executor " + std::to_string(number);
-              session.response = response_text.c_str();
+              session.set_response(response_text);
               session.response_ok = true;
               std::fprintf(stderr, "workspace: executor %d assign menu (assign dialog opened)\n",
                            number);
@@ -3901,7 +3908,7 @@ int main(int argc, char** argv) {
               session.executor_editor = ehit.index;
               session.assign_executor = gma2port::SessionState::kNoExecutor;
               response_text = "Edit Executor " + std::to_string(number);
-              session.response = response_text.c_str();
+              session.set_response(response_text);
               session.response_ok = true;
               std::fprintf(stderr, "workspace: executor %d sequence editor\n", number);
             } else {
@@ -3946,7 +3953,7 @@ int main(int argc, char** argv) {
               applied.message = console_result.message;
             }
             response_text = applied.message;
-            session.response = response_text.c_str();
+            session.set_response(response_text);
             session.response_ok = applied.ok;
             std::fprintf(stderr, "encoder: %s %s -> ok=%d %s\n", attr,
                          side < 0 ? "-" : "+", applied.ok ? 1 : 0,
@@ -4037,7 +4044,7 @@ int main(int argc, char** argv) {
             applied.message = console_result.message;
           }
           response_text = applied.message;
-          session.response = response_text.c_str();
+          session.set_response(response_text);
           session.response_ok = applied.ok;
           session.pressed_function_key = i;
           // The layer is one-shot, like a shift key: pressed for one action, then back.
@@ -4168,7 +4175,7 @@ int main(int argc, char** argv) {
                                         " Cue " + std::to_string(c.number), summary.attribute_names),
                 programmer);
             response_text = go.message;
-            session.response = response_text.c_str();
+            session.set_response(response_text);
             session.response_ok = go.ok;
             std::fprintf(stderr, "cue-click: seq=%d cue=%d ok=%d msg=%s\n", c.sequence,
                          c.number, go.ok ? 1 : 0, go.message.c_str());
@@ -4354,7 +4361,7 @@ int main(int argc, char** argv) {
                     }
                     response_text = applied.message + " [seq " + std::to_string(seq0) +
                                    "]";
-                    session.response = response_text.c_str();
+                    session.set_response(response_text);
                     session.response_ok = applied.ok;
                     std::fprintf(stderr, "prefix-click: '%s' -> ok=%d %s\n", full.c_str(),
                                  applied.ok ? 1 : 0, applied.message.c_str());
@@ -4382,7 +4389,7 @@ int main(int argc, char** argv) {
                                             " Cue " + std::to_string(cue), summary.attribute_names),
                     programmer);
                 response_text = res.message;
-                session.response = response_text.c_str();
+                session.set_response(response_text);
                 session.response_ok = res.ok;
                 std::fprintf(stderr, "cue-run: seq=%d cue=%d ok=%d %s\n", seq, cue,
                              res.ok ? 1 : 0, res.message.c_str());
@@ -4481,7 +4488,7 @@ int main(int argc, char** argv) {
             if (gma2port::set_master_row(console, row, v)) {
               response_text = row.label + " = " +
                               std::to_string(static_cast<int>(v * 100.0 + 0.5)) + "%";
-              session.response = response_text.c_str();
+              session.set_response(response_text);
               session.response_ok = true;
               redraw();
             }
