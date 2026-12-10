@@ -2458,6 +2458,20 @@ int main(int argc, char** argv) {
                 if (pc.action == gma2port::PoolAction::Refused) {
                   response_text = pc.reason != nullptr ? pc.reason : "refused";
                   session.response_ok = false;
+                } else if (pc.action == gma2port::PoolAction::Delete) {
+                  // §B4: Delete + cell removes the object. The model has answered Delete all along;
+                  // without this branch the click silently selected the cell instead.
+                  const std::string kw = gma2port::pool_kind_keyword(kind);
+                  std::string pretty = kw;
+                  if (!pretty.empty())
+                    pretty[0] = static_cast<char>(
+                        std::toupper(static_cast<unsigned char>(pretty[0])));
+                  const auto r = console.apply(
+                      gma2port::parse_command("Delete " + pretty + " " + entry.number,
+                                              summary.attribute_names),
+                      programmer);
+                  response_text = r.message;
+                  session.response_ok = r.ok;
                 } else if (kind == gma2port::PoolKind::Group) {
                   // §B4: a group cell SELECTS the group's fixtures. That is the one thing a group cell
                   // means on the desk, and without it the pool was a list of names. The fixtures come
