@@ -138,7 +138,7 @@ ShowSummary load_summary(const std::string& path) {
   // names in this show, so the pools show actual objects instead of placeholders.
   // Deduplicated: a name can repeat across records, and a pool listing the same
   // label five times would misrepresent the show.
-  const auto collect_names = [&](std::uint32_t class_id) {
+  const auto collect_names = [&](std::uint32_t class_id, bool deduplicate = true) {
     std::vector<PoolItem> items;
     std::set<std::string> seen;
     std::vector<const gma2::TreeNode*> stack;
@@ -149,7 +149,7 @@ ShowSummary load_summary(const std::string& path) {
       stack.pop_back();
       if (n->record.class_id == class_id) {
         const auto nm = gma2::read_object_name(container, n->record);
-        if (nm && !nm->empty() && seen.insert(*nm).second)
+        if (nm && !nm->empty() && (!deduplicate || seen.insert(*nm).second))
           // The record carries a NAME but no object number, so the number is the object's POSITION in
           // the show's own pool order -- derived from the file, not hardcoded. An empty number made a
           // pool click answer "Preset " with nothing after it, which is how this was found.
@@ -161,8 +161,32 @@ ShowSummary load_summary(const std::string& path) {
     }
     return items;
   };
-  out.presets = collect_names(45);
-  out.fixtures = collect_names(57);
+  // A CORRECTION, measured, not a preference. These two lines used to read
+  //   out.presets  = collect_names(45);
+  //   out.fixtures = collect_names(57);
+  // and BOTH were wrong, in opposite directions.
+  //
+  // Class 45 is the FIXTURE class, not the preset class. Measured three ways on two shows:
+  //   - class 46 is a subfixture, and a subfixture is where the DMX address lives; only class 45
+  //     records own class-46 children (43/76 in theatre_demo_show, 112/174 in mean girls);
+  //   - the patch decoder, which walks class 45 looking for subfixture addresses, returns 33 real
+  //     fixtures with addresses 1/10/16/41... and footprints 7/5/25 -- a preset has no address;
+  //   - splitting class 45 by "owns a subfixture" separates a fixture reading (addresses 62..69,
+  //     label 'Hazer') from a plain fixture label ('Acting Area', 'WALL COLOR 2 R'). Same class either
+  //     way; there is no second class hiding in it.
+  // So the Preset pool was drawing the names of LIGHTING FIXTURES under a preset heading.
+  //
+  // Class 57 is the 3D scene-object class ("Stage Plane 1", "Curtain 2 10"), not fixtures either.
+  //
+  // The real preset class was not found: probing every class for preset-shaped names ("1.1", "2.3")
+  // matched only image and show-history records. Naming nothing beats naming the wrong thing, so the
+  // PRESET pool now refuses instead of listing fixtures.
+  //
+  // The FIXTURE pool keeps working and is pointed at the class that actually holds fixtures. Dedup is
+  // off here: a rig legitimately has two fixtures labelled the same way, and collapsing them would
+  // make the pool show fewer fixtures than the show contains.
+  out.presets.clear();
+  out.fixtures = collect_names(45, /*deduplicate=*/false);
   // §B4: the other pool kinds. The class ids were measured on two real shows by walking the decoded
   // tree and reading the names each class carries (see ui.hpp); a class whose names are not readable
   // yields an empty list, so the pool says it is empty instead of drawing invented cells.

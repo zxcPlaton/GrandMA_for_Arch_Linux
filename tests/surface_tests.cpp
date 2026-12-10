@@ -619,6 +619,17 @@ void test_screen_is_a_grid_of_independent_windows() {
   gma2port::SessionState::WindowType bogus{};
   assert(!gma2port::Ui::window_type_from_name("not a window", bogus));
 
+  // `fixture` means the Fixture Sheet -- that is the desk's own meaning, and it must not be taken
+  // away. The fixture POOL therefore needs a spelling of its own, and this pins both halves: the
+  // plain word still opens the sheet, the compound word opens the pool.
+  {
+    gma2port::SessionState::WindowType t{};
+    assert(gma2port::Ui::window_type_from_name("fixture", t));
+    assert(t == gma2port::SessionState::WindowType::FixtureSheet);
+    assert(gma2port::Ui::window_type_from_name("FixturePool", t));
+    assert(t == gma2port::SessionState::WindowType::Pool);
+  }
+
   std::cout << "ok: the screen is a grid of independent windows\n";
 }
 

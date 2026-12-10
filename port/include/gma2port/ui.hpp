@@ -53,8 +53,17 @@ struct ShowSummary {
     // the same fact stated once, not a second source of truth.
     std::vector<std::size_t> cue_sequences;
     // Real pool contents, read from the show rather than drawn as decoration.
-    std::vector<PoolItem> presets;  // class 45
-    std::vector<PoolItem> fixtures; // class 57
+    //
+    // CORRECTED, and the comments here used to be the wrong way round. Measured on two shows:
+    // class 45 is the FIXTURE class and class 57 is the 3D scene-object class. The evidence: only
+    // class-45 records own class-46 subfixtures, and a subfixture is where the DMX address lives;
+    // the patch decoder reads 33 real fixtures out of class 45 with addresses 1/10/16/41...
+    //
+    // `presets` is therefore EMPTY on purpose. It used to be filled with class-45 names, which meant
+    // the Preset pool listed light fixtures ("Hazer", "ND 12", "Dim 100"). The real preset class was
+    // searched for and not found, so the pool refuses instead of showing another kind's objects.
+    std::vector<PoolItem> presets;  // not decoded; the pool says so
+    std::vector<PoolItem> fixtures; // class 45
     // §B4: the other pool kinds. Class ids were found by walking the DECODED tree of two real shows and
     // reading the names each class carries -- not guessed:
     //   75 -> group names   ("All", "RGB row 4")

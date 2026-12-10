@@ -351,7 +351,11 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "pool" || key == "pools" || key == "group" || key == "groups" || key == "macro" ||
       key == "macros" || key == "effect" || key == "effects" || key == "timer" ||
       key == "timers" || key == "preset" || key == "presets" || key == "sequence" ||
-      key == "sequences") {
+      key == "sequences" ||
+      // `fixture` alone resolves to FixtureSheet further up, which is the desk's own meaning for that
+      // word. That left the FIXTURE POOL unreachable by name -- there was no spelling of it at all.
+      // A distinct compound word gives the pool a name without stealing `fixture` from the sheet.
+      key == "fixturepool" || key == "fixturepools") {
     out = SessionState::WindowType::Pool;
     return true;
   }
@@ -2550,9 +2554,24 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       break;
     }
     const std::size_t items = pool_items != nullptr ? pool_items->size() : 0;
+    // Render-site evidence. A pool whose data source changed can look unchanged in a screenshot, so
+    // the fact that matters is logged where the decision is made: which kind, how many items, whose
+    // names, and the first label actually painted.
+    {
+      const char* first = items > 0 ? (*pool_items)[0].name.c_str() : "-";
+      std::fprintf(stderr, "pool-render: kind=%s title=%s items=%zu first='%s'\n",
+                   gma2port::pool_kind_keyword(session.pool_kind), pool_title, items, first);
+    }
     if (items == 0) {
       s.stroke_text_line(x + 6, y + 2, std::string(pool_title) + "  (empty)", t_.text_dim, 9);
-      s.stroke_text_line(x + 6, y + 18, "no objects of this kind in the show", t_.text_dim, 9);
+      // Two different reasons for an empty pool, and they are not interchangeable. Timer pool: the
+      // objects were looked for and not found. Preset pool: the objects exist in the show, but the
+      // class that stores them was never decoded -- so saying "no objects of this kind" there would
+      // be a false statement about the user's own show.
+      const char* why = session.pool_kind == gma2port::PoolKind::Preset
+                            ? "presets exist in the show; this port has not decoded them"
+                            : "no objects of this kind in the show";
+      s.stroke_text_line(x + 6, y + 18, why, t_.text_dim, 9);
       break;
     }
     s.stroke_text_line(x + 6, y + 2, pool_title, t_.text_dim, 9);

@@ -1484,6 +1484,10 @@ int main(int argc, char** argv) {
                     {"sequences", gma2port::PoolKind::Sequence},
                     {"fixture", gma2port::PoolKind::Fixture},
                     {"fixtures", gma2port::PoolKind::Fixture},
+                    // The compound spelling added in window_type_from_name(), so `Window 1 FixturePool`
+                    // reaches the fixture pool even though `Window 1 Fixture` still means the sheet.
+                    {"fixturepool", gma2port::PoolKind::Fixture},
+                    {"fixturepools", gma2port::PoolKind::Fixture},
                 };
                 for (const auto& [word, kind] : kinds) {
                   if (t == word) {
@@ -2840,16 +2844,19 @@ int main(int argc, char** argv) {
                     session.response_ok = r.ok;
                   }
                 } else if (is_fixture) {
-                  // A fixture row SELECTS the fixture; the encoders follow it. The summary carries a
-                  // NAME but no id, so the patch table supplies the id in the same display order.
-                  const auto& pentries = console.patch().entries();
-                  const std::string fxid =
-                      !entry.number.empty()
-                          ? entry.number
-                          : (idx - summary.presets.size() < pentries.size()
-                                 ? std::to_string(
-                                       pentries[idx - summary.presets.size()].fixture)
-                                 : std::string());
+                  // A fixture row SELECTS the fixture. The pool item's own number is the show's
+                  // position for that fixture, and collect_names() always fills it, so there is no
+                  // fallback to the patch table any more.
+                  //
+                  // There used to be one: `pentries[idx - summary.presets.size()]`. It was written when
+                  // the fixture pool and the preset pool were one concatenated list, and it survived
+                  // after they were split. Once the fixture pool came from the real fixture class the
+                  // subtraction became an off-by-N that pointed at the wrong entry -- measured: the pool
+                  // reports 70 fixture rows while only 33 are patched, so any index past 33 either
+                  // slipped out of range or named a different fixture. The branch was unreachable
+                  // anyway, because `entry.number` is never empty; an unreachable wrong answer is still
+                  // a trap, so it is gone.
+                  const std::string fxid = entry.number;
                   if (fxid.empty()) {
                     response_text = "this fixture has no number in the show";
                     session.response_ok = false;
