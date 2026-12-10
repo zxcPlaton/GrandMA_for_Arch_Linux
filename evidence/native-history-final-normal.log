@@ -1,0 +1,75 @@
+Verification mode: normal
+2026-12-05T14:32:02Z
+Linux Platon 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux
+8545d06249bb7c3c433c201a48a93bc261ffad6685766fc88f323a4c42234233  tests/root_start_tests.cpp
+64a72df022ef494a53bba638e5f1cdd2481d6c02115ca9aa12e9a7def92094d4  src/root_start.cpp
+4eeba84e40171129b882e594492d1bcaeafaff1764875e285472caf04859fe55  include/gma2/root_start.hpp
+65ad98677dfbd5d53b9892e3257413536184b57dfbc23ba28e036ea0724423e3  CMakeLists.txt
+-- Configuring done (2.4s)
+-- Generating done (0.0s)
+-- Build files have been written to: /root/grandma2-build
+[1/2] Building CXX object CMakeFiles/root-start-tests.dir/tests/root_start_tests.cpp.o
+[2/2] Linking CXX executable root-start-tests
+UpdateCTestConfiguration  from :/root/grandma2-build/DartConfiguration.tcl
+Parse Config file:/root/grandma2-build/DartConfiguration.tcl
+Test project /root/grandma2-build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: container-unit
+
+1: Test command: /root/grandma2-build/container-tests
+1: Working Directory: /root/grandma2-build
+1: Test timeout computed to be: 1500
+1: Container tests passed: modern/legacy header, truncated/invalid header, raw/gzip byte preservation, limits, missing file, CRC and truncation
+1/6 Test #1: container-unit ...................   Passed    0.01 sec
+test 2
+    Start 2: binary-reader-unit
+
+2: Test command: /root/grandma2-build/binary-reader-tests
+2: Working Directory: /root/grandma2-build
+2: Test timeout computed to be: 1500
+2: Binary reader tests passed
+2/6 Test #2: binary-reader-unit ...............   Passed    0.00 sec
+test 3
+    Start 3: record-unit
+
+3: Test command: /root/grandma2-build/record-tests
+3: Working Directory: /root/grandma2-build
+3: Test timeout computed to be: 1500
+3: Root index tests passed
+3/6 Test #3: record-unit ......................   Passed    0.00 sec
+test 4
+    Start 4: root-start-unit
+
+4: Test command: /root/grandma2-build/root-start-tests
+4: Working Directory: /root/grandma2-build
+4: Test timeout computed to be: 1500
+4: Root-start tests passed
+4/6 Test #4: root-start-unit ..................   Passed    0.00 sec
+test 5
+    Start 5: record-vendor-demos
+
+5: Test command: /root/grandma2-build/record-tests "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/rpu demo show.show.gz" "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/gma2_start_show.show.gz"
+5: Working Directory: /root/grandma2-build
+5: Test timeout computed to be: 1500
+5: Vendor root indices passed: 29 old-format and 45 new-format records
+5: Root index tests passed
+5/6 Test #5: record-vendor-demos ..............   Passed    0.05 sec
+test 6
+    Start 6: root-start-vendor-demos
+
+6: Test command: /root/grandma2-build/root-start-tests "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/rpu demo show.show.gz" "/mnt/c/Users/mman9/grandma2-linux-research/vendor/gma2/demoshows/gma2_start_show.show.gz"
+6: Working Directory: /root/grandma2-build
+6: Test timeout computed to be: 1500
+6: Official root-start metadata and seven history objects checked; exact text bytes and nested version verified
+6: Root-start tests passed
+6/6 Test #6: root-start-vendor-demos ..........   Passed    0.05 sec
+
+100% tests passed out of 6
+
+Total Test time (real) =   0.12 sec
