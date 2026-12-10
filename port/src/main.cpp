@@ -3048,6 +3048,11 @@ int main(int argc, char** argv) {
                   if (static_cast<std::size_t>(row) < summary.cue_sequences.size())
                     cue_seq = static_cast<int>(summary.cue_sequences[static_cast<std::size_t>(row)]);
                   v.trigger = gma2port::cue_trigger_from_console(session.console, cue_seq, v.number);
+                  if (session.console != nullptr) {
+                    const gma2port::StoredCue* sc = session.console->find_cue(cue_seq, v.number);
+                    if (sc != nullptr)
+                      v.mode = sc->block ? "Block" : "Normal";
+                  }
                 }
                 if (static_cast<std::size_t>(row) < summary.cue_timings.size()) {
                   const auto& tm = summary.cue_timings[static_cast<std::size_t>(row)];

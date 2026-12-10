@@ -39,8 +39,13 @@ enum class CueColumn {
     OutDelay,
     Cmd,
     Info,
+    // §A4 lists Mode between MIB and CMD. It is the one column of the ten missing ones whose data this
+    // port actually holds: `StoredCue::block` says whether a cue is a block cue. The other nine (Snap
+    // Percent, MIB, CMD Delay, Loop, Ltime, Lcount, Path, I.Fade, I.Delay) are absent on purpose -- the
+    // cue class in the property schema carries none of them, so drawing them would be invention.
+    Mode,
 };
-constexpr std::size_t kCueColumnCount = 10;
+constexpr std::size_t kCueColumnCount = 11;
 
 const char* cue_column_name(CueColumn c);
 // Column headings exactly as the sheet shows them ("Out Fade", not "OutFade").
@@ -97,6 +102,10 @@ struct CueCellValues {
     std::string out_delay;
     std::string cmd;
     std::string info;
+    // §A4 Mode: whether the cue is a block cue. EMPTY means the port does not know, which is different
+    // from "not a block": a cue read from a show file has no decoded block flag either, so the cell is
+    // blank until something in this port actually says. Only a cue the console holds gets a word.
+    std::string mode;
 };
 CueCell cue_cell(const CueCellValues& v, CueColumn c);
 

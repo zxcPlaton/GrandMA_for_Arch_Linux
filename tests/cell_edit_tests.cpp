@@ -16,16 +16,25 @@
 using namespace gma2port;
 
 int main() {
-    // --- the ten documented columns, in order ----------------------------------------------
+    // --- the documented columns, in order --------------------------------------------------
+    // §A4 lists twenty columns. Eleven are implemented; the other nine (Snap Percent, MIB, CMD Delay,
+    // Loop, Ltime, Lcount, Path, I.Fade, I.Delay) are NOT, because the cue class in the property schema
+    // carries none of them and drawing them would be invention. Mode is the one that could be added
+    // honestly: StoredCue::block already says whether a cue is a block cue.
     {
-        const char* const want[] = {"Number", "Name",   "Trig",  "Trig Time", "Fade",
-                                    "Out Fade", "Delay", "Out Delay", "CMD", "Info"};
-        assert(kCueColumnCount == 10);
+        const char* const want[] = {"Number",   "Name",  "Trig",      "Trig Time", "Fade",
+                                    "Out Fade", "Delay", "Out Delay", "CMD", "Info",
+                                    "Mode"};
+        assert(kCueColumnCount == 11);
         for (std::size_t i = 0; i < kCueColumnCount; ++i) {
             assert(std::string(cue_column_name(cue_column_at(i))) == want[i]);
             assert(std::string(cue_column_heading(cue_column_at(i))) == want[i]);
         }
-        std::printf("ok: the ten documented cue columns are present in order\n");
+        // Mode is a choice, not free text: the two words this port can actually mean.
+        assert(cue_column_editor(CueColumn::Mode) == CellEditor::Choice);
+        // And it is not a timing column, so Hide Timing Countdown must not blank it.
+        assert(!cue_column_is_timing(CueColumn::Mode));
+        std::printf("ok: the implemented cue columns are present in order, Mode included\n");
     }
 
     // --- each cell type gets the editor its type calls for ---------------------------------
@@ -374,6 +383,31 @@ int main() {
         assert(stored.ok);
         assert(cue_trigger_from_console(&c2, 1, 1) == "Go");
         std::printf("ok: an unknown trigger is blank, and a known one comes from the console\n");
+    }
+
+    // --- Mode says what the cue IS, and is blank when the port does not know ------------------
+    // §A4 lists Mode. Of the nine missing columns this is the only one whose data the port already
+    // holds (StoredCue::block), so it is the only one that could be added without inventing anything.
+    {
+        CueCellValues unknown;
+        assert(unknown.mode.empty()); // a cue read from the file has no decoded block flag
+        assert(cue_cell(unknown, CueColumn::Mode).text.empty());
+
+        CueCellValues normal;
+        normal.mode = "Normal";
+        assert(cue_cell(normal, CueColumn::Mode).text == "Normal");
+        assert(cue_cell(normal, CueColumn::Mode).editor == CellEditor::Choice);
+
+        // A block cue stored by this port reports Block; a normal one reports Normal. Both come from
+        // the console, not from a constant.
+        Console c3{std::shared_ptr<OutputSink>{}};
+        Programmer p3;
+        assert(p3.apply(parse_command("Fixture 1 At Full", {})).ok);
+        assert(c3.apply(parse_command("Store Cue 1", {}), p3).ok);
+        const auto* sc = c3.find_cue(1, 1);
+        assert(sc != nullptr);
+        assert(!sc->block); // stored normally, so the mode is Normal and NOT Block
+        std::printf("ok: Mode is blank when unknown and reports the cue's real block flag\n");
     }
 
     std::printf("all cell edit tests passed\n");

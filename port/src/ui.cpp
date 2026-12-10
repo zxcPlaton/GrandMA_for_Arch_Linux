@@ -2546,8 +2546,12 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         v.trigger_time.clear();
         if (session.console != nullptr) {
           const gma2port::StoredCue* sc = session.console->find_cue(cue_seq, cue_num);
-          if (sc != nullptr)
+          if (sc != nullptr) {
             v.trigger_time = gma2port::format_time(sc->timing.trigger_time);
+            // §A4 Mode: "Block" or "Normal", from the cue this port actually holds. A cue read only
+            // from the show file stays blank, because its block flag is not decoded either.
+            v.mode = sc->block ? "Block" : "Normal";
+          }
         }
       }
       if (i < show.cue_timings.size()) {

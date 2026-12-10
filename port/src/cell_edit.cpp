@@ -29,6 +29,8 @@ const char* cue_column_name(CueColumn c) {
         return "CMD";
     case CueColumn::Info:
         return "Info";
+    case CueColumn::Mode:
+        return "Mode";
     }
     return "";
 }
@@ -39,7 +41,7 @@ CueColumn cue_column_at(std::size_t i) {
     const CueColumn all[kCueColumnCount] = {
         CueColumn::Number, CueColumn::Name,   CueColumn::Trig,  CueColumn::TrigTime,
         CueColumn::Fade,   CueColumn::OutFade, CueColumn::Delay, CueColumn::OutDelay,
-        CueColumn::Cmd,    CueColumn::Info};
+        CueColumn::Cmd,    CueColumn::Info,   CueColumn::Mode};
     return i < kCueColumnCount ? all[i] : CueColumn::Number;
 }
 
@@ -62,6 +64,10 @@ CellEditor cue_column_editor(CueColumn c) {
         return CellEditor::Time;
     case CueColumn::Cmd:
         return CellEditor::Command;
+    case CueColumn::Mode:
+        // Mode is a WORD with exactly two values here, so it is a choice, not free text: a text box
+        // would let "blok" be typed and read as nothing.
+        return CellEditor::Choice;
     }
     return CellEditor::None;
 }
@@ -148,6 +154,9 @@ CueCell cue_cell(const CueCellValues& v, CueColumn c) {
         break;
     case CueColumn::Info:
         cell.text = v.info;
+        break;
+    case CueColumn::Mode:
+        cell.text = v.mode;
         break;
     }
     return cell;
@@ -261,8 +270,11 @@ CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int she
     l.row_h = 14;
     if (avail < l.row_h * 3)
         l.row_h = std::max(8, avail / 3);
-    // Proportional weights: Number and the times are narrow, Name/CMD/Info are wide. Sum = 100.
-    static const int kWeight[kCueColumnCount] = {8, 20, 7, 8, 8, 8, 8, 8, 15, 10};
+    // Proportional weights: Number and the times are narrow, Name/CMD/Info are wide. Sum is whatever the
+    // table says -- it was hardcoded as "100" in a comment while the entries summed to 100 for ten
+    // columns, and adding Mode made the table eleven long. The divisor is computed from the table, so a
+    // column can never be added to the enum and forgotten here.
+    static const int kWeight[kCueColumnCount] = {8, 20, 7, 8, 8, 8, 8, 8, 15, 10, 8};
     int total = 0;
     for (int i = 0; i < static_cast<int>(kCueColumnCount); ++i)
         total += kWeight[i];
@@ -360,6 +372,7 @@ bool cue_column_is_timing(CueColumn c) {
     case CueColumn::Trig:
     case CueColumn::Cmd:
     case CueColumn::Info:
+    case CueColumn::Mode:
         return false;
     }
     return false;
