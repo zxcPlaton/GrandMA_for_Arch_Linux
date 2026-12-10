@@ -103,6 +103,11 @@ struct StoreOptions {
     bool presets = false;
     bool store_filter = false;
     bool if_not_empty = false;
+    // §C1 lists these two under "Дополнительные настройки" for Store. They existed as dead fields on
+    // Command (nothing parsed them) and were missing from this dialog entirely, so the documented
+    // settings were unaddressable. Carried here, where the dialog and the command can both see them.
+    bool cue_only = false;
+    bool tracking_shield = false;
 };
 
 constexpr std::size_t kStoreDataSourceCount = 3;

@@ -332,9 +332,26 @@ int main() {
         UpdateOptions uo;
         StoreOptions so;
         const auto s = dialog_rows(DialogKind::StoreOptions, &c, &p, uo, so);
-        assert(s.size() == 5);
+        // §C1: five original rows plus the two "Дополнительные настройки" -- Cue Only and Tracking
+        // Shield. The test previously pinned 5, which was the count while those two were missing
+        // from the dialog AND dead on Command; pinning the smaller number would have kept them gone.
+        assert(s.size() == 7);
         assert(s[0].label == "Data Source");
         assert(s[0].value == "Prog.");
+        assert(s[5].label == "Cue Only");
+        assert(s[5].value == "Off");
+        assert(s[6].label == "Tracking Shield");
+        assert(s[6].value == "Off");
+        // The rows must show what the model says, not a fixed "Off".
+        {
+            StoreOptions on = so;
+            on.cue_only = true;
+            on.tracking_shield = true;
+            const auto rows_on = dialog_rows(DialogKind::StoreOptions, &c, &p, uo, on);
+            assert(rows_on.size() == 7);
+            assert(rows_on[5].value == "On");
+            assert(rows_on[6].value == "On");
+        }
         const auto d = dialog_rows(DialogKind::DeleteCue, &c, &p, uo, so);
         assert(d.size() == 3); // heading + Normal + Cue Only
         assert(d[1].label == "Normal");

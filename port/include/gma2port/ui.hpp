@@ -204,6 +204,15 @@ struct SessionState {
     // deriving one from another would paint two different states the same colour:
     //   Black normal / Green selected / Orange fixed / Red Assign Menu open / Dark Red editor open.
     // -1 means "no executor in that state".
+    //
+    // HONEST SCOPE, measured rather than assumed: `fixed_executor` is READ by the renderer
+    // (paints the orange title when exec_idx matches) but NOTHING IN THE PROGRAM SETS IT. §F2 names
+    // the colour and does not describe how an executor becomes fixed, so there is no legal gesture
+    // to implement: inventing a menu entry would be inventing the original's UI, and a "Fix"
+    // command appears nowhere in the spec's command list. The orange state is therefore reachable
+    // from CODE ONLY, not from the UI. It is kept because the five-colour rule is real and the
+    // renderer half is finished; claiming "fixed executors are shown orange" would be true of the
+    // pixel code and false of the program.
     int fixed_executor = kNoExecutor;
     // §B1: the executor editor is a TEMPORARY editor opened by Edit or by the middle of a Mini
     // Executor -- explicitly NOT a row context menu. -1 means closed. Held on the session so the

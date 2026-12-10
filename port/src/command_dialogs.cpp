@@ -396,6 +396,11 @@ std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
         rows.push_back(DialogRow{"Presets", store_opts.presets ? "On" : "Off"});
         rows.push_back(DialogRow{"Store Filter", store_opts.store_filter ? "On" : "Off"});
         rows.push_back(DialogRow{"If not empty", store_opts.if_not_empty ? "On" : "Off"});
+        // §C1 "Дополнительные настройки": Cue Only and Tracking Shield. Both were documented and
+        // both were unaddressable -- the fields existed on Command (nothing ever set them) and this
+        // dialog had no rows, so the documented settings could not be seen or chosen.
+        rows.push_back(DialogRow{"Cue Only", store_opts.cue_only ? "On" : "Off"});
+        rows.push_back(DialogRow{"Tracking Shield", store_opts.tracking_shield ? "On" : "Off"});
         return rows;
     }
     case DialogKind::DeleteCue: {
@@ -510,6 +515,15 @@ DialogActivation activate_dialog_row(DialogKind kind, const std::vector<DialogRo
             store_opts.if_not_empty = !store_opts.if_not_empty;
             out.message =
                 std::string("Store: if not empty ") + (store_opts.if_not_empty ? "On" : "Off");
+        } else if (label == "Cue Only") {
+            // A row that paints On/Off but changes nothing would be the decorative control this
+            // project refuses, so the click has to move the value the row prints.
+            store_opts.cue_only = !store_opts.cue_only;
+            out.message = std::string("Store: cue only ") + (store_opts.cue_only ? "On" : "Off");
+        } else if (label == "Tracking Shield") {
+            store_opts.tracking_shield = !store_opts.tracking_shield;
+            out.message = std::string("Store: tracking shield ") +
+                          (store_opts.tracking_shield ? "On" : "Off");
         } else {
             return out;
         }
