@@ -1,0 +1,69 @@
+Program: gma2onpc.exe
+VTABLE 140e15ce0
+SLOT +278 -> 1402bd2d0
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_1402bd2d0(longlong param_1,longlong *param_2,int param_3)
+
+{
+  int iVar1;
+  undefined4 auStackX_10 [2];
+  longlong lStack_28;
+  undefined8 uStack_20;
+  undefined8 uStack_18;
+  undefined4 uStack_10;
+  
+  iVar1 = (**(code **)(*param_2 + 0xb0))(param_2);
+  if (iVar1 < 0xb) {
+    lStack_28 = param_1 + 0x98;
+    uStack_10 = 0;
+    uStack_20 = _DAT_14107fb10;
+    uStack_18 = _UNK_14107fb18;
+    if (param_3 == 0) {
+      (**(code **)(*param_2 + 0x48))(param_2,&uStack_20,4);
+      (**(code **)(*param_2 + 0x48))(param_2,lStack_28,uStack_20);
+      auStackX_10[0] = *(undefined4 *)(param_1 + 0xf8);
+      (**(code **)(*param_2 + 0x48))(param_2,auStackX_10,4);
+      if (*(longlong *)(param_1 + 0xf8) != 0) {
+        (**(code **)(*param_2 + 0x48))
+                  (param_2,*(undefined8 *)(param_1 + 0x100),*(longlong *)(param_1 + 0xf8) * 4);
+      }
+    }
+    else {
+      auStackX_10[0] = 0x1010200;
+      if ((*(uint *)(param_2 + 2) & 0xffffff00) < 0x1010200) {
+        FUN_1402bd050(param_1,param_2);
+      }
+      else {
+        FUN_1403280e0(&lStack_28);
+        FUN_14018d170(param_1 + 0xf8,param_2);
+      }
+      if ((*(uint *)(param_2 + 2) & 0xffffff00) < 0x1080000) {
+        *(uint *)(param_1 + 0xa8) =
+             ~(*(uint *)(param_1 + 0xa8) * 8) & 0x80000 | *(uint *)(param_1 + 0xa8) & 0xff06ffff;
+      }
+      if (((*(uint *)(param_2 + 2) & 0xffffff00) < 0x2025500) &&
+         (*(undefined4 *)(param_1 + 0x124) = 1, (*(uint *)(param_1 + 0xa8) & 0xe0000000) == 0)) {
+        *(float *)(param_1 + 200) = *(float *)(param_1 + 200) * DAT_14107f794;
+        *(float *)(param_1 + 0xcc) = *(float *)(param_1 + 0xcc) * DAT_14107f794;
+      }
+      auStackX_10[0] = (undefined4)param_2[2];
+      FUN_14019a3b0(param_1 + 0xa8,auStackX_10);
+      if (((*(uint *)(param_2 + 2) & 0xffffff00) < 0x2075300) &&
+         ((*(uint *)(param_1 + 0xa8) & 0xe0000000) != 0)) {
+        *(uint *)(param_1 + 0xa8) = *(uint *)(param_1 + 0xa8) ^ 0x20000;
+      }
+      if ((*(uint *)(param_2 + 2) & 0xffffff00) < 0x3009400) {
+        *(undefined4 *)(param_1 + 0xe4) = 0xffffffff;
+      }
+      if ((*(uint *)(param_2 + 2) & 0xffffff00) < 0x3013900) {
+        *(undefined1 *)(param_1 + 0x130) = 1;
+      }
+    }
+  }
+  return;
+}
+
+
+VTABLE 000002a8

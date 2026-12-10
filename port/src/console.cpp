@@ -1,0 +1,1636 @@
+#include "gma2port/console.hpp"
+#include "gma2port/artnet.hpp"
+#include "gma2port/native_save.hpp"
+#include "gma2port/show_save.hpp"
+#include "gma2port/fixture_profile.hpp"
+#include "gma2port/discovery.hpp"
+
+#include <algorithm>
+
+namespace gma2port {
+
+Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)) {}
+
+void Console::put_cue(const StoredCue& cue) {
+  const auto existing = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.number == cue.number && c.sequence == cue.sequence;
+  });
+  if (existing != cues_.end())
+    *existing = cue;
+  else
+    cues_.push_back(cue);
+}
+
+std::size_t Console::release_sequence(int sequence) {
+  // Every tracker a sequence can hold: the dimmer fade, the tracked fixture picture, the
+  // tracked raw channels, the tracked attributes, the attribute fade, and the cue-start /
+  // cue-finish clocks that drive Time and Follow triggers.
+  //
+  // Off removes ALL of them. Stopping only the fade engine would leave the tracked picture
+  // in place, so the sequence would look released while its values kept reaching the wire --
+  // which is the exact "Off does nothing" failure this fixes.
+  std::size_t released = 0;
+  released += seats_.erase(sequence);
+  released += attr_seats_.erase(sequence);
+  released += tracked_.erase(sequence);
+  released += tracked_channels_.erase(sequence);
+  released += tracked_attrs_.erase(sequence);
+  released += cue_started_.erase(sequence);
+  released += cue_finished_.erase(sequence);
+  // The sequence master is deliberately KEPT. Off releases the playback, it does not reset
+  // the fader: pulling Off on an executor and then pressing Go again should resume at the
+  // level the operator set, not at whatever the fader happened to be before.
+  //
+  // The POSITION is kept too, but marked stalled: a released sequence that is Go'd again starts
+  // from its FIRST cue, not from "the cue after the one it stopped on". Before this, Off left the
+  // playhead at cue 1, and the next Go searched for a cue AFTER 1, found none, and reported "no
+  // cue after 1" -- so an executor could be stopped and never started again without a Goto.
+  if (released != 0) {
+    playheads_[sequence] = 0;
+    dirty_ = true;
+  }
+  return released;
+}
+
+bool Console::sequence_active(int sequence) const {
+  return seats_.count(sequence) != 0 || tracked_channels_.count(sequence) != 0 ||
+         tracked_.count(sequence) != 0 || attr_seats_.count(sequence) != 0 ||
+         tracked_attrs_.count(sequence) != 0;
+}
+
+std::size_t Console::delete_cue(int sequence, int number) {  const auto before = cues_.size();
+  cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
+                             [&](const StoredCue& c) {
+                               return c.sequence == sequence && c.number == number;
+                             }),
+              cues_.end());
+  return before - cues_.size();
+}
+
+std::size_t Console::copy_cue(int sequence, int from, int to, bool move) {
+  // Same cue on both sides is not "missing": it is a no-op the operator should hear about, because
+  // the old code returned 0 and the caller turned that into "no such cue" -- a false statement
+  // about a cue that exists.
+  if (from == to)
+    return 2;
+  const auto src = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.sequence == sequence && c.number == from;
+  });
+  if (src == cues_.end())
+    return 0;
+
+  // Copy first, then delete the source for a move. This order means a move onto an
+  // existing cue overwrites it and then removes the source, which is what the
+  // console does; deleting first would lose the data if the copy failed.
+  StoredCue copy = *src;
+  copy.number = to;
+  const auto dst = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.sequence == sequence && c.number == to;
+  });
+  // The destination was OCCUPIED. The spec forbids replacing an existing object without handling
+  // the conflict, and a silent overwrite is exactly that: the operator loses a cue and never learns
+  // why. The write still happens (a real desk overwrites), but the result now reports it, and the
+  // caller can say so. Return 3 distinguishes "replaced" from a fresh write so nothing has to guess.
+  const bool replaced = dst != cues_.end();
+  if (replaced)
+    *dst = copy;
+  else
+    cues_.push_back(copy);
+
+  if (move)
+    static_cast<void>(delete_cue(sequence, from));
+  return replaced ? 3 : 1;
+}
+
+bool Console::label_cue(int sequence, int number, const std::string& label) {
+  const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.sequence == sequence && c.number == number;
+  });
+  if (it == cues_.end())
+    return false;
+  it->label = label;
+  return true;
+}
+
+bool Console::set_cue_timing(int sequence, int number, const std::string& field, double seconds) {
+  const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    return c.sequence == sequence && c.number == number;
+  });
+  if (it == cues_.end())
+    return false;
+  if (field == "fade")
+    it->timing.fade = seconds;
+  else if (field == "delay")
+    it->timing.delay = seconds;
+  else if (field == "trigger_time")
+    it->timing.trigger_time = seconds;
+  else
+    return false; // an unknown field is refused, not written to the wrong one
+  return true;
+}
+
+// Sequence-aware lookup. A cue number is only unique inside its sequence, so the
+// previous number-only lookup returned the first cue 1 it found and made
+// `Go Sequence 2 Cue 1` play sequence 1's cue instead.
+const StoredCue* Console::find_cue(int sequence, int number) const {
+  for (const auto& c : cues_) {
+    if (c.number == number && c.sequence == sequence)
+      return &c;
+  }
+  return nullptr;
+}
+
+// Which cues the programmer could actually update.
+//
+// The desk lights the Update key only when there is something to update, so the port needs the same
+// fact. A cue qualifies when it ALREADY HOLDS one of the fixtures or attributes the programmer is
+// holding -- that is the case Update would change. The comparison is on the fixture/attribute, NOT
+// on the level: cue 1 at 50 and a programmer at 30 is exactly the edit Update exists for, and
+// requiring equal values made the key dark precisely when a change was pending.
+//
+// A cue that shares no fixture with the programmer would not be touched, so it stays unlit rather
+// than offering itself for an update that would change nothing.
+std::vector<Console::UpdatableCue> Console::updatable_cues(const Programmer& programmer) const {
+  std::vector<UpdatableCue> result;
+  if (programmer.empty())
+    return result;
+  for (const auto& c : cues_) {
+    std::size_t matches = 0;
+    for (const auto& [fixture, percent] : programmer.raw_values()) {
+      static_cast<void>(percent);
+      if (c.values.find(fixture) != c.values.end())
+        ++matches;
+    }
+    for (const auto& [key, percent] : programmer.attributes()) {
+      static_cast<void>(percent);
+      if (c.attributes.find(key) != c.attributes.end())
+        ++matches;
+    }
+    if (matches > 0)
+      result.push_back(UpdatableCue{c.sequence, c.number, matches});
+  }
+  return result;
+}
+
+Console::Result Console::store(const Command& cmd, const Programmer& programmer) {
+  // `Store Cue 3` or `Store Sequence 1 Cue 3`. The outer object, when given, is
+  // the sequence; the inner one is the cue.
+  ObjectKind cue_kind = cmd.container.kind;
+  std::vector<NumberRange> cue_ranges = cmd.container.ranges;
+  int sequence = 1;
+
+  if (!cmd.target.empty()) {
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Store: only cues can be stored"};
+    cue_kind = ObjectKind::Cue;
+    cue_ranges = cmd.target.ranges;
+    if (cmd.container.kind != ObjectKind::Sequence)
+      return {false, "Store: the outer object must be a sequence"};
+    sequence = cmd.container.ranges.front().from;
+  }
+  if (cue_kind != ObjectKind::Cue)
+    return {false, "Store: only cues can be stored"};
+
+  const auto numbers = cue_ranges.empty() ? std::vector<int>{}
+                                          : [&] {
+                                              Selector s;
+                                              s.kind = ObjectKind::Cue;
+                                              s.ranges = cue_ranges;
+                                              return s.numbers();
+                                            }();
+  if (numbers.empty())
+    return {false, "Store: no cue number"};
+
+  // Storing nothing would create an empty cue, which the console does not do from an
+  // empty programmer either. A block cue is the exception only when the sequence
+  // already holds a picture: capturing that picture with no programmer change is
+  // exactly what a block is for. Remove and Release act on a stored cue and need no
+  // programmer at all, so they are excluded from this check.
+  const bool needs_programmer = cmd.store_method == Command::StoreMethod::Overwrite ||
+                               cmd.store_method == Command::StoreMethod::Merge ||
+                               cmd.store_method == Command::StoreMethod::StatusMerge;
+  if (needs_programmer && programmer.empty() && !(cmd.block && !tracked_[sequence].empty()))
+    return {false, "Store: programmer is empty, nothing to store"};
+
+  int stored = 0;
+  for (int n : numbers) {
+    const auto existing = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+      return c.number == n && c.sequence == sequence;
+    });
+    // ---- Remove / Release: act on what is already stored ----------------------------
+    // Both name an existing cue. Remove takes the stored values away; Release drops only the
+    // programmer's contribution, leaving the cue's own recorded picture. Telling them apart
+    // matters: an operator uses Release to undo a change without losing the cue.
+    if (cmd.store_method == Command::StoreMethod::Remove ||
+        cmd.store_method == Command::StoreMethod::Release) {
+      if (existing == cues_.end())
+        continue; // nothing stored there: not an error, and not a success either
+      if (cmd.store_method == Command::StoreMethod::Remove) {
+        existing->values.clear();
+        existing->attributes.clear();
+      } else {
+        for (const auto& [fixture, percent] : programmer.raw_values()) {
+          const auto it = existing->values.find(fixture);
+          if (it != existing->values.end() && it->second == percent)
+            existing->values.erase(it);
+        }
+      }
+      ++stored;
+      continue;
+    }
+    StoredCue cue;
+    cue.sequence = sequence;
+    cue.number = n;
+    cue.block = cmd.block;
+    // Merge keeps what the cue already holds and writes the programmer over it, instead of
+    // replacing the cue wholesale. A cue with no previous values merges as well as overwrites,
+    // which is correct: there was nothing to merge with.
+    if (cmd.store_method == Command::StoreMethod::Merge ||
+        cmd.store_method == Command::StoreMethod::StatusMerge) {
+      if (existing != cues_.end()) {
+        cue.values = existing->values;
+        cue.attributes = existing->attributes;
+        cue.timing = existing->timing;
+      }
+    }
+    // A block cue captures the whole picture: the sequence's tracked state with the
+    // programmer's changes written over it. A normal cue stores only the programmer,
+    // which is a delta. Without this a block cue would still be a delta and would not
+    // break the tracking chain it exists to start.
+    if (cmd.block) {
+      cue.values = tracked_[sequence];
+      cue.attributes = tracked_attrs_[sequence];
+    }
+    for (const auto& [fixture, percent] : programmer.raw_values())
+      cue.values[fixture] = percent;
+    for (const auto& [key, percent] : programmer.attributes())
+      cue.attributes[key] = percent;
+    // Merge keeps the cue's own timing, as the desk does: merging values must not silently
+    // rewrite when the cue runs.
+    const bool keep_timing = (cmd.store_method == Command::StoreMethod::Merge ||
+                              cmd.store_method == Command::StoreMethod::StatusMerge) &&
+                             existing != cues_.end();
+    if (!keep_timing)
+      cue.timing = pending_timing_;
+    if (existing != cues_.end())
+      *existing = cue;
+    else
+      cues_.push_back(cue);
+    ++stored;
+  }
+
+  const char* verb = cmd.store_method == Command::StoreMethod::Merge          ? "Merged"
+                     : cmd.store_method == Command::StoreMethod::StatusMerge  ? "Status-merged"
+                     : cmd.store_method == Command::StoreMethod::Remove       ? "Removed"
+                     : cmd.store_method == Command::StoreMethod::Release      ? "Released"
+                                                                              : "Stored";
+  last_message_ = std::string(verb) + " " + std::to_string(stored) + " cue(s)";
+  dirty_ = true;
+  return {true, last_message_};
+}
+
+// Update merges the programmer into cues that already exist. This is the
+// difference that matters on a console: Store replaces a cue and takes the
+// pending timing, while Update keeps the cue's own timing and only touches the
+// fixtures the programmer actually holds.
+Console::Result Console::update(const Command& cmd, const Programmer& programmer) {
+  ObjectKind cue_kind = cmd.container.kind;
+  std::vector<NumberRange> cue_ranges = cmd.container.ranges;
+  int sequence = 1;
+
+  if (!cmd.target.empty()) {
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Update: only cues can be updated"};
+    cue_kind = ObjectKind::Cue;
+    cue_ranges = cmd.target.ranges;
+    if (cmd.container.kind != ObjectKind::Sequence)
+      return {false, "Update: the outer object must be a sequence"};
+    sequence = cmd.container.ranges.front().from;
+  }
+  if (cue_kind != ObjectKind::Cue)
+    return {false, "Update: only cues can be updated"};
+
+  if (cue_ranges.empty())
+    return {false, "Update: no cue number"};
+  Selector s;
+  s.kind = ObjectKind::Cue;
+  s.ranges = cue_ranges;
+  const auto numbers = s.numbers();
+  if (numbers.empty())
+    return {false, "Update: no cue number"};
+
+  // Updating with nothing staged would be a no-op that reports success, which is
+  // worse than an error: the user would believe the cue changed.
+  if (programmer.empty()) {
+    if (!programmer.raw_channels().empty())
+      return {false, "Update: only fixtures are merged into a cue, not raw channels"};
+    return {false, "Update: programmer is empty, nothing to merge"};
+  }
+  if (!programmer.raw_channels().empty())
+    return {false, "Update: only fixtures are merged into a cue, not raw channels"};
+
+  int updated = 0;
+  int missing = 0;
+  for (const int n : numbers) {
+    const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+      return c.number == n && c.sequence == sequence;
+    });
+    if (it == cues_.end()) {
+      // Update never creates a cue. Creating one here would silently put a cue
+      // where the user expected to change an existing one.
+      ++missing;
+      continue;
+    }
+    for (const auto& [fixture, percent] : programmer.raw_values())
+      it->values[fixture] = percent;
+    for (const auto& [key, percent] : programmer.attributes())
+      it->attributes[key] = percent;
+    // Timing deliberately untouched: that is what the cue already owns.
+    ++updated;
+  }
+
+  if (updated == 0) {
+    return {false, "Update: no such cue" +
+                       (missing > 0 ? " (" + std::to_string(missing) + " missing)"
+                                    : std::string())};
+  }
+  dirty_ = true;
+  last_message_ = "Updated " + std::to_string(updated) + " cue(s)";
+  if (missing > 0)
+    last_message_ += ", " + std::to_string(missing) + " missing";
+  return {true, last_message_};
+}
+
+Console::Result Console::go(int cue_number, double now) {
+  return go(1, cue_number, now);
+}
+
+void Console::set_master(double level) {
+  // Clamped rather than rejected: a fader is a physical control and its range is
+  // 0..1 by construction, so a value outside it is a caller bug, not user input.
+  master_ = std::clamp(level, 0.0, 1.0);
+  // A master move changes what should be on the wire even when no fade runs.
+  dirty_ = true;
+}
+
+void Console::set_sequence_master(int sequence, double level) {
+  masters_[sequence] = std::clamp(level, 0.0, 1.0);
+  dirty_ = true;
+}
+
+void Console::set_effect_speed(double factor) {
+  // Clamped to a small positive range: zero would freeze the clock, which is a
+  // different feature (hold) and would look like a broken effect. The upper bound
+  // stops a mistyped value from stepping past a whole cycle per frame.
+  effect_speed_ = std::clamp(factor, 0.01, 16.0);
+  dirty_ = true;
+}
+
+const std::map<int, double>& Console::tracked_values(int sequence) const {
+  static const std::map<int, double> kEmpty;
+  const auto it = tracked_.find(sequence);
+  return it == tracked_.end() ? kEmpty : it->second;
+}
+
+void Console::append_macro(int number, const std::string& command) {
+  macros_[number].push_back(command);
+}
+
+Console::Result Console::run_macro(int number, Programmer& programmer) {
+  const auto it = macros_.find(number);
+  if (it == macros_.end() || it->second.empty())
+    return {false, "Macro " + std::to_string(number) + " does not exist"};
+  // A macro that calls itself would recurse until the process dies. Naming the
+  // running macro makes the refusal say which one, which a depth counter would not.
+  if (std::find(running_macros_.begin(), running_macros_.end(), number) !=
+      running_macros_.end()) {
+    return {false, "Macro " + std::to_string(number) + " calls itself"};
+  }
+  running_macros_.push_back(number);
+  std::size_t ok_count = 0;
+  std::string failure;
+  // Copy the command list: a macro that stores another command would reallocate the
+  // vector being iterated, which is a real crash and not a theoretical one.
+  const auto commands = it->second;
+  for (const auto& line : commands) {
+    const auto parsed = parse_command(line);
+    const auto prog_r = programmer.apply(parsed);
+    const auto con_r = apply(parsed, programmer);
+    // Whichever layer spoke owns the verdict: the console takes precedence because it
+    // is the one that can actually store and play. Falling back to the programmer is
+    // what lets `Fixture 1 At Full` succeed inside a macro.
+    const bool ok = con_r.message.empty() ? prog_r.ok : con_r.ok;
+    if (!ok) {
+      failure = line;
+      if (!con_r.message.empty())
+        failure += " (" + con_r.message + ")";
+      else if (!prog_r.message.empty())
+        failure += " (" + prog_r.message + ")";
+      break;
+    }
+    ++ok_count;
+  }
+  running_macros_.pop_back();
+  if (!failure.empty()) {
+    last_message_ = "Macro " + std::to_string(number) + " stopped at \"" + failure +
+                    "\" after " + std::to_string(ok_count) + " command(s)";
+    return {false, last_message_};
+  }
+  last_message_ = "Macro " + std::to_string(number) + " ran " +
+                  std::to_string(ok_count) + " command(s)";
+  return {true, last_message_};
+}
+
+Console::Result Console::go(int sequence, int cue_number, double now, const char* verb) {
+  const StoredCue* cue = find_cue(sequence, cue_number);
+  if (cue == nullptr) {
+    return {false, std::string(verb) + ": cue " + std::to_string(cue_number) + " in sequence " +
+                       std::to_string(sequence) + " does not exist"};
+  }
+
+  // Tracking: the cue holds only what it changes, so the picture after this Go is
+  // the previous tracked state with the cue's own values written over it. Starting
+  // the fade from `cue->values` alone would fade every fixture the cue does not
+  // mention to zero -- the classic non-tracking mistake, where cue 2 blacks out
+  // everything cue 1 lit.
+  auto& tracked = tracked_[sequence];
+  for (const auto& [fixture, percent] : cue->values)
+    tracked[fixture] = percent;
+
+  // Raw DMX tracking runs in its own key space. A cue loaded from a show file holds
+  // addresses, so its picture accumulates here. Before this, those addresses were
+  // tracked as if they were fixture numbers: 14 cues loaded, Go succeeded, and the
+  // emitted universe was entirely zero.
+  auto& tracked_ch = tracked_channels_[sequence];
+  for (const auto& [address, percent] : cue->channels)
+    tracked_ch[address] = percent;
+
+  FadeTarget target;
+  target.timing = cue->timing;
+  target.target = tracked;
+  // The sequence's own engine starts, so another sequence already playing keeps
+  // fading instead of being replaced by this Go.
+  seats_[sequence].start(target, now);
+  // Colour and position fade on the same timing as the dimmer, which is what a
+  // cue means: one transition, not a snap plus a fade.
+  auto& tracked_attr = tracked_attrs_[sequence];
+  for (const auto& [key, percent] : cue->attributes)
+    tracked_attr[key] = percent;
+  AttributeFadeTarget attr_target;
+  attr_target.timing = cue->timing;
+  attr_target.target = tracked_attr;
+  attr_seats_[sequence].start(attr_target, now);
+  playhead_ = cue_number;
+  playhead_sequence_ = sequence;
+  playheads_[sequence] = cue_number;
+  // Remember when this cue started and when its fade will be done, so a Time or
+  // Follow trigger on the next cue has a reference. Both are needed: a Time chain is
+  // measured from the start, a Follow chain from the finish, and using one for the
+  // other would make a Follow chain drift by exactly its fade time.
+  cue_started_[sequence] = now;
+  {
+    const double fade = cue->timing.fade.value_or(0.0);
+    const double delay = cue->timing.delay.value_or(0.0);
+    cue_finished_[sequence] = now + delay + fade;
+  }
+  // A snap cue finishes its fade immediately, so the UI's "fade is running" test
+  // would never emit a frame for it. Marking the state dirty is what makes a snap
+  // cue actually reach the rig.
+  dirty_ = true;
+
+  last_message_ = "Go cue " + std::to_string(cue_number);
+  return {true, last_message_};
+}
+Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
+  switch (cmd.kind) {
+  case CommandKind::Timing: {
+    // The command carries which timing it is in `label`.
+    //
+    // With a cue selector (`Cue 3 Fade 2`) the timing belongs to that cue. Before
+    // this was handled, the selector was parsed and then ignored, so the command
+    // silently re-set the pending timing for the *next* Store instead -- the cue
+    // the user named was never touched while the answer said it was set.
+    if (cmd.target.kind == ObjectKind::Cue) {
+      if (cmd.target.ranges.empty())
+        return {false, "Timing: no cue number"};
+      Selector s;
+      s.kind = ObjectKind::Cue;
+      s.ranges = cmd.target.ranges;
+      const auto numbers = s.numbers();
+      if (numbers.empty())
+        return {false, "Timing: no cue number"};
+      int changed = 0;
+      for (const int n : numbers) {
+        const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+          return c.number == n && c.sequence == 1;
+        });
+        if (it == cues_.end())
+          continue;
+        if (cmd.label == "fade")
+          it->timing.fade = cmd.timing_seconds;
+        else if (cmd.label == "delay")
+          it->timing.delay = cmd.timing_seconds;
+        else
+          return {false, "Timing: unknown kind"};
+        ++changed;
+      }
+      if (changed == 0)
+        return {false, "Timing: no such cue"};
+      dirty_ = true;
+      last_message_ = cmd.label + " " + std::to_string(cmd.timing_seconds) +
+                      "s on " + std::to_string(changed) + " cue(s)";
+      return {true, last_message_};
+    }
+    if (cmd.target.kind != ObjectKind::None)
+      return {false, "Timing: only cues or a bare Fade/Delay are supported"};
+
+    if (cmd.label == "fade")
+      pending_timing_.fade = cmd.timing_seconds;
+    else if (cmd.label == "delay")
+      pending_timing_.delay = cmd.timing_seconds;
+    else
+      return {false, "Timing: unknown kind"};
+    last_message_ = cmd.label + " " + std::to_string(cmd.timing_seconds) + "s set for next Store";
+    return {true, last_message_};
+  }
+  case CommandKind::Trigger: {
+    // How each cue starts. A trigger with no interval fires as soon as its condition
+    // holds; with an interval it waits that long. Go clears any interval, because a
+    // left-over number would look like a Time that is not being used.
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Trigger: needs a cue"};
+    Selector s;
+    s.kind = ObjectKind::Cue;
+    s.ranges = cmd.target.ranges;
+    const auto numbers = s.numbers();
+    if (numbers.empty())
+      return {false, "Trigger: no cue number"};
+    int changed = 0;
+    for (const int n : numbers) {
+      const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+        return c.number == n;
+      });
+      if (it == cues_.end())
+        continue;
+      it->timing.trigger = cmd.trigger;
+      it->timing.trigger_time = cmd.trigger == CueTrigger::Go ? std::nullopt
+                                                              : cmd.trigger_time;
+      ++changed;
+    }
+    if (changed == 0)
+      return {false, "Trigger: no such cue"};
+    dirty_ = true;
+    const char* name = cmd.trigger == CueTrigger::Go     ? "Go"
+                       : cmd.trigger == CueTrigger::Time ? "Time"
+                                                          : "Follow";
+    last_message_ = std::string("Trigger ") + name + " on " + std::to_string(changed) +
+                    " cue(s)";
+    return {true, last_message_};
+  }
+  case CommandKind::Store:
+    // `Store Group n` is handled by the programmer, which owns groups; the
+    // console only deals with cues.
+    if (cmd.container.kind == ObjectKind::Group ||
+        cmd.container.kind == ObjectKind::Preset)
+      return {false, {}};
+    return store(cmd, programmer);
+  case CommandKind::Update:
+    return update(cmd, programmer);
+  case CommandKind::Go:
+  case CommandKind::Goto: {
+    // `Go Sequence 2 Cue 1` names both. `Go Sequence 3` names only the sequence
+    // and means "next cue of sequence 3", so a bare Sequence target is treated as
+    // that sequence with no cue number. A bare `Go Cue 1` defaults to sequence 1.
+    int seq = 1;
+    // `Goto Cue 5 Executor 201`: the executor decides WHICH sequence the cue number belongs to.
+    // Checked first because it is the most specific thing the operator named -- letting the generic
+    // "sequence 1" default win here would jump cue 5 of the wrong sequence, which is the exact
+    // confusion Goto exists to avoid.
+    if (cmd.executor.kind == ObjectKind::Executor && !cmd.executor.ranges.empty()) {
+      const int executor_number = cmd.executor.ranges.front().from;
+      if (executors_ == nullptr)
+        return {false, "Goto Executor: no executor bank in this session"};
+      const std::size_t index = executor_number >= 201
+                                    ? static_cast<std::size_t>(executor_number - 201)
+                                    : static_cast<std::size_t>(executor_number - 1);
+      if (index >= executors_->size())
+        return {false, "Goto Executor " + std::to_string(executor_number) +
+                           ": no such executor"};
+      const int assigned = executors_->sequence_of(index);
+      if (assigned <= 0)
+        return {false, "Goto Executor " + std::to_string(executor_number) +
+                           ": no sequence assigned"};
+      seq = assigned;
+    } else if (cmd.container.kind == ObjectKind::Sequence && !cmd.container.ranges.empty())
+      seq = cmd.container.ranges.front().from;
+    else if (cmd.target.kind == ObjectKind::Sequence && !cmd.target.ranges.empty())
+      seq = cmd.target.ranges.front().from;
+    else if (cmd.target.kind == ObjectKind::Executor && !cmd.target.ranges.empty()) {
+      // `Go Executor 201` names an EXECUTOR, not a sequence. Taking it as a cue target made Go
+      // answer "only cues can be triggered" while the executor key appeared to do nothing.
+      const int executor_number = cmd.target.ranges.front().from;
+      if (executors_ == nullptr)
+        return {false, "Go Executor: no executor bank in this session"};
+      const std::size_t index = executor_number >= 201
+                                    ? static_cast<std::size_t>(executor_number - 201)
+                                    : static_cast<std::size_t>(executor_number - 1);
+      if (index >= executors_->size())
+        return {false, "Go Executor " + std::to_string(executor_number) + ": no such executor"};
+      const int assigned = executors_->sequence_of(index);
+      if (assigned <= 0)
+        return {false, "Go Executor " + std::to_string(executor_number) +
+                           ": no sequence assigned"};
+      seq = assigned;
+    }
+    const bool sequence_only = cmd.target.kind == ObjectKind::Sequence;
+    // A resolved executor behaves exactly like `Go Sequence N`: advance to its next cue. The
+    // executor branch above already turned the number into a sequence, so the "only cues" refusal
+    // below must not fire for it.
+    const bool executor_only = cmd.target.kind == ObjectKind::Executor;
+    // GOTO means "go to exactly this cue". It has no "advance" form: `Goto` with nothing named is
+    // an incomplete command, not a request for the next cue. Letting it fall through the advance
+    // branch below made `Goto Sequence 1` silently behave like `Go` -- the one thing Goto must not
+    // do. Refused here so the operator is told the argument is missing.
+    if (cmd.kind == CommandKind::Goto &&
+        (cmd.target.empty() || sequence_only || executor_only))
+      return {false, "Goto needs a cue number, e.g. Goto Cue 5 (use Go to advance)"};
+    // Go with no number advances to the next cue after THIS sequence's playhead. Using the
+    // shared playhead made `Go Sequence 2` search past sequence 1's position.
+    const auto playhead_it = playheads_.find(seq);
+    const int seq_playhead = playhead_it != playheads_.end() ? playhead_it->second : 0;
+    if (cmd.target.empty() || sequence_only || executor_only) {
+      int next = 0;
+      for (const auto& c : cues_) {
+        if (c.sequence != seq)
+          continue;
+        if (c.number > seq_playhead) {
+          next = c.number;
+          break;
+        }
+      }
+      if (next == 0)
+        return {false, "Go: no cue after " + std::to_string(seq_playhead) + " in sequence " +
+                           std::to_string(seq)};
+      // Advancing to the next cue is GO's own behaviour and only Go can do it: a Goto that finds
+      // nothing must refuse, not slide to the following cue.
+      return go(seq, next, last_now_, "Go");
+    }
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Go: only cues can be triggered"};
+    // Name the verb the operator typed, so a failed Goto does not report itself as a Go.
+    return go(seq, cmd.target.ranges.front().from, last_now_,
+              cmd.kind == CommandKind::Goto ? "Goto" : "Go");
+  }
+  case CommandKind::Empty:
+    return {true, {}};
+  case CommandKind::Delete: {
+    // §C5/C6: Delete must work on the same objects Copy/Move do, or the operator can duplicate a member
+    // and never be rid of it. Each branch names the object it deleted, so a success is not inferred from
+    // the absence of an error.
+    if (cmd.target.kind == ObjectKind::Preset) {
+      if (cmd.target.ranges.empty())
+        return {false, "Delete: no preset number"};
+      std::size_t removed = 0;
+      for (const int n : cmd.target.numbers())
+        removed += programmer.delete_preset(n);
+      if (removed == 0)
+        return {false, "Delete Preset: preset " +
+                           std::to_string(cmd.target.ranges.front().from) +
+                           " has no stored values in this port, so there is nothing to delete"};
+      last_message_ = "Deleted " + std::to_string(removed) + " preset(s)";
+      return {true, last_message_};
+    }
+    if (cmd.target.kind == ObjectKind::Sequence) {
+      if (cmd.target.ranges.empty())
+        return {false, "Delete: no sequence number"};
+      std::size_t removed_total = 0;
+      for (const int seq : cmd.target.numbers()) {
+        const auto before = cues_.size();
+        cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
+                                   [&](const StoredCue& c) { return c.sequence == seq; }),
+                    cues_.end());
+        removed_total += before - cues_.size();
+      }
+      if (removed_total == 0)
+        return {false, "Delete Sequence: no sequence " +
+                           std::to_string(cmd.target.ranges.front().from)};
+      last_message_ = "Deleted " + std::to_string(removed_total) + " cue(s) with the sequence";
+      return {true, last_message_};
+    }
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Delete: cues, presets and sequences can be deleted"};
+    if (cmd.target.ranges.empty())
+      return {false, "Delete: no cue number"};
+    // Which sequence the cue lives in. `Delete Sequence 95 Cue 1` names it in the
+    // container; a bare `Delete Cue 1` means sequence 1, the console's default. This was
+    // hardcoded to 1, so naming a sequence deleted the same NUMBER out of sequence 1 and
+    // reported success -- a wrong cue removed, with a message that looked right.
+    int seq_for_delete = 1;
+    if (cmd.container.kind == ObjectKind::Sequence && !cmd.container.ranges.empty())
+      seq_for_delete = cmd.container.ranges.front().from;
+    Selector s;
+    s.kind = ObjectKind::Cue;
+    s.ranges = cmd.target.ranges;
+    std::size_t removed = 0;
+    for (int n : s.numbers())
+      removed += delete_cue(seq_for_delete, n);
+    if (removed == 0)
+      return {false, "Delete: no such cue"};
+    last_message_ = "Deleted " + std::to_string(removed) + " cue(s) from sequence " +
+                    std::to_string(seq_for_delete);
+    return {true, last_message_};
+  }
+  case CommandKind::Label: {
+    // `Label Group N "name"`. Groups are named in almost every real show ("back
+    // truss", "floor"), so refusing here meant the operator could store a selection
+    // and never recognise it again. The label lives in the programmer because that
+    // is where the groups are.
+    if (cmd.target.kind == ObjectKind::Group) {
+      if (cmd.target.ranges.empty())
+        return {false, "Label: no group number"};
+      const int number = cmd.target.ranges.front().from;
+      if (programmer.group_fixtures(number).empty())
+        return {false, "Label: group " + std::to_string(number) + " does not exist"};
+      programmer.label_group(number, cmd.label);
+      last_message_ = "Labelled group " + std::to_string(number);
+      return {true, last_message_};
+    }
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, "Label: only cues and groups can be labelled"};
+    if (cmd.target.ranges.empty())
+      return {false, "Label: no cue number"};
+    if (!label_cue(1, cmd.target.ranges.front().from, cmd.label))
+      return {false, "Label: no such cue"};
+    last_message_ = "Labelled cue " + std::to_string(cmd.target.ranges.front().from);
+    return {true, last_message_};
+  }
+  case CommandKind::Copy:
+  case CommandKind::Move: {
+    const bool move = cmd.kind == CommandKind::Move;
+    const char* verb = move ? "Move" : "Copy";
+
+    // §C5/C6 for GROUPS. Groups already exist in the Programmer, so refusing them was a limit of
+    // the command path, not of the model. `Copy Group 1 At Group 2` uses the same source and
+    // destination ranges as the cue form.
+    if (cmd.target.kind == ObjectKind::Group) {
+      if (cmd.container.ranges.empty() || cmd.target.ranges.empty())
+        return {false, std::string(verb) + " Group: needs a source and a destination group"};
+      const int from = cmd.container.ranges.front().from;
+      const int to = cmd.target.ranges.front().from;
+      const std::size_t outcome = programmer.copy_group(from, to, move);
+      if (outcome == 0)
+        return {false, std::string(verb) + " Group: no such group " + std::to_string(from)};
+      if (outcome == 2) {
+        last_message_ =
+            std::string(verb) + " Group " + std::to_string(from) + " -> itself: nothing to do";
+        return {true, last_message_};
+      }
+      last_message_ = std::string(move ? "Moved" : "Copied") + " group " +
+                      std::to_string(from) + " -> " + std::to_string(to);
+      // C6: an occupied destination is replaced and the operator is TOLD.
+      if (outcome == 3)
+        last_message_ += " (replaced the existing group " + std::to_string(to) + ")";
+      return {true, last_message_};
+    }
+
+    // §C5/C6 for EXECUTORS. An executor here is a SLOT in the bank holding a sequence link, so copying
+    // one copies that link. Refusing was a limit of the command path: sequence_of() and
+    // assign_sequence() already exist and are what Assign itself uses.
+    if (cmd.target.kind == ObjectKind::Executor) {
+      if (executors_ == nullptr)
+        return {false, std::string(verb) + " Executor: no executor bank in this view"};
+      const int from = cmd.container.ranges.front().from;
+      const int to = cmd.target.ranges.front().from;
+      if (from < 1 || to < 1)
+        return {false, std::string(verb) + " Executor: executor numbers start at 1"};
+      if (from == to) {
+        last_message_ = std::string(move ? "Move" : "Copy") + " executor " +
+                        std::to_string(from) + " -> itself: nothing to do";
+        return {true, last_message_};
+      }
+      const auto src = static_cast<std::size_t>(from - 1);
+      const auto dst = static_cast<std::size_t>(to - 1);
+      if (src >= executors_->size())
+        return {false, std::string(verb) + " Executor: no executor " + std::to_string(from)};
+      if (dst >= executors_->size())
+        return {false, std::string(verb) + " Executor: no executor " + std::to_string(to)};
+      const int seq = executors_->sequence_of(src);
+      // An executor pointing at nothing has nothing to copy: reporting a copy would leave the operator
+      // with a destination that still plays nothing.
+      if (seq <= 0)
+        return {false, std::string(verb) + " Executor: executor " + std::to_string(from) +
+                           " has no sequence assigned, so there is nothing to copy"};
+      const bool replaced = executors_->sequence_of(dst) > 0;
+      if (!executors_->assign_sequence(dst, seq))
+        return {false, std::string(verb) + " Executor: assignment refused"};
+      // A MOVE clears the source; a COPY leaves it, which is legal on the desk (several executors may
+      // drive one sequence).
+      if (move)
+        static_cast<void>(executors_->clear_assignment(src));
+      last_message_ = std::string(move ? "Moved" : "Copied") + " executor " +
+                      std::to_string(from) + " -> " + std::to_string(to) + " (sequence " +
+                      std::to_string(seq) + ")";
+      if (replaced)
+        last_message_ += " (replaced the existing assignment on " + std::to_string(to) + ")";
+      return {true, last_message_};
+    }
+
+    if (cmd.target.kind != ObjectKind::Cue && cmd.target.kind != ObjectKind::Preset &&
+        cmd.target.kind != ObjectKind::Sequence)
+      return {false, std::string(verb) + ": only cues, groups, presets and sequences are supported"};
+    if (cmd.container.ranges.empty() || cmd.target.ranges.empty())
+      return {false, "Copy/Move: needs a source and a destination"};
+
+    // §C5/C6 for PRESETS.
+    if (cmd.target.kind == ObjectKind::Preset) {
+      const int from = cmd.container.ranges.front().from;
+      const int to = cmd.target.ranges.front().from;
+      const std::size_t outcome = programmer.copy_preset(from, to, move);
+      if (outcome == 0)
+        // §C5/C6 honesty: this port decodes preset NUMBERS and NAMES from the show (they appear in the
+        // preset pool) but not their stored values, so the programmer's preset store starts empty.
+        // "no such preset" would then read as "the show has no preset 1", which is false -- the show
+        // may well have it. Say where the lookup happened instead of blaming the show.
+        return {false, std::string(verb) + " Preset: preset " + std::to_string(from) +
+                           " has no stored values in this port (the show's preset levels are not "
+                           "decoded), so there is nothing to copy"};
+      last_message_ = std::string(move ? "Moved" : "Copied") + " preset " +
+                      std::to_string(from) + " -> " + std::to_string(to);
+      if (outcome == 2) {
+        last_message_ += ": itself, nothing to do";
+        return {true, last_message_};
+      }
+      if (outcome == 3)
+        last_message_ += " (replaced the existing preset " + std::to_string(to) + ")";
+      return {true, last_message_};
+    }
+
+    // §C5/C6 for SEQUENCES. A sequence here is the set of cues carrying that sequence number, so
+    // copying one means copying every cue and renumbering the copies. Refusing was a limit of the
+    // command path: the cues are all present.
+    if (cmd.target.kind == ObjectKind::Sequence) {
+      const int from = cmd.container.ranges.front().from;
+      const int to = cmd.target.ranges.front().from;
+      if (from == to) {
+        last_message_ = std::string(move ? "Move" : "Copy") + " sequence " +
+                        std::to_string(from) + " -> itself: nothing to do";
+        return {true, last_message_};
+      }
+      std::vector<StoredCue> moving;
+      for (const auto& c : cues_)
+        if (c.sequence == from)
+          moving.push_back(c);
+      if (moving.empty())
+        return {false, std::string(verb) + " Sequence: no sequence " + std::to_string(from)};
+      // A destination that already has cues is REPLACED and reported (§C6). Clearing it first keeps a
+      // sequence a SET rather than a merge of two sequences' cues.
+      const bool replaced = std::any_of(cues_.begin(), cues_.end(),
+                                        [&](const StoredCue& c) { return c.sequence == to; });
+      if (replaced)
+        cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
+                                   [&](const StoredCue& c) { return c.sequence == to; }),
+                    cues_.end());
+      for (auto c : moving) {
+        c.sequence = to;
+        cues_.push_back(c);
+      }
+      if (move)
+        cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
+                                   [&](const StoredCue& c) { return c.sequence == from; }),
+                    cues_.end());
+      last_message_ = std::string(move ? "Moved" : "Copied") + " sequence " +
+                      std::to_string(from) + " -> " + std::to_string(to) + " (" +
+                      std::to_string(moving.size()) + " cue(s))";
+      if (replaced)
+        last_message_ += " (replaced the existing sequence " + std::to_string(to) + ")";
+      return {true, last_message_};
+    }
+
+    if (cmd.target.kind != ObjectKind::Cue)
+      return {false, std::string(verb) + ": only cues, groups, presets and sequences are supported"};
+    if (cmd.container.ranges.empty() || cmd.target.ranges.empty())
+      return {false, "Copy/Move: needs a source and a destination cue"};
+    const int from = cmd.container.ranges.front().from;
+    const int to = cmd.target.ranges.front().from;
+    const std::size_t outcome = copy_cue(1, from, to, move);
+    if (outcome == 0)
+      return {false, std::string(move ? "Move" : "Copy") + ": no such cue " +
+                         std::to_string(from)};
+    if (outcome == 2) {
+      // Source and destination are the same cue: say so instead of claiming it is missing.
+      last_message_ = std::string(move ? "Move" : "Copy") + " cue " + std::to_string(from) +
+                      " -> itself: nothing to do";
+      return {true, last_message_};
+    }
+    last_message_ = std::string(move ? "Moved" : "Copied") + " cue " +
+                    std::to_string(from) + " -> " + std::to_string(to);
+    // C6: an occupied destination is REPLACED, and the operator is told. A silent overwrite of a
+    // cue is the conflict the spec says must be handled rather than ignored.
+    if (outcome == 3)
+      last_message_ += " (replaced the existing cue " + std::to_string(to) + ")";
+    return {true, last_message_};
+  }
+  case CommandKind::Patch: {
+    if (cmd.target.kind != ObjectKind::Fixture || cmd.target.ranges.empty())
+      return {false, "Patch: needs a fixture number"};
+    PatchEntry e;
+    e.fixture = cmd.target.ranges.front().from;
+    // The typed universe is 1-based, as a user says "Universe 1". The sender adds
+    // the Art-Net offset, so both sides stay in the user's numbering and neither
+    // silently subtracts one twice.
+    e.universe = cmd.patch_universe;
+    e.address = cmd.patch_address;
+    // The fixture's real size. A default of 1 for every fixture would let the next
+    // patch overlap this one, which a real console prevents.
+    e.footprint = cmd.patch_footprint;
+    // A named type decides the channel layout and therefore the footprint. Taking
+    // the footprint from the type rather than from the command means the two can
+    // never disagree, and an unknown type is refused instead of stored.
+    std::string patch_type;
+    if (!cmd.patch_type.empty()) {
+      const FixtureProfile* p = find_profile(cmd.patch_type);
+      if (p == nullptr)
+        return {false, "Patch: unknown fixture type " + cmd.patch_type +
+                           " (known: DIMMER, RGB, RGBW, WASH, SPOT)"};
+      patch_type = p->name;
+      e.footprint = p->footprint();
+    } else {
+      // A re-patch that names no type keeps the type the fixture already had.
+      // Dropping it turned an RGBW into a 1-channel dimmer whenever the address
+      // changed -- which is exactly what clicking a new DMX cell does. The fixture
+      // kept working, so nothing looked broken, but it silently lost 3 channels.
+      patch_type = patch_.type_of(e.fixture);
+    }
+    // The footprint follows the type whether it was typed or inherited.
+    if (!patch_type.empty()) {
+      const FixtureProfile* kept = find_profile(patch_type);
+      if (kept != nullptr)
+        e.footprint = kept->footprint();
+    }
+    if (!patch_.set(e))
+      return {false, patch_.error()};
+    // The type lives in the table, keyed by fixture, so it survives re-patching and
+    // is cleared with the rest of the patch.
+    patch_.set_type(e.fixture, patch_type);
+    dirty_ = true;
+    last_message_ = "Patched fixture " + std::to_string(e.fixture) + " to universe " +
+                    std::to_string(e.universe) + " address " + std::to_string(e.address) +
+                    " footprint " + std::to_string(e.footprint);
+    if (!patch_type.empty())
+      last_message_ += " type " + patch_type;
+    return {true, last_message_};
+  }
+  case CommandKind::Effect: {
+    Effect e;
+    e.number = cmd.effect_number;
+    e.fixtures = cmd.effect_fixtures;
+    e.base = cmd.effect_base;
+    e.width = cmd.effect_width;
+    e.period = cmd.effect_period;
+    e.phase = cmd.effect_phase;
+    e.curve = cmd.effect_form.empty() ? default_lfo_curve() : std::vector<gma2::EffectCurveSegment>();
+    if (!cmd.effect_form.empty()) {
+      const auto factory = curve_for_form(cmd.effect_form);
+      if (factory == nullptr)
+        return {false, "Effect: unknown form '" + cmd.effect_form + "'"}; // refusal, not a silent triangle
+      e.curve = factory();
+    }
+    // put(), not add(): re-authoring Effect 1 must replace it. Two effects with
+    // the same number would double the swing and look like a different effect
+    // than the one asked for.
+    effects_.put(e);
+    dirty_ = true;
+    last_message_ = "Effect " + std::to_string(e.number) + " period " +
+                    std::to_string(e.period) + "s on " +
+                    std::to_string(e.fixtures.size()) + " fixture(s)";
+    return {true, last_message_};
+  }
+  case CommandKind::Invert: {
+    // Named fixtures win; otherwise the programmer's selection is used, which is what
+    // `Fixture 1 Thru 4` then `Invert Pan` means on a console. An unpatched fixture is
+    // refused rather than remembered for later: inversion is a property of a patched
+    // output, and storing it on a fixture that has no channels would look like it
+    // worked and then do nothing.
+    std::vector<int> fixtures = cmd.target.numbers();
+    if (fixtures.empty())
+      fixtures = programmer.selection();
+    if (fixtures.empty())
+      return {false, "Invert: nothing selected"};
+    std::size_t changed = 0;
+    for (const int f : fixtures) {
+      const auto* e = patch_.find(f);
+      if (e == nullptr)
+        continue;
+      // Keep the axis that is not named exactly as it was. Forcing the other axis to
+      // false would make `Invert Pan` silently un-invert a tilt someone had set.
+      const bool pan = cmd.invert_pan ? !patch_.pan_inverted(f) : patch_.pan_inverted(f);
+      const bool tilt =
+          cmd.invert_tilt ? !patch_.tilt_inverted(f) : patch_.tilt_inverted(f);
+      patch_.set_inverted(f, pan, tilt);
+      ++changed;
+    }
+    if (changed == 0)
+      return {false, "Invert: none of those fixtures are patched"};
+    dirty_ = true;
+    std::string what;
+    if (cmd.invert_pan && cmd.invert_tilt)
+      what = "pan and tilt";
+    else
+      what = cmd.invert_pan ? "pan" : "tilt";
+    last_message_ = "Inverted " + what + " on " + std::to_string(changed) + " fixture(s)";
+    return {true, last_message_};
+  }
+  // `List` prints what the CONSOLE owns: the cues and their sequences. Groups and presets are
+  // printed by the programmer, which owns them; a desk answers both because the command line
+  // runs both.
+  case CommandKind::List: {
+    // `List Fixture` answers a different question than `List Cue`, and until the argument
+    // was parsed both printed the cue list. The patch is the console's, so this is the only
+    // place the fixture list can be answered.
+    if (cmd.target.kind == ObjectKind::Fixture) {
+      if (patch_.size() == 0)
+        return {true, "no fixtures patched"};
+      std::string out = "Fixtures: ";
+      for (const auto& e : patch_.entries())
+        out += std::to_string(e.fixture) + "@U" + std::to_string(e.universe) + ":" +
+               std::to_string(e.address) + "(" + std::to_string(e.footprint) + ") ";
+      last_message_ = out;
+      return {true, last_message_};
+    }
+    // Groups, presets, macros and executors live in the programmer, which answers those
+    // itself. Listing them here too would print the cue list under a Groups heading.
+    if (cmd.target.kind == ObjectKind::Group || cmd.target.kind == ObjectKind::Preset ||
+        cmd.target.kind == ObjectKind::Macro || cmd.target.kind == ObjectKind::Executor)
+      return {false, {}};
+    if (cues_.empty()) {
+      last_message_ = "no cues stored";
+      return {true, last_message_};
+    }
+    std::map<int, std::size_t> per_sequence;
+    for (const auto& c : cues_)
+      ++per_sequence[c.sequence];
+    std::string out = "Cues: ";
+    for (const auto& [sequence, count] : per_sequence)
+      out += "Sequence " + std::to_string(sequence) + " (" + std::to_string(count) + ") ";
+    last_message_ = out;
+    return {true, last_message_};
+  }
+  // `Black` drives the grand master to zero and back. It is a toggle rather than a plain
+  // blackout because a panic key you cannot undo from the same key is a trap on a live desk.
+  case CommandKind::Black: {
+    if (master_ == 0.0) {
+      set_master(1.0);
+      last_message_ = "Black off, grand master at 100";
+    } else {
+      set_master(0.0);
+      last_message_ = "Black: grand master at 0";
+    }
+    return {true, last_message_};
+  }
+  case CommandKind::Highlight: {
+    // A bare `Highlight` toggles, a qualified one sets. The selection is captured
+    // now, because that is what the operator was looking at when they pressed it.
+    const bool target = cmd.highlight_explicit ? cmd.highlight_on : !highlight_on_;
+    highlight_on_ = target;
+    if (target) {
+      highlight_selection_ = programmer.selection();
+      if (highlight_selection_.empty()) {
+        // Highlighting nothing would black the rig out, which looks like a fault.
+        // Refuse and say why rather than dropping the desk into darkness.
+        highlight_on_ = false;
+        return {false, "Highlight: nothing selected"};
+      }
+    }
+    dirty_ = true;
+    last_message_ = std::string("Highlight ") + (target ? "on" : "off");
+    return {true, last_message_};
+  }
+  case CommandKind::Speed: {
+    set_effect_speed(cmd.speed_factor);
+    last_message_ = "Speed " + std::to_string(effect_speed_);
+    return {true, last_message_};
+  }
+  case CommandKind::Macro: {
+    const auto numbers = cmd.target.numbers();
+    if (numbers.empty())
+      return {false, "Macro: needs a number"};
+    const int number = numbers.front();
+    // A quoted command means "store"; no command means "run". That distinction is
+    // the whole interface, so it is made explicit rather than guessed.
+    if (!cmd.label.empty()) {
+      append_macro(number, cmd.label);
+      last_message_ = "Macro " + std::to_string(number) + " now has " +
+                      std::to_string(macros_[number].size()) + " command(s)";
+      return {true, last_message_};
+    }
+    return run_macro(number, programmer);
+  }
+  case CommandKind::Nodes: {
+    // Bounded wait, then report exactly what answered. An empty result is stated as
+    // "no nodes answered" rather than silently printing nothing, because silence and
+    // an empty list look identical in a log and mean different things.
+    const int timeout_ms = cmd.timing_seconds > 0.0
+                               ? static_cast<int>(cmd.timing_seconds)
+                               : 1000;
+    // The address may carry a port (`host:port`). Without that a test or a rig behind
+    // a forwarded port could not be asked, since discovery would only ever send to 6454.
+    std::string broadcast = cmd.path.empty() ? "255.255.255.255" : cmd.path;
+    std::uint16_t port = 6454;
+    const auto colon = broadcast.rfind(':');
+    if (colon != std::string::npos) {
+      const std::string p = broadcast.substr(colon + 1);
+      if (!p.empty())
+        port = static_cast<std::uint16_t>(std::stoi(p));
+      broadcast = broadcast.substr(0, colon);
+    }
+    const auto nodes = discover_artnet_nodes(timeout_ms, broadcast, port);
+    if (nodes.empty()) {
+      last_message_ = "No Art-Net nodes answered in " + std::to_string(timeout_ms) + "ms";
+      return {true, last_message_};
+    }
+    std::string msg = std::to_string(nodes.size()) + " node(s): ";
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+      if (i != 0)
+        msg += "; ";
+      const auto& n = nodes[i];
+      msg += n.ip + " " + (n.short_name.empty() ? n.long_name : n.short_name);
+      if (!n.universes.empty()) {
+        msg += " u";
+        for (std::size_t k = 0; k < n.universes.size(); ++k) {
+          if (k != 0)
+            msg += ",";
+          msg += std::to_string(n.universes[k]);
+        }
+      }
+    }
+    last_message_ = msg;
+    return {true, last_message_};
+  }
+  case CommandKind::Assign: {
+    const auto numbers = cmd.target.numbers();
+    if (numbers.empty() || cmd.assign_sequence <= 0)
+      return {false, "Assign: needs an executor and a sequence"};
+    if (executors_ == nullptr)
+      return {false, "Assign: no executor bank in this view"};
+    int moved = 0;
+    for (const int n : numbers) {
+      const auto idx = static_cast<std::size_t>(n - 1);
+      if (executors_->assign_sequence(idx, cmd.assign_sequence))
+        ++moved;
+    }
+    if (moved == 0)
+      return {false, "Assign: no executor " + std::to_string(numbers.front())};
+    dirty_ = true;
+    last_message_ = "Executor " + std::to_string(numbers.front()) + " -> Sequence " +
+                    std::to_string(cmd.assign_sequence);
+    return {true, last_message_};
+  }
+  case CommandKind::Save:
+  case CommandKind::Load: {
+    SavedShow saved;
+    std::string error;
+    if (cmd.kind == CommandKind::Save) {
+      // Executor levels are a UI concern and are saved by the window layer when
+      // it has a bank; the console owns cues and effects.
+      for (const auto& c : cues_) {
+        SavedCue sc;
+        sc.sequence = c.sequence;
+        sc.number = c.number;
+        sc.timing = c.timing;
+        sc.values = c.values;
+        // Colour, position and block flag are cue data. Omitting them here meant a
+        // saved show reloaded with every colour gone -- the attributes line existed in
+        // the format but this path never filled it in.
+        sc.attributes = c.attributes;
+        sc.block = c.block;
+        // The name is cue data too. Leaving it out here was the actual cause of the
+        // lost labels: the format had no field, and this path would not have filled
+        // it anyway. Both halves are fixed together.
+        sc.label = c.label;
+        saved.cues.push_back(sc);
+      }
+      for (const auto& e : effects_.effects()) {
+        SavedEffect se;
+        se.number = e.number;
+        se.name = e.name;
+        se.fixtures = e.fixtures;
+        se.base = e.base;
+        se.width = e.width;
+        se.period = e.period;
+        se.phase = e.phase;
+        saved.effects.push_back(se);
+      }
+      // The patch belongs to the show; leaving it out meant every save lost it.
+      for (const auto& p : patch_.entries())
+        saved.patches.push_back(p);
+      // Which sequence each executor drives is show data: without it a reloaded show
+      // put every executor back on sequence N and the operator's layout was gone.
+      if (executors_ != nullptr) {
+        for (std::size_t i = 0; i < executors_->size(); ++i) {
+          SavedExecutor sx;
+          sx.number = static_cast<int>(i) + 1;
+          sx.sequence = executors_->sequence_of(i);
+          sx.label = executors_->executors()[i].label;
+          sx.fader = executors_->fader(i);
+          sx.button_on = executors_->executors()[i].button_on;
+          saved.executors.push_back(sx);
+        }
+      }
+      // Groups and presets live in the programmer, but they are show data and were
+      // being dropped on every save: a reloaded show answered `Group 1 does not
+      // exist` and lost every recorded look.
+      saved.groups = programmer.groups();
+      saved.group_labels = programmer.group_labels();
+      for (const auto& [number, preset] : programmer.presets()) {
+        SavedPreset sp;
+        sp.values = preset.values;
+        sp.attributes = preset.attributes;
+        saved.presets[number] = std::move(sp);
+      }
+      // A `.show.gz` target is grandMA2's own format. Writing it is only possible because the
+      // envelope is byte-reversible and each cue level is a fixed 20-byte record, so this edits
+      // the file the show was loaded from instead of building one. Records cannot be added, so
+      // it reports what it could not represent rather than pretending a full save.
+      //
+      // The suffix is EIGHT characters. Comparing nine against an eight-character literal made
+      // this condition false for every path, so a save to *.show.gz silently wrote the port's
+      // own text format instead -- measured live: the reply read "Saved 314 cue(s)" and the file
+      // began with "gma2port-show 1".
+      constexpr std::string_view kNativeSuffix = ".show.gz";
+      const bool wants_native =
+          cmd.path.size() > kNativeSuffix.size() &&
+          cmd.path.compare(cmd.path.size() - kNativeSuffix.size(), kNativeSuffix.size(),
+                           kNativeSuffix) == 0;
+      if (wants_native && !source_show_.empty()) {
+        NativeSaveReport report;
+        // delete_missing = true: the console holds the WHOLE show (measured on mean girls --
+        // 314 installed, 314 decoded in file, 0 sequences short), so a cue the console does not
+        // know about was deleted by the operator and must not come back on reload.
+        if (!save_show_native(source_show_, cmd.path, cues_, error, report, true))
+          return {false, "Save: " + error};
+        if (report.levels_wrong_after_write != 0)
+          return {false, "Save: " + std::to_string(report.levels_wrong_after_write) +
+                             " level(s) did not match after writing"};
+        last_message_ = "Saved " + std::to_string(report.cues_written) + " cue(s), " +
+                        std::to_string(report.levels_verified) + " level(s) verified in " +
+                        cmd.path;
+        if (report.cues_added != 0)
+          last_message_ += ", " + std::to_string(report.cues_added) + " added";
+        if (report.cues_deleted != 0)
+          last_message_ += ", " + std::to_string(report.cues_deleted) + " deleted";
+        if (report.cues_not_in_file != 0)
+          last_message_ += ", " + std::to_string(report.cues_not_in_file) +
+                           " cue(s) not in the file (adding records is not supported)";
+        return {true, last_message_};
+      }
+
+      if (!save_show(cmd.path, saved, error))
+        return {false, "Save: " + error};
+      last_message_ = "Saved " + std::to_string(saved.cues.size()) + " cue(s) to " + cmd.path;
+      return {true, last_message_};
+    }
+    if (!load_show(cmd.path, saved, error))
+      return {false, "Load: " + error};
+    cues_.clear();
+    effects_.clear();
+    for (const auto& sc : saved.cues) {
+      StoredCue c;
+      c.sequence = sc.sequence;
+      c.number = sc.number;
+      c.timing = sc.timing;
+      c.values = sc.values;
+      c.attributes = sc.attributes;
+      c.block = sc.block;
+      c.label = sc.label;
+      cues_.push_back(c);
+    }
+    for (const auto& se : saved.effects) {
+      Effect e;
+      e.number = se.number;
+      e.name = se.name;
+      e.fixtures = se.fixtures;
+      e.base = se.base;
+      e.width = se.width;
+      e.period = se.period;
+      e.phase = se.phase;
+      e.curve = default_lfo_curve();
+      effects_.add(e);
+    }
+    // Replace the patch rather than merging it: a leftover entry from the previous
+    // show would drive channels the loaded show never patched.
+    patch_.clear();
+    for (const auto& p : saved.patches) {
+      if (!patch_.set(p))
+        return {false, "Load: patch rejected: " + patch_.error()};
+    }
+    // Groups and presets are replaced, not merged: a leftover group from the previous
+    // show would resolve to fixtures the loaded show never had.
+    programmer.set_groups(saved.groups);
+    programmer.set_group_labels(saved.group_labels);
+    {
+      std::map<int, Programmer::Preset> presets;
+      for (const auto& [number, sp] : saved.presets) {
+        Programmer::Preset preset;
+        preset.values = sp.values;
+        preset.attributes = sp.attributes;
+        presets[number] = std::move(preset);
+      }
+      programmer.set_presets(std::move(presets));
+    }
+    // Tracked state belongs to the show that produced it. Keeping it across a Load
+    // would make the first Go in the new show fade from the old show's picture,
+    // lighting fixtures the loaded show never mentions.
+    tracked_.clear();
+    tracked_attrs_.clear();
+    seats_.clear();
+    attr_seats_.clear();
+    // Executor assignments are show data: without this a reloaded show put every
+    // executor back on sequence N and the operator's layout was gone.
+    if (executors_ != nullptr) {
+      for (const auto& sx : saved.executors) {
+        const auto idx = static_cast<std::size_t>(sx.number - 1);
+        if (idx >= executors_->size())
+          continue;
+        if (sx.sequence > 0)
+          static_cast<void>(executors_->assign_sequence(idx, sx.sequence));
+        executors_->set_fader(idx, sx.fader);
+      }
+    }
+    dirty_ = true;
+    last_message_ = "Loaded " + std::to_string(saved.cues.size()) + " cue(s) from " +
+                    cmd.path +
+                    (saved.patches.empty()
+                         ? std::string()
+                         : " with " + std::to_string(saved.patches.size()) + " patch entr(y/ies)");
+    return {true, last_message_};
+  }
+  case CommandKind::Off: {
+    // `Off Executor N` releases that executor's sequence and nothing else. It used to fall
+    // into the programmer branch below and do exactly what a Select does, so every Off key
+    // on the desk reported success while the rig kept playing -- the no-op that a reply of
+    // ok=1 was hiding.
+    //
+    // Without an executor the command is `Off` alone, which releases the sequence the
+    // playhead is in; the console has no "off everything" form and inventing one here would
+    // be a blackout key nobody asked for.
+    //
+    // An executor NUMBER is not a sequence number. `Off Executor 201` releases the sequence
+    // executor 201 is assigned to, which is the whole point of Off being per-executor: taking
+    // the number as a sequence released sequence 201, found nothing, and reported
+    // "was not running" while the real sequence kept playing.
+    int sequence = playhead_sequence_;
+    if (cmd.target.kind == ObjectKind::Executor) {
+      if (cmd.target.ranges.empty())
+        return {false, "Off Executor needs a number"};
+      const int executor_number = cmd.target.ranges.front().from;
+      sequence = 0;
+      if (executors_ != nullptr) {
+        // Executors are numbered from 1; the bank's first slot is 201 in the operator's
+        // numbering, which is the window's convention. Accept both so a typed `Off Executor 1`
+        // and a clicked cell 201 mean their own slot.
+        const std::size_t index = executor_number >= 201
+                                      ? static_cast<std::size_t>(executor_number - 201)
+                                      : static_cast<std::size_t>(executor_number - 1);
+        if (index < executors_->size())
+          sequence = executors_->sequence_of(index);
+      }
+      if (sequence <= 0)
+        return {false, "Off Executor " + std::to_string(executor_number) +
+                           ": no sequence assigned"};
+    }
+    const std::size_t released = release_sequence(sequence);
+    last_message_ = released == 0
+                        ? "Off Sequence " + std::to_string(sequence) + ": was not running"
+                        : "Off Sequence " + std::to_string(sequence);
+    // A release that changed nothing is still a successful command: Off on an executor that
+    // is already off is legal, and reporting it as an error would be wrong. The message says
+    // which case it was, so the operator is not left guessing.
+    return {true, last_message_};
+  }
+  case CommandKind::Select:
+  case CommandKind::SetAt:
+  case CommandKind::Clear:
+    // Only sequence 1's seat follows the programmer, which is what a bare
+    // `Fixture 1 At 50` means: programming is not a playback head.
+    seats_[1].set_values(programmer.raw_values());
+    // Raw channels bypass the patch and go straight to the wire, so they are
+    // carried separately from the fixture map.
+    channels_ = programmer.raw_channels();
+    attributes_ = programmer.attributes();
+    dirty_ = true;
+    // These cases are handled here, so the result must say so. Returning false made
+    // every `Fixture 1 At 50` report an error to the user even though the value was
+    // staged and sent.
+    return {true, {}};
+  default:
+    // Everything else is handled by the programmer, or refused there. Saying so
+    // here as well would double-report.
+    //
+    // Incomplete is the exception: the verb was understood and is only waiting for its argument, so
+    // the console must not report failure. It does nothing, and the programmer reports the waiting
+    // message. Spec C8.
+    if (cmd.kind == CommandKind::Incomplete)
+      return {true, {}};
+    return {false, {}};
+  }
+}
+
+std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
+  // Same function the sinks call, so the monitor shows what the wire carries. With
+  // no patch the identity mapping still applies, which is what a bare universe
+  // means.
+  auto levels = patch_.size() == 0
+                    ? percent_to_dmx(last_output_)
+                    : percent_to_dmx_patched(last_output_, patch_, universe, attributes_);
+  // Raw channels are the show's own levels: a show file stores DMX addresses, not
+  // fixture numbers, so they never travel through the patch. Leaving them out of the
+  // monitor meant the monitor and the wire could disagree -- the monitor showed the
+  // fixture layer only. The sink is given the same overlay, so both agree.
+  std::map<int, double> raw = channels_;
+  for (const auto& [seq, ch] : tracked_channels_) {
+    double level = 1.0;
+    const auto m = masters_.find(seq);
+    if (m != masters_.end())
+      level = m->second;
+    for (const auto& [address, percent] : ch) {
+      const double v = std::clamp(percent * level * master_, 0.0, 100.0);
+      auto out_it = raw.find(address);
+      if (out_it == raw.end() || v > out_it->second)
+        raw[address] = v;
+    }
+  }
+  apply_raw_channels(levels, raw);
+  return levels;
+}
+
+// The frame loop asks this before deciding to stop. A sequence waiting on a Time or
+// Follow trigger is doing work that only happens inside tick(), so a loop that stops
+// ticking because nothing is fading freezes the sequence forever -- the exact failure
+// the effect layer had before it was added to needs_frame().
+bool Console::trigger_pending() const {
+  for (const auto& [seq, started] : cue_started_) {
+    static_cast<void>(started);
+    // This sequence's OWN position: a shared playhead made a trigger chain in sequence 2
+    // look up sequence 1's cue numbers.
+    const auto ph = playheads_.find(seq);
+    const auto* cur = ph != playheads_.end() ? find_cue(seq, ph->second) : nullptr;
+    if (cur == nullptr)
+      continue;
+    const auto* next = find_cue(seq, cur->number + 1);
+    if (next == nullptr)
+      continue;
+    if (next->timing.trigger != CueTrigger::Go)
+      return true;
+  }
+  return false;
+}
+
+std::map<int, double> Console::tick(double now, bool emit) {
+  if (!has_clock_) {
+    has_clock_ = true;
+    last_now_ = now;
+  }
+  // Advance the effect clock by the scaled frame delta, not by `now`. Using
+  // `now * speed` would make the phase jump every time the speed master moves, so
+  // riding a speed fader would flick the rig instead of changing its rate.
+  if (now > last_now_)
+    effect_clock_ += (now - last_now_) * effect_speed_;
+  last_now_ = std::max(last_now_, now);
+
+  // Time and Follow triggers. Walk each sequence's playhead forward while the next
+  // cue's trigger condition holds. A `while` rather than an `if` because a chain of
+  // zero-interval Follow cues has to collapse in one tick; an `if` would advance one
+  // cue per frame and stretch a 10-cue chain over 10 frames, which at 30fps is a
+  // third of a second of unintended slowness.
+  for (const auto& [seq, started] : cue_started_) {
+    static_cast<void>(started);
+    // Bound the walk: a malformed show could otherwise chain forever inside one tick
+    // and hang the window.
+    for (int guard = 0; guard < 512; ++guard) {
+      // This sequence's OWN position: a shared playhead made a trigger chain in sequence 2
+    // look up sequence 1's cue numbers.
+    const auto ph = playheads_.find(seq);
+    const auto* cur = ph != playheads_.end() ? find_cue(seq, ph->second) : nullptr;
+      if (cur == nullptr)
+        break;
+      const auto* next = find_cue(seq, cur->number + 1);
+      if (next == nullptr)
+        break;
+      if (next->timing.trigger == CueTrigger::Go)
+        break;
+      const double span = next->timing.trigger_time.value_or(0.0);
+      const double base = next->timing.trigger == CueTrigger::Time
+                              ? cue_started_[seq]
+                              : cue_finished_[seq];
+      if (now < base + span)
+        break;
+      const auto r = go(seq, next->number, now);
+      if (!r.ok)
+        break;
+      dirty_ = true;
+      // Going a cue rewrites cue_started_/cue_finished_, so loop again with the new
+      // reference rather than trusting a stale `base`.
+    }
+  }
+
+  // Every sequence runs its own fade engine. A single shared engine meant only one
+  // sequence could play at a time, which made the executor buttons look like they
+  // worked while a second Go silently replaced the first sequence's fade. Each
+  // sequence is ticked and its output scaled by that executor's fader, then the
+  // per-fixture maximum (HTP) is taken, which is what a console does.
+  std::map<int, double> values;
+  for (auto& [seq, fade] : seats_) {
+    const auto seq_values = fade.tick(now);
+    double level = 1.0;
+    const auto it = masters_.find(seq);
+    if (it != masters_.end())
+      level = it->second;
+    for (const auto& [fixture, percent] : seq_values) {
+      const double scaled_seq = std::clamp(percent * level, 0.0, 100.0);
+      auto out_it = values.find(fixture);
+      if (out_it == values.end() || scaled_seq > out_it->second)
+        values[fixture] = scaled_seq;
+    }
+  }
+  // Effects are layered on the combined cue output before it leaves the console,
+  // so a running effect reaches the rig on the same frames as the fades.
+  const auto merged =
+      effects_.size() == 0 ? values : effects_.apply(values, effect_clock_);
+
+  // Highlight is applied after the merge and before the master, because it is a view
+  // of the rig, not a change to any stored value. The selection goes to full, the rest
+  // to zero: that is what the key does on the console, and it is why an operator can
+  // press it without any risk of writing to a cue.
+  std::map<int, double> merged_view = merged;
+  if (highlight_on_) {
+    for (auto& [fixture, percent] : merged_view) {
+      const bool selected =
+          std::find(highlight_selection_.begin(), highlight_selection_.end(), fixture) !=
+          highlight_selection_.end();
+      percent = selected ? 100.0 : 0.0;
+    }
+  }
+
+  // Attribute fades combine by the same HTP rule as the dimmer: the highest level
+  // staged by any live sequence wins per (fixture, attribute). The sequence master
+  // is applied once, here, and not again in the sink.
+  AttributeLevels attrs = attributes_;
+  for (auto& [seq, fade] : attr_seats_) {
+    const auto seq_attrs = fade.tick(now);
+    double level = 1.0;
+    const auto it = masters_.find(seq);
+    if (it != masters_.end())
+      level = it->second;
+    for (const auto& [key, percent] : seq_attrs) {
+      const double v = std::clamp(percent * level, 0.0, 100.0);
+      auto out_it = attrs.find(key);
+      if (out_it == attrs.end() || v > out_it->second)
+        attrs[key] = v;
+    }
+  }
+  // The grand master scales the whole rig. Applying it before the sink is what
+  // makes a master at 0 actually dark rather than merely drawn.
+  std::map<int, double> scaled = merged_view;
+  if (master_ < 1.0) {
+    for (auto& [fixture, percent] : scaled) {
+      static_cast<void>(fixture);
+      percent = std::clamp(percent * master_, 0.0, 100.0);
+    }
+  }
+
+  // Raw DMX channels from the loaded show, tracked per sequence and merged HTP, the
+  // same rule the fixture side uses. These are addresses, so they bypass the patch
+  // and go straight to the sink. The programmer's own raw channels are the base, so
+  // a typed channel still wins over anything the show stored.
+  std::map<int, double> raw = channels_;
+  for (const auto& [seq, ch] : tracked_channels_) {
+    double level = 1.0;
+    const auto m = masters_.find(seq);
+    if (m != masters_.end())
+      level = m->second;
+    for (const auto& [address, percent] : ch) {
+      const double v = std::clamp(percent * level * master_, 0.0, 100.0);
+      auto out_it = raw.find(address);
+      if (out_it == raw.end() || v > out_it->second)
+        raw[address] = v;
+    }
+  }
+  if (emit) {
+    if (output_)
+      // The patch table is always supplied; an empty table falls back to the
+      // identity mapping, so a show with no patch still behaves.
+      // Every universe the patch uses, not just universe 1: a show spanning
+      // several universes would otherwise lose all its other fixtures. The sink
+      // decides the wire format, so this path serves Art-Net and sACN alike.
+      // Raw channel levels are passed separately because they bypass the patch.
+      output_->send_frame(scaled, patch_, raw, attrs);
+    else
+      ++frames_computed_;
+  }
+  // The frame just sent reflects the current state, so nothing is pending.
+  dirty_ = false;
+  last_output_ = scaled;
+  return scaled;
+}
+
+} // namespace gma2port

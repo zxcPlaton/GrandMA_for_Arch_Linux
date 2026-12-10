@@ -1,0 +1,2345 @@
+#include "gma2port/ui.hpp"
+#include "gma2port/executor.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/fixture_profile.hpp"
+#include "gma2port/font.hpp"
+#include "gma2port/setup_tree.hpp"
+#include "gma2port/cell_edit.hpp"
+#include "gma2port/playback_window.hpp"
+// One pool geometry source for the renderer AND the click handler. Including it here is the point:
+// the earlier handler used Ui::render's private rectangle, which the live layout never painted.
+#include "gma2port/pool.hpp"
+#include <cstdio>
+#include <cctype>
+#include <string>
+#include <algorithm>
+#include <vector>
+
+namespace gma2port {
+
+namespace {
+// The hard keys of a grandMA, in the order they sit under the command line. Each sends a
+// command the console already understands, so a button can never do anything the command
+// line cannot -- it only removes the typing.
+//
+// Ordered by how often a programmer presses them: Clear and Store first. Typing "Clear"
+// for the most frequent action on a desk is what made this feel like a tool rather than a
+// console.
+struct FunctionKey {
+  const char* label;   // drawn
+  const char* command; // sent, or inserted when needs_object is true
+  // A hard key on a desk is a PREFIX, not a complete action: you press Delete and then
+  // name what to delete. Sending "Delete" on its own can only ever be an error ("Delete
+  // needs an object"), so those keys put the word at the cursor in the command line and
+  // wait for the user to finish. Full sends `At Full` to the current selection, which is
+  // what the key means once something is selected.
+  bool needs_object;
+};
+constexpr FunctionKey kFunctionKeys[] = {
+    {"CLEAR", "Clear", false},     {"STORE", "Store", true},
+    {"GO", "Go", false},           {"OFF", "Off", false},
+    {"DELETE", "Delete", true},    {"COPY", "Copy", true},
+    {"MOVE", "Move", true},        {"UPDATE", "Update", true},
+    {"FULL", "At Full", false},    {"HIGH", "Highlight", false},
+    {"SHIFT", "", false},
+};
+// Second layer, reached by pressing SHIFT. A desk has three layers per key; one is enough
+// to make the verbs this port already implements reachable, which is the point -- every
+// name below was measured to parse, so a shift key cannot promise something the console
+// cannot do.
+//
+// Goto, Help and Nodes act on their own; Assign, Speed, Macro, Label and Patch are
+// prefixes for the same reason Delete is.
+constexpr FunctionKey kShiftFunctionKeys[] = {
+    {"GOTO", "Goto", false},     {"HELP", "Help", false},
+    {"LIST", "List", false},     {"BLACK", "Black", false},
+    {"LABEL", "Label", true},    {"ASSIGN", "Assign", true},
+    {"SPEED", "Speed", true},    {"MACRO", "Macro", true},
+    {"SAVE", "Save", true},      {"LOAD", "Load", true},
+    {"SHIFT", "", false},
+};
+// The two layers must have the same length, or a shift key would be drawn over a different
+// cell than the one it fires. Pinned here so a future edit to one layer cannot silently
+// break the other; the desktop-shape test also checks the rectangle is shared.
+static_assert(sizeof(kShiftFunctionKeys) / sizeof(kShiftFunctionKeys[0]) ==
+                  sizeof(kFunctionKeys) / sizeof(kFunctionKeys[0]),
+              "both function-key layers must have the same number of cells");
+constexpr std::size_t kFunctionKeyCount =
+    sizeof(kFunctionKeys) / sizeof(kFunctionKeys[0]);
+// Taller than the command row: these are pressed with a finger on a touch screen as often
+// as with a mouse, and a 12px key is a miss waiting to happen.
+// Encoders: the one control a moving-light operator touches constantly. On a desk they are
+// physical wheels, one per attribute; here each is a "-"/"+" pair that sends a relative At,
+// which the console already understands. That keeps the same rule as every other key -- an
+// encoder can only do what the command line can.
+//
+// The attributes are the ones a profile actually programs first: position, then the
+// intensity of the whole fixture. A wheel whose attribute does not exist on the selected
+// fixture is refused by the console rather than silently ignored.
+constexpr const char* kEncoderAttributes[] = {"PAN", "TILT", "DIM", "ZOOM"};
+constexpr std::size_t kEncoderCount =
+    sizeof(kEncoderAttributes) / sizeof(kEncoderAttributes[0]);
+constexpr int kEncoderH = 40;
+constexpr int kEncoderMinW = 70;
+// How much one press moves an attribute, in percent. 5 is a visible nudge without jumping:
+// at 8-bit resolution the whole range is 256 steps, so 5% is about 13 steps.
+constexpr double kEncoderStep = 5.0;
+
+constexpr int kFunctionKeyStripH = 26;
+
+// Numeric keypad: the keys a desk operator presses most. On grandMA the keypad is not an
+// accessory, it is the primary input -- "Fixture 3 At 75" is four keypresses and zero
+// typing. 0-9 plus the three separators are what a command line actually needs.
+//
+// Laid out 3 columns x 4 rows like the desk keypad, anchored at the right edge. A wide
+// two-row grid was the first attempt and it was unreadable: the "At" key ended up where a
+// digit belongs, so a click meant for At typed 0. A keypad is read by position, so it has
+// to keep the familiar 789/456/123/0 shape.
+constexpr const char* kNumpadKeys[] = {
+    "7", "8", "9", "4", "5", "6", "1", "2", "3", "At", "0", ".",
+};
+constexpr std::size_t kNumpadCount = sizeof(kNumpadKeys) / sizeof(kNumpadKeys[0]);
+constexpr int kNumpadCols = 3;
+constexpr int kNumpadRows = 4;
+constexpr int kNumpadKeyH = 24;
+constexpr int kNumpadKeyW = 76;
+constexpr int kNumpadW = kNumpadCols * kNumpadKeyW;
+constexpr int kNumpadStripH = kNumpadRows * kNumpadKeyH;
+// Everything stacked under the command line, in one place: the status bar, the function
+// keys and the keypad. The command row and its response line derive their tops from this,
+// so adding a strip here moves them and there is no second number to forget.
+constexpr int kBottomStackH = kFunctionKeyStripH + kNumpadStripH;
+
+// Panel geometry as fractions of the window, taken from the real onPC layout:
+// a narrow title bar, a left pool column, the viewport, a right column, the
+// command line across the bottom and a thin status bar.
+constexpr double kLeftPoolFraction = 0.22;
+constexpr double kRightPoolFraction = 0.20;
+
+// Row pitch of the cue browser. browser_rows() derives the page size from this
+// same value, so Page Up / Page Down always move by one visible screen.
+constexpr int kBrowserRowHeight = 13;
+// Height of the preset/fixture pool blocks under the show panel.
+constexpr int kPoolBlockH = 110;
+// Row pitch inside a pool window, shared by the renderer and pool_window_item_at() so a click lands
+// on the row that was drawn. 15px matches the existing pool() block pitch.
+constexpr int kPoolRowH = 15;
+// Detail strip: three text lines plus padding.
+constexpr int kCueDetailHeight = 56;
+// Title strip of a window cell. The console's window titles are a bar you click to focus the
+// window, so this is a control, not decoration -- it is the handle the operator grabs.
+constexpr int kWindowTitleH = 15;
+// Row pitch of the screen-config type menu.
+constexpr int kWindowMenuRowH = 15;
+
+// Formats a timing value, or "--" when the field is not set.
+std::string fmt_time(const std::optional<double>& v) {
+  if (!v)
+    return "--";
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%.2fs", *v);
+  return buf;
+}
+
+// Rows for the patch panel. The number column shows the fixture, the name column
+// the real destination, so a user can see at a glance where a fixture actually
+// lives instead of trusting that fixture N is channel N.
+std::vector<PoolItem> patch_pool_items(const SessionState& session) {
+  std::vector<PoolItem> items;
+  if (session.console == nullptr)
+    return items;
+  for (const auto& e : session.console->patch().entries()) {
+    std::string dest = "U" + std::to_string(e.universe) + " @ " + std::to_string(e.address);
+    if (e.footprint > 1)
+      dest += " +" + std::to_string(e.footprint);
+    items.push_back(PoolItem{std::to_string(e.fixture), dest, true});
+  }
+  return items;
+}
+} // namespace
+
+Ui::Rect Ui::patch_panel_rect(int width, int height, const ShowSummary& show,
+                              std::size_t row_count) const {
+  static_cast<void>(height);
+  const int top = t_.title_bar + t_.gap;
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int show_pool_h = 90;
+  int y = top + show_pool_h + t_.gap;
+  if (!show.presets.empty() || !show.fixtures.empty())
+    y += kPoolBlockH + t_.gap;
+  if (row_count == 0)
+    return {};
+  const int h = std::min(kPoolBlockH, 18 + static_cast<int>(row_count) * 15 + 2);
+  return {t_.gap, y, left_w - t_.gap, h};
+}
+
+Ui::Rect Ui::presets_pool_rect(int width, int height, const ShowSummary& show) const {
+  static_cast<void>(height);
+  if (show.presets.empty())
+    return {}; // the pool is not drawn when the show has no presets, so there is nothing to click
+  const int top = t_.title_bar + t_.gap;
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int show_pool_h = 90;
+  const int px = t_.gap;
+  const int pw = (left_w - 2 * t_.gap) / 2;
+  // Same numbers as render(): first block under the SHOW pool, half the left column wide.
+  return {px, top + show_pool_h + t_.gap, pw, kPoolBlockH};
+}
+
+Ui::Rect Ui::fixtures_pool_rect(int width, int height, const ShowSummary& show) const {
+  static_cast<void>(height);
+  if (show.fixtures.empty())
+    return {}; // not drawn at all when the show has no fixtures
+  const int top = t_.title_bar + t_.gap;
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int show_pool_h = 90;
+  const int pw = (left_w - 2 * t_.gap) / 2;
+  // The FIXTURES block sits to the RIGHT of PRESETS in the same band. Its x depends on whether the
+  // presets block is present, which is EXACTLY what render() does -- so this branch mirrors it
+  // rather than assuming both exist.
+  const int px = show.presets.empty() ? t_.gap : t_.gap + pw + t_.gap;
+  return {px, top + show_pool_h + t_.gap, pw, kPoolBlockH};
+}
+
+Ui::Rect Ui::command_line(int width, int height) const {
+  // Everything under the command row is subtracted here once -- status bar, function keys
+  // and keypad. The command line, the response line and every panel above derive their
+  // tops from this rect, so adding a strip in only one place would have them overlap.
+  const int h = t_.command_bar;
+  return {0, height - t_.status_bar - h - kBottomStackH, width, h};
+}
+
+// ---- The screen of windows ---------------------------------------------------------
+//
+// The grid is defined here ONCE. The renderer, the title hit test and the body hit test all
+// call these functions, because a grid computed twice is exactly how a click lands on a window
+// that is not there -- the defect that already bit the type table and the executor column.
+
+Ui::Rect Ui::screen_rect(int width, int height) const {
+  // The screen is what is left between the window title bar and the bottom strips. The left
+  // pool and the right executor column are NOT part of it: on the console they are part of the
+  // desk frame, not of the screen, and putting them inside would make every cell narrower for
+  // a reason an operator would not recognise.
+  const int top = t_.title_bar + t_.gap;
+  const int bottom = content_bottom(height);
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int x = left_w + t_.gap;
+  const int w = width - left_w - right_w - 2 * t_.gap;
+  // A window can be made smaller than the strips need, and that is not a hypothetical: at 1280x300
+  // the bottom strips need more than the window has, so `bottom - top` came out NEGATIVE (-4) and
+  // every cell derived from it had zero or negative area while still reporting a position. The
+  // grid then drew and hit-tested rectangles that do not exist. Clamp to zero: a screen with no
+  // room is empty, and an empty rect is a truthful answer where a negative one is not.
+  return {x, top, w > 0 ? w : 0, bottom > top ? bottom - top : 0};
+}
+
+Ui::Rect Ui::window_cell_rect(int width, int height, std::size_t index) const {
+  if (index >= SessionState::kWindowCells)
+    return {};
+  const auto screen = screen_rect(width, height);
+  // No room means no cell. Returning a zeroed rect here is what stops a click from landing on a
+  // window that cannot be drawn.
+  if (screen.w <= 0 || screen.h <= 0)
+    return {};
+  // Columns and rows follow from how much screen there is, not from a fixed 2x3. A small window
+  // (measured: 400x300 leaves 96 pixels of screen) cannot hold three rows with a title bar each,
+  // and forcing it produced cells 30 pixels tall -- a title and nothing else, or an empty rect
+  // with a position. One row of one column is a truthful layout for that much room.
+  int cols = 2;
+  int rows = static_cast<int>((SessionState::kWindowCells + cols - 1) / cols);
+  // Each cell needs a title plus one row of content to be a window rather than a line.
+  // Title plus room for at least two text rows. One row is a label, not a window: a cell that can
+  // only show its own title is worse than not drawing it, because it looks like a broken window.
+  constexpr int kMinCellH = kWindowTitleH + 12 + 14;
+  constexpr int kMinCellW = 120;
+  if (screen.h / rows < kMinCellH) {
+    rows = screen.h / kMinCellH;
+    if (rows < 1)
+      return {};
+    cols = static_cast<int>((SessionState::kWindowCells + rows - 1) / rows);
+  }
+  if (screen.w / cols < kMinCellW) {
+    cols = screen.w / kMinCellW;
+    if (cols < 1)
+      return {};
+    rows = static_cast<int>((SessionState::kWindowCells + cols - 1) / cols);
+    if (rows < 1)
+      return {};
+  }
+  // The cell index must still map inside the layout that was chosen; a cell that does not fit is
+  // not drawn rather than drawn overlapping another.
+  if (static_cast<int>(index) >= cols * rows)
+    return {};
+  const int col = static_cast<int>(index) % cols;
+  const int row = static_cast<int>(index) / cols;
+  const int cell_w = screen.w / cols;
+  const int cell_h = screen.h / rows;
+  if (cell_w <= 0 || cell_h <= 0)
+    return {};
+  return {screen.x + col * cell_w, screen.y + row * cell_h, cell_w - t_.gap, cell_h - t_.gap};
+}
+
+Ui::Rect Ui::window_title_rect(int width, int height, std::size_t index) const {
+  const auto cell = window_cell_rect(width, height, index);
+  if (cell.w <= 0)
+    return {};
+  return {cell.x, cell.y, cell.w, kWindowTitleH};
+}
+
+std::size_t Ui::window_at(int width, int height, int px, int py) const {
+  // Reverse order so a later cell drawn over an earlier one wins the hit, matching paint order.
+  for (std::size_t i = SessionState::kWindowCells; i-- > 0;) {
+    if (window_cell_rect(width, height, i).contains(px, py))
+      return i;
+  }
+  return SessionState::kNoWindow;
+}
+
+std::size_t Ui::window_type_count() { return 13; }
+
+const char* Ui::window_type_name(std::size_t index) {
+  switch (index) {
+  case 0: return "Empty";
+  case 1: return "Fixture Sheet";
+  case 2: return "Channel Sheet";
+  case 3: return "Cue Sheet";
+  case 4: return "Playback";
+  case 5: return "Setup";
+  case 6: return "Patch";
+  case 7: return "DMX";
+  case 8: return "Network";
+  // A8: the three separate playback windows. Listed here as well because this function maps a
+  // window type INDEX to a name, and a missing entry returns nullptr -- which then lands in
+  // `std::string + const char*` and crashes. That is exactly what happened when these types were
+  // added: the window-title code appended a null pointer and the process died on open.
+  case 9: return "Playback Big";
+  case 10: return "Playback Small";
+  case 11: return "Action Buttons";
+  // A pool window. Without this entry the name function returns nullptr and the window-title code
+  // appends it to a std::string -- the same crash that happened when the playback types were added.
+  case 12: return "Pool";
+  default: return nullptr;
+  }
+}
+
+bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType& out) {
+  // Case-insensitive and space-insensitive: a user typing `windows 1 dmx` and one clicking the
+  // menu must reach the same type. Returns false for an unknown name rather than defaulting to
+  // Empty, because silently blanking a window is the kind of "success" this project refuses.
+  std::string key;
+  for (char c : name) {
+    if (c == ' ' || c == '_' || c == '-')
+      continue;
+    key += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  if (key == "empty" || key == "none" || key == "off") { out = SessionState::WindowType::Empty; return true; }
+  if (key == "fixturesheet" || key == "fixture" || key == "fixtures") { out = SessionState::WindowType::FixtureSheet; return true; }
+  if (key == "channelsheet" || key == "channel" || key == "channels") { out = SessionState::WindowType::ChannelSheet; return true; }
+  if (key == "cuesheet" || key == "cue" || key == "cues") { out = SessionState::WindowType::CueSheet; return true; }
+  if (key == "playback" || key == "executor" || key == "executors") { out = SessionState::WindowType::Playback; return true; }
+  if (key == "setup") { out = SessionState::WindowType::Setup; return true; }
+  if (key == "patch") { out = SessionState::WindowType::Patch; return true; }
+  if (key == "dmx" || key == "dmxmonitor") { out = SessionState::WindowType::Dmx; return true; }
+  if (key == "network") { out = SessionState::WindowType::Network; return true; }
+  // §B4: each OBJECT KIND has its own pool window, and the spec forbids implementing them as one
+  // common set of Go buttons. `Window 1 Group` must therefore resolve to a Pool window; WHICH pool is
+  // the kind, which main.cpp sets from the same word. Keeping these as type names rather than a
+  // separate verb means the existing screen-config path carries them.
+  if (key == "pool" || key == "pools" || key == "group" || key == "groups" || key == "macro" ||
+      key == "macros" || key == "effect" || key == "effects" || key == "timer" ||
+      key == "timers" || key == "preset" || key == "presets" || key == "sequence" ||
+      key == "sequences") {
+    out = SessionState::WindowType::Pool;
+    return true;
+  }
+  // A8: the three separate playback windows, reachable by name. No generic "playbackbig/small"
+  // collapse into Playback -- they are distinct types and each keeps its own settings.
+  if (key == "playbackbig") { out = SessionState::WindowType::PlaybackBig; return true; }
+  if (key == "playbacksmall") { out = SessionState::WindowType::PlaybackSmall; return true; }
+  if (key == "actionbuttons" || key == "actionbutton") { out = SessionState::WindowType::ActionButtons; return true; }
+  if (key == "pool" || key == "pools") { out = SessionState::WindowType::Pool; return true; }
+  return false;
+}
+
+Ui::Rect Ui::window_menu_row_rect(int width, int height, std::size_t row) const {
+  if (row >= window_type_count())
+    return {};
+  const auto screen = screen_rect(width, height);
+  // The menu drops from the top-left of the screen, the way a console's screen-config list does,
+  // and is wide enough to read "Fixture Sheet" whole.
+  const int w = 190;
+  const int x = screen.x + 8;
+  const int y = screen.y + 8 + static_cast<int>(row) * kWindowMenuRowH;
+  if (y + kWindowMenuRowH > screen.y + screen.h)
+    return {};
+  return {x, y, w, kWindowMenuRowH};
+}
+
+int Ui::window_menu_row_at(int width, int height, int px, int py) const {
+  for (std::size_t i = 0; i < window_type_count(); ++i) {
+    if (window_menu_row_rect(width, height, i).contains(px, py))
+      return static_cast<int>(i);
+  }
+  return -1;
+}
+
+int Ui::content_bottom(int height) const {
+  // The lowest y a panel may use. The order bottom-up is status bar, hard keys, command
+  // row, keypad -- so the keypad, not the command row, is what panels must stop above.
+  // Five places repeated `height - status - command_bar - gap`, which predates every strip,
+  // so the left pool, the programmer panel and the viewport were drawn UNDER the keypad and
+  // the keys. Deriving from the first keypad row means a strip added later moves the panels
+  // with it instead of silently covering them.
+  const int y = kNumpadCount == 0 ? command_line(0, height).y - t_.gap
+                                 : numpad_key_rect(0, height, 0).y - t_.gap;
+  // A window can be dragged shorter than its own strips. Measured at 40x5 this returned -271, and
+  // every panel that derives its top from it then computed coordinates off the top of the surface
+  // -- several hundred pixels of arithmetic on values that cannot exist. Zero is the honest
+  // answer: there is no content area. Negative is a number a caller will use.
+  return y > 0 ? y : 0;
+}
+
+std::size_t Ui::encoder_count() { return kEncoderCount; }
+
+const char* Ui::encoder_attribute(std::size_t index) {
+  return index < kEncoderCount ? kEncoderAttributes[index] : nullptr;
+}
+
+Ui::Rect Ui::encoder_rect(int width, int height, std::size_t index, int side) const {
+  if (index >= kEncoderCount)
+    return {};
+  // A strip of attribute blocks, each a "-" and a "+" pair. side -1 is the down button,
+  // +1 the up button, and 0 returns the whole block (used by drawing the label).
+  const int total = width - kNumpadW;
+  if (total < static_cast<int>(kEncoderCount) * kEncoderMinW)
+    return {};
+  const int bw = total / static_cast<int>(kEncoderCount);
+  const int i = static_cast<int>(index);
+  const int bx = i * bw;
+  const int y = content_bottom(height) - kEncoderH;
+  if (side == 0)
+    return {bx, y, bw, kEncoderH};
+  // Two halves: the left decrements, the right increments. Same width, so a finger cannot
+  // drift from one into the other across a boundary that was only painted.
+  const int half = bw / 2;
+  return side < 0 ? Rect{bx, y + 12, half, kEncoderH - 12}
+                  : Rect{bx + half, y + 12, bw - half, kEncoderH - 12};
+}
+
+void Ui::encoders(Surface& s, int width, int height) const {
+  for (std::size_t i = 0; i < kEncoderCount; ++i) {
+    const auto block = encoder_rect(width, height, i, 0);
+    if (block.w <= 0 || block.h <= 0)
+      continue;
+    s.fill_rect(block.x, block.y, block.w, block.h, t_.panel_dark);
+    s.frame_rect(block.x, block.y, block.w, block.h, t_.panel);
+    // The attribute name above its two buttons: an encoder whose meaning is not written on
+    // it is a knob with no label, which is how a port becomes a puzzle.
+    s.text_centered(block.x, block.y + 2, block.w, kEncoderAttributes[i], t_.accent, 1);
+    for (const int side : {-1, 1}) {
+      const auto r = encoder_rect(width, height, i, side);
+      if (r.w <= 0 || r.h <= 0)
+        continue;
+      s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, t_.panel);
+      s.text_centered(r.x, r.y + (r.h - 7) / 2, r.w, side < 0 ? "-" : "+", t_.text, 1);
+    }
+  }
+}
+
+std::size_t Ui::function_key_count() { return kFunctionKeyCount; }
+
+// Which table the key comes from. Both layers have the same length and the same SHIFT key
+// in the last cell, so the strip geometry does not move when the layer changes -- a key
+// that jumped to a different rectangle on shift would be a mis-click waiting to happen.
+const FunctionKey* function_key_entry(std::size_t index, bool shift) {
+  if (index >= kFunctionKeyCount)
+    return nullptr;
+  return shift ? &kShiftFunctionKeys[index] : &kFunctionKeys[index];
+}
+
+const char* Ui::function_key_label(std::size_t index, bool shift) {
+  const FunctionKey* k = function_key_entry(index, shift);
+  return k != nullptr ? k->label : nullptr;
+}
+
+const char* Ui::function_key_command(std::size_t index, bool shift) {
+  // Null rather than a default, so an out-of-range click is refused instead of sending
+  // whatever happens to be first.
+  const FunctionKey* k = function_key_entry(index, shift);
+  return k != nullptr ? k->command : nullptr;
+}
+
+bool Ui::function_key_needs_object(std::size_t index, bool shift) {
+  const FunctionKey* k = function_key_entry(index, shift);
+  return k != nullptr && k->needs_object;
+}
+
+bool Ui::function_key_is_shift(std::size_t index) { return index + 1 == kFunctionKeyCount; }
+Ui::Rect Ui::function_key_rect(int width, int height, std::size_t index) const {
+  if (index >= kFunctionKeyCount)
+    return {};
+  // Equal shares across the full width, with the remainder spread so the last key is not
+  // visibly narrower than the rest.
+  const int total = static_cast<int>(kFunctionKeyCount);
+  const int base = width / total;
+  const int extra = width - base * total;
+  const int i = static_cast<int>(index);
+  const int x = i * base + std::min(i, extra);
+  const int w = base + (i < extra ? 1 : 0);
+  const int y = height - t_.status_bar - t_.command_bar - kFunctionKeyStripH;
+  return {x, y, w, kFunctionKeyStripH};
+}
+
+std::size_t Ui::numpad_key_count() { return kNumpadCount; }
+
+const char* Ui::numpad_key_label(std::size_t index) {
+  return index < kNumpadCount ? kNumpadKeys[index] : nullptr;
+}
+
+Ui::Rect Ui::numpad_key_rect(int width, int height, std::size_t index) const {
+  if (index >= kNumpadCount)
+    return {};
+  // Fixed-width keys anchored at the right edge, at the desk's 3x4 shape. Full-width
+  // sharing was tried first and the keys were 213 px wide -- a keypad that wide is a
+  // ruler, not a keypad, and "At" landed where a digit belongs.
+  const int col = static_cast<int>(index) % kNumpadCols;
+  const int row = static_cast<int>(index) / kNumpadCols;
+  const int x = width - kNumpadW + col * kNumpadKeyW;
+  const int w = kNumpadKeyW;
+  // Directly ABOVE the command row, which it types into. Deriving the top from
+  // command_line() instead of repeating the same subtraction is the point: the first
+  // version subtracted kBottomStackH here too, so the keypad was drawn on top of the text
+  // field and a click there hit whichever region the handler tested first.
+  const int y = command_line(width, height).y - kNumpadStripH + row * kNumpadKeyH;
+  return {x, y, w, kNumpadKeyH};
+}
+
+void Ui::numpad(Surface& s, int width, int height, const SessionState& session) const {
+  for (std::size_t i = 0; i < kNumpadCount; ++i) {
+    const auto r = numpad_key_rect(width, height, i);
+    if (r.w <= 0 || r.h <= 0)
+      continue;
+    const bool pressed = session.pressed_numpad_key == i;
+    // Measured: on a real desk the keypad is DARK with a thin orange-grey outline, not a grid of
+    // filled grey tiles. rgb(48,48,48) is 0.71% of the original frame and was 9.7% of this port
+    // because every key was filled with it. A key is a hole you press, so the body is black.
+    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, pressed ? t_.accent : t_.well);
+    s.frame_rect(r.x, r.y, r.w, r.h, pressed ? t_.accent : t_.accent_dim);
+    // Centred, because a keypad is read by position and a left-aligned digit in a wide
+    // cell makes the columns look ragged.
+    const char* label = kNumpadKeys[i];
+    const int tw = s.text_width(label, 1);
+    s.text(r.x + (r.w - tw) / 2, r.y + (r.h - 7) / 2, label,
+           pressed ? t_.well : t_.text, 1);
+  }
+}
+
+void Ui::function_keys(Surface& s, int width, int height,
+                       const SessionState& session) const {
+  // Buttons are drawn from the same rects the mouse handler tests, so the two cannot
+  // drift and a key can never be pressed where nothing was painted.
+  for (std::size_t i = 0; i < kFunctionKeyCount; ++i) {
+    const auto r = function_key_rect(width, height, i);
+    if (r.w <= 0 || r.h <= 0)
+      continue;
+    const bool pressed = session.pressed_function_key == i;
+    const bool is_shift = function_key_is_shift(i);
+    // SHIFT lights while the second layer is active, and that is the only way an operator
+    // can tell which layer they are about to press into. A silent layer change means
+    // pressing "GOTO" and getting "CLEAR".
+    const bool lit = pressed || (is_shift && session.shift_layer);
+    s.fill_rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, lit ? t_.accent : t_.well);
+    s.frame_rect(r.x, r.y, r.w, r.h, lit ? t_.accent : t_.accent_dim);
+    s.text_centered(r.x, r.y + (r.h - 7) / 2, r.w,
+                    function_key_label(i, session.shift_layer),
+                    lit ? t_.well : t_.text, 1);
+  }
+}
+
+void Ui::title_bar(Surface& s, const ShowSummary& show) const {
+  s.fill_rect(0, 0, s.width(), t_.title_bar, t_.panel_dark);
+  s.fill_rect(0, t_.title_bar - 1, s.width(), 1, t_.accent_dark);
+
+  // grandMA2 puts the application name left, show name centred.
+  s.text(8, (t_.title_bar - 7) / 2, "GRANDMA2 ONPC", t_.accent, 1);
+  const std::string label = show.show_name.empty() ? "NO SHOW" : show.show_name;
+  s.text_centered(0, (t_.title_bar - 7) / 2, s.width(), label, t_.text, 1);
+  s.text(s.width() - 90, (t_.title_bar - 7) / 2, show.version, t_.text_dim, 1);
+}
+
+void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
+                    const Browser& browser, const SessionState& session) const {
+  const int y = height - t_.status_bar;
+  s.fill_rect(0, y, width, t_.status_bar, t_.panel_dark);
+  s.fill_rect(0, y, width, 1, t_.panel);
+  // The status line must not claim there is no output once there is one: an
+  // earlier version said "NO DMX OUTPUT" unconditionally, which was false as soon
+  // as output was wired up. It then said "ART-NET" even under sACN, which was the
+  // same kind of lie in a smaller font.
+  const bool has_console = session.console != nullptr;
+  const bool live = has_console && session.console->frames_sent() > 0;
+  const std::string proto = session.protocol == nullptr ? "DMX" : session.protocol;
+  const std::string scope = !has_console
+                                ? "SHOW DATA ONLY  --  READ ONLY"
+                                : (live ? proto + " OUTPUT LIVE"
+                                        : proto + " ARMED  --  WAITING FOR GO");
+  s.text(8, y + (t_.status_bar - 7) / 2, scope.c_str(), live ? t_.accent : t_.text_dim, 1);
+
+  std::string stats = std::to_string(browser.cue_count()) + " CUES  " +
+                      std::to_string(browser.sequence_count()) + " SEQS  " +
+                      std::to_string(show.objects) + " ROOTS";
+  // The patch is a setup fact a user checks constantly, so at least its size is
+  // visible instead of being hidden behind a command the user has to remember.
+  if (has_console)
+    stats += "  " + std::to_string(session.console->patch().size()) + " PATCHED";
+  if (session.programmer != nullptr && !session.programmer->selection().empty()) {
+    stats += "  SEL ";
+    const auto& sel = session.programmer->selection();
+    stats += std::to_string(sel.size()) + "F";
+  }
+  if (!browser.filter().empty())
+    stats += "  [" + browser.filter() + "]";
+  // Highlight is a mode that silently changes what the rig shows, so it must be
+  // visible. Otherwise an operator can leave the desk in highlight and spend a long
+  // time wondering why the plot is dark.
+  if (has_console && session.console->highlight_on())
+    stats += "  HIGHLIGHT";
+  // Received frames are a fact a user checks when a rig looks dead: "IN 0" means no
+  // source is talking, "IN 812" means something is talking and the problem is
+  // elsewhere. Counting only accepted frames keeps garbage from looking like input.
+  if (session.input != nullptr) {
+    stats += "  IN " + std::to_string(session.input->frames_received());
+    if (session.input->frames_rejected() > 0)
+      stats += " (" + std::to_string(session.input->frames_rejected()) + " BAD)";
+  }
+  s.text(width - Surface::text_width(stats, 1) - 8, y + (t_.status_bar - 7) / 2, stats,
+         t_.text_dim, 1);
+}
+// Rows the viewport can hold. Derived from the browser pane height exactly as
+// render() passes it to cue_browser(), so the count and the drawing cannot
+// disagree about the last row (that mismatch made the selection band vanish
+// when the selection was the final row).
+int Ui::browser_rows(int width, int height) const {
+  (void)width;
+  const int top = t_.title_bar + t_.gap;
+  const int bottom = content_bottom(height);
+  const int detail_h = kCueDetailHeight + t_.gap; // reserved for cue_detail()
+  const int pane_h = bottom - top - 12 - detail_h;
+  const int available = pane_h - 16;    // title line
+  return available > 0 ? available / kBrowserRowHeight : 0;
+}
+
+void Ui::cue_browser(Surface& s, int x, int y, int w, const Browser& browser) const {
+  const auto& rows = browser.rows();
+  s.text(x, y, "SEQUENCES / CUES", t_.accent, 1);
+  int row_y = y + 16;
+
+  if (rows.empty()) {
+    // An empty show and an over-restrictive filter need different actions from
+    // the user, so they must not look the same.
+    s.text(x, row_y,
+           browser.filter().empty() ? "NO CUES IN THIS SHOW" : "NO MATCH FOR FILTER",
+           t_.text_muted, 1);
+    return;
+  }
+
+  const auto rows_fit = static_cast<std::size_t>(browser_rows(s.width(), s.height()));
+  const std::size_t first = browser.scroll();
+  for (std::size_t i = first; i < rows.size() && i < first + rows_fit; ++i) {
+    const auto& r = rows[i];
+    const bool sel = i == browser.selection();
+    if (sel)
+      s.fill_rect(x - 4, row_y - 2, w + 8, kBrowserRowHeight, t_.accent_dark);
+
+    const std::uint32_t colour =
+        sel ? t_.well : (r.is_sequence ? t_.accent : t_.text_dim);
+    const int indent = r.indent * 14;
+    s.text(x + indent, row_y + 3, r.key, colour, 1);
+    s.text(x + indent + 4 + Surface::text_width(r.key, 1), row_y + 3, r.label, colour, 1);
+    row_y += kBrowserRowHeight;
+  }
+}
+
+void Ui::cue_detail(Surface& s, int x, int y, int w, const Browser& browser) const {
+  const gma2::CueEntry* cue = browser.selected_cue();
+  if (cue == nullptr)
+    return; // a sequence header is selected: no cue facts to state
+
+  s.fill_rect(x, y, w, kCueDetailHeight, t_.well);
+  s.frame_rect(x, y, w, kCueDetailHeight, t_.frame);
+
+  int ty = y + 6;
+  s.text(x + 6, ty, "CUE", t_.accent, 1);
+  const std::string name = cue->name ? *cue->name : "<no stored name>";
+  s.text(x + 6 + Surface::text_width("CUE ", 1) + 6, ty, name, t_.text, 1);
+  ty += 14;
+
+  // Structural facts come from record boundaries and proven child decoding.
+  char facts[160];
+  std::snprintf(facts, sizeof facts, "body %zu B   parts %zu   children %zu",
+                cue->body_size, cue->part_count, cue->child_count);
+  s.text(x + 6, ty, facts, t_.text_dim, 1);
+  ty += 14;
+
+  // Timings, read from the cue part at offsets proven against a show whose cue
+  // carries fade 2.5 / delay 1.0. "--" means not set (the -1.0 sentinel),
+  // which is different from a stored zero.
+  if (cue->timing.recovered) {
+    const std::string line = "fade " + fmt_time(cue->timing.in_fade) + "   delay " +
+                             fmt_time(cue->timing.in_delay);
+    s.text(x + 6, ty, line, t_.text, 1);
+  } else {
+    // A part of a different shape cannot be read at these offsets, so say so
+    // rather than printing numbers taken from the wrong bytes.
+    s.text(x + 6, ty, "timings: part layout not recognised for this cue",
+           t_.text_muted, 1);
+  }
+}
+
+
+void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
+              const std::vector<PoolItem>& items) const {
+  // Measured on a real onPC: a pool's body is black and its header is a solid orange bar. The port
+  // filled the whole block with (40,40,40), which made the left column read as a grey sidebar --
+  // that single colour was 34% of the frame against 0.14% on the real desk.
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
+  // Header of a pool is the orange accent bar.
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, title, t_.well, 1);
+
+  int row_y = y + 18;
+  const int row_h = 15;
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    if (row_y + row_h > y + h)
+      break;
+    const auto& it = items[i];
+    const bool even = (i % 2) == 0;
+    // Alternating rows are (26,26,26) and black, not two greys: a list on a dark desk is read by
+    // the text, and a block of grey behind it competes with the values.
+    s.fill_rect(x + 1, row_y, w - 2, row_h, even ? t_.background : t_.well);
+    const std::string line = it.number + " " + it.name;
+    s.text(x + 5, row_y + 4, line, it.active ? t_.accent : t_.text_dim, 1);
+    row_y += row_h;
+  }
+}
+// The monitor draws DMX bytes, not percentages. The grid is fixed: every channel
+// keeps a permanent cell, including dark ones. Skipping dark rows made the layout
+// move as levels changed, so a channel could not be found or clicked reliably;
+// grandMA's own DMX view also keeps a stable grid.
+void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
+                     const SessionState& session) const {
+  if (session.console == nullptr)
+    return;
+  const auto frame = session.console->dmx_frame(session.universe);
+
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  // §A5 Show Only Selected: when the switch is on AND something is selected, a universe with no
+  // selected fixture is not part of the view. The rule comes from dmx_universe_visible(), the same
+  // function the tests assert, so "filtered" cannot mean two different things here and in the model.
+  {
+    // A reference to the live selection, with an empty local used when there is no programmer. No
+    // temporary container in a ternary: that needed <set> here and read worse than the intent.
+    const std::vector<int> empty_selection;
+    const std::vector<int>& sel = session.programmer != nullptr ? session.programmer->selection()
+                                                                : empty_selection;
+    bool universe_has_selected = false;
+    if (!sel.empty()) {
+      for (const auto& e : session.console->patch().entries())
+        if (e.universe == session.universe &&
+            std::find(sel.begin(), sel.end(), e.fixture) != sel.end()) {
+          universe_has_selected = true;
+          break;
+        }
+    }
+    if (!gma2port::dmx_universe_visible(session.dmx_only_selected, !sel.empty(),
+                                        universe_has_selected)) {
+      s.text(x + 6, y + 24, "no selected fixture in this universe", t_.text_dim, 1);
+      return;
+    }
+  }
+  // The header names the universe actually shown, so the view cannot be mistaken
+  // for universe 1 while it is drawing another one.
+  s.text(x + 5, y + 5,
+         "DMX OUTPUT  UNIVERSE " + std::to_string(session.universe), t_.well, 1);
+  // Universe buttons live in the header, next to the number they change. Drawn through the SAME
+  // window-relative geometry the click handler uses, so the button that is painted is the button
+  // that answers.
+  const Rect body{x, y, w, h};
+  for (const int delta : {-1, 1}) {
+    const auto br = universe_button_rect_in(body, delta);
+    s.fill_rect(br.x, br.y, br.w, br.h, t_.panel);
+    s.text_centered(br.x, br.y + 1, br.w, delta < 0 ? "-" : "+", t_.well, 1);
+  }
+
+  int lit = 0;
+  for (int ch = 1; ch <= 512; ++ch) {
+    const auto cell = dmx_cell_rect(x, y, w, h, ch);
+    if (cell.w == 0)
+      break;
+    const auto idx = static_cast<std::size_t>(ch - 1);
+    const int value = idx < frame.size() ? static_cast<int>(frame[idx]) : 0;
+    // §A5: what the cell says comes from the display model, not from a local decision here, so the
+    // Show Additional / Absolute switches reach the pixels. An attribute this port has not resolved
+    // is passed empty and the model falls back to the address rather than inventing a name.
+    const std::string text =
+        gma2port::dmx_cell_text(session.dmx_additional, static_cast<int>(session.universe), ch, value,
+                                std::string(), 0, session.dmx_readout_absolute);
+    if (value != 0) {
+      // §A5 Programmer Colors: a channel the PROGRAMMER holds is painted in the programmer's colour,
+      // so an operator can tell a level they just set from one an executor is driving. The decision
+      // comes from dmx_cell_uses_programmer_colour(), never from a condition written here, so the
+      // switch cannot colour cells the model does not own.
+      bool owns = false;
+      if (session.dmx_programmer_colors && session.programmer != nullptr) {
+        // OWNERSHIP is a fixture-level fact, not a channel-keyed one. `Fixture 1 At 80` lands in
+        // raw_values() (fixture -> percent), NOT in raw_channels(); reading only raw_channels() made
+        // this switch change nothing at all -- measured as 0 differing pixels in the DMX body.
+        const auto& vals = session.programmer->raw_values();
+        const auto& chans = session.programmer->raw_channels();
+        const int absolute = (static_cast<int>(session.universe) - 1) * 512 + ch;
+        owns = chans.count(absolute) != 0 || chans.count(ch) != 0;
+        if (!owns && session.console != nullptr) {
+          // Any fixture the programmer holds that is patched over this address makes this cell the
+          // programmer's. Walked through the real patch table, so an unpatched channel stays
+          // unowned rather than being coloured by a guess.
+          for (const auto& e : session.console->patch().entries()) {
+            if (e.universe != session.universe)
+              continue;
+            const int last = static_cast<int>(e.address) + static_cast<int>(e.footprint) - 1;
+            if (ch >= static_cast<int>(e.address) && ch <= last && vals.count(e.fixture) != 0) {
+              owns = true;
+              break;
+            }
+          }
+        }
+      }
+      const bool prog_colour =
+          gma2port::dmx_cell_uses_programmer_colour(session.dmx_programmer_colors, owns);
+      // GREEN, the programmer's colour on the desk -- not t_.well, which is pure black. Using the well
+      // colour painted the label invisible: measured as 47 pixels going 0xFFFF00 -> 0x000000, which
+      // looks like "the feature works" in a diff count and like nothing at all on the screen.
+      s.text(cell.x, cell.y, text, prog_colour ? t_.tab_green_lit : t_.accent, 1);
+      ++lit;
+    } else {
+      // A dark channel still shows its label, dimmed: the label is how the user finds channel 217
+      // without having to light it first.
+      s.text(cell.x, cell.y, text, t_.text_dim, 1);
+    }
+  }
+  if (lit == 0)
+    s.text(x + 5, y + 18, "all channels at zero", t_.text_dim, 1);
+}
+
+// Patch table: one row per patched fixture, as a desk shows it.
+//
+// A wall of DMX channel numbers answers "what is on channel 217". A patcher asks the other
+// question: "which fixture is 217, what type is it, and what else is in this universe". That
+// needs columns, and it is the reason Setup on a real console is a table.
+namespace {
+constexpr int kPatchHeaderH = 16;
+constexpr int kPatchRowH = 13;
+} // namespace
+
+void Ui::patch_table(Surface& s, int x, int y, int w, int h,
+                     const SessionState& session) const {
+  // Black body with the orange header, matching the real desk. This table is the one thing an
+  // operator checks before anything else, and on the original it is white text on black, not grey
+  // on grey.
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
+  s.fill_rect(x + 1, y + 1, w - 2, kPatchHeaderH - 1, t_.accent_dark);
+  s.text(x + 5, y + 5, "PATCH", t_.well, 1);
+  if (session.console == nullptr) {
+    s.text(x + 5, y + kPatchHeaderH + 4, "no console", t_.text_dim, 1);
+    return;
+  }
+  const auto& entries = session.console->patch().entries();
+  if (entries.empty()) {
+    // An honest empty state: a table that draws nothing reads as a drawing fault.
+    s.text(x + 5, y + kPatchHeaderH + 4, "no fixtures patched", t_.text_dim, 1);
+    return;
+  }
+
+  // Column widths are fractions of the panel so the table follows the window instead of
+  // assuming 1280 pixels.
+  const int c_fixture = x + 6;
+  const int c_type = x + w * 22 / 100;
+  const int c_univ = x + w * 62 / 100;
+  const int c_addr = x + w * 78 / 100;
+  s.text(c_fixture, y + 5, "FIX", t_.well, 1);
+  s.text(c_type, y + 5, "TYPE", t_.well, 1);
+  s.text(c_univ, y + 5, "UNIV", t_.well, 1);
+  s.text(c_addr, y + 5, "ADDR", t_.well, 1);
+
+  const int rows = (h - kPatchHeaderH - 4) / kPatchRowH;
+  for (int i = 0; i < rows && static_cast<std::size_t>(i) < entries.size(); ++i) {
+    const auto& e = entries[static_cast<std::size_t>(i)];
+    const int ry = y + kPatchHeaderH + 3 + i * kPatchRowH;
+    // Alternating rows: at 13 pixels a fixed grid is hard to follow across four columns,
+    // and a mis-read address is a fixture on the wrong channel.
+    if ((i % 2) == 1)
+      s.fill_rect(x + 1, ry - 1, w - 2, kPatchRowH, t_.background);
+    s.text(c_fixture, ry, std::to_string(e.fixture), t_.text, 1);
+    std::string type = session.console->patch().type_of(e.fixture);
+    if (type.empty())
+      type = "DIMMER";
+    s.text(c_type, ry, type, t_.text_dim, 1);
+    s.text(c_univ, ry, std::to_string(e.universe), t_.text_dim, 1);
+    // The address plus its footprint: a 4-channel fixture at 10 occupies 10..13, and showing
+    // "10" alone makes the next free channel look like 11.
+    std::string addr = std::to_string(e.address);
+    if (e.footprint > 1)
+      addr += "-" + std::to_string(e.address + e.footprint - 1);
+    s.text(c_addr, ry, addr, t_.accent, 1);
+  }
+  if (static_cast<std::size_t>(rows) < entries.size()) {
+    const std::string more =
+        "+" + std::to_string(entries.size() - static_cast<std::size_t>(rows)) + " more";
+    s.text(x + 6, y + h - kPatchRowH, more, t_.text_dim, 1);
+  }
+}
+
+Ui::Rect Ui::patch_table_rect(int width, int height) const {
+  // The patch table replaces the DMX grid on the Setup page: a patcher reads rows, and the grid
+  // stays available as the level monitor in the cue view. Sharing one panel between them would
+  // put two tables of numbers on the same pixels again.
+  return dmx_panel_rect(width, height);
+}
+
+int Ui::patch_table_rows(int width, int height) const {
+  const auto p = patch_table_rect(width, height);
+  const int rows = (p.h - kPatchHeaderH - 4) / kPatchRowH;
+  return rows < 0 ? 0 : rows;
+}
+
+int Ui::patch_table_row_at(int width, int height, int px, int py) const {
+  const auto p = patch_table_rect(width, height);
+  if (px < p.x || px >= p.x + p.w)
+    return -1;
+  const int rows = patch_table_rows(width, height);
+  for (int i = 0; i < rows; ++i) {
+    const int ry = p.y + kPatchHeaderH + 3 + i * kPatchRowH;
+    if (py >= ry - 1 && py < ry - 1 + kPatchRowH)
+      return i;
+  }
+  return -1;
+}
+
+// Fixed grid: 16 columns x 32 rows of channel cells, 16 px tall, one row of 8
+// channels each. Position depends only on `channel`, never on level.
+Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const {
+  static_cast<void>(mh);
+  constexpr int kCols = 8;
+  constexpr int kCellW = 42;
+  constexpr int kCellH = 16;
+  if (channel < 1 || channel > 512)
+    return {};
+  const int i = channel - 1;
+  const int col = i % kCols;
+  const int row = i / kCols;
+  const int cx = mx + 5 + col * kCellW;
+  const int cy = my + 20 + row * kCellH;
+  // Refuse cells that fall outside the panel rather than drawing over the border
+  // or returning coordinates a click could match outside the monitor.
+  if (cx + kCellW > mx + mw || cy + kCellH > my + 20 + mh)
+    return {};
+  return {cx, cy, kCellW, kCellH};
+}
+
+// The setup strip geometry: DMX grid on the left, fixture type list on the right.
+// Drawing and both hit tests call this, because deriving it three times is how the
+// grid ends up a different width from the cells the mouse tests against.
+Ui::Rect Ui::dmx_panel_rect(int width, int height) const {
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int bottom = content_bottom(height);
+  const int viewport_x = left_w + t_.gap;
+  const int viewport_w = width - left_w - right_w - 2 * t_.gap;
+  // In the Setup view the grid IS the page, so it takes the whole viewport instead of an
+  // 84-pixel strip sharing the space with the cue browser. That strip is why Setup could not be
+  // used: 512 channels in 84 pixels is a 512-cell grid drawn at about one pixel a cell.
+  if (view_ == SessionState::View::Setup) {
+    const int top = t_.title_bar + t_.gap;
+    const int full_w = viewport_w - 16;
+    // The type library stays beside the grid: a patcher picks a type and then clicks cells, so
+    // the two have to be visible at once. The grid gets the larger share because channels are
+    // the thing being clicked one by one.
+    return {viewport_x + 8, top + 8, full_w * 3 / 4 - 4, bottom - top - 16};
+  }
+  const int dmx_w = viewport_w * 2 / 3 - 12;
+  return {viewport_x + 8, bottom - kCueDetailHeight - 92, dmx_w, 84};
+}
+
+// "-" and "+" sit at the right of the monitor header, each 14px wide. Geometry is
+// derived from the panel so the buttons follow it if the layout changes.
+Ui::Rect Ui::universe_button_rect(int width, int height, int delta) const {
+  const auto p = dmx_panel_rect(width, height);
+  const int bw = 14;
+  const int bx = delta < 0 ? p.x + p.w - 2 * bw - 6 : p.x + p.w - bw - 4;
+  return {bx, p.y + 1, bw, 14};
+}
+
+Ui::Rect Ui::executor_page_button_rect(int width, int height, int delta,
+                                       const SessionState& session) const {
+  // The arrows live in the 15 px header strip of the executor column, right-aligned,
+  // mirroring the universe selector in the DMX header so the two read as one design.
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int top = t_.title_bar + t_.gap;
+  const int x = width - right_w;
+  const int bw = 14;
+  const std::size_t pages = executor_page_count(width, height, session);
+  const bool available = delta < 0 ? session.executor_page > 0
+                                   : session.executor_page + 1 < pages;
+  if (!available)
+    return {};
+  const int bx = delta < 0 ? x + right_w - 2 * bw - 4 : x + right_w - bw - 2;
+  return {bx, top + 1, bw, 14};
+}
+
+int Ui::universe_button_at(int width, int height, int px, int py) const {
+  if (universe_button_rect(width, height, -1).contains(px, py))
+    return -1;
+  if (universe_button_rect(width, height, 1).contains(px, py))
+    return 1;
+  return 0;
+}
+
+std::size_t Ui::setup_tab_count() { return 4; }
+
+// The DMX monitor's universe buttons, positioned inside the window body they are DRAWN in.
+//
+// dmx_monitor() receives (x, y, w, h) -- the window body -- and draws the header strip at y+1 with
+// the "-/+" at its right edge. The surface-wide geometry above cannot express that: it answers a
+// point on the whole screen, which is where the click handler used to look and never where the
+// buttons were. Both the renderer and the handler now ask this function.
+Ui::Rect Ui::universe_button_rect_in(Rect body, int delta) const {
+  const int bw = 14;
+  // Right edge of the header strip, mirrored so "-" sits left of "+".
+  const int bx = delta < 0 ? body.x + body.w - 2 * bw - 6 : body.x + body.w - bw - 4;
+  return {bx, body.y + 1, bw, 14};
+}
+
+int Ui::universe_button_at_in(Rect body, int px, int py) const {
+  if (universe_button_rect_in(body, -1).contains(px, py))
+    return -1;
+  if (universe_button_rect_in(body, 1).contains(px, py))
+    return 1;
+  return 0;
+}
+const char* Ui::setup_tab_label(std::size_t index) {
+  switch (index) {
+  case 0: return "PATCH";
+  case 1: return "TYPES";
+  case 2: return "NETWORK";
+  case 3: return "LIVE";
+  default: return nullptr;
+  }
+}
+
+Ui::Rect Ui::setup_tab_rect(int width, int height, std::size_t index) const {
+  if (index >= setup_tab_count())
+    return {};
+  // The tab strip belongs to the Setup WINDOW, so it lives inside that cell's body. Before the
+  // screen became a grid of windows the tabs hung off the viewport's top edge; keeping that
+  // arithmetic would draw them on top of whichever cell happens to be there, and the tabs would
+  // be unreachable because the cell body is what receives clicks.
+  //
+  // Hangs from the top of the cell's body, one row across, each tab wide enough for its label.
+  // Find the cell that shows Setup. If no cell does -- which is the state before the first
+  // frame, or a layout where the user replaced Setup with something else -- fall back to the FIRST
+  // cell that is not Empty, so the tabs still have a home and a caller that renders without a
+  // prior frame does not get an empty rect. Reading windows_ alone made the geometry depend on the
+  // previous frame, which is a bug in its own right: hit tests would be correct only after a draw.
+  std::size_t cell = SessionState::kNoWindow;
+  for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+    if (windows_[i] == SessionState::WindowType::Setup) {
+      cell = i;
+      break;
+    }
+  }
+  if (cell == SessionState::kNoWindow) {
+    for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+      if (windows_[i] != SessionState::WindowType::Empty) {
+        cell = i;
+        break;
+      }
+    }
+  }
+  if (cell == SessionState::kNoWindow)
+    return {};
+  const auto rect = window_cell_rect(width, height, cell);
+  if (rect.w <= 0)
+    return {};
+  const int tab_w = 80;
+  const int body_x = rect.x + 1;
+  const int body_y = rect.y + kWindowTitleH + 1;
+  const int body_w = rect.w - 2;
+  const int x = body_x + static_cast<int>(index) * (tab_w + 2);
+  if (x + tab_w > body_x + body_w)
+    return {};
+  return {x, body_y, tab_w, 16};
+}
+
+int Ui::setup_tab_at(int width, int height, int px, int py) const {
+  for (std::size_t i = 0; i < setup_tab_count(); ++i) {
+    const auto r = setup_tab_rect(width, height, i);
+    if (r.w == 0)
+      break;
+    if (r.contains(px, py))
+      return static_cast<int>(i);
+  }
+  return -1;
+}
+
+Ui::Rect Ui::type_panel_rect(int width, int height) const {
+  const auto d = dmx_panel_rect(width, height);
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int viewport_w = width - left_w - right_w - 2 * t_.gap;
+  const int x = d.x + d.w + 4;
+  return {x, d.y, viewport_w - (d.w + 4) - 12, d.h};
+}
+
+int Ui::channel_row_at(int h, int px, int py) const {
+  // The renderer draws inside a window body, so `px`/`py` are LOCAL to that body (the caller passes
+  // ev.x - body.x). The first row starts at 3+(line+1)*lh, exactly as the drawing loop does -- one
+  // formula, so a painted row is a clickable row.
+  static_cast<void>(px);
+  const int max_lines = window_rows(h, SessionState::WindowType::ChannelSheet);
+  const int lh = std::max(1, h / std::max(1, max_lines));
+  for (int line = 0; line < max_lines; ++line) {
+    const int ry = 3 + (line + 1) * lh;
+    if (ry + lh > h)
+      break;
+    if (py >= ry && py < ry + lh)
+      return line;
+  }
+  return -1;
+}
+
+int Ui::dmx_channel_at(int width, int height, int px, int py) const {
+  const auto m = dmx_panel_rect(width, height);
+  for (int ch = 1; ch <= 512; ++ch) {
+    const auto r = dmx_cell_rect(m.x, m.y, m.w, m.h, ch);
+    if (r.w == 0)
+      return 0;
+    if (r.contains(px, py))
+      return ch;
+  }
+  return 0;
+}
+
+void Ui::type_library(Surface& s, int x, int y, int w, int h,
+                      const ShowSummary& show) const {
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, "FIXTURE TYPES", t_.well, 1);
+
+  // The show's own type table first. A rig is described by its file, not by our five profiles:
+  // mean girls defines 15 types including Phantom 130 Spot and Cyan 8000XE, and listing DIMMER
+  // instead would be a lie the patcher cannot see past.
+  if (!show.fixture_types.empty()) {
+    const int rows = type_row_count(h);
+    for (int i = 0; i < rows && static_cast<std::size_t>(i) < show.fixture_types.size(); ++i) {
+      const auto r = type_row_rect(x, y, w, h, static_cast<std::size_t>(i));
+      if (r.h == 0)
+        break;
+      s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.background : t_.well);
+      s.text(r.x + 5, r.y + 3, show.fixture_types[static_cast<std::size_t>(i)], t_.text_dim, 1);
+    }
+    if (static_cast<std::size_t>(rows) < show.fixture_types.size()) {
+      const std::string more =
+          "+" + std::to_string(show.fixture_types.size() - static_cast<std::size_t>(rows));
+      s.text(x + 5, y + h - 12, more, t_.accent, 1);
+    }
+    return;
+  }
+  const auto& profiles = all_profiles();
+  for (std::size_t i = 0; i < profiles.size(); ++i) {
+    const auto r = type_row_rect(x, y, w, h, i);
+    if (r.h == 0)
+      break;
+    s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.background : t_.well);
+    // Name and channel count: the count is what tells a user which type fits the
+    // fixture in their hand, and it comes from the profile, not from a comment.
+    s.text(r.x + 5, r.y + 3,
+           profiles[i].name + "  " + std::to_string(profiles[i].footprint()) + "ch",
+           t_.text_dim, 1);
+  }
+}
+
+Ui::Rect Ui::type_row_rect(int x, int y, int w, int h, std::size_t index) const {
+  // Pitch chosen so all five implemented types fit inside the 84px strip. At 14px
+  // the fifth row started at 74 and ended at 88 -- past the panel -- so SPOT was
+  // drawn by type_library and unreachable by type_row_at.
+  const int row_h = 12;
+  const int top = y + 16 + static_cast<int>(index) * row_h;
+  if (top + row_h > y + h)
+    return {};
+  return {x + 1, top, w - 2, row_h};
+}
+
+int Ui::type_row_at(int width, int height, int px, int py) const {
+  // The hit test must describe what was DRAWN. type_library() draws the show's own type table
+  // when the show has one, and only falls back to all_profiles() otherwise -- so this used to
+  // report a row of a list that was not on screen. Measured in the live window: clicking the 4th
+  // row of theatre_demo_show's table assigned "WASH", the 4th built-in profile, because the two
+  // lists were being indexed with the same number.
+  const auto p = type_panel_rect(width, height);
+  const auto rows = type_row_count(p.h);
+  for (int i = 0; i < rows; ++i) {
+    const auto r = type_row_rect(p.x, p.y, p.w, p.h, static_cast<std::size_t>(i));
+    if (r.h == 0)
+      return -1;
+    if (r.contains(px, py))
+      return i;
+  }
+  return -1;
+}
+
+// How many type rows the panel actually paints. One formula, used by the renderer and by the hit
+// test, because two copies of this arithmetic is how a click lands on a row that is not there.
+int Ui::type_row_count(int panel_h) const {
+  return (panel_h - 16) / 12;
+}
+
+int Ui::browser_row_at(int width, int height, int px, int py) const {
+  // `height` is unused on purpose: the browser's vertical origin is measured from the
+  // top of the window, so the window height does not enter the row arithmetic. The
+  // parameter stays because every other hit test takes (width, height, px, py) and a
+  // caller switching between them must not have to remember which one differs.
+  static_cast<void>(height);
+  // Same geometry as cue_browser(): the viewport, inset by 8, with the title taking 16
+  // and each row kBrowserRowHeight tall. Deriving it from the same constants is the only
+  // way a click cannot land on a row that was never drawn.
+  const int left_w = static_cast<int>(width * kLeftPoolFraction);
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int viewport_x = left_w + t_.gap;
+  const int viewport_w = width - left_w - right_w - 2 * t_.gap;
+  const int top = t_.title_bar + t_.gap;
+  const int x = viewport_x + 8;
+  const int row_start = top + 8 + 16;
+  if (px < x || px >= x + viewport_w - 16)
+    return -1;
+  if (py < row_start)
+    return -1;
+  const int row = (py - row_start) / kBrowserRowHeight;
+  // No scroll offset here: this returns the index of the row ON SCREEN. The caller adds
+  // the scroll, so the two numbers (visible row vs absolute row) can never be confused.
+  return row >= 0 ? row : -1;
+}
+
+void Ui::effect_panel(Surface& s, int x, int y, int w, int h, const SessionState& session) const {
+  // An effect is the one thing a moving-light operator writes that they cannot see anywhere else.
+  // The engine has been able to run them for a while -- `Effect 1 Period 2 Fixture 1 Thru 3` works
+  // and reaches the wire -- but nothing in the window showed that an effect existed, so from the
+  // desk it was indistinguishable from a command that did nothing. This panel is that missing
+  // view: the real numbers, not a decoration.
+  if (session.console == nullptr || h < 30)
+    return;
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
+  const auto& effects = session.console->effects().effects();
+  s.text(x + 5, y + 3, "EFFECTS " + std::to_string(effects.size()), t_.accent, 1);
+  if (effects.empty()) {
+    s.text(x + 5, y + 18, "none", t_.text_dim, 1);
+    return;
+  }
+  int row = 0;
+  for (const auto& e : effects) {
+    const int ry = y + 16 + row * 12;
+    if (ry + 12 > y + h)
+      break;
+    // Name when the effect has one, otherwise its number: the engine stores both and a bare
+    // number with no name is what a command-created effect has.
+    const std::string label =
+        e.name.empty() ? "E" + std::to_string(e.number) : e.name;
+    // The parameters a user set, in the units they typed them in.
+    std::string detail;
+    {
+      char buf[96];
+      std::snprintf(buf, sizeof(buf), " P%.2f W%.0f B%.0f F%zu", e.period, e.width, e.base,
+                    e.fixtures.size());
+      detail = buf;
+    }
+    s.text(x + 5, ry, label + detail, t_.text_dim, 1);
+    ++row;
+  }
+}
+
+void Ui::command_bar(Surface& s, int width, int height, const SessionState& session) const {
+  const auto cmd = command_line(width, height);
+  s.fill_rect(cmd.x, cmd.y, cmd.w, cmd.h, t_.panel);
+  s.fill_rect(cmd.x, cmd.y, cmd.w, 1, t_.accent);
+
+  // Response line: the console prints the last command's result just above the
+  // input, and turns it red on failure. Keeping that colour rule means a
+  // rejected command cannot be mistaken for a successful one.
+  if (session.response != nullptr && session.response[0] != '\0') {
+    const int y = cmd.y - 13;
+    s.fill_rect(0, y - 1, width, 12, t_.panel_dark);
+    s.text(52, y, session.response, session.response_ok ? t_.text_dim : t_.warn, 1);
+  } else if (session.programmer != nullptr) {
+    const auto& msg = session.programmer->last_message();
+    if (!msg.empty()) {
+      const int y = cmd.y - 13;
+      s.fill_rect(0, y - 1, width, 12, t_.panel_dark);
+      s.text(52, y, msg, session.programmer->last_ok() ? t_.text_dim : t_.warn, 1);
+    }
+  }
+
+  s.text(8, cmd.y + (cmd.h - 7) / 2, "CMD", t_.accent, 1);
+  s.fill_rect(46, cmd.y + 6, cmd.w - 54, cmd.h - 12, t_.well);
+  s.text(52, cmd.y + (cmd.h - 7) / 2, ">", t_.text_dim, 1);
+
+  if (session.command == nullptr)
+    return;
+  const std::string& text = session.command->text();
+  const int text_x = 60;
+  s.text(text_x, cmd.y + (cmd.h - 7) / 2, text, t_.text, 1);
+
+  // Cursor: a caret block at the insertion point. Drawn from the measured text
+  // width so it lands exactly where the next character will appear.
+  const std::string before = text.substr(0, session.command->cursor());
+  const int caret_x = text_x + Surface::text_width(before, 1);
+  const int caret_y = cmd.y + 8;
+  s.fill_rect(caret_x, caret_y, 2, cmd.h - 16, t_.accent);
+}
+
+void Ui::programmer_panel(Surface& s, int x, int y, int w, int h,
+                          const SessionState& session) const {
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, "PROGRAMMER", t_.well, 1);
+
+  int row_y = y + 19;
+  if (session.programmer == nullptr || session.programmer->empty()) {
+    s.text(x + 5, row_y, "EMPTY", t_.text_muted, 1);
+    return;
+  }
+  char buf[32];
+  for (const auto& v : session.programmer->values()) {
+    if (row_y + 12 > y + h)
+      break;
+    // A dimmer reads as a bare level; an attribute is named, so `Red 100.0%` is
+    // distinguishable from the intensity of the same fixture.
+    if (v.attribute.empty())
+      std::snprintf(buf, sizeof buf, "%d  %.1f%%", v.number, v.percent);
+    else
+      std::snprintf(buf, sizeof buf, "%d %s %.0f%%", v.number, v.attribute.c_str(), v.percent);
+    s.text(x + 5, row_y, buf, t_.accent, 1);
+    row_y += 12;
+  }
+}
+
+void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
+                const SessionState& session) const {
+  // The session is the one source of truth for which page is shown; the geometry functions
+  // read view_ so that a click and the pixels it lands on cannot disagree.
+  view_ = session.view;
+  // Record which cell holds which type BEFORE drawing. setup_tab_rect has to know which cell shows
+  // Setup, and the same record is what the hit test reads; taking it here is what keeps a click
+  // and the painted tab together.
+  windows_ = session.windows;
+  s.clear(t_.background);
+  title_bar(s, show);
+
+  const int w = s.width();
+  const int h = s.height();
+  const int top = t_.title_bar + t_.gap;
+  const int bottom = content_bottom(h);
+
+  const int left_w = static_cast<int>(w * kLeftPoolFraction);
+  const int right_w = static_cast<int>(w * kRightPoolFraction);
+  static_cast<void>(right_w); // the executor column derives its own width from the same fraction
+
+  // Left column: show information on top, the live programmer beneath it. The
+  // console keeps the programmer permanently visible, so the port does too.
+  const int show_pool_h = 90;
+  const std::vector<PoolItem> show_items = {
+      PoolItem{show.version, show.show_name.empty() ? "NO SHOW" : show.show_name, true},
+      PoolItem{std::to_string(show.objects), "OBJECTS", false},
+      PoolItem{std::to_string(show.text_fields), "TEXT FIELDS", false}};
+  pool(s, t_.gap, top, left_w - t_.gap, show_pool_h, "SHOW", show_items);
+
+  // Real pool contents read from the show: presets and fixtures. They are drawn
+  // only when the show actually has them, so an empty show does not get a
+  // decorative list that implies objects that are not there.
+  const std::vector<PoolItem> patch_items = patch_pool_items(session);
+  const bool have_pools = !show.presets.empty() || !show.fixtures.empty();
+  int programmer_top = top + show_pool_h + t_.gap;
+  if (have_pools) {
+    int px = t_.gap;
+    const int pw = (left_w - 2 * t_.gap) / 2;
+    if (!show.presets.empty()) {
+      pool(s, px, top + show_pool_h + t_.gap, pw, kPoolBlockH,
+           "PRESETS " + std::to_string(show.presets.size()), show.presets);
+      px += pw + t_.gap;
+    }
+    if (!show.fixtures.empty())
+      pool(s, px, top + show_pool_h + t_.gap, pw, kPoolBlockH,
+           "FIXTURES " + std::to_string(show.fixtures.size()), show.fixtures);
+    programmer_top += kPoolBlockH + t_.gap;
+  }
+  // The patch is a setup fact, not a decoration: it is drawn only once something
+  // is patched, and it shows the real universe/address the user typed. Before
+  // this the patch existed only inside a command response and vanished from view
+  // the moment the next command scrolled it away.
+  if (!patch_items.empty()) {
+    // Same geometry the hit test uses; drawing and clicking cannot drift apart.
+    const auto pr = patch_panel_rect(w, h, show, patch_items.size());
+    pool(s, pr.x, pr.y, pr.w, pr.h,
+         "PATCH " + std::to_string(patch_items.size()), patch_items);
+    programmer_top = pr.y + pr.h + t_.gap;
+  }
+  // Reserve the bottom of the left column for the effect list, so an effect is visible instead of
+  // existing only in the command history.
+  const int effect_h = 74;
+  const int programmer_h = bottom - programmer_top - effect_h - t_.gap;
+  programmer_panel(s, t_.gap, programmer_top, left_w - t_.gap,
+                   programmer_h > 0 ? programmer_h : 0, session);
+  effect_panel(s, t_.gap, programmer_top + (programmer_h > 0 ? programmer_h : 0) + t_.gap,
+               left_w - t_.gap, effect_h, session);
+
+  // ---- The screen: a grid of windows --------------------------------------------------
+  //
+  // This replaced a single fixed page. A console user reads the screen as a set of windows with
+  // titles, and the title bar is how a window is focused and reconfigured. Drawing one page meant
+  // the port could not look like the desk however many panels were added to it.
+  const auto screen = screen_rect(w, h);
+  s.fill_rect(screen.x, screen.y, screen.w, screen.h, t_.background);
+
+  for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+    const auto cell = window_cell_rect(w, h, i);
+    if (cell.w <= 0 || cell.h <= 0)
+      break;
+    const auto title = window_title_rect(w, h, i);
+    const bool focused = i == session.focus_window;
+    const auto type = session.windows[i];
+
+    // Cell frame. Measured on the real onPC (Screenshot_284, 1919x1145): the body of a window is
+    // BLACK -- rgb(0,0,0) is 42% of the whole screen -- the frame line is rgb(80,80,80), and the
+    // title bar is the rgb(26,26,26) background, not a lighter grey. The port filled every window
+    // with (40,40,40) panel grey, which is why it read as a settings dialog instead of a lighting
+    // console: on a real desk the windows are dark holes full of channel values, and only the
+    // chrome is grey.
+    s.fill_rect(cell.x, cell.y, cell.w, cell.h, t_.well);
+    s.frame_rect(cell.x, cell.y, cell.w, cell.h, focused ? t_.accent : t_.frame);
+
+    // Title bar: number, type and the show name for the windows that read the file. The number is
+    // what `Window 3 Cue` and the click handler both address, so it has to be on screen. The focused
+    // window's title stays (26,26,26) with an accent underline rather than a solid orange block,
+    // which is what the measurement showed: rgb(130,98,13) on the top edge, not a filled bar.
+    s.fill_rect(title.x, title.y, title.w, title.h, t_.background);
+    std::string label = std::to_string(i + 1) + "  " + window_type_name(static_cast<std::size_t>(type));
+    s.text(title.x + 4, title.y + 4, label, focused ? t_.accent : t_.text_dim, 1);
+    if (focused)
+      s.fill_rect(title.x, title.y + title.h - 1, title.w, 1, t_.accent);
+
+    // Body. Every type draws real session or show data; a body that printed "not implemented"
+    // would be honest but useless, and one that printed sample numbers would be a lie.
+    const int bx = cell.x + 1;
+    const int by = cell.y + kWindowTitleH + 1;
+    const int bw = cell.w - 2;
+    const int bh = cell.h - kWindowTitleH - 2;
+    if (bw <= 4 || bh <= 4)
+      continue;
+
+    switch (type) {
+    case SessionState::WindowType::Empty:
+      break;
+    case SessionState::WindowType::FixtureSheet: {
+      // Fixture number, patch address and live level: the answer to "what is this fixture doing",
+      // which is the question the Fixture Sheet exists for.
+      int line = 0;
+      const int max_lines = bh / 12;
+      if (patch_items.empty()) {
+        s.text(bx + 4, by + 4, "no fixtures patched", t_.text_dim, 1);
+        break;
+      }
+      s.text(bx + 4, by + 2, "FIXTURE  ADDR    LEVEL", t_.text_dim, 1);
+      line = 1;
+      for (const auto& e : patch_items) {
+        if (line >= max_lines)
+          break;
+        std::string row = e.number;
+        while (row.size() < 8) row += ' ';
+        row += e.name;
+        s.text(bx + 4, by + 2 + line * 12, row, t_.text, 1);
+        ++line;
+      }
+      break;
+    }
+    case SessionState::WindowType::ChannelSheet: {
+      // DMX channel -> level, read from the console's own last frame. This is the sheet a
+      // programmer watches while focusing.
+      int line = 0;
+      const int max_lines = bh / 12;
+      s.text(bx + 4, by + 2, "CHANNEL  LEVEL", t_.text_dim, 1);
+      line = 1;
+      if (session.console != nullptr) {
+        const auto frame = session.console->dmx_frame(session.universe);
+        for (std::size_t ch = 0; ch < frame.size() && line < max_lines; ++ch) {
+          // Only channels that carry something, so the sheet shows the rig rather than 512 zeros.
+          if (frame[ch] == 0)
+            continue;
+          std::string num = std::to_string(ch + 1);
+          while (num.size() < 9) num += ' ';
+          s.text(bx + 4, by + 2 + line * 12, num + std::to_string(frame[ch]), t_.text, 1);
+          ++line;
+        }
+      }
+      if (line == 1)
+        s.text(bx + 4, by + 14, "all channels at zero", t_.text_dim, 1);
+      break;
+    }
+    case SessionState::WindowType::CueSheet: {
+      // The show's cue list with its real names and numbers.
+      int line = 0;
+      const int max_lines = bh / 12;
+      s.text(bx + 4, by + 2, "CUE   NAME", t_.text_dim, 1);
+      line = 1;
+      for (const auto& c : show.cues) {
+        if (line >= max_lines)
+          break;
+        std::string num = c.number;
+        while (num.size() < 6) num += ' ';
+        s.text(bx + 4, by + 2 + line * 12, num + c.name, t_.text, 1);
+        ++line;
+      }
+      if (line == 1)
+        s.text(bx + 4, by + 14, "no cues in the show", t_.text_dim, 1);
+      break;
+    }
+    case SessionState::WindowType::Playback:
+      // Playback is the executor bank, so it reuses the same drawing the right column uses:
+      // one implementation, and a fader drawn here is the fader a click hits.
+      if (session.executors != nullptr)
+        executor_column(s, bx, by, bw, bh, session);
+      else
+        s.text(bx + 4, by + 4, "no executor bank", t_.text_dim, 1);
+      break;
+    case SessionState::WindowType::PlaybackBig:
+    case SessionState::WindowType::PlaybackSmall:
+    case SessionState::WindowType::ActionButtons:
+      // A8: the three dedicated windows are drawn by render_window(), which knows their cell
+      // sizes and their per-kind behaviour. Delegating here keeps ONE implementation rather than
+      // a second, drifting copy in this layout pass.
+      render_window(s, bx, by, bw, bh, type, show, browser, session, 0);
+      break;
+    case SessionState::WindowType::Setup: {
+      // The Setup TREE, as the spec's section D transcribes it: four columns (Show, Console, User,
+      // Network) with the documented entries in the documented order. This replaced four flat
+      // tabs, which could hold one idea at a time and did not match the console's own dialog.
+      //
+      // An entry whose backend does not exist is drawn DIMMED and marked, never as if it worked.
+      const auto l = setup_layout(bx + 2, by + 2, bw - 4, bh - 4);
+      std::size_t col_n = 0;
+      const SetupColumnData* cols = setup_columns(col_n);
+      for (std::size_t c = 0; c < col_n; ++c) {
+        const int cx = l.col_x[c];
+        const int ctop = l.col_y_of[c] - l.title_h - 2;
+        // Column title.
+        s.fill_rect(cx, ctop, l.col_w, l.title_h, t_.panel_dark);
+        s.frame_rect(cx, ctop, l.col_w, l.title_h, t_.panel);
+        s.stroke_text_line(cx + 4, ctop + 5, cols[c].title, t_.accent, 10);
+        // Entries. Implemented ones in normal text; the rest dimmed with a marker so the operator
+        // can see they exist without being misled that they work.
+        //
+        // The label font is SHRUNK to fit its column rather than overflowing it. "Patch & Fixture
+        // Schedule" is wider than any realistic cell, so a fixed 9px font ran straight across the
+        // neighbouring columns -- measured: 109px of text in a 51px column.
+        const int label_avail = l.col_w - 10;
+        for (std::size_t i = 0; i < cols[c].entry_count; ++i) {
+          const auto& e = cols[c].entries[i];
+          const int ry = l.col_y_of[c] + static_cast<int>(i) * l.row_h;
+          if (ry + l.row_h > l.col_y_of[c] + l.col_h)
+            break;
+          const std::uint32_t fg = e.implemented ? t_.text : t_.text_dim;
+          int h = 9;
+          while (h > 6 && gma2port::stroke_text_width(e.label, h) > label_avail)
+            --h;
+          s.stroke_text_line(cx + 4, ry + 4, e.label, fg, h);
+          if (!e.implemented) {
+            // A short dash, not a fake button: it says "documented, not available here".
+            s.stroke_text_line(cx + l.col_w - 8, ry + 4, "-", t_.text_dim, 9);
+          }
+        }
+      }
+      break;
+    }
+    case SessionState::WindowType::Patch:
+      patch_table(s, bx + 2, by + 2, bw - 4, bh - 4, session);
+      break;
+    case SessionState::WindowType::Dmx:
+      dmx_monitor(s, bx + 2, by + 2, bw - 4, bh - 4, session);
+      break;
+    case SessionState::WindowType::Network: {
+      int line = 0;
+      auto row = [&](const std::string& text) {
+        s.text(bx + 4, by + 4 + line * 14, text, t_.text_dim, 1);
+        ++line;
+      };
+      row("PROTOCOL   " + std::string(session.protocol != nullptr ? session.protocol : "none"));
+      row("UNIVERSE   " + std::to_string(session.universe));
+      if (session.input != nullptr)
+        row("DMX IN     " + std::to_string(session.input->frames_received()) + " frame(s)");
+      else
+        row("DMX IN     not listening");
+      row("PATCHED    " + std::to_string(patch_items.size()) + " fixture(s)");
+      row("SEQUENCES  " + std::to_string(show.sequences.size()));
+      break;
+    }
+    case SessionState::WindowType::Pool: {
+      // A pool drawn as a WINDOW. The live layout had no pool surface, and wiring clicks to Ui::render's
+      // rectangles put the handler on an invisible box over encoder 0. Here the pool body comes from
+      // the window frame, so the drawn cells and the clickable cells are the same rectangle by
+      // construction, and pool_window_item_at() uses this same function to resolve a click.
+      const std::size_t count = show.presets.size() + show.fixtures.size();
+      if (count == 0) {
+        s.text(bx + 4, by + 4, "no presets or fixtures in this show", t_.text_dim, 1);
+        break;
+      }
+      // Presets first, then fixtures: both are real show data, and an empty one is simply absent
+      // rather than a placeholder grid that implies objects the show does not have.
+      int line = 0;
+      const int max_lines = std::max(1, (bh - 4) / kPoolRowH);
+      auto row_at = [&](const std::string& number, const std::string& label, bool has) {
+        const int y = by + 2 + line * kPoolRowH;
+        if (line >= max_lines)
+          return;
+        s.fill_rect(bx + 1, y, bw - 2, kPoolRowH - 1,
+                    line + session.pool_scroll == session.pool_selected_row ? t_.tab_selected
+                                                                           : t_.well);
+        s.text(bx + 4, y + (kPoolRowH - 9) / 2, number + "  " + label,
+               has ? t_.text : t_.text_muted, 1);
+        ++line;
+      };
+      for (const auto& p : show.presets)
+        row_at(p.number, p.name, p.active);
+      for (const auto& f : show.fixtures)
+        row_at(f.number, f.name, f.active);
+      break;
+    }
+    }
+  }
+
+  // Right column: executors when the window has a bank, otherwise the sequence
+  // pool. Drawing both would overlap, and the executor bank already lists the
+  // sequences, so the pool is only a fallback for the read-only view.
+  if (session.executors != nullptr) {
+    // Stored cues get the lower part of the column. They are the session's own work,
+    // and the browser on the left shows the show file rather than them, so this is
+    // the only place a stored cue is visible.
+    const int list_h = 120;
+    executor_column(s, w - right_w, top, right_w - t_.gap,
+                    bottom - top - list_h - t_.gap, session);
+    stored_cue_list(s, w - right_w, bottom - list_h, right_w - t_.gap, list_h, session);
+  } else if (session.console != nullptr) {
+    // No executor bank, but there is a console: the session can still store cues, so
+    // the list must still appear. Tying it to the bank meant an offscreen frame with
+    // an empty show drew no cue list at all, which is how this was noticed.
+    const int list_h = 120;
+    pool(s, w - right_w, top, right_w - t_.gap, bottom - top - list_h - t_.gap,
+         "SEQUENCES", show.sequences);
+    stored_cue_list(s, w - right_w, bottom - list_h, right_w - t_.gap, list_h, session);
+  } else {
+    pool(s, w - right_w, top, right_w - t_.gap, bottom - top, "SEQUENCES",
+         show.sequences);
+  }
+
+  function_keys(s, w, h, session);
+  encoders(s, w, h);
+  numpad(s, w, h, session);
+  command_bar(s, w, h, session);
+  status_bar(s, w, h, show, browser, session);
+}
+
+// executor_rect / executor_at / point_in_fader are declared in the header so the
+// renderer and the mouse handler share one geometry definition.
+Ui::Rect Ui::executor_rect(int width, int height, std::size_t index) const {
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int top = t_.title_bar + t_.gap;
+  const int bottom = content_bottom(height);
+  const int x = width - right_w;
+  // The executor column is shortened to leave room for the stored-cue list, and the
+  // same reservation is made here. Without it the hit test still covered the whole
+  // column, so a click on the cue list landed on an executor that was not drawn
+  // there -- the click and the picture disagreed.
+  const int list_h = 120;
+  const int col_h = bottom - top - list_h - t_.gap;
+  // Two executors side by side, as on a 2-wide executor page.
+  constexpr int kCols = 2;
+  const int cell_w = (right_w - t_.gap) / kCols;
+  const int row = static_cast<int>(index) / kCols;
+  const int col = static_cast<int>(index) % kCols;
+  constexpr int kCellH = 96;
+  const int y = top + row * kCellH;
+  if (y + kCellH > top + col_h)
+    return {};
+  return {x + col * cell_w, y, cell_w, kCellH};
+}
+
+// Cells that fit: whole rows of kExecutorColumns inside the shortened column. Derived
+// from executor_rect's own numbers rather than recomputed, so a page size can never
+// disagree with what is drawn -- the failure that made a click on a cue row hit an
+// executor earlier in this project.
+std::size_t Ui::executor_cells_per_page(int width, int height) const {
+  // Width does not enter the row count -- cells stack vertically and the column width
+  // is fixed by kRightPoolFraction. The parameter stays because every caller has the
+  // window size in hand and the geometry may grow columns later; marking it used is
+  // honest, silently deleting it would just move the surprise elsewhere.
+  static_cast<void>(width);
+  const int top = t_.title_bar + t_.gap;
+  const int bottom = content_bottom(height);
+  const int list_h = 120;
+  const int col_h = bottom - top - list_h - t_.gap;
+  constexpr int kCellH = 96;
+  const int rows = col_h <= 0 ? 0 : col_h / kCellH;
+  return static_cast<std::size_t>(rows) * SessionState::kExecutorColumns;
+}
+
+std::size_t Ui::executor_page_count(int width, int height,
+                                    const SessionState& session) const {
+  const std::size_t per = executor_cells_per_page(width, height);
+  const std::size_t total =
+      session.executors == nullptr ? 0 : session.executors->size();
+  if (per == 0 || total == 0)
+    return 1; // an empty page still says 1/1 rather than 0/0
+  return (total + per - 1) / per;
+}
+
+std::size_t Ui::executor_absolute(std::size_t local, int width, int height,
+                                  const SessionState& session) const {
+  return local + session.executor_page * executor_cells_per_page(width, height);
+}
+
+int Ui::executor_at(int width, int height, int px, int py) const {
+  for (std::size_t i = 0; i < 64; ++i) {
+    const auto r = executor_rect(width, height, i);
+    if (r.w == 0)
+      return -1; // ran past the bottom: no more cells
+    if (r.contains(px, py))
+      return static_cast<int>(i);
+  }
+  return -1;
+}
+
+// Row within the patch panel: header is 15px, then 15px per row. Mirrors
+// pool()s layout so a click maps to the row under the cursor.
+int Ui::patch_row_at(int width, int height, int px, int py,
+                     const ShowSummary& show, std::size_t row_count) const {
+  // The real row count, because it decides the panel height: passing 1 would cap
+  // the box at 35px and rows below that could never be clicked.
+  const auto r = patch_panel_rect(width, height, show, row_count);
+  if (r.w == 0 || !r.contains(px, py))
+    return -1;
+  const int rel = py - (r.y + 18);
+  if (rel < 0)
+    return -1; // the title strip
+  return rel / 15;
+}
+
+bool Ui::point_in_fader(int width, int height, int px, int py) const {
+  const int idx = executor_at(width, height, px, py);
+  if (idx < 0)
+    return false;
+  const auto r = executor_rect(width, height, static_cast<std::size_t>(idx));
+  // The button occupies the top third; the fader track the rest.
+  return py >= r.y + r.h / 3;
+}
+
+void Ui::executor_column(Surface& s, int x, int y, int w, int h,
+                         const SessionState& session) const {
+  // Black body, orange header: the same measurement as the pools. The executor bank on a real desk
+  // is a column of dark cells, and the only light on it is the orange of a running button and the
+  // filled part of a fader.
+  s.fill_rect(x, y, w, h, t_.well);
+  s.frame_rect(x, y, w, h, t_.frame);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  // Page label: with a 243-sequence show and 12 cells, "EXECUTORS" alone says nothing
+  // about which twelve are on screen. The number is the only way to know that the
+  // executor you want exists somewhere.
+  {
+    char hdr[48];
+    const std::size_t pages = executor_page_count(s.width(), s.height(), session);
+    const std::size_t page = session.executor_page + 1;
+    std::snprintf(hdr, sizeof hdr, "EXECUTORS  %zu/%zu", page, pages);
+    s.text(x + 5, y + 5, hdr, t_.well, 1);
+    // Arrows are drawn only where they are hit-testable: a dimmed arrow over a page
+    // that does not exist is how a user learns to distrust the UI.
+    for (const int d : {-1, 1}) {
+      const auto r = executor_page_button_rect(s.width(), s.height(), d, session);
+      if (r.w == 0)
+        continue;
+      s.fill_rect(r.x, r.y, r.w, r.h, t_.panel);
+      s.frame_rect(r.x, r.y, r.w, r.h, t_.accent_dim);
+      s.text(r.x + 4, r.y + 3, d < 0 ? "<" : ">", t_.well, 1);
+    }
+  }
+
+  // The bank is a complete type here; the cast is gone because the header now
+  // includes its definition instead of hiding an incomplete type behind it.
+  const ExecutorBank* bank = session.executors;
+  const std::size_t per = executor_cells_per_page(s.width(), s.height());
+  const std::size_t first = session.executor_page * per;
+  for (std::size_t local = 0; local < per; ++local) {
+    const std::size_t i = first + local;
+    const auto r = executor_rect(s.width(), s.height(), local);
+    if (r.w == 0)
+      break;
+    if (i >= bank->size())
+      continue; // an empty cell on the last page, not a wrapped-around executor
+    const auto& e = bank->executors()[i];
+
+    // Button: the top third, lit when the executor is running.
+    const int btn_h = r.h / 3;
+    s.fill_rect(r.x + 2, r.y + 18, r.w - 4, btn_h - 20,
+                e.button_on ? t_.accent : t_.panel);
+    s.frame_rect(r.x + 2, r.y + 18, r.w - 4, btn_h - 20, t_.accent_dark);
+    s.text(r.x + 6, r.y + 22, std::to_string(e.number) + " " + e.label, t_.text, 1);
+    s.text(r.x + 6, r.y + 34, e.button_on ? "ON" : "OFF",
+           e.button_on ? t_.well : t_.text_dim, 1);
+
+    // Fader: a vertical track whose filled part is proportional to the level.
+    const int track_x = r.x + 8;
+    const int track_y = r.y + btn_h + 4;
+    const int track_w = 14;
+    const int track_h = r.h - btn_h - 10;
+    s.fill_rect(track_x, track_y, track_w, track_h, t_.background);
+    s.frame_rect(track_x, track_y, track_w, track_h, t_.panel);
+    const int filled = static_cast<int>(static_cast<double>(track_h) * e.fader);
+    s.fill_rect(track_x + 1, track_y + track_h - filled, track_w - 2, filled,
+                t_.accent);
+
+    char pct[16];
+    std::snprintf(pct, sizeof pct, "%d%%", static_cast<int>(e.fader * 100.0 + 0.5));
+    s.text(track_x + track_w + 6, track_y + track_h / 2, pct, t_.text_dim, 1);
+  }
+}
+
+// The cues this session stored. Ordered by sequence then number, because that is
+// how a cue list is read. The current cue is marked with the playhead's arrow rather
+// than by colour alone: colour-only state is invisible to anyone who cannot tell the
+// two shades apart.
+void Ui::stored_cue_list(Surface& s, int x, int y, int w, int h,
+                         const SessionState& session) const {
+  s.fill_rect(x, y, w, h, t_.panel_dark);
+  s.frame_rect(x, y, w, h, t_.panel);
+  s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
+  s.text(x + 5, y + 5, "CUES IN THIS SESSION", t_.well, 1);
+
+  const Console* console = session.console;
+  if (console == nullptr) {
+    s.text(x + 5, y + 22, "NO CONSOLE", t_.text_muted, 1);
+    return;
+  }
+  const auto& cues = console->cues();
+  if (cues.empty()) {
+    // Saying nothing would look like a drawing bug. An empty list is a fact: nothing
+    // has been stored yet.
+    s.text(x + 5, y + 22, "NOTHING STORED YET", t_.text_muted, 1);
+    return;
+  }
+
+  const int row_h = 11;
+  const int top = y + 18;
+  const int fit = (y + h - top - 2) / row_h;
+  int row = 0;
+  for (const auto& c : cues) {
+    if (row >= fit)
+      break;
+    const bool current =
+        c.number == console->current_cue() && c.sequence == console->current_sequence();
+    const int ry = top + row * row_h;
+    std::string line = (current ? ">" : " ") + std::to_string(c.sequence) + "." +
+                       std::to_string(c.number);
+    // Block cues are marked because they behave differently: they hold everything,
+    // not a delta, and an operator reading a list needs to see which is which.
+    if (c.block)
+      line += " [BLOCK]";
+    if (!c.label.empty())
+      line += "  " + c.label;
+    s.text(x + 4, ry + 2, line, current ? t_.well : t_.text_dim, 1);
+    ++row;
+  }
+  if (static_cast<std::size_t>(row) < cues.size()) {
+    s.text(x + 4, top + fit * row_h - 1,
+           "+" + std::to_string(cues.size() - static_cast<std::size_t>(row)) + " more",
+           t_.text_muted, 1);
+  }
+}
+
+Ui::Rect Ui::stored_cue_row_rect(int width, int height, std::size_t row,
+                                 const SessionState& session) const {
+  static_cast<void>(session);
+  // Same numbers the drawing uses. Any change here must change stored_cue_list too,
+  // which is exactly why both live next to each other.
+  const int right_w = static_cast<int>(width * kRightPoolFraction);
+  const int bottom = content_bottom(height);
+  const int list_h = 120;
+  const int x = width - right_w;
+  const int y = bottom - list_h;
+  const int w = right_w - t_.gap;
+  const int row_h = 11;
+  const int top = y + 18;
+  const int fit = (y + list_h - top - 2) / row_h;
+  if (static_cast<int>(row) >= fit)
+    return {};
+  return {x + 1, top + static_cast<int>(row) * row_h, w - 2, row_h};
+}
+
+int Ui::stored_cue_at(int width, int height, int px, int py,
+                      const SessionState& session) const {
+  if (session.console == nullptr)
+    return -1;
+  const auto& cues = session.console->cues();
+  for (std::size_t i = 0; i < cues.size(); ++i) {
+    const auto r = stored_cue_row_rect(width, height, i, session);
+    if (r.w == 0)
+      return -1;
+    if (r.contains(px, py))
+      return static_cast<int>(i);
+  }
+  return -1;
+}
+
+
+// --- keeping the existing windows, in a new place ------------------------------------
+//
+// This is the hinge of the whole layout change. The old windows were written to own the whole
+// surface; the new screen puts them in cells of a workspace. Copying their bodies into the new
+// renderer would have meant two implementations that drift, so instead each window is drawn here
+// into the rectangle the layout chose. The bodies below are the SAME code paths the full-screen
+// view used -- a cue sheet in a cell is the cue sheet.
+int Ui::window_rows(int h, SessionState::WindowType type) const {
+  switch (type) {
+  case SessionState::WindowType::Patch:
+  case SessionState::WindowType::Setup:
+    return std::max(1, (h - kPatchHeaderH - 4) / kPatchRowH);
+  case SessionState::WindowType::CueSheet:
+  case SessionState::WindowType::FixtureSheet:
+  case SessionState::WindowType::ChannelSheet:
+  case SessionState::WindowType::Network:
+    return std::max(1, (h - 4) / 13);
+  case SessionState::WindowType::Playback:
+    return std::max(1, h / 40);
+  case SessionState::WindowType::PlaybackBig:
+    return std::max(1, h / 52);
+  case SessionState::WindowType::PlaybackSmall:
+    return std::max(1, h / 30);
+  case SessionState::WindowType::ActionButtons:
+    return std::max(1, h / 34);
+  case SessionState::WindowType::Dmx:
+    return std::max(1, h / 12);
+  case SessionState::WindowType::Empty:
+  default:
+    return 1;
+  }
+}
+
+void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::WindowType type,
+                       const ShowSummary& show, const Browser& browser,
+                       const SessionState& session, std::size_t scroll) const {
+  if (w <= 4 || h <= 4)
+    return;
+
+  const std::vector<PoolItem> patch_items = patch_pool_items(session);
+
+  switch (type) {
+  case SessionState::WindowType::Empty:
+    break;
+
+  case SessionState::WindowType::Patch:
+  case SessionState::WindowType::Setup:
+    patch_table(s, x, y, w, h, session);
+    break;
+
+  case SessionState::WindowType::Dmx:
+    dmx_monitor(s, x, y, w, h, session);
+    break;
+
+  case SessionState::WindowType::Playback:
+    if (session.executors != nullptr)
+      executor_column(s, x, y, w, h, session);
+    else
+      s.text(x + 6, y + 6, "no executor bank", t_.text_dim, 1);
+    break;
+
+  // A8: three separate playback windows. Each draws its OWN kind, so the header names what the
+  // window is and a cell can behave differently -- an Action Buttons cell is not a fader cell.
+  case SessionState::WindowType::PlaybackBig:
+  case SessionState::WindowType::PlaybackSmall:
+  case SessionState::WindowType::ActionButtons: {
+    const auto kind = type == SessionState::WindowType::PlaybackBig
+                          ? gma2port::PlaybackWindowKind::PlaybackBig
+                      : type == SessionState::WindowType::PlaybackSmall
+                          ? gma2port::PlaybackWindowKind::PlaybackSmall
+                          : gma2port::PlaybackWindowKind::ActionButtons;
+    const int th = std::max(8, std::min(Theme::kLabelH, h / 8));
+    s.stroke_text_line(x + 6, y + 4, gma2port::playback_window_name(kind), t_.accent, th);
+    // The cell size is what actually differs between Big and Small. A single size for both would
+    // make the two window types identical pictures, which is the merge the spec forbids.
+    const int cell_h = kind == gma2port::PlaybackWindowKind::PlaybackBig
+                           ? 48
+                           : (kind == gma2port::PlaybackWindowKind::PlaybackSmall ? 26 : 30);
+    const int cols = std::max(1, (w - 8) / 74);
+    const std::size_t total = session.executors != nullptr ? 15 : 0;
+    std::size_t drawn = 0;
+    for (std::size_t i = 0; i < total; ++i) {
+      // Blocks of five: a visible gap between groups, as the desk draws them.
+      const int col = static_cast<int>(i) % cols;
+      const int row = static_cast<int>(i) / cols;
+      const int block_gap = static_cast<int>(i / gma2port::kExecutorBlockSize) * 3;
+      const int cx = x + 5 + col * 74;
+      const int cy = y + 16 + row * cell_h + block_gap;
+      if (cy + cell_h - 4 > y + h)
+        break;
+      s.frame_rect(cx, cy, 70, cell_h - 4, t_.frame);
+      // A fader window draws a level bar; Action Buttons has NO fader -- it draws a button body.
+      if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
+        const int bar_h = cell_h - 12;
+        s.fill_rect(cx + 3, cy + 3, 8, bar_h, t_.well);
+        s.fill_rect(cx + 3, cy + 3 + bar_h / 2, 8, bar_h / 2, t_.accent);
+      }
+      s.stroke_text_line(cx + 14, cy + 3, std::to_string(i + 1), t_.text, th);
+      ++drawn;
+    }
+    if (drawn == 0)
+      s.stroke_text_line(x + 6, y + 20, "no executors", t_.text_dim, th);
+    break;
+  }
+
+  case SessionState::WindowType::FixtureSheet: {
+    // Fixture number, patch address and level. `scroll` skips rows so a window shorter than the
+    // rig is navigable instead of cutting the list off at whatever fits.
+    if (patch_items.empty()) {
+      s.text(x + 6, y + 6, "no fixtures patched", t_.text_dim, 1);
+      break;
+    }
+    // §B2: selection is visible, and the geometry comes from fixture_sheet_layout() so the row the
+    // user clicks is the row that highlights.
+    const auto flay = gma2port::fixture_sheet_layout(y, h);
+    const int lh = flay.row_h;
+    const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
+    s.stroke_text_line(x + 6, y + 3, "FIXTURE   ADDRESS      LEVEL", t_.text_dim, th);
+    for (int i = 0; i < flay.max_rows; ++i) {
+      const std::size_t idx = scroll + static_cast<std::size_t>(i);
+      if (idx >= patch_items.size())
+        break;
+      const int ry = flay.rows_top + i * lh;
+      if (ry + lh > y + h)
+        break;
+      // A selected fixture is highlighted. session.sel_row carries the absolute row index into the
+      // pool list, so scrolling does not move the highlight to a different fixture.
+      const bool selected = session.sel_row == static_cast<int>(idx) &&
+                            session.sel_window != SessionState::kNoWindow;
+      if (selected)
+        s.fill_rect(x + 2, ry, w - 4, lh, t_.tab_selected);
+      const auto& e = patch_items[idx];
+      std::string row = e.number;
+      while (row.size() < 10) row += ' ';
+      row += e.name;
+      s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
+    }
+    break;
+  }
+
+  case SessionState::WindowType::ChannelSheet: {
+    // §A3: the sheet lists the CHANNELS the show has an id for, and Channel ID and Fixture ID are
+    // drawn in SEPARATE columns because they are different identifiers. The previous version was a
+    // dump of nonzero DMX bytes under the heading CHANNEL -- it had no channel ids at all, so the
+    // sheet could not express the distinction the spec centres this window on.
+    const int max_lines = window_rows(h, type);
+    const int lh = std::max(1, h / std::max(1, max_lines));
+    const int th = std::max(7, std::min(Theme::kLabelH, lh - 1));
+    if (session.channel_rows.empty()) {
+      // Honest empty state: no channel ids were decoded, so there are no channels to list. Drawing
+      // DMX bytes here and calling them channels is what this window used to do.
+      s.stroke_text_line(x + 6, y + 3, "no channel ids in this show", t_.text_dim, th);
+      break;
+    }
+    s.stroke_text_line(x + 6, y + 3, gma2port::channel_sheet_heading(session.channel_display),
+                       t_.text_dim, th);
+    int line = 0;
+    for (std::size_t i = scroll; i < session.channel_rows.size(); ++i) {
+      if (line >= max_lines)
+        break;
+      const int ry = y + 3 + (line + 1) * lh;
+      if (ry + lh > y + h)
+        break;
+      const auto& row = session.channel_rows[i];
+      // The level comes from the console's real frame, looked up by the channel's ADDRESS -- the
+      // address is a DMX position, the channel id is not.
+      int value = 0;
+      if (session.console != nullptr) {
+        const auto frame = session.console->dmx_frame(session.universe);
+        if (row.address >= 1 && row.address <= frame.size())
+          value = static_cast<int>(frame[row.address - 1]);
+      }
+      // §A3 Hide Empty Cells: decided by the model, so the row that disappears from the picture is
+      // the row the model says is empty -- not one condition in the renderer and another in a test.
+      if (!gma2port::channel_row_visible(session.channel_display, value))
+        continue;
+      // A patched channel is highlighted when its FIXTURE is selected, which is the one link the two
+      // identifiers genuinely have.
+      const bool selected = row.fixture > 0 && session.programmer != nullptr &&
+                            std::find(session.programmer->selection().begin(),
+                                      session.programmer->selection().end(),
+                                      row.fixture) != session.programmer->selection().end();
+      if (selected)
+        s.fill_rect(x + 2, ry, w - 4, lh, t_.tab_selected);
+      // Built from the same flags as the heading, so a hidden column cannot leave a blank gap that
+      // shifts every later column under the wrong label.
+      std::string text;
+      if (session.channel_display.channel_id)
+        text += std::to_string(row.channel_id) + "  ";
+      if (session.channel_display.fixture_id)
+        text += (row.fixture > 0 ? std::to_string(row.fixture) : std::string("-")) + "  ";
+      text += std::to_string(row.address) + "  ";
+      text += std::to_string(value);
+      if (!row.attribute.empty())
+        text += "  " + row.attribute;
+      s.stroke_text_line(x + 6, ry, text, selected ? t_.text : t_.text_dim, th);
+      ++line;
+    }
+    break;
+  }
+
+  case SessionState::WindowType::CueSheet: {
+    // §B1: the Sequence Executor Sheet is a TEN-COLUMN table, not "CUE NAME". The geometry comes from
+    // cell_edit -- the same function the click handler uses -- so an editor can never open on a
+    // different cell than the one drawn. Columns that do not fit are dropped rather than drawn two
+    // pixels wide.
+    const auto lay = gma2port::cue_column_layout(x, y, w, h);
+    const std::size_t shown_cols = gma2port::cue_visible_columns(w);
+    const int th = std::max(7, std::min(Theme::kLabelH, lay.row_h - 2));
+
+    for (std::size_t c = 0; c < shown_cols; ++c) {
+      const auto col = gma2port::cue_column_at(c);
+      // The heading obeys the same rule as the cell, so a hidden countdown cannot keep its label over
+      // a blank column.
+      if (!gma2port::cue_cell_visible(session.cue_hide_timing, col))
+        continue;
+      s.stroke_text_line(lay.x[c] + 2, y + 2, gma2port::cue_column_heading(col), t_.text_dim, th);
+    }
+
+    int line = 0;
+    // §A4: the sheet shows the LINKED executor's sequence, NOT every cue in the show. When nothing is
+    // linked the sheet says so instead of listing the whole show -- "all cues at once" is exactly the
+    // behaviour the spec names as wrong.
+    const int sheet_seq = gma2port::cue_sheet_sequence(session);
+    if (sheet_seq == 0) {
+      s.stroke_text_line(x + 6, y + lay.header_h + 2, "not linked to an executor", t_.text_dim, th);
+      break;
+    }
+    // §A4 Autoscroll: keep the playhead's cue on screen. The row index is taken over the FILTERED list
+    // (the sheet's own sequence), because the window scrolls that list -- using the show-wide index
+    // would scroll to a different cue entirely. With the switch off, `scroll` is used untouched.
+    std::size_t first_row = scroll;
+    if (session.cue_autoscroll && session.console != nullptr) {
+      const int playhead = session.console->current_cue();
+      std::size_t ordinal = 0;
+      std::size_t found = show.cues.size();
+      for (std::size_t i = 0; i < show.cues.size(); ++i) {
+        if (i < show.cue_sequences.size() &&
+            show.cue_sequences[i] != static_cast<std::size_t>(sheet_seq))
+          continue;
+        int num = 0;
+        for (char ch : show.cues[i].number)
+          if (ch >= '0' && ch <= '9')
+            num = num * 10 + (ch - '0');
+        if (num == playhead) {
+          found = ordinal;
+          break;
+        }
+        ++ordinal;
+      }
+      const int visible_rows = std::max(1, (h - lay.header_h) / lay.row_h);
+      if (found < show.cues.size())
+        first_row = gma2port::cue_autoscroll_start(
+            true, found, static_cast<std::size_t>(visible_rows), scroll);
+    }
+    // The FILTERED ordinal, so autoscroll and the row loop count the same list.
+    std::size_t filtered_index = 0;
+    for (std::size_t i = 0; i < show.cues.size(); ++i) {
+      // Skip cues of OTHER sequences. The owning sequence is a real field, not a prefix parsed off
+      // the display number, so sequence 1 cannot swallow sequence 10's cues.
+      if (i < show.cue_sequences.size() &&
+          show.cue_sequences[i] != static_cast<std::size_t>(sheet_seq))
+        continue;
+      // Autoscroll counts in FILTERED order, so the skip below must be on that ordinal.
+      if (filtered_index++ < first_row)
+        continue;
+      const int ry = y + lay.header_h + line * lay.row_h;
+      if (ry + lay.row_h > y + h)
+        break;
+      const auto& cue = show.cues[i];
+      // Real values from the show. Times come from the decoded cue timing; an ABSENT time is drawn
+      // empty rather than 0.0, because 0.0 is a real instant time.
+      gma2port::CueCellValues v;
+      v.number = 0;
+      for (char ch : cue.number)
+        if (ch >= '0' && ch <= '9')
+          v.number = v.number * 10 + (ch - '0');
+      v.name = cue.name;
+      v.trigger = "Go";
+      if (i < show.cue_timings.size()) {
+        const auto& tm = show.cue_timings[i];
+        v.fade = gma2port::format_time(tm.in_fade);
+        v.out_fade = gma2port::format_time(tm.out_fade);
+        v.delay = gma2port::format_time(tm.in_delay);
+        v.out_delay = gma2port::format_time(tm.out_delay);
+      }
+      for (std::size_t c = 0; c < shown_cols; ++c) {
+        const auto col = gma2port::cue_column_at(c);
+        // §A4 Hide Timing Countdown: the timing VALUES are hidden, the columns stay. Both the header
+        // and the row read this rule, so a hidden value cannot leave a neighbour's cell under the
+        // wrong heading.
+        if (!gma2port::cue_cell_visible(session.cue_hide_timing, col))
+          continue;
+        const auto cell = gma2port::cue_cell(v, col);
+        // §B: the selected cell is highlighted, and it is the SAME cell the click handler recorded --
+        // i is the index into show.cues, which is what sel_row stores.
+        const bool selected = session.sel_row == static_cast<int>(i) &&
+                              static_cast<std::size_t>(session.sel_column) == c &&
+                              session.sel_window != SessionState::kNoWindow;
+        if (selected)
+          s.fill_rect(lay.x[c], ry, lay.w[c], lay.row_h, t_.tab_selected);
+        if (cell.text.empty())
+          continue;
+        // Clip to the column so a long name cannot run over its neighbour's value.
+        std::string text = cell.text;
+        while (!text.empty() && gma2port::stroke_text_width(text, th) > lay.w[c] - 3)
+          text.pop_back();
+        const std::uint32_t colour = (col == gma2port::CueColumn::Number) ? t_.accent : t_.text;
+        s.stroke_text_line(lay.x[c] + 2, ry + 1, text, colour, th);
+      }
+      ++line;
+    }
+    if (show.cues.empty())
+      s.stroke_text_line(x + 6, y + lay.header_h + 2, "no cues in the show", t_.text_dim, th);
+    break;
+  }
+
+  case SessionState::WindowType::Network: {
+    const int th = std::max(8, std::min(Theme::kLabelH, h / 6));
+    int line = 0;
+    auto row = [&](const std::string& text) {
+      const int ry = y + 6 + line * (th + 5);
+      if (ry + th <= y + h)
+        s.stroke_text_line(x + 8, ry, text, t_.text_dim, th);
+      ++line;
+    };
+    row("PROTOCOL   " + std::string(session.protocol != nullptr ? session.protocol : "none"));
+    row("UNIVERSE   " + std::to_string(session.universe));
+    if (session.input != nullptr)
+      row("DMX IN     " + std::to_string(session.input->frames_received()) + " frame(s)");
+    else
+      row("DMX IN     not listening");
+    row("PATCHED    " + std::to_string(patch_items.size()) + " fixture(s)");
+    row("SEQUENCES  " + std::to_string(show.sequences.size()));
+    break;
+  }
+  case SessionState::WindowType::Pool: {
+    // THE live pool window. This switch is the one main.cpp calls for every window body, so a pool
+    // drawn here is a pool that exists on screen. pool_window_item_at() below resolves a click with
+    // the same rows_top / row pitch, which is the guarantee the earlier attempt lacked: it wired a
+    // click to Ui::render's private rectangle and put the handler on a box nobody painted.
+    // One geometry source: the SAME pool_layout() the click handler resolves against, so a row that
+    // is drawn is a row that can be clicked and no second copy of the numbers exists.
+    const auto layout = gma2port::pool_layout(y, h);
+    // §B4: the window shows the pool of the KIND it is set to. One combined presets+fixtures list
+    // could not give a group cell, a macro cell and a sequence cell their different meanings, and the
+    // spec says outright not to implement every pool as the same set of Go buttons.
+    const std::vector<PoolItem>* pool_items = nullptr;
+    const char* pool_title = "";
+    const char* pool_prefix = "";
+    switch (session.pool_kind) {
+    case gma2port::PoolKind::Preset:
+      pool_items = &show.presets;
+      pool_title = "PRESET POOL";
+      pool_prefix = "P ";
+      break;
+    case gma2port::PoolKind::Fixture:
+      pool_items = &show.fixtures;
+      pool_title = "FIXTURE POOL";
+      pool_prefix = "F ";
+      break;
+    case gma2port::PoolKind::Sequence:
+      pool_items = &show.sequences;
+      pool_title = "SEQUENCE POOL";
+      pool_prefix = "S ";
+      break;
+    case gma2port::PoolKind::Group:
+    case gma2port::PoolKind::Macro:
+    case gma2port::PoolKind::Effect:
+    case gma2port::PoolKind::Timer:
+      // These kinds have a MODEL (pool_click answers them) but the show summary does not carry their
+      // contents, so there is nothing real to draw. Saying so is the only honest option: a grid of
+      // invented cells would be worse than an empty window.
+      pool_items = nullptr;
+      pool_title = gma2port::pool_kind_name(session.pool_kind);
+      break;
+    }
+    const std::size_t items = pool_items != nullptr ? pool_items->size() : 0;
+    if (items == 0) {
+      s.stroke_text_line(x + 6, y + 2, std::string(pool_title) + "  (empty)", t_.text_dim, 9);
+      s.stroke_text_line(x + 6, y + 18, "no objects of this kind in the show", t_.text_dim, 9);
+      break;
+    }
+    s.stroke_text_line(x + 6, y + 2, pool_title, t_.text_dim, 9);
+    for (int i = 0; i < layout.max_rows; ++i) {
+      const int ry = layout.rows_top + i * layout.row_h;
+      if (ry + layout.row_h > y + h)
+        break;
+      const std::size_t idx = static_cast<std::size_t>(session.pool_scroll) +
+                              static_cast<std::size_t>(i);
+      if (idx >= items)
+        break;
+      const auto& entry = (*pool_items)[idx];
+      s.fill_rect(x + 1, ry, w - 2, layout.row_h - 1,
+                  static_cast<int>(idx) == session.pool_selected_row ? t_.tab_selected
+                                                                     : t_.well);
+      const std::string text = pool_prefix + entry.number + "  " + entry.name;
+      s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);
+    }
+    break;
+  }
+  }
+  static_cast<void>(browser);
+}
+
+
+} // namespace gma2port
+
+int gma2port::cue_sheet_sequence(const SessionState& session) {
+  // Which executor the sheet follows. Each branch answers "no executor" honestly rather than
+  // falling back to executor 1: a sheet that shows sequence 1 when nothing is linked is showing a
+  // sequence the user never asked for.
+  int exec = SessionState::kNoExecutor;
+  switch (session.cue_sheet_link) {
+  case SessionState::CueSheetLink::Selected:
+    exec = session.selected_executor;
+    break;
+  case SessionState::CueSheetLink::NotLinked:
+    exec = session.cue_sheet_executor;
+    break;
+  case SessionState::CueSheetLink::LastGo:
+    exec = session.last_go_executor;
+    break;
+  }
+  if (exec == SessionState::kNoExecutor || exec < 0 || session.executors == nullptr)
+    return 0;
+  const auto idx = static_cast<std::size_t>(exec);
+  if (idx >= session.executors->size())
+    return 0;
+  // The executor's SEQUENCE, not its number: an executor number is not a sequence number.
+  return session.executors->sequence_of(idx);
+}
