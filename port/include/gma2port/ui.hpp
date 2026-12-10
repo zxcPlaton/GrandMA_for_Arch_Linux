@@ -62,7 +62,11 @@ struct ShowSummary {
     // `presets` is therefore EMPTY on purpose. It used to be filled with class-45 names, which meant
     // the Preset pool listed light fixtures ("Hazer", "ND 12", "Dim 100"). The real preset class was
     // searched for and not found, so the pool refuses instead of showing another kind's objects.
-    std::vector<PoolItem> presets;  // not decoded; the pool says so
+    std::vector<PoolItem> presets;  // class 62 -> 64 -> 65, numbered "<type>.<slot>"
+    // The preset TYPE labels the show itself stores (class 31): "All", "Dimmer", "Position", "Gobo",
+    // "Color", "Beam", "Focus", "Control", "Shapers", "Video". Read rather than hardcoded, because
+    // an invented type table would label a pool the user cannot reconcile with their desk.
+    std::vector<std::string> preset_type_names;
     std::vector<PoolItem> fixtures; // class 45
     // §B4: the other pool kinds. Class ids were found by walking the DECODED tree of two real shows and
     // reading the names each class carries -- not guessed:

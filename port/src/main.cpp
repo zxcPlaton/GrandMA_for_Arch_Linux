@@ -2893,8 +2893,20 @@ int main(int argc, char** argv) {
                   std::string pretty = kw;
                   if (!pretty.empty())
                     pretty[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(pretty[0])));
-                  response_text = pretty + " " + entry.number + "  " + entry.name;
-                  session.response_ok = true;
+                  if (kind == gma2port::PoolKind::Preset) {
+                    // A preset cell knows a real address ("5.1" = Color 1) but the programmer keys its
+                    // presets by a single integer, and the parser drops the fractional part -- measured:
+                    // `Preset 5.1` and `Preset 5.9` both arrive as 5. Claiming this click applied the
+                    // preset would be a lie with a number attached, so it refuses by name and says what
+                    // is missing. The cell still identifies the object, which is useful and true.
+                    response_text = "Preset " + entry.number + "  " + entry.name +
+                                    "  -- this port stores presets by number only, so a typed address is "
+                                    "not applied";
+                    session.response_ok = false;
+                  } else {
+                    response_text = pretty + " " + entry.number + "  " + entry.name;
+                    session.response_ok = true;
+                  }
                 }
                 session.response = response_text.c_str();
                 redraw();
