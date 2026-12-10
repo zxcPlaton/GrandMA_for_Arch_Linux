@@ -1,0 +1,104 @@
+#pragma once
+// §A6: the Patch & Fixture Schedule's bottom button bar.
+//
+// The spec lays the interface out as: Layers on the left, the selected layer's Fixtures on the right,
+// specialised sections further right, and a BOTTOM BAR whose buttons depend on which table is active.
+// For the Layers table it names seven buttons:
+//
+//   Add Layer, Delete Layer, Cut Layer, Copy Layer, Paste Layer, Export Layer, Diagnostic
+//
+// and says that for Fixtures "соответствующие операции должны относиться к выбранным приборам". It also
+// says not to invent a separate right-click menu on the Patch title, which this port never had.
+//
+// The bar is modelled here rather than drawn inline for the reason this project keeps rediscovering: a
+// control painted by one expression and hit-tested by another drifts, and then a press lands on a box
+// nobody drew.
+//
+// HONESTY: this port does not decode named LAYERS from the show file. It therefore holds exactly one
+// layer, named "Default", containing every patched fixture -- which is what the show's flat patch table
+// really is. Add Layer creates a second empty layer, so the operator can see the mechanism work; the
+// other buttons refuse by name where they have no backend, per "не имитируй её выполнение".
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+enum class PatchBarButton {
+    AddLayer,
+    DeleteLayer,
+    CutLayer,
+    CopyLayer,
+    PasteLayer,
+    ExportLayer,
+    Diagnostic,
+};
+
+constexpr std::size_t kPatchBarCount = 7;
+
+const char* patch_bar_label(PatchBarButton button);
+PatchBarButton patch_bar_button(std::size_t index);
+
+constexpr int kPatchBarHeight = 22;
+
+struct PatchBarRect {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+
+// One button's rectangle along the bottom bar, in window-local coordinates. A button that does not fit
+// yields an EMPTY rect (w == 0) so neither the renderer nor the hit test can place one outside the
+// window.
+PatchBarRect patch_bar_rect(int bar_x, int bar_y, int bar_w, std::size_t index);
+
+// Which bar button is under (px, py), or -1.
+int patch_bar_at(int bar_x, int bar_y, int bar_w, int px, int py);
+
+// ---- the layer model -------------------------------------------------------------------------
+
+// One layer. A layer is a named set of fixture numbers; the port's only real layer is built from the
+// patch table, so its members are actual fixtures rather than invented ids.
+struct PatchLayer {
+    std::string name;
+    std::vector<int> fixtures;
+};
+
+// The Layers table state. `active` is an index into `layers` and is always valid because
+// `patch_layers_reset` leaves at least one layer.
+struct PatchLayers {
+    std::vector<PatchLayer> layers;
+    std::size_t active = 0;
+    // The Cut/Copy clipboard: the fixture list taken from a layer, or empty. Paste appends it to the
+    // active layer, which is what the desk's layer clipboard does.
+    std::vector<int> clipboard;
+    bool clipboard_is_cut = false;
+};
+
+// Builds the default state: one layer holding every fixture the patch table carries, in patch order.
+// An empty patch yields one EMPTY layer, not zero layers, so the Layers column always has a row to
+// select and the bar always has a target.
+PatchLayers patch_layers_from(const std::vector<int>& fixture_numbers);
+
+// Applies one bar button and reports what happened. Returns true when the state changed. `reason`
+// receives a sentence for the operator either way -- a button that silently does nothing is what the
+// spec rejects.
+bool patch_layers_apply(PatchLayers& layers, PatchBarButton button, std::string& reason);
+
+// Geometry of the Layers column, drawn left of the fixture table.
+struct PatchLayerLayout {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int row_h = 13;
+    int rows_top = 0;
+    int max_rows = 0;
+};
+
+PatchLayerLayout patch_layer_layout(int panel_x, int panel_y, int panel_w, int panel_h);
+
+// Row index of the layer under (px, py), or -1.
+int patch_layer_at(const PatchLayerLayout& layout, std::size_t layer_count, int px, int py);
+
+} // namespace gma2port

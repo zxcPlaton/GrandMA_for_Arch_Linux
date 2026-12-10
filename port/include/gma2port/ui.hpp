@@ -8,6 +8,7 @@
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"
 #include "gma2port/pool.hpp"
+#include "gma2port/patch_layers.hpp"
 #include "gma2port/programmer.hpp"
 #include "gma2port/sheet_options.hpp"
 #include "gma2port/surface.hpp"
@@ -255,6 +256,13 @@ struct SessionState {
     // reusing `edit_row` because that one belongs to a SHEET CELL: an Edit Fixture pop-up is not a
     // cell editor, and sharing the row would make closing one close the other.
     int edit_fixture = -1;
+    // §A6: the Patch interface's Layers column and its bottom bar. This port cannot decode named
+    // layers from the show file, so the model starts as ONE layer holding the real patch table -- the
+    // honest reading of a flat patch -- and Add Layer / Cut / Copy / Paste change it from there.
+    gma2port::PatchLayers patch_layers;
+    // Which of the two bottom-bar tables is active: true when the Layers table is the target, false
+    // when the Fixtures table is. §A6 says the bottom buttons depend on which one is active.
+    bool patch_layers_active = true;
 
     // ---- The screen is a grid of windows ---------------------------------------------
     //

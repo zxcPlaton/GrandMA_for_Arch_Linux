@@ -859,31 +859,76 @@ void Ui::patch_table(Surface& s, int x, int y, int w, int h,
     return;
   }
   const auto& entries = session.console->patch().entries();
+  // §A6: the Patch interface is not a plain sheet. It puts LAYERS on the left, the active layer's
+  // fixtures on the right, and a context bar along the bottom. The bar is drawn from the same
+  // patch_bar_rect() the click handler hit-tests, so a press cannot land on a box nobody drew.
+  const int bar_h = gma2port::kPatchBarHeight;
+  const int bar_y = y + h - bar_h - 2;
+  const int lay_w = gma2port::patch_layer_layout(x, y + kPatchHeaderH, w, h - kPatchHeaderH - bar_h - 2).w;
+  const gma2port::PatchLayerLayout lay =
+      gma2port::patch_layer_layout(x, y + kPatchHeaderH, w, h - kPatchHeaderH - bar_h - 2);
+
+  // ---- Layers column ---------------------------------------------------------------------
+  s.fill_rect(x + 1, y + kPatchHeaderH, lay_w - 1, bar_y - y - kPatchHeaderH - 1, t_.background);
+  s.text(x + 4, y + kPatchHeaderH + 5, "LAYERS", t_.text_dim, 1);
+  const int max_layers = std::max(0, (bar_y - y - kPatchHeaderH - 22) / lay.row_h);
+  const std::size_t layer_total = session.patch_layers.layers.size();
+  for (int i = 0; i < max_layers && static_cast<std::size_t>(i) < layer_total; ++i) {
+    const int ry = y + kPatchHeaderH + 20 + i * lay.row_h;
+    const bool is_active = static_cast<std::size_t>(i) == session.patch_layers.active;
+    if (is_active)
+      s.fill_rect(x + 2, ry - 1, lay_w - 4, lay.row_h, t_.accent_dark);
+    const auto& layer = session.patch_layers.layers[static_cast<std::size_t>(i)];
+    s.text(x + 5, ry, layer.name,
+           is_active ? t_.well : t_.text, 1);
+    s.text(x + lay_w - 22, ry, std::to_string(layer.fixtures.size()),
+           is_active ? t_.well : t_.text_dim, 1);
+  }
+  s.frame_rect(x + 1, y + kPatchHeaderH, lay_w, bar_y - y - kPatchHeaderH - 1, t_.frame);
+
+  // Right of the layers: the fixtures of the ACTIVE layer only. Showing every patched fixture here
+  // would make the Layers column decorative -- its whole job is to filter this table.
+  const int tx = x + lay_w + 1;
+  const int tw = w - lay_w - 2;
+
   if (entries.empty()) {
     // An honest empty state: a table that draws nothing reads as a drawing fault.
-    s.text(x + 5, y + kPatchHeaderH + 4, "no fixtures patched", t_.text_dim, 1);
-    return;
-  }
-
+    s.text(tx + 5, y + kPatchHeaderH + 4, "no fixtures patched", t_.text_dim, 1);
+  } else {
   // Column widths are fractions of the panel so the table follows the window instead of
   // assuming 1280 pixels.
-  const int c_fixture = x + 6;
-  const int c_type = x + w * 22 / 100;
-  const int c_univ = x + w * 62 / 100;
-  const int c_addr = x + w * 78 / 100;
+  const int c_fixture = tx + 6;
+  const int c_type = tx + tw * 22 / 100;
+  const int c_univ = tx + tw * 62 / 100;
+  const int c_addr = tx + tw * 78 / 100;
   s.text(c_fixture, y + 5, "FIX", t_.well, 1);
   s.text(c_type, y + 5, "TYPE", t_.well, 1);
   s.text(c_univ, y + 5, "UNIV", t_.well, 1);
   s.text(c_addr, y + 5, "ADDR", t_.well, 1);
 
-  const int rows = (h - kPatchHeaderH - 4) / kPatchRowH;
-  for (int i = 0; i < rows && static_cast<std::size_t>(i) < entries.size(); ++i) {
-    const auto& e = entries[static_cast<std::size_t>(i)];
+  // The active layer's members, looked up in the patch table. A fixture id in a layer that the patch
+  // does not carry is skipped rather than drawn as a row of zeroes.
+  std::vector<const gma2port::PatchEntry*> visible;
+  const auto& members = session.patch_layers.layers.empty()
+                            ? std::vector<int>{}
+                            : session.patch_layers.layers[session.patch_layers.active].fixtures;
+  for (const int fnum : members) {
+    for (const auto& e : entries) {
+      if (e.fixture == fnum) {
+        visible.push_back(&e);
+        break;
+      }
+    }
+  }
+
+  const int rows = (bar_y - y - kPatchHeaderH - 4) / kPatchRowH;
+  for (int i = 0; i < rows && static_cast<std::size_t>(i) < visible.size(); ++i) {
+    const auto& e = *visible[static_cast<std::size_t>(i)];
     const int ry = y + kPatchHeaderH + 3 + i * kPatchRowH;
     // Alternating rows: at 13 pixels a fixed grid is hard to follow across four columns,
     // and a mis-read address is a fixture on the wrong channel.
     if ((i % 2) == 1)
-      s.fill_rect(x + 1, ry - 1, w - 2, kPatchRowH, t_.background);
+      s.fill_rect(tx + 1, ry - 1, tw - 2, kPatchRowH, t_.background);
     s.text(c_fixture, ry, std::to_string(e.fixture), t_.text, 1);
     std::string type = session.console->patch().type_of(e.fixture);
     if (type.empty())
@@ -897,10 +942,38 @@ void Ui::patch_table(Surface& s, int x, int y, int w, int h,
       addr += "-" + std::to_string(e.address + e.footprint - 1);
     s.text(c_addr, ry, addr, t_.accent, 1);
   }
-  if (static_cast<std::size_t>(rows) < entries.size()) {
+  if (static_cast<std::size_t>(rows) < visible.size()) {
     const std::string more =
-        "+" + std::to_string(entries.size() - static_cast<std::size_t>(rows)) + " more";
-    s.text(x + 6, y + h - kPatchRowH, more, t_.text_dim, 1);
+        "+" + std::to_string(visible.size() - static_cast<std::size_t>(rows)) + " more";
+    s.text(tx + 6, bar_y - kPatchRowH, more, t_.text_dim, 1);
+  }
+  }
+
+  // ---- §A6 bottom bar ---------------------------------------------------------------------
+  // The buttons belong to whichever table is active. The Layers set is the one the spec spells out;
+  // for Fixtures §A6 only says the operations must apply to the SELECTED fixtures, so the bar says so
+  // instead of painting the layer commands over a fixtures table.
+  s.fill_rect(x + 1, bar_y, w - 2, bar_h, t_.panel);
+  s.fill_rect(x + 1, bar_y, w - 2, 1, t_.frame);
+  if (session.patch_layers_active) {
+    static bool bar_logged = false;
+    if (!bar_logged) {
+      const auto r0 = gma2port::patch_bar_rect(x + 4, bar_y + 2, w - 8, 0);
+      std::fprintf(stderr, "patch-bar-geom: panel=%d,%d %dx%d bar_y=%d bar0=%d,%d %dx%d\n", x, y,
+                   w, h, bar_y, r0.x, r0.y, r0.w, r0.h);
+      bar_logged = true;
+    }
+    for (std::size_t i = 0; i < gma2port::kPatchBarCount; ++i) {
+      const auto r = gma2port::patch_bar_rect(x + 4, bar_y + 2, w - 8, i);
+      if (r.w <= 0)
+        continue;
+      s.fill_rect(r.x, r.y, r.w, r.h, t_.well);
+      s.frame_rect(r.x, r.y, r.w, r.h, t_.frame);
+      s.text(r.x + 4, r.y + 3, gma2port::patch_bar_label(gma2port::patch_bar_button(i)),
+             t_.text, 1);
+    }
+  } else {
+    s.text(x + 6, bar_y + 6, "Fixture actions apply to the selected fixtures", t_.text_dim, 1);
   }
 }
 

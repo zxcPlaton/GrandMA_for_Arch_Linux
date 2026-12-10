@@ -971,6 +971,19 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "channel-sheet: %zu channel(s) with a show id\n",
                    session.channel_rows.size());
   }
+  // §A6: the Layers column starts as ONE layer holding the real patched fixtures. The show does not
+  // carry named layers this port can decode, so building several would be inventing structure; what
+  // it does carry is a flat patch table, and that is what the single layer holds. Built here, after
+  // load_patch_from, so the layer is filled from the file and not from a guess.
+  {
+    std::vector<int> patched_numbers;
+    patched_numbers.reserve(console.patch().entries().size());
+    for (const auto& e : console.patch().entries())
+      patched_numbers.push_back(e.fixture);
+    session.patch_layers = gma2port::patch_layers_from(patched_numbers);
+    std::fprintf(stderr, "patch-layers: %zu layer(s), default holds %zu fixture(s)\n",
+                 session.patch_layers.layers.size(), patched_numbers.size());
+  }
   session.executors = &bank;
   session.console = &console;
   // Hand the same bank to the console so `Assign` and Save/Load act on the executors
@@ -2599,10 +2612,11 @@ int main(int argc, char** argv) {
                                      " in programmer)"
                                : r.message;
                       session.response_ok = r.ok;
-                      // session.response points INTO response_text, so it MUST be reset after a write.
-                      // Without this the response line kept pointing at the previous string's buffer,
-                      // which the assignment above may have reallocated -- measured as shown="XѵY�["
-                      // after a channel click. The same omission printed "#" in the pool copy path.
+                      // Sets the pointer as well as the text. The next line is not decoration: the
+                      // successful branch wrote response_text and left session.response aimed at the
+                      // PREVIOUS string, so a channel click printed "shown=Z\u04б4$" -- a dangling
+                      // read, and a live crash followed in the renderer.
+                      session.response = response_text.c_str();
                       std::fprintf(stderr,
                                    "channel-click: chan_id=%u addr=%u fixture=%d ok=%d\n",
                                    static_cast<unsigned>(row.channel_id),
@@ -2894,6 +2908,69 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "cell-edit: window %zu row %d col %s (editor %d)\n",
                              cell_idx + 1, row, gma2port::cue_column_heading(colk),
                              static_cast<int>(gma2port::cue_column_editor(colk)));
+                redraw();
+                break;
+              }
+            }
+          }
+          // §A6: the Patch window's Layers column and its bottom bar. The press is resolved against
+          // the CELL's own rectangle -- the same one the renderer drew into. Resolving it against a
+          // full-screen rect was the draw/hit disagreement this project keeps hitting: the bar was
+          // painted in the cell and hit-tested somewhere else, so a press on a visible button did
+          // nothing at all.
+          if (cell_idx != SessionState::kNoWindow &&
+              session.windows[cell_idx] == SessionState::WindowType::Patch) {
+            gma2port::Rect body{};
+            std::size_t slot2 = 0;
+            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty)
+                continue;
+              if (i == cell_idx) {
+                const auto f = window_frames.frame(slot2);
+                if (!f.empty())
+                  body = gma2port::Rect{f.x, f.y + 18, f.w, f.h - 18};
+                break;
+              }
+              ++slot2;
+            }
+            if (body.empty())
+              body = Workspace::window_body_rect(win.width, win.height, th,
+                                                 static_cast<std::size_t>(win_hit), shown);
+            if (!body.empty()) {
+              const int bar_h = gma2port::kPatchBarHeight;
+              const int bar_y = body.y + body.h - bar_h - 2;
+              const auto lay = gma2port::patch_layer_layout(body.x, body.y + 16, body.w,
+                                                           body.h - 16 - bar_h - 2);
+              const int lrow = gma2port::patch_layer_at(lay, session.patch_layers.layers.size(), mx,
+                                                       my);
+              if (lrow >= 0) {
+                session.patch_layers.active = static_cast<std::size_t>(lrow);
+                session.patch_layers_active = true;
+                response_text = "Layer " +
+                                session.patch_layers.layers[session.patch_layers.active].name + " (";
+                response_text +=
+                    std::to_string(
+                        session.patch_layers.layers[session.patch_layers.active].fixtures.size()) +
+                    " fixtures)";
+                session.response = response_text.c_str();
+                session.response_ok = true;
+                std::fprintf(stderr, "patch-layer: active=%d sites=%zu\n", lrow,
+                             session.patch_layers.layers[session.patch_layers.active]
+                                 .fixtures.size());
+                redraw();
+                break;
+              }
+              const int bb =
+                  gma2port::patch_bar_at(body.x + 4, bar_y + 2, body.w - 8, mx, my);
+              if (bb >= 0) {
+                const auto button = gma2port::patch_bar_button(static_cast<std::size_t>(bb));
+                std::string why;
+                const bool changed = gma2port::patch_layers_apply(session.patch_layers, button, why);
+                response_text = std::string(gma2port::patch_bar_label(button)) + ": " + why;
+                session.response = response_text.c_str();
+                session.response_ok = changed;
+                std::fprintf(stderr, "patch-bar: %s changed=%d %s\n",
+                             gma2port::patch_bar_label(button), changed ? 1 : 0, why.c_str());
                 redraw();
                 break;
               }
