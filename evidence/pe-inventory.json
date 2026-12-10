@@ -1,0 +1,2668 @@
+[
+  {
+    "file": "C:\\Program Files\\MA Lighting Technologies\\grandma\\grandMA2 onPC 3.9.63.11\\gma2onpc.exe",
+    "bytes": 24606200,
+    "sha256": "06cd8332f58494bde0e56e2b097993a4ca3cdf02edc0e7acb9607d5cce648924",
+    "machine": "0x8664",
+    "format": "PE32+",
+    "entryRva": 11897000,
+    "subsystem": 2,
+    "sections": [
+      {
+        "name": ".text",
+        "virtualSize": 12634119,
+        "rva": 4096,
+        "rawSize": 12634624,
+        "offset": 1024,
+        "characteristics": 1610612768
+      },
+      {
+        "name": ".ctext",
+        "virtualSize": 23137,
+        "rva": 12640256,
+        "rawSize": 23552,
+        "offset": 12635648,
+        "characteristics": 1610612768
+      },
+      {
+        "name": ".rdata",
+        "virtualSize": 7819768,
+        "rva": 12664832,
+        "rawSize": 7819776,
+        "offset": 12659200,
+        "characteristics": 1073741888
+      },
+      {
+        "name": ".data",
+        "virtualSize": 7741153,
+        "rva": 20488192,
+        "rawSize": 2976768,
+        "offset": 20478976,
+        "characteristics": 3221225536
+      },
+      {
+        "name": ".pdata",
+        "virtualSize": 588456,
+        "rva": 28229632,
+        "rawSize": 588800,
+        "offset": 23455744,
+        "characteristics": 1073741888
+      },
+      {
+        "name": ".gfids",
+        "virtualSize": 72,
+        "rva": 28819456,
+        "rawSize": 512,
+        "offset": 24044544,
+        "characteristics": 1073741888
+      },
+      {
+        "name": ".tls",
+        "virtualSize": 9,
+        "rva": 28823552,
+        "rawSize": 512,
+        "offset": 24045056,
+        "characteristics": 3221225536
+      },
+      {
+        "name": "mx_api",
+        "virtualSize": 10,
+        "rva": 28827648,
+        "rawSize": 512,
+        "offset": 24045568,
+        "characteristics": 3221225536
+      },
+      {
+        "name": ".cdata",
+        "virtualSize": 23,
+        "rva": 28831744,
+        "rawSize": 512,
+        "offset": 24046080,
+        "characteristics": 3221225536
+      },
+      {
+        "name": "_RDATA",
+        "virtualSize": 1824,
+        "rva": 28835840,
+        "rawSize": 2048,
+        "offset": 24046592,
+        "characteristics": 1073741888
+      },
+      {
+        "name": ".rsrc",
+        "virtualSize": 543528,
+        "rva": 28839936,
+        "rawSize": 543744,
+        "offset": 24048640,
+        "characteristics": 1073741888
+      }
+    ],
+    "imports": [
+      {
+        "dll": "gdiplus.dll",
+        "symbols": [
+          "GdiplusShutdown",
+          "GdiplusStartup"
+        ]
+      },
+      {
+        "dll": "KERNEL32.dll",
+        "symbols": [
+          "GetCurrentThread",
+          "SystemTimeToFileTime",
+          "FileTimeToSystemTime",
+          "GetTimeZoneInformation",
+          "SystemTimeToTzSpecificLocalTime",
+          "GetProcAddress",
+          "GetSystemWow64DirectoryA",
+          "IsDebuggerPresent",
+          "CreateSemaphoreA",
+          "ReleaseSemaphore",
+          "ResetEvent",
+          "SetEvent",
+          "SetFileTime",
+          "GetDiskFreeSpaceExA",
+          "GetPriorityClass",
+          "GetThreadPriority",
+          "LocalHandle",
+          "GetPrivateProfileStringA",
+          "lstrcatA",
+          "GetWindowsDirectoryA",
+          "GetTempPathA",
+          "GetPrivateProfileIntA",
+          "UnlockFile",
+          "SetFilePointer",
+          "CreateDirectoryA",
+          "LockFile",
+          "GetFileSize",
+          "GetModuleHandleExW",
+          "FlushFileBuffers",
+          "FlushInstructionCache",
+          "SetEndOfFile",
+          "lstrlenA",
+          "GetComputerNameA",
+          "GlobalFree",
+          "lstrlenW",
+          "FormatMessageW",
+          "GetThreadContext",
+          "GlobalLock",
+          "MulDiv",
+          "GetFileType",
+          "CreateFileW",
+          "GlobalUnlock",
+          "GlobalAlloc",
+          "lstrcpyW",
+          "TlsAlloc",
+          "QueryPerformanceFrequency",
+          "TlsGetValue",
+          "CreateThread",
+          "SetThreadPriority",
+          "lstrcpyA",
+          "QueryPerformanceCounter",
+          "GetOverlappedResult",
+          "ReadFile",
+          "WaitForSingleObject",
+          "WaitCommEvent",
+          "SetCommMask",
+          "SetCommState",
+          "GetCommState",
+          "GetLogicalDrives",
+          "DeviceIoControl",
+          "CreateFileA",
+          "GetDriveTypeA",
+          "GetVolumeInformationA",
+          "GetSystemInfo",
+          "WideCharToMultiByte",
+          "VirtualProtect",
+          "TryEnterCriticalSection",
+          "Sleep",
+          "DeleteCriticalSection",
+          "ResumeThread",
+          "InitializeCriticalSection",
+          "LeaveCriticalSection",
+          "EnterCriticalSection",
+          "ExitProcess",
+          "GetModuleHandleA",
+          "CreateProcessA",
+          "GetModuleFileNameA",
+          "CloseHandle",
+          "ReleaseMutex",
+          "CreateMutexA",
+          "GetLastError",
+          "GetStartupInfoW",
+          "GetSystemTimeAsFileTime",
+          "GetCurrentProcessId",
+          "InitializeSListHead",
+          "IsProcessorFeaturePresent",
+          "TerminateProcess",
+          "UnhandledExceptionFilter",
+          "RtlVirtualUnwind",
+          "RtlLookupFunctionEntry",
+          "RtlCaptureContext",
+          "GetModuleHandleW",
+          "CreateEventW",
+          "SetThreadExecutionState",
+          "SetPriorityClass",
+          "HeapFree",
+          "GetProcessHeap",
+          "HeapAlloc",
+          "GetSystemDefaultUILanguage",
+          "GetTickCount",
+          "LoadLibraryA",
+          "SetErrorMode",
+          "GetErrorMode",
+          "SetThreadErrorMode",
+          "GetThreadErrorMode",
+          "FreeLibrary",
+          "VerifyVersionInfoW",
+          "ExpandEnvironmentStringsA",
+          "WaitForSingleObjectEx",
+          "VerifyVersionInfoA",
+          "SleepEx",
+          "VerSetConditionMask",
+          "InitializeCriticalSectionEx",
+          "FormatMessageA",
+          "GetDynamicTimeZoneInformation",
+          "SetHandleInformation",
+          "CreateProcessW",
+          "DuplicateHandle",
+          "CreatePipe",
+          "GetStdHandle",
+          "GetFullPathNameW",
+          "WriteFile",
+          "FindNextFileW",
+          "FindClose",
+          "FindFirstFileW",
+          "GetFileAttributesW",
+          "SetLastError",
+          "LoadLibraryExA",
+          "MultiByteToWideChar",
+          "GetTickCount64",
+          "GetLocalTime",
+          "SetUnhandledExceptionFilter",
+          "DebugBreak",
+          "GlobalMemoryStatusEx",
+          "TlsSetValue",
+          "SuspendThread",
+          "GetCurrentThreadId",
+          "GetProcessAffinityMask",
+          "GetCurrentProcess",
+          "TlsFree",
+          "OutputDebugStringA",
+          "RaiseException",
+          "LocalFree",
+          "GetVersionExA",
+          "LocalAlloc",
+          "CreateEventA"
+        ]
+      },
+      {
+        "dll": "USER32.dll",
+        "symbols": [
+          "LoadBitmapA",
+          "RegisterClassExA",
+          "GetWindowDC",
+          "GetSystemMetrics",
+          "IsRectEmpty",
+          "MonitorFromWindow",
+          "GetWindowPlacement",
+          "DispatchMessageW",
+          "TranslateMessage",
+          "MapVirtualKeyA",
+          "ClientToScreen",
+          "ScreenToClient",
+          "ReleaseCapture",
+          "SetCapture",
+          "PostMessageA",
+          "GetKeyState",
+          "GetIconInfo",
+          "GetActiveWindow",
+          "SetClassLongPtrA",
+          "SetCursor",
+          "GetClassLongPtrA",
+          "GetWindowLongA",
+          "IsWindowVisible",
+          "GetWindowLongPtrW",
+          "SendMessageA",
+          "SetWindowLongPtrW",
+          "CreateWindowExW",
+          "wsprintfW",
+          "AdjustWindowRect",
+          "RegisterClassExW",
+          "LoadIconA",
+          "SetFocus",
+          "GetParent",
+          "GetWindowInfo",
+          "GetClientRect",
+          "IsZoomed",
+          "IntersectRect",
+          "GetMonitorInfoA",
+          "GetWindowRect",
+          "IsIconic",
+          "SetWindowPos",
+          "SetForegroundWindow",
+          "ShowWindow",
+          "BringWindowToTop",
+          "DestroyWindow",
+          "CreateWindowExA",
+          "RegisterClassA",
+          "DefWindowProcA",
+          "InvalidateRect",
+          "EndPaint",
+          "SetScrollPos",
+          "BeginPaint",
+          "SetScrollInfo",
+          "ReleaseDC",
+          "GetDC",
+          "SetClipboardData",
+          "EmptyClipboard",
+          "CloseClipboard",
+          "GetClipboardData",
+          "OpenClipboard",
+          "RegisterDeviceNotificationA",
+          "wsprintfA",
+          "IsWindow",
+          "FindWindowW",
+          "MessageBoxA",
+          "SystemParametersInfoA",
+          "DrawTextA",
+          "GetWindowThreadProcessId",
+          "EnumWindows",
+          "DefWindowProcW",
+          "PostMessageW",
+          "ClipCursor",
+          "EnumDisplayMonitors",
+          "GetKeyboardState",
+          "PeekMessageA",
+          "DispatchMessageA",
+          "PeekMessageW",
+          "SendInput",
+          "FillRect",
+          "CallWindowProcA",
+          "SetWindowTextA",
+          "SetDlgItemTextA",
+          "SetWindowLongA",
+          "GetWindow",
+          "GetClassNameA",
+          "LoadCursorA",
+          "LoadImageA"
+        ]
+      },
+      {
+        "dll": "MSVCP140.dll",
+        "symbols": [
+          "?_Xbad_alloc@std@@YAXXZ",
+          "?_Xlength_error@std@@YAXPEBD@Z",
+          "?_Xout_of_range@std@@YAXPEBD@Z",
+          "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A",
+          "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ",
+          "?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXXZ",
+          "?set_new_handler@std@@YAP6AXXZP6AXXZ@Z",
+          "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z",
+          "?getline@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z",
+          "??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z",
+          "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ",
+          "?widen@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADD@Z",
+          "?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z",
+          "?getloc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEBA?AVlocale@2@XZ",
+          "??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ",
+          "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ",
+          "?put@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z",
+          "?uncaught_exception@std@@YA_NXZ",
+          "?_Fiopen@std@@YAPEAU_iobuf@@PEBDHH@Z",
+          "?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ",
+          "?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z",
+          "?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z",
+          "?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z",
+          "?_BADOFF@std@@3_JB",
+          "?always_noconv@codecvt_base@std@@QEBA_NXZ",
+          "??Bid@locale@std@@QEAA_KXZ",
+          "?id@?$codecvt@DDU_Mbstatet@@@std@@2V0locale@2@A",
+          "?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ",
+          "??0_Lockit@std@@QEAA@H@Z",
+          "??1_Lockit@std@@QEAA@XZ",
+          "?_Getcat@?$codecvt@DDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z",
+          "??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ",
+          "??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ",
+          "?unshift@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEAD1AEAPEAD@Z",
+          "?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z"
+        ]
+      },
+      {
+        "dll": "WINTRUST.dll",
+        "symbols": [
+          "WinVerifyTrust"
+        ]
+      },
+      {
+        "dll": "CRYPT32.dll",
+        "symbols": [
+          "CryptMsgGetParam",
+          "CertFreeCertificateContext",
+          "CertCloseStore",
+          "CryptMsgClose",
+          "CertGetNameStringA",
+          "CertFindCertificateInStore",
+          "CryptQueryObject"
+        ]
+      },
+      {
+        "dll": "DSOUND.dll",
+        "symbols": [
+          "ordinal:6",
+          "ordinal:7",
+          "ordinal:1"
+        ]
+      },
+      {
+        "dll": "SETUPAPI.dll",
+        "symbols": [
+          "SetupDiDestroyDeviceInfoList",
+          "SetupDiGetClassDevsA",
+          "SetupDiEnumDeviceInterfaces",
+          "SetupDiGetDeviceInterfaceDetailA"
+        ]
+      },
+      {
+        "dll": "VCRUNTIME140.dll",
+        "symbols": [
+          "_CxxThrowException",
+          "__vcrt_InitializeCriticalSectionEx",
+          "__CxxFrameHandler3",
+          "memcmp",
+          "longjmp",
+          "__C_specific_handler",
+          "memcpy",
+          "memset",
+          "__std_terminate",
+          "strstr",
+          "memchr",
+          "__std_exception_copy",
+          "__std_exception_destroy",
+          "__RTDynamicCast",
+          "__intrinsic_setjmp",
+          "_purecall",
+          "memmove",
+          "strchr",
+          "strrchr",
+          "__std_type_info_compare",
+          "__std_type_info_name"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-heap-l1-1-0.dll",
+        "symbols": [
+          "_aligned_free",
+          "_aligned_malloc",
+          "free",
+          "_aligned_realloc",
+          "_set_new_mode",
+          "_callnewh",
+          "realloc",
+          "malloc",
+          "calloc"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-string-l1-1-0.dll",
+        "symbols": [
+          "_strnicmp",
+          "_stricmp",
+          "isspace",
+          "strtok",
+          "isprint",
+          "isxdigit",
+          "isalnum",
+          "strncat",
+          "strcspn",
+          "strpbrk",
+          "isalpha",
+          "strcoll",
+          "tolower",
+          "toupper",
+          "strspn",
+          "strcmp",
+          "strncmp",
+          "_wcsnicmp",
+          "_wcsdup",
+          "isgraph",
+          "isupper",
+          "iscntrl",
+          "ispunct",
+          "islower",
+          "strncpy",
+          "isdigit",
+          "_strdup",
+          "strlen"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-stdio-l1-1-0.dll",
+        "symbols": [
+          "_write",
+          "_fileno",
+          "_lseek",
+          "_open",
+          "freopen",
+          "__stdio_common_vsscanf",
+          "__p__commode",
+          "fsetpos",
+          "fread",
+          "_fseeki64",
+          "_set_fmode",
+          "_ftelli64",
+          "_close",
+          "_sopen_dispatch",
+          "fgets",
+          "__acrt_iob_func",
+          "fwrite",
+          "fclose",
+          "__stdio_common_vfprintf",
+          "_lseeki64",
+          "fgetc",
+          "getc",
+          "fopen",
+          "tmpnam",
+          "fgetpos",
+          "__stdio_common_vsprintf",
+          "tmpfile",
+          "__stdio_common_vswscanf",
+          "feof",
+          "_get_stream_buffer_pointers",
+          "_pclose",
+          "_popen",
+          "clearerr",
+          "ungetc",
+          "setvbuf",
+          "ferror",
+          "__stdio_common_vswprintf",
+          "_read",
+          "fseek",
+          "fflush",
+          "fputc"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-time-l1-1-0.dll",
+        "symbols": [
+          "_localtime64",
+          "_mktime64",
+          "strftime",
+          "clock",
+          "_difftime64",
+          "asctime",
+          "_gmtime64",
+          "_time64"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "symbols": [
+          "_unlock_file",
+          "_lock_file",
+          "_mkdir",
+          "_stat64i32",
+          "_findfirst64i32",
+          "_fstat64",
+          "_stat64",
+          "_wstat64",
+          "_access",
+          "_unlink",
+          "_findnext64i32",
+          "_fstat64i32",
+          "rename",
+          "_rmdir",
+          "_findclose",
+          "remove"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-runtime-l1-1-0.dll",
+        "symbols": [
+          "_beginthreadex",
+          "_wassert",
+          "abort",
+          "exit",
+          "strerror",
+          "_endthread",
+          "_beginthread",
+          "_errno",
+          "system",
+          "__sys_nerr",
+          "terminate",
+          "_invalid_parameter_noinfo",
+          "_seh_filter_exe",
+          "_set_app_type",
+          "_configure_narrow_argv",
+          "_initialize_narrow_environment",
+          "_get_narrow_winmain_command_line",
+          "_initterm",
+          "_initterm_e",
+          "_exit",
+          "_cexit",
+          "_c_exit",
+          "_invalid_parameter_noinfo_noreturn",
+          "_register_thread_local_exe_atexit_callback",
+          "_initialize_onexit_table",
+          "_register_onexit_function",
+          "_crt_atexit",
+          "perror"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-convert-l1-1-0.dll",
+        "symbols": [
+          "strtod",
+          "strtoll",
+          "_itow",
+          "strtoul",
+          "atoi",
+          "mbstowcs",
+          "atof",
+          "strtol",
+          "atol",
+          "_atoi64"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-utility-l1-1-0.dll",
+        "symbols": [
+          "rand",
+          "qsort",
+          "div",
+          "srand",
+          "labs",
+          "ldiv"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-math-l1-1-0.dll",
+        "symbols": [
+          "asin",
+          "atanf",
+          "acos",
+          "ceil",
+          "ceilf",
+          "asinf",
+          "modf",
+          "atan",
+          "ldexp",
+          "cos",
+          "frexp",
+          "atan2",
+          "cosh",
+          "exp",
+          "floor",
+          "floorf",
+          "fmod",
+          "tan",
+          "tanf",
+          "fmodf",
+          "log",
+          "log10",
+          "logf",
+          "pow",
+          "__setusermatherr",
+          "cosf",
+          "sin",
+          "sinf",
+          "sinh",
+          "tanh",
+          "sqrt",
+          "sqrtf",
+          "atan2f",
+          "acosf",
+          "powf"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-environment-l1-1-0.dll",
+        "symbols": [
+          "getenv"
+        ]
+      },
+      {
+        "dll": "api-ms-win-crt-locale-l1-1-0.dll",
+        "symbols": [
+          "_configthreadlocale",
+          "localeconv",
+          "setlocale"
+        ]
+      },
+      {
+        "dll": "SHELL32.dll",
+        "symbols": [
+          "SHGetFolderPathA",
+          "ShellExecuteExA",
+          "SHGetMalloc",
+          "SHGetPathFromIDListA",
+          "SHBrowseForFolderA"
+        ]
+      },
+      {
+        "dll": "UxTheme.dll",
+        "symbols": [
+          "SetThemeAppProperties"
+        ]
+      },
+      {
+        "dll": "SHLWAPI.dll",
+        "symbols": [
+          "SHDeleteKeyA"
+        ]
+      },
+      {
+        "dll": "WS2_32.dll",
+        "symbols": [
+          "ordinal:16",
+          "inet_pton",
+          "ordinal:6",
+          "ordinal:17",
+          "ordinal:13",
+          "ordinal:1",
+          "ordinal:4",
+          "ordinal:8",
+          "ordinal:9",
+          "ordinal:11",
+          "getnameinfo",
+          "ordinal:57",
+          "ordinal:52",
+          "ordinal:115",
+          "ordinal:22",
+          "ordinal:5",
+          "ordinal:12",
+          "ordinal:15",
+          "ordinal:19",
+          "ordinal:20",
+          "ordinal:151",
+          "ordinal:18",
+          "ordinal:23",
+          "ordinal:3",
+          "ordinal:2",
+          "ordinal:21",
+          "ordinal:10",
+          "ordinal:111",
+          "ordinal:14",
+          "ordinal:51",
+          "ordinal:116",
+          "freeaddrinfo",
+          "getaddrinfo",
+          "WSAIoctl",
+          "ordinal:112",
+          "ordinal:7"
+        ]
+      },
+      {
+        "dll": "WINMM.dll",
+        "symbols": [
+          "timeBeginPeriod",
+          "timeEndPeriod",
+          "midiInGetNumDevs",
+          "timeGetDevCaps",
+          "midiOutGetNumDevs",
+          "midiOutGetDevCapsA",
+          "midiInPrepareHeader",
+          "midiInGetErrorTextA",
+          "midiInUnprepareHeader",
+          "midiInGetDevCapsA",
+          "midiInAddBuffer",
+          "midiInOpen",
+          "midiInStart",
+          "midiInClose",
+          "midiInStop",
+          "midiInReset",
+          "midiOutPrepareHeader",
+          "midiOutGetErrorTextA",
+          "midiOutUnprepareHeader",
+          "midiOutLongMsg",
+          "midiOutClose",
+          "midiOutOpen",
+          "midiOutShortMsg",
+          "timeGetTime"
+        ]
+      },
+      {
+        "dll": "IPHLPAPI.DLL",
+        "symbols": [
+          "GetAdaptersInfo",
+          "DeleteIPAddress",
+          "GetIpAddrTable",
+          "AddIPAddress",
+          "GetAdaptersAddresses"
+        ]
+      },
+      {
+        "dll": "imagehlp.dll",
+        "symbols": [
+          "ImageNtHeader"
+        ]
+      },
+      {
+        "dll": "DINPUT8.dll",
+        "symbols": [
+          "DirectInput8Create"
+        ]
+      },
+      {
+        "dll": "WTSAPI32.dll",
+        "symbols": [
+          "WTSRegisterSessionNotification"
+        ]
+      },
+      {
+        "dll": "GDI32.dll",
+        "symbols": [
+          "BitBlt",
+          "SetBkMode",
+          "GetStockObject",
+          "SelectObject",
+          "TextOutA",
+          "GetTextExtentPoint32A",
+          "SetTextColor",
+          "DeleteDC",
+          "CreateCompatibleDC",
+          "CreateFontIndirectA",
+          "DeleteObject",
+          "GetClipBox"
+        ]
+      },
+      {
+        "dll": "ADVAPI32.dll",
+        "symbols": [
+          "GetUserNameA",
+          "RegEnumValueA",
+          "DeleteService",
+          "OpenSCManagerA",
+          "CreateServiceA",
+          "ChangeServiceConfigA",
+          "StartServiceA",
+          "OpenServiceA",
+          "ControlService",
+          "CloseServiceHandle",
+          "IsTextUnicode",
+          "RegOpenKeyExA",
+          "RegQueryValueExA",
+          "RegCloseKey",
+          "RegSetValueExA",
+          "RegCreateKeyExA"
+        ]
+      },
+      {
+        "dll": "ole32.dll",
+        "symbols": [
+          "CoUninitialize",
+          "CoCreateInstance",
+          "CoInitialize"
+        ]
+      },
+      {
+        "dll": "WINUSB.DLL",
+        "symbols": [
+          "WinUsb_FlushPipe",
+          "WinUsb_QueryPipe",
+          "WinUsb_Free",
+          "WinUsb_GetDescriptor",
+          "WinUsb_QueryInterfaceSettings",
+          "WinUsb_Initialize",
+          "WinUsb_AbortPipe",
+          "WinUsb_SetPipePolicy",
+          "WinUsb_QueryDeviceInformation",
+          "WinUsb_WritePipe",
+          "WinUsb_ReadPipe",
+          "WinUsb_GetOverlappedResult"
+        ]
+      },
+      {
+        "dll": "WININET.dll",
+        "symbols": [
+          "InternetCombineUrlW"
+        ]
+      },
+      {
+        "dll": "d3dx9_43.dll",
+        "symbols": [
+          "D3DXVec2Normalize",
+          "D3DXGetDeclVertexSize",
+          "D3DXCreateRenderToSurface",
+          "D3DXCreateEffect",
+          "D3DXSaveTextureToFileA"
+        ]
+      },
+      {
+        "dll": "d3d9.dll",
+        "symbols": [
+          "Direct3DCreate9"
+        ]
+      },
+      {
+        "dll": "WINSPOOL.DRV",
+        "symbols": [
+          "EnumPrintersA",
+          "OpenPrinterA",
+          "SetPrinterA",
+          "ClosePrinter"
+        ]
+      },
+      {
+        "dll": "OLEAUT32.dll",
+        "symbols": [
+          "ordinal:6",
+          "ordinal:9",
+          "ordinal:8",
+          "ordinal:4",
+          "ordinal:200",
+          "ordinal:7"
+        ]
+      }
+    ],
+    "exports": [],
+    "directories": {
+      "resources": {
+        "rva": 28839936,
+        "size": 543528
+      },
+      "debug": {
+        "rva": 17716992,
+        "size": 56
+      },
+      "tls": {
+        "rva": 17717208,
+        "size": 40
+      },
+      "delayImports": {
+        "rva": 0,
+        "size": 0
+      },
+      "clr": {
+        "rva": 0,
+        "size": 0
+      }
+    },
+    "selectedAsciiStrings": [
+      {
+        "offset": 1746710,
+        "text": "H;L$0}.H"
+      },
+      {
+        "offset": 3612031,
+        "text": ">H;CPw.H"
+      },
+      {
+        "offset": 7956435,
+        "text": "H;L$`}.H"
+      },
+      {
+        "offset": 14320016,
+        "text": "Some patched universes do not have any ports assigned, nor being transmitted via Art-Net etc."
+      },
+      {
+        "offset": 14349912,
+        "text": "ArtnetMode"
+      },
+      {
+        "offset": 14349944,
+        "text": "ArtnetSubnet"
+      },
+      {
+        "offset": 14349960,
+        "text": "ArtnetPort"
+      },
+      {
+        "offset": 14349976,
+        "text": "sACNPriority"
+      },
+      {
+        "offset": 14349992,
+        "text": "ArtnetMerge"
+      },
+      {
+        "offset": 14356504,
+        "text": "sACN / Art-Net IP: %d.%d.%d.%d"
+      },
+      {
+        "offset": 14699032,
+        "text": "DB_PROTOCOL_ARTNET"
+      },
+      {
+        "offset": 14699056,
+        "text": "ArtnetData"
+      },
+      {
+        "offset": 14699072,
+        "text": "DB_DATA_ARTNET"
+      },
+      {
+        "offset": 14699088,
+        "text": " FindArtnetInterface %s, %s"
+      },
+      {
+        "offset": 14699120,
+        "text": " Did not find any Artnet Interface"
+      },
+      {
+        "offset": 14699168,
+        "text": "S_ARTNET"
+      },
+      {
+        "offset": 14699200,
+        "text": "R_ARTNET"
+      },
+      {
+        "offset": 14699216,
+        "text": "ARTNET: Poll has been send."
+      },
+      {
+        "offset": 14954976,
+        "text": "ARTNET: Auto modus started"
+      },
+      {
+        "offset": 14955008,
+        "text": "ARTNET_UNIVERSE_INFO::g_heap"
+      },
+      {
+        "offset": 14955040,
+        "text": "ARTNET_UNIVERSE_MAP::g_heap"
+      },
+      {
+        "offset": 14955144,
+        "text": "%sArtNetError%s: Received ArtNet packet %s not supported"
+      },
+      {
+        "offset": 14955240,
+        "text": "ARTNET: Received packet %s from %s"
+      },
+      {
+        "offset": 14955280,
+        "text": "ArtNetError: Error decoding %s from %s"
+      },
+      {
+        "offset": 14955320,
+        "text": "ARTNET: Auto modus stoped"
+      },
+      {
+        "offset": 14955352,
+        "text": "ARTNET: TIMEOUT FOR %s IN UNIVERSE %d"
+      },
+      {
+        "offset": 14963952,
+        "text": "%sArtNetError%s: ArtNet packet has wrong ID"
+      },
+      {
+        "offset": 14987752,
+        "text": "Art-Net Start Address"
+      },
+      {
+        "offset": 14987856,
+        "text": "Edit SACN Start Universe [%i...%i]"
+      },
+      {
+        "offset": 15562680,
+        "text": "UI_DMX_PORT_SACN_WINDOW"
+      },
+      {
+        "offset": 15572184,
+        "text": "NDP_INPUT_CONT_ARTNET_WINDOW"
+      },
+      {
+        "offset": 15572280,
+        "text": "Art-Net Input Properties"
+      },
+      {
+        "offset": 15610280,
+        "text": "Configure DMX Port (sACN Mode)"
+      },
+      {
+        "offset": 15610624,
+        "text": "Art-Net Universe"
+      },
+      {
+        "offset": 15610840,
+        "text": "artnet_subnet_value"
+      },
+      {
+        "offset": 15610880,
+        "text": "Configurate DMX Port (Art-Net Mode)"
+      },
+      {
+        "offset": 15610920,
+        "text": "artnet_port_value"
+      },
+      {
+        "offset": 15610944,
+        "text": "Art-Net Subnet"
+      },
+      {
+        "offset": 15610960,
+        "text": "Configure DMX Port (Art-Net Mode)"
+      },
+      {
+        "offset": 15629144,
+        "text": "UI_DMX_PORT_ARTNET_WINDOW"
+      },
+      {
+        "offset": 15629176,
+        "text": "dmx port artnet window"
+      },
+      {
+        "offset": 16214720,
+        "text": "sACN|Input|Active"
+      },
+      {
+        "offset": 16214744,
+        "text": "Art-Net|Input|Active"
+      },
+      {
+        "offset": 16498112,
+        "text": "DebugArtNet"
+      },
+      {
+        "offset": 16650360,
+        "text": "CMD_DATA_ARTNET"
+      },
+      {
+        "offset": 16650408,
+        "text": "CMD_PROTOCOL_ARTNET"
+      },
+      {
+        "offset": 17024544,
+        "text": "artnet_network"
+      },
+      {
+        "offset": 17024560,
+        "text": "artnet_mode"
+      },
+      {
+        "offset": 17024608,
+        "text": "sACN Priority"
+      },
+      {
+        "offset": 17024624,
+        "text": "sACN Protocol"
+      },
+      {
+        "offset": 17024640,
+        "text": "sACN Mode"
+      },
+      {
+        "offset": 17024656,
+        "text": "Art-Net Mode"
+      },
+      {
+        "offset": 17024720,
+        "text": "sACN Start"
+      },
+      {
+        "offset": 17024736,
+        "text": "sACN TTL"
+      },
+      {
+        "offset": 17024824,
+        "text": "artnet_sub_uni"
+      },
+      {
+        "offset": 17025176,
+        "text": "sacn_ttl"
+      },
+      {
+        "offset": 17025192,
+        "text": "sacn_version"
+      },
+      {
+        "offset": 17025208,
+        "text": "sacn_priority"
+      },
+      {
+        "offset": 17025224,
+        "text": "sacn_mode"
+      },
+      {
+        "offset": 17025256,
+        "text": "sacn_start"
+      },
+      {
+        "offset": 17232464,
+        "text": "sACN Universe"
+      },
+      {
+        "offset": 20477408,
+        "text": "Direct3DCreate9"
+      },
+      {
+        "offset": 23160176,
+        "text": ".?AVARTNET@@"
+      },
+      {
+        "offset": 23169688,
+        "text": ".?AVARTNET_UNIVERSE_INFO@@"
+      },
+      {
+        "offset": 23175712,
+        "text": ".?AV?$FAST_MAP@VARTNET_UNIVERSE_INFO@@@@"
+      },
+      {
+        "offset": 23177896,
+        "text": ".?AVDB_DATA_ARTNET@@"
+      },
+      {
+        "offset": 23180040,
+        "text": ".?AVDB_PROTOCOL_ARTNET@@"
+      },
+      {
+        "offset": 23181400,
+        "text": ".?AVARTNET_UNIVERSE_MAP@@"
+      },
+      {
+        "offset": 23181448,
+        "text": ".?AV?$FAST_AUTO_MAP@VARTNET_UNIVERSE_INFO@@@@"
+      },
+      {
+        "offset": 23230704,
+        "text": ".?AV?$METHOD_EVENT_HANDLER@VUI_PM_OUTPUT_DIALOG_ARTNET_START@@VUIF_MOUSE_EVENT_ARGS@@@@"
+      },
+      {
+        "offset": 23231040,
+        "text": ".?AV?$METHOD_EVENT_HANDLER@VUI_PM_OUTPUT_DIALOG_ARTNET_START@@VKEY_EVENT_ARGS@@@@"
+      },
+      {
+        "offset": 23231152,
+        "text": ".?AV?$METHOD_EVENT_HANDLER@VUI_PM_OUTPUT_DIALOG_ARTNET_START@@VEVENT_ARGS@@@@"
+      },
+      {
+        "offset": 23231544,
+        "text": ".?AVUI_PM_OUTPUT_DIALOG_ARTNET_START@@"
+      },
+      {
+        "offset": 23234344,
+        "text": ".?AVPM_OUTPUT_ARTNET_START_EDIT@EDITFACTORY@@"
+      },
+      {
+        "offset": 23234408,
+        "text": ".?AVPM_OUTPUT_SACN_START_EDIT@EDITFACTORY@@"
+      },
+      {
+        "offset": 23333752,
+        "text": ".?AVNDP_INPUT_CONT_ARTNET_WINDOW@@"
+      },
+      {
+        "offset": 23339944,
+        "text": ".?AVUI_DMX_PORT_SACN_WINDOW@@"
+      },
+      {
+        "offset": 23339992,
+        "text": ".?AVUI_DMX_PORT_ARTNET_WINDOW@@"
+      },
+      {
+        "offset": 23347072,
+        "text": ".?AVOBJECT_TYPE@UI_DMX_PORT_ARTNET_WINDOW@@"
+      },
+      {
+        "offset": 23429984,
+        "text": ".?AVCMD_DATA_ARTNET@@"
+      },
+      {
+        "offset": 23430024,
+        "text": ".?AVCMD_PROTOCOL_ARTNET@@"
+      },
+      {
+        "offset": 23432968,
+        "text": ".?AVDESCRIPTOR_ARTNET_IP@CMD_DATA_ARTNET@@"
+      },
+      {
+        "offset": 23439328,
+        "text": ".?AVDESCRIPTOR_ARTNET_START@@"
+      },
+      {
+        "offset": 23439472,
+        "text": ".?AVDESCRIPTOR_SACN_START@@"
+      },
+      {
+        "offset": 24248971,
+        "text": "*d +e\".h!/j\"/m#1s'4x(8{)9|)9|*9~)9~+:"
+      },
+      {
+        "offset": 24254281,
+        "text": "'\\ (] *`!+a +d -e!-g\".h#1l#2p'6u'7y&9|'<"
+      },
+      {
+        "offset": 24259588,
+        "text": "#T\"&Y\")[\")`!+a#,e#.h!/i\"0j%3m&7p(8s+:y,<~-="
+      },
+      {
+        "offset": 24266230,
+        "text": "'b\")`!*c!,e\".h!/i 0k!3n#6s&8w'<z)=~*?"
+      },
+      {
+        "offset": 24286087,
+        "text": "*^ .h\"3r&7z-?"
+      },
+      {
+        "offset": 24296548,
+        "text": "#X!$[!%_!'b$*e$,h$,h\".h\".h .h!-g +d"
+      },
+      {
+        "offset": 24297865,
+        "text": "$[!%_#'b!'b\"'d\"*f$,g#.h#0h#/i#/i\".h +d (]"
+      },
+      {
+        "offset": 24297953,
+        "text": "I %V\"*_#.h$-f$+] $T"
+      },
+      {
+        "offset": 24299179,
+        "text": "&X (]#(_\")b#)d\"(c (d!)d!,e!-c\"0e\"/g#/i#.h\"+d &["
+      },
+      {
+        "offset": 24305752,
+        "text": "(T *Z\",\\$,g\"-g#.g\"-f!,e!.f\".h#/i'3s*6x.7{.7{+4w$/m"
+      },
+      {
+        "offset": 24309700,
+        "text": "+\\#1f&4o*6v,7{,6|)3y(2x'1w(1u(1u)2u(2r&1o$/k#.j\".h%0j&1j%0d ,\\"
+      },
+      {
+        "offset": 24311286,
+        "text": "%'m**`&,a\".h!/j$0j"
+      },
+      {
+        "offset": 24311553,
+        "text": "$0v\"/m\".h#.h\"-g&*q&,o%-i#-c )["
+      },
+      {
+        "offset": 24313945,
+        "text": "*` ,b!.f\".h$0j$2m%2p&3q$0p%4s(5s*5s.7w-9{)<"
+      },
+      {
+        "offset": 24315274,
+        "text": "+a!,e\".h$0j$0j#/i&1m&0p)/r.0v-3z)9~&@"
+      },
+      {
+        "offset": 24324229,
+        "text": "(T\".^#.h$0r'/r&,m &a"
+      },
+      {
+        "offset": 24329863,
+        "text": ".c .h /m!1s%5w'9z)8"
+      },
+      {
+        "offset": 24331180,
+        "text": "-^ .c .h /m!2q%5w&8y(6"
+      },
+      {
+        "offset": 24332500,
+        "text": "-^ .c .h /m!1s$4v&7z'4"
+      },
+      {
+        "offset": 24340417,
+        "text": "%V 'Y\"*_$+d$,g#.h\".h#/i$.n&0p(2r(2r(2r*4t)3s'1q'0s%.q$-p$-q$-q$,r&-v(/x+3y*2x)1w)1w(0v(0v(0v(0v&/x&/x(/x'/u'.s%.n$-l$.j!)d"
+      },
+      {
+        "offset": 24343090,
+        "text": "*d +e#.h#-i!+g +i!,j\"-k#.l$/m#.l$/m%0n%.n%.n&/o%.m$-l\"+j )h"
+      },
+      {
+        "offset": 24350557,
+        "text": "%Z\".h'8w.A"
+      },
+      {
+        "offset": 24366652,
+        "text": "+a\".h#0n#2q$2t&2t%1s#1l$0j -e"
+      },
+      {
+        "offset": 24369289,
+        "text": "-o\"2t'7z)9|+8|*6x)3s'0p$/k\".h"
+      },
+      {
+        "offset": 24370598,
+        "text": "O %V#*a#.h 0u$4y(8}*9~+8|,5x)2q(0l#/i ,f"
+      },
+      {
+        "offset": 24413969,
+        "text": "D$$Z*.h,3j !]"
+      },
+      {
+        "offset": 24435085,
+        "text": "\"c#%e%&c!%`\".X .h)A"
+      }
+    ],
+    "limitations": [
+      "Static PE metadata only; no decompilation or execution.",
+      "Selected ASCII strings capped at 200; strings are leads, not proof of behavior.",
+      "Delay-load imports and UTF-16 strings are not decoded."
+    ]
+  },
+  {
+    "file": "C:\\Program Files\\MA Lighting Technologies\\grandma\\grandMA2 onPC 3.9.63.11\\dll_gma3_plugin.dll",
+    "bytes": 23662584,
+    "sha256": "763eadcc95b0151ef72efac413e97674ab078462947909bc8b05c69b43a45c68",
+    "machine": "0x8664",
+    "format": "PE32+",
+    "entryRva": 11459236,
+    "subsystem": 2,
+    "sections": [
+      {
+        "name": ".text",
+        "virtualSize": 12395436,
+        "rva": 4096,
+        "rawSize": 12395520,
+        "offset": 1024,
+        "characteristics": 1610612768
+      },
+      {
+        "name": ".ctext",
+        "virtualSize": 1840988,
+        "rva": 12402688,
+        "rawSize": 1841152,
+        "offset": 12396544,
+        "characteristics": 1610612768
+      },
+      {
+        "name": ".dtext",
+        "virtualSize": 988,
+        "rva": 14245888,
+        "rawSize": 1024,
+        "offset": 14237696,
+        "characteristics": 1610612768
+      },
+      {
+        "name": ".rdata",
+        "virtualSize": 6295164,
+        "rva": 14249984,
+        "rawSize": 6295552,
+        "offset": 14238720,
+        "characteristics": 1073741888
+      },
+      {
+        "name": ".data",
+        "virtualSize": 72069920,
+        "rva": 20545536,
+        "rawSize": 1355776,
+        "offset": 20534272,
+        "characteristics": 3221225536
+      },
+      {
+        "name": ".pdata",
+        "virtualSize": 718212,
+        "rva": 92618752,
+        "rawSize": 718336,
+        "offset": 21890048,
+        "characteristics": 1073741888
+      },
+      {
+        "name": ".cdata",
+        "virtualSize": 6360,
+        "rva": 93339648,
+        "rawSize": 6656,
+        "offset": 22608384,
+        "characteristics": 3221225536
+      },
+      {
+        "name": ".rsrc",
+        "virtualSize": 480,
+        "rva": 93347840,
+        "rawSize": 512,
+        "offset": 22615040,
+        "characteristics": 1073741888
+      },
+      {
+        "name": ".reloc",
+        "virtualSize": 1032848,
+        "rva": 93351936,
+        "rawSize": 1033216,
+        "offset": 22615552,
+        "characteristics": 1107296320
+      }
+    ],
+    "imports": [
+      {
+        "dll": "dbghelp.dll",
+        "symbols": [
+          "ImageNtHeader",
+          "StackWalk64",
+          "SymGetModuleInfo64",
+          "SymGetModuleBase64",
+          "SymCleanup",
+          "SymFunctionTableAccess64",
+          "SymInitialize",
+          "SymGetSymFromAddr64"
+        ]
+      },
+      {
+        "dll": "bcrypt.dll",
+        "symbols": [
+          "BCryptGenRandom"
+        ]
+      },
+      {
+        "dll": "CRYPT32.dll",
+        "symbols": [
+          "CertFreeCertificateContext",
+          "CertGetCertificateContextProperty",
+          "CertCloseStore",
+          "CryptQueryObject",
+          "CertEnumCertificatesInStore"
+        ]
+      },
+      {
+        "dll": "SETUPAPI.dll",
+        "symbols": [
+          "SetupDiEnumDeviceInterfaces",
+          "CM_Get_Device_ID_Size",
+          "CM_Get_Device_IDA",
+          "SetupDiOpenDeviceInfoA",
+          "SetupDiGetDeviceInterfaceDetailA",
+          "SetupDiGetClassDevsA",
+          "CM_Get_Parent",
+          "CM_Locate_DevNodeW",
+          "SetupDiDestroyDeviceInfoList",
+          "SetupDiGetDeviceRegistryPropertyA",
+          "SetupDiEnumDeviceInfo",
+          "CM_Get_Device_IDW"
+        ]
+      },
+      {
+        "dll": "RPCRT4.dll",
+        "symbols": [
+          "UuidCreateSequential"
+        ]
+      },
+      {
+        "dll": "KERNEL32.dll",
+        "symbols": [
+          "GetFileSizeEx",
+          "SetStdHandle",
+          "EnumSystemLocalesW",
+          "GetUserDefaultLCID",
+          "IsValidLocale",
+          "GetLocaleInfoW",
+          "LCMapStringW",
+          "CompareStringW",
+          "GetTimeFormatW",
+          "GetDateFormatW",
+          "GetModuleHandleA",
+          "GetCurrentThread",
+          "GetProcAddress",
+          "EnterCriticalSection",
+          "LeaveCriticalSection",
+          "InitializeCriticalSection",
+          "DeleteCriticalSection",
+          "SleepEx",
+          "TlsGetValue",
+          "SetWaitableTimer",
+          "CreateWaitableTimerW",
+          "WaitForMultipleObjects",
+          "WaitForSingleObject",
+          "CancelWaitableTimer",
+          "CreateEventW",
+          "SetEvent",
+          "CloseHandle",
+          "ResetEvent",
+          "GetSystemTimeAsFileTime",
+          "SleepConditionVariableCS",
+          "TryEnterCriticalSection",
+          "TlsSetValue",
+          "WakeAllConditionVariable",
+          "InitializeConditionVariable",
+          "TlsAlloc",
+          "TlsFree",
+          "GetLastError",
+          "VerifyVersionInfoA",
+          "GetCurrentProcess",
+          "GetQueuedCompletionStatus",
+          "CreateMutexA",
+          "ReleaseMutex",
+          "PostQueuedCompletionStatus",
+          "GetSystemDirectoryA",
+          "LoadLibraryA",
+          "GetVersionExA",
+          "QueryPerformanceFrequency",
+          "CancelIoEx",
+          "GetOverlappedResult",
+          "VerSetConditionMask",
+          "GetCurrentProcessId",
+          "QueryPerformanceCounter",
+          "CreateIoCompletionPort",
+          "IsWow64Process",
+          "FreeLibrary",
+          "ReadFile",
+          "WriteFile",
+          "DeviceIoControl",
+          "CreateFileA",
+          "GetModuleFileNameA",
+          "InitializeSRWLock",
+          "VirtualProtect",
+          "SetPriorityClass",
+          "SetDefaultDllDirectories",
+          "SetConsoleTextAttribute",
+          "RtlCaptureContext",
+          "VirtualFree",
+          "GetConsoleOutputCP",
+          "GetStdHandle",
+          "ReleaseSemaphore",
+          "TryAcquireSRWLockExclusive",
+          "GetModuleHandleExW",
+          "SetConsoleMode",
+          "VirtualAlloc",
+          "TerminateProcess",
+          "LoadLibraryExA",
+          "GetModuleFileNameW",
+          "DeleteFiber",
+          "SetThreadPriority",
+          "SetSystemTime",
+          "TryAcquireSRWLockShared",
+          "lstrlenA",
+          "SuspendThread",
+          "GetSystemDirectoryW",
+          "ResumeThread",
+          "UnmapViewOfFile",
+          "SwitchToFiber",
+          "IsValidCodePage",
+          "Sleep",
+          "GetConsoleMode",
+          "CancelSynchronousIo",
+          "ReleaseSRWLockExclusive",
+          "GetLogicalProcessorInformation",
+          "FileTimeToSystemTime",
+          "GetDiskFreeSpaceExW",
+          "AcquireSRWLockExclusive",
+          "GlobalAlloc",
+          "GlobalFree",
+          "ReleaseSRWLockShared",
+          "GetSystemInfo",
+          "CreateThread",
+          "SwitchToThread",
+          "GetThreadContext",
+          "CreateFileMappingA",
+          "LocalFree",
+          "AcquireSRWLockShared",
+          "SetThreadExecutionState",
+          "FlushInstructionCache",
+          "WideCharToMultiByte",
+          "GetConsoleWindow",
+          "CreateProcessA",
+          "SetConsoleOutputCP",
+          "GetSystemTime",
+          "FormatMessageA",
+          "CreateSemaphoreA",
+          "CreateEventA",
+          "MapViewOfFile",
+          "ConvertThreadToFiber",
+          "CreateFiber",
+          "GetTimeZoneInformation",
+          "GetExitCodeProcess",
+          "IsProcessorFeaturePresent",
+          "GlobalMemoryStatusEx",
+          "GetDiskFreeSpaceExA",
+          "GetComputerNameA",
+          "GetVolumeInformationA",
+          "CreateDirectoryW",
+          "FindFirstFileW",
+          "SetHandleInformation",
+          "HeapFree",
+          "SetLastError",
+          "FindNextFileW",
+          "GetLongPathNameW",
+          "GetDriveTypeA",
+          "GetDynamicTimeZoneInformation",
+          "FindFirstVolumeA",
+          "FindClose",
+          "GetFileAttributesW",
+          "GetVolumePathNamesForVolumeNameA",
+          "GetVersion",
+          "MultiByteToWideChar",
+          "GetFileAttributesExW",
+          "K32GetProcessMemoryInfo",
+          "SetDllDirectoryA",
+          "DeleteFileW",
+          "RaiseException",
+          "HeapAlloc",
+          "FindNextVolumeA",
+          "FindVolumeClose",
+          "GetProcessHeap",
+          "GetThreadTimes",
+          "GetProcessTimes",
+          "CreateHardLinkA",
+          "GetFileAttributesExA",
+          "CreateSymbolicLinkA",
+          "GetFinalPathNameByHandleA",
+          "RemoveDirectoryW",
+          "lstrcmpiW",
+          "FlushFileBuffers",
+          "FlsFree",
+          "FlsSetValue",
+          "FlsGetValue",
+          "FlsAlloc",
+          "HeapQueryInformation",
+          "HeapSize",
+          "HeapReAlloc",
+          "WriteConsoleW",
+          "UnlockFileEx",
+          "LockFileEx",
+          "CreateProcessW",
+          "DuplicateHandle",
+          "ReadConsoleW",
+          "SetEnvironmentVariableW",
+          "SystemTimeToFileTime",
+          "TzSpecificLocalTimeToSystemTime",
+          "PeekNamedPipe",
+          "GetFileType",
+          "GetDriveTypeW",
+          "SystemTimeToTzSpecificLocalTime",
+          "SetFilePointerEx",
+          "ExitProcess",
+          "FreeLibraryAndExitThread",
+          "ExitThread",
+          "LoadLibraryExW",
+          "SetEndOfFile",
+          "CreatePipe",
+          "SetConsoleCtrlHandler",
+          "GetLocaleInfoEx",
+          "OutputDebugStringW",
+          "GetACP",
+          "GetOEMCP",
+          "GetCommandLineA",
+          "GetCommandLineW",
+          "GetEnvironmentStringsW",
+          "FreeEnvironmentStringsW",
+          "SetCurrentDirectoryW",
+          "InitializeCriticalSectionAndSpinCount",
+          "RtlUnwind",
+          "RtlPcToFileHeader",
+          "InterlockedFlushSList",
+          "InterlockedPushEntrySList",
+          "RtlUnwindEx",
+          "GetStartupInfoW",
+          "IsDebuggerPresent",
+          "InitializeSListHead",
+          "SetUnhandledExceptionFilter",
+          "UnhandledExceptionFilter",
+          "RtlVirtualUnwind",
+          "RtlLookupFunctionEntry",
+          "CloseThreadpoolWait",
+          "SetThreadpoolWait",
+          "CreateThreadpoolWait",
+          "GetCurrentDirectoryW",
+          "CreateFileW",
+          "FindFirstFileExW",
+          "GetFileInformationByHandle",
+          "CloseThreadpoolTimer",
+          "WaitForThreadpoolTimerCallbacks",
+          "SetThreadpoolTimer",
+          "CreateThreadpoolTimer",
+          "FreeLibraryWhenCallbackReturns",
+          "GetCurrentProcessorNumber",
+          "FlushProcessWriteBuffers",
+          "CreateSemaphoreExW",
+          "CreateEventExW",
+          "InitOnceExecuteOnce",
+          "GetCPInfo",
+          "CompareStringEx",
+          "LCMapStringEx",
+          "DecodePointer",
+          "EncodePointer",
+          "InitializeCriticalSectionEx",
+          "GetCurrentThreadId",
+          "GetStringTypeW",
+          "GetTickCount64",
+          "SleepConditionVariableSRW",
+          "CreateSymbolicLinkW",
+          "GetFileInformationByHandleEx",
+          "CreateHardLinkW",
+          "MoveFileExW",
+          "CopyFileW",
+          "CreateDirectoryExW",
+          "GetModuleHandleW",
+          "AreFileApisANSI",
+          "GetTempPathW",
+          "SetFileTime",
+          "SetFileInformationByHandle",
+          "SetFileAttributesW",
+          "GetFullPathNameW",
+          "GetFinalPathNameByHandleW",
+          "GetSystemTimePreciseAsFileTime"
+        ]
+      },
+      {
+        "dll": "USER32.dll",
+        "symbols": [
+          "CharLowerBuffW",
+          "MessageBoxW",
+          "CharUpperBuffW",
+          "GetMessageA",
+          "DispatchMessageA",
+          "DestroyWindow",
+          "PostMessageA",
+          "wsprintfA",
+          "RegisterDeviceNotificationA",
+          "DefWindowProcA",
+          "CreateWindowExA",
+          "TranslateMessage",
+          "GetWindowLongPtrA",
+          "UnregisterClassA",
+          "SetWindowLongPtrA",
+          "UnregisterDeviceNotification",
+          "GetDesktopWindow",
+          "MessageBoxA",
+          "SetWindowPlacement",
+          "ShowWindow",
+          "GetWindowPlacement",
+          "EnumDisplayDevicesA",
+          "GetKeyState",
+          "RegisterClassExA"
+        ]
+      },
+      {
+        "dll": "ADVAPI32.dll",
+        "symbols": [
+          "RegOpenKeyExA",
+          "GetLengthSid",
+          "ConvertStringSidToSidA",
+          "OpenProcessToken",
+          "IsTextUnicode",
+          "CreateProcessAsUserA",
+          "RegCloseKey",
+          "RegOpenKeyA",
+          "RegQueryValueExA",
+          "SetTokenInformation",
+          "DuplicateTokenEx"
+        ]
+      },
+      {
+        "dll": "SHELL32.dll",
+        "symbols": [
+          "SHGetFolderPathA",
+          "ordinal:4",
+          "ordinal:2",
+          "SHGetPathFromIDListA",
+          "SHGetSpecialFolderPathW",
+          "ShellExecuteExA"
+        ]
+      },
+      {
+        "dll": "ole32.dll",
+        "symbols": [
+          "CoInitializeEx",
+          "CoTaskMemFree",
+          "PropVariantClear",
+          "CoInitialize",
+          "CoSetProxyBlanket",
+          "CoInitializeSecurity",
+          "CoUninitialize",
+          "CoCreateInstance"
+        ]
+      },
+      {
+        "dll": "OLEAUT32.dll",
+        "symbols": [
+          "ordinal:9",
+          "ordinal:6",
+          "ordinal:202",
+          "ordinal:12",
+          "ordinal:201",
+          "ordinal:200",
+          "ordinal:2",
+          "ordinal:8"
+        ]
+      },
+      {
+        "dll": "WINTRUST.dll",
+        "symbols": [
+          "WinVerifyTrust"
+        ]
+      },
+      {
+        "dll": "WS2_32.dll",
+        "symbols": [
+          "ordinal:52",
+          "ordinal:5",
+          "ordinal:51",
+          "ordinal:12",
+          "ordinal:151",
+          "ordinal:18",
+          "ordinal:14",
+          "ordinal:22",
+          "WSAIoctl",
+          "ordinal:111",
+          "ordinal:21",
+          "GetAddrInfoExCancel",
+          "ordinal:10",
+          "ordinal:20",
+          "ordinal:9",
+          "ordinal:7",
+          "ordinal:16",
+          "ordinal:17",
+          "ordinal:4",
+          "ordinal:15",
+          "ordinal:23",
+          "ordinal:19",
+          "ordinal:115",
+          "inet_pton",
+          "WSACreateEvent",
+          "WSACloseEvent",
+          "ordinal:13",
+          "ordinal:3",
+          "GetAddrInfoExW",
+          "getaddrinfo",
+          "ordinal:2",
+          "FreeAddrInfoExW",
+          "ordinal:1",
+          "ordinal:116",
+          "getnameinfo",
+          "freeaddrinfo",
+          "ordinal:8",
+          "ordinal:57",
+          "ordinal:6"
+        ]
+      },
+      {
+        "dll": "WINMM.dll",
+        "symbols": [
+          "midiOutUnprepareHeader",
+          "midiInStart",
+          "midiInClose",
+          "midiInAddBuffer",
+          "midiInGetNumDevs",
+          "midiInGetID",
+          "midiOutGetID",
+          "midiOutShortMsg",
+          "midiOutGetNumDevs",
+          "midiOutLongMsg",
+          "midiOutClose",
+          "midiInStop",
+          "midiInGetDevCapsA",
+          "midiOutGetDevCapsA",
+          "timeBeginPeriod",
+          "timeGetDevCaps",
+          "midiInPrepareHeader",
+          "midiInUnprepareHeader",
+          "midiInReset",
+          "midiOutOpen",
+          "midiOutPrepareHeader",
+          "midiInOpen",
+          "timeEndPeriod"
+        ]
+      },
+      {
+        "dll": "IPHLPAPI.DLL",
+        "symbols": [
+          "GetAdaptersAddresses"
+        ]
+      },
+      {
+        "dll": "SHLWAPI.dll",
+        "symbols": [
+          "PathIsDirectoryW",
+          "ordinal:185"
+        ]
+      },
+      {
+        "dll": "CFGMGR32.dll",
+        "symbols": [
+          "CM_Get_Device_Interface_PropertyW"
+        ]
+      }
+    ],
+    "exports": [
+      "?luaopen_mime_core@@YAHPEAUlua_State@@@Z",
+      "?luaopen_socket_core@@YAHPEAUlua_State@@@Z",
+      "gma3_can_send_video_stream",
+      "gma3_get_gma2_touch_display_number",
+      "gma3_get_gobo_image_path",
+      "gma3_get_path",
+      "gma3_get_path_for_class",
+      "gma3_get_resource_path",
+      "gma3_is_compact_subtype",
+      "gma3_is_crv_subtype",
+      "gma3_is_fullsize_subtype",
+      "gma3_is_light_subtype",
+      "gma3_is_mk2_hardware",
+      "gma3_is_rpu_subtype",
+      "gma3_is_supported_subtype",
+      "gma3_is_ultra_light_subtype",
+      "gma3_new_usb_device_connected",
+      "gma3_plugin_cmd",
+      "gma3_plugin_find_subfixture_for_attribute",
+      "gma3_plugin_import",
+      "gma3_plugin_lua",
+      "gma3_plugin_send_fader_and_leds",
+      "gma3_plugin_set_bo_led",
+      "gma3_plugin_set_encoder_led",
+      "gma3_plugin_set_exec_led",
+      "gma3_plugin_set_fader_position",
+      "gma3_plugin_set_led",
+      "gma3_plugin_set_wing_assignment",
+      "gma3_plugin_start",
+      "gma3_plugin_stop",
+      "gma3_plugin_stop_motor_fader",
+      "gma3_plugin_version",
+      "gma3_register_device_callback",
+      "gma3_register_hardware_callbacks",
+      "gma3_register_touch_callback",
+      "gma3_select_drive",
+      "gma3_send_video_stream",
+      "gma3_set_intensities",
+      "gma3_start_video_stream",
+      "gma3_stop_video_stream",
+      "gma3_sync_dmx",
+      "gma3_write_dmx_frame",
+      "gma3_write_midi",
+      "luaopen_lfs"
+    ],
+    "directories": {
+      "resources": {
+        "rva": 93347840,
+        "size": 480
+      },
+      "debug": {
+        "rva": 18861120,
+        "size": 84
+      },
+      "tls": {
+        "rva": 18861824,
+        "size": 40
+      },
+      "delayImports": {
+        "rva": 0,
+        "size": 0
+      },
+      "clr": {
+        "rva": 0,
+        "size": 0
+      }
+    },
+    "selectedAsciiStrings": [
+      {
+        "offset": 4283099,
+        "text": "K@;KD~.H"
+      },
+      {
+        "offset": 4658566,
+        "text": "t4A84$t.H"
+      },
+      {
+        "offset": 5238773,
+        "text": "u6D8+t.H"
+      },
+      {
+        "offset": 14398712,
+        "text": "Microsoft Visual C++ Runtime Library"
+      },
+      {
+        "offset": 14490160,
+        "text": "$LuaVersion: Lua 5.5.0  Copyright (C) 1994-2025 Lua.org, PUC-Rio $$LuaAuthors: R. Ierusalimschy, L. H. de Figueiredo, W. Celes $"
+      },
+      {
+        "offset": 14493736,
+        "text": "http://libusb.info"
+      },
+      {
+        "offset": 14493760,
+        "text": "LIBUSB_ERROR_IO"
+      },
+      {
+        "offset": 14493776,
+        "text": "LIBUSB_ERROR_INVALID_PARAM"
+      },
+      {
+        "offset": 14493808,
+        "text": "LIBUSB_ERROR_ACCESS"
+      },
+      {
+        "offset": 14493832,
+        "text": "LIBUSB_ERROR_NO_DEVICE"
+      },
+      {
+        "offset": 14493856,
+        "text": "LIBUSB_ERROR_NOT_FOUND"
+      },
+      {
+        "offset": 14493880,
+        "text": "LIBUSB_ERROR_BUSY"
+      },
+      {
+        "offset": 14493904,
+        "text": "LIBUSB_ERROR_TIMEOUT"
+      },
+      {
+        "offset": 14493928,
+        "text": "LIBUSB_ERROR_OVERFLOW"
+      },
+      {
+        "offset": 14493952,
+        "text": "LIBUSB_ERROR_PIPE"
+      },
+      {
+        "offset": 14493976,
+        "text": "LIBUSB_ERROR_INTERRUPTED"
+      },
+      {
+        "offset": 14494008,
+        "text": "LIBUSB_ERROR_NO_MEM"
+      },
+      {
+        "offset": 14494032,
+        "text": "LIBUSB_ERROR_NOT_SUPPORTED"
+      },
+      {
+        "offset": 14494064,
+        "text": "LIBUSB_ERROR_OTHER"
+      },
+      {
+        "offset": 14494088,
+        "text": "LIBUSB_TRANSFER_ERROR"
+      },
+      {
+        "offset": 14494112,
+        "text": "LIBUSB_TRANSFER_TIMED_OUT"
+      },
+      {
+        "offset": 14494144,
+        "text": "LIBUSB_TRANSFER_CANCELLED"
+      },
+      {
+        "offset": 14494176,
+        "text": "LIBUSB_TRANSFER_STALL"
+      },
+      {
+        "offset": 14494200,
+        "text": "LIBUSB_TRANSFER_NO_DEVICE"
+      },
+      {
+        "offset": 14494232,
+        "text": "LIBUSB_TRANSFER_OVERFLOW"
+      },
+      {
+        "offset": 14494264,
+        "text": "LIBUSB_SUCCESS / LIBUSB_TRANSFER_COMPLETED"
+      },
+      {
+        "offset": 14497536,
+        "text": "libusb_init%08lX"
+      },
+      {
+        "offset": 14499200,
+        "text": "\\\\.\\libusb0-%04u"
+      },
+      {
+        "offset": 14500048,
+        "text": "\\\\.\\libusb0-0000"
+      },
+      {
+        "offset": 14519176,
+        "text": "shared/export/proto_sacn"
+      },
+      {
+        "offset": 14519208,
+        "text": "shared/export/proto_artnet"
+      },
+      {
+        "offset": 14519824,
+        "text": "export/sacn"
+      },
+      {
+        "offset": 14519840,
+        "text": "export/artnet"
+      },
+      {
+        "offset": 14579752,
+        "text": "ArtNetDataMode"
+      },
+      {
+        "offset": 14579784,
+        "text": "Art-Net-Data"
+      },
+      {
+        "offset": 14580024,
+        "text": "ArtNet PortAddress is set to: %d"
+      },
+      {
+        "offset": 14580064,
+        "text": "Art-Net Data"
+      },
+      {
+        "offset": 14580080,
+        "text": "ArtNet SubNetwork is set to: %d"
+      },
+      {
+        "offset": 14580112,
+        "text": "ArtNet Network is set to: %d"
+      },
+      {
+        "offset": 14580152,
+        "text": "ArtNet Universe is set to: %d"
+      },
+      {
+        "offset": 14584024,
+        "text": "Lua 5.5.0"
+      },
+      {
+        "offset": 14586712,
+        "text": "ArtNetNodeCollect"
+      },
+      {
+        "offset": 14594816,
+        "text": "ArtNetBroadcastThreshold"
+      },
+      {
+        "offset": 14594928,
+        "text": "ARTNET: Tod request time."
+      },
+      {
+        "offset": 14594960,
+        "text": "ARTNET: Poll time."
+      },
+      {
+        "offset": 14594984,
+        "text": "ARTNET: -- Send Local Universe %d to ArtNetPort %d"
+      },
+      {
+        "offset": 14595040,
+        "text": "ARTNET: -- Destination IP = %s"
+      },
+      {
+        "offset": 14595072,
+        "text": "ArtNet::OnSend %d broadcast %d unicast"
+      },
+      {
+        "offset": 14595112,
+        "text": "ARTNET: -- Subscribed IPs for ArtNetPort %d = %d"
+      },
+      {
+        "offset": 14595168,
+        "text": "ArtNet::OnSend %d artnet universe error(s)"
+      },
+      {
+        "offset": 14595216,
+        "text": "ArtNet::OnSend %d local universe error(s)"
+      },
+      {
+        "offset": 14595264,
+        "text": "ArtNet::OnSend %d universe invalid"
+      },
+      {
+        "offset": 14595304,
+        "text": "ArtNet::OnSend %d missing universe licenses"
+      },
+      {
+        "offset": 14595368,
+        "text": "Received Art-Net"
+      },
+      {
+        "offset": 14595480,
+        "text": "Artnet RDM Received"
+      },
+      {
+        "offset": 14595528,
+        "text": "ArtNet Universe: %d"
+      },
+      {
+        "offset": 14595576,
+        "text": "ArtNetNodeAddRdmFixtureJobQueEntry"
+      },
+      {
+        "offset": 14595616,
+        "text": "ArtNet::OnDMX: local Universe %d, local priority %d"
+      },
+      {
+        "offset": 14595672,
+        "text": "ArtNetNodeJobQueEntry"
+      },
+      {
+        "offset": 14606000,
+        "text": "Libusb transfer has been completed successfully, however not all bytes have been transferred"
+      },
+      {
+        "offset": 14606096,
+        "text": "Libusb transfer"
+      },
+      {
+        "offset": 14606112,
+        "text": "libusb_submit_transfer()"
+      },
+      {
+        "offset": 14606144,
+        "text": "Libusb transferred more bytes than it has been asked to! How possibly this could happen?"
+      },
+      {
+        "offset": 14679744,
+        "text": "_DebugArtNet"
+      },
+      {
+        "offset": 14679760,
+        "text": "Toggle ArtNet debugging output."
+      },
+      {
+        "offset": 14679792,
+        "text": "_DebugsACN"
+      },
+      {
+        "offset": 14679808,
+        "text": "Toggle sACN debugging output."
+      },
+      {
+        "offset": 14693688,
+        "text": "ArtNetTimecodeMode"
+      },
+      {
+        "offset": 14693728,
+        "text": "Art-Net-Timecode"
+      },
+      {
+        "offset": 14693752,
+        "text": "Art-Net Timecode"
+      },
+      {
+        "offset": 14702184,
+        "text": "Protocol sACN"
+      },
+      {
+        "offset": 14702200,
+        "text": "Protocol Artnet"
+      },
+      {
+        "offset": 14719424,
+        "text": "sACNDiscoveryCollect"
+      },
+      {
+        "offset": 14765872,
+        "text": "sACN-Node"
+      },
+      {
+        "offset": 14765912,
+        "text": "sACN Node"
+      },
+      {
+        "offset": 14766432,
+        "text": "Art-Net-Node"
+      },
+      {
+        "offset": 14766448,
+        "text": "Art-Net Node"
+      },
+      {
+        "offset": 14800016,
+        "text": "ArtNetTimecodeCollect"
+      },
+      {
+        "offset": 14817048,
+        "text": "ArtNetDataCollect"
+      },
+      {
+        "offset": 14820200,
+        "text": "sACNData"
+      },
+      {
+        "offset": 14820216,
+        "text": "SacnDataMode"
+      },
+      {
+        "offset": 14820296,
+        "text": "sACN Data"
+      },
+      {
+        "offset": 14824800,
+        "text": "sACN Universe: %d"
+      },
+      {
+        "offset": 14824832,
+        "text": "sACNNodeJobQueEntry"
+      },
+      {
+        "offset": 14824856,
+        "text": "sACN::OnDMX: local Universe %d, local priority %d"
+      },
+      {
+        "offset": 14824912,
+        "text": "sACN: -- Destination IP = %s"
+      },
+      {
+        "offset": 14824944,
+        "text": "sACN: Discovery Packet Send"
+      },
+      {
+        "offset": 14824976,
+        "text": "sACN: -- Error = %s"
+      },
+      {
+        "offset": 14825000,
+        "text": "sACN: -- Error = %d"
+      },
+      {
+        "offset": 14825024,
+        "text": "sACN::OnSend %d local universe error(s)"
+      },
+      {
+        "offset": 14825064,
+        "text": "sACN::OnSend %d broadcast %d unicast"
+      },
+      {
+        "offset": 14825104,
+        "text": "sACN::OnSend %d missing universe licenses"
+      },
+      {
+        "offset": 14825152,
+        "text": "sACN::OnSend %d sACN universe error(s)"
+      },
+      {
+        "offset": 14825216,
+        "text": "sACN::OnSend %d universe invalid"
+      },
+      {
+        "offset": 14876800,
+        "text": "sACNDataCollect"
+      },
+      {
+        "offset": 14890128,
+        "text": "Art-Net Interface"
+      },
+      {
+        "offset": 14890152,
+        "text": "sACN Interface"
+      },
+      {
+        "offset": 14890168,
+        "text": "Send Art-Net"
+      },
+      {
+        "offset": 14890216,
+        "text": "Send sACN"
+      },
+      {
+        "offset": 14890432,
+        "text": "Art-Net In"
+      },
+      {
+        "offset": 14894272,
+        "text": "%sArtNetError%s: ArtNet packet has wrong ID"
+      },
+      {
+        "offset": 19638000,
+        "text": "E:\\www_users\\dominikh\\source\\grandma_main\\gma3\\obj\\windows\\gma3\\Release\\dll_gma3_plugin_unprotected.pdb"
+      },
+      {
+        "offset": 21621496,
+        "text": ".?AVIGdtfArtNet@VectorworksMVR@@"
+      },
+      {
+        "offset": 21621552,
+        "text": ".?AVCGdtfArtNetImpl@VectorworksMVR@@"
+      },
+      {
+        "offset": 21621608,
+        "text": ".?AV?$VCOMImpl@VIGdtfArtNet@VectorworksMVR@@@@"
+      },
+      {
+        "offset": 21621672,
+        "text": ".?AVIGdtfSACN@VectorworksMVR@@"
+      },
+      {
+        "offset": 21621720,
+        "text": ".?AVCGdtfSACNImpl@VectorworksMVR@@"
+      },
+      {
+        "offset": 21621776,
+        "text": ".?AV?$VCOMImpl@VIGdtfSACN@VectorworksMVR@@@@"
+      },
+      {
+        "offset": 21626832,
+        "text": ".?AVGdtfArtNet@SceneData@@"
+      },
+      {
+        "offset": 21626880,
+        "text": ".?AVGdtfsAcn@SceneData@@"
+      },
+      {
+        "offset": 21659680,
+        "text": ".?AVMyClassInfo@ArtNetNodeCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21663736,
+        "text": ".?AVArtNetDataCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21664160,
+        "text": ".?AVMyClassInfo@ArtNet@DMXProtocol@@"
+      },
+      {
+        "offset": 21667216,
+        "text": ".?AVMyClassInfo@sACN@DMXProtocol@@"
+      },
+      {
+        "offset": 21670392,
+        "text": ".?AV?$ClassInfo@VsACNData@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21671440,
+        "text": ".?AV?$ClassInfo@VsACNNode@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21675232,
+        "text": ".?AV?$ClassInfo@VArtNetTimecodeCollect@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21694968,
+        "text": ".?AV?$ClassInfo@VArtNetData@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21700112,
+        "text": ".?AV?$ClassInfo@VsACNDataCollect@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21703096,
+        "text": ".?AV?$ClassInfo@VArtNet@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21704720,
+        "text": ".?AVMyClassInfo@ArtNetDataCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21709376,
+        "text": ".?AV?$ClassInfo@VsACNNodePage@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21715560,
+        "text": ".?AV?$ClassInfo@VsACN@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21721368,
+        "text": ".?AV?$SmartPointer@VArtNet@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21722744,
+        "text": ".?AVArtNet@DMXProtocol@@"
+      },
+      {
+        "offset": 21724984,
+        "text": ".?AVMyClassInfo@sACNData@DMXProtocol@@"
+      },
+      {
+        "offset": 21728120,
+        "text": ".?AVArtNetTimecode@DMXProtocol@@"
+      },
+      {
+        "offset": 21728400,
+        "text": ".?AVMyClassInfo@sACNDataCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21733000,
+        "text": ".?AVMyClassInfo@ArtNetNode@DMXProtocol@@"
+      },
+      {
+        "offset": 21733536,
+        "text": ".?AV?$ClassInfo@VArtNetNode@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21734624,
+        "text": ".?AV?$ClassInfo@VArtNetIpNode@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21740384,
+        "text": ".?AVMyClassInfo@sACNDiscoveryCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21750280,
+        "text": ".?AVsACNNodePage@DMXProtocol@@"
+      },
+      {
+        "offset": 21751912,
+        "text": ".?AVsACNDiscoveryCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21756552,
+        "text": ".?AVArtNetIpNode@DMXProtocol@@"
+      },
+      {
+        "offset": 21758312,
+        "text": ".?AVMyClassInfo@sACNNodePage@DMXProtocol@@"
+      },
+      {
+        "offset": 21761888,
+        "text": ".?AVMyClassInfo@ArtNetIpNode@DMXProtocol@@"
+      },
+      {
+        "offset": 21762016,
+        "text": ".?AVMyClassInfo@ArtNetTimecodeCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21764152,
+        "text": ".?AVsACNNodeJobQueEntry@DMXProtocol@@"
+      },
+      {
+        "offset": 21779232,
+        "text": ".?AV?$SmartPointer@VArtNetDataCollect@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21786192,
+        "text": ".?AV?$ClassInfo@VsACNDiscoveryCollect@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21787208,
+        "text": ".?AVArtNetData@DMXProtocol@@"
+      },
+      {
+        "offset": 21798944,
+        "text": ".?AV?$ClassInfo@VArtNetTimecode@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21804480,
+        "text": ".?AVArtNetNodeAddRdmFixtureJobQueEntry@DMXProtocol@@"
+      },
+      {
+        "offset": 21807432,
+        "text": ".?AVMyClassInfo@ArtNetTimecode@DMXProtocol@@"
+      },
+      {
+        "offset": 21808800,
+        "text": ".?AVsACNData@DMXProtocol@@"
+      },
+      {
+        "offset": 21832952,
+        "text": ".?AVArtNetTimecodeCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21834536,
+        "text": ".?AVMyClassInfo@sACNNode@DMXProtocol@@"
+      },
+      {
+        "offset": 21836008,
+        "text": ".?AVsACNNode@DMXProtocol@@"
+      },
+      {
+        "offset": 21836056,
+        "text": ".?AVArtNetNodeCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21836560,
+        "text": ".?AVsACNDataCollect@DMXProtocol@@"
+      },
+      {
+        "offset": 21840032,
+        "text": ".?AV?$ClassInfo@VArtNetDataCollect@DMXProtocol@@@DB@@"
+      },
+      {
+        "offset": 21844736,
+        "text": ".?AVArtNetNodeJobQueEntry@DMXProtocol@@"
+      },
+      {
+        "offset": 21845360,
+        "text": ".?AVsACN@DMXProtocol@@"
+      },
+      {
+        "offset": 21845904,
+        "text": ".?AVMyClassInfo@ArtNetData@DMXProtocol@@"
+      },
+      {
+        "offset": 21861784,
+        "text": ".?AVArtNetNode@DMXProtocol@@"
+      },
+      {
+        "offset": 21884992,
+        "text": ".?AV?$ClassInfo@VArtNetNodeCollect@DMXProtocol@@@DB@@"
+      }
+    ],
+    "limitations": [
+      "Static PE metadata only; no decompilation or execution.",
+      "Selected ASCII strings capped at 200; strings are leads, not proof of behavior.",
+      "Delay-load imports and UTF-16 strings are not decoded."
+    ]
+  }
+]
