@@ -2204,6 +2204,25 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     if (drawn == 0)
       s.stroke_text_line(x + 6, y + 20, "no executors", t_.text_dim, th);
+    // §B1: the executor editor. A TEMPORARY editor, not a row context menu, and it names the six
+    // actions the spec lists. Drawn here so it cannot be a model that no pixel reaches -- the same
+    // "drawn but dead" failure these six names had until now: they existed as strings and nothing in
+    // the program opened them.
+    if (session.executor_editor != SessionState::kNoExecutor) {
+      const int ew = std::min(w - 12, 210);
+      const int eh = 6 + static_cast<int>(gma2port::kExecutorEditorActionCount) * 15 + 8;
+      const int ex = x + (w - ew) / 2;
+      const int ey = y + (h - eh) / 2;
+      s.fill_rect(ex, ey, ew, eh, t_.panel);
+      s.frame_rect(ex, ey, ew, eh, t_.warn);
+      s.stroke_text_line(ex + 5, ey + 4,
+                         "EXECUTOR " + std::to_string(session.executor_editor + 1), t_.warn, th);
+      for (std::size_t a = 0; a < gma2port::kExecutorEditorActionCount; ++a) {
+        const int ay = ey + 4 + 15 + static_cast<int>(a) * 15;
+        s.fill_rect(ex + 4, ay, ew - 8, 13, t_.well);
+        s.stroke_text_line(ex + 8, ay + 2, gma2port::executor_editor_action_name(a), t_.text, th);
+      }
+    }
     break;
   }
 

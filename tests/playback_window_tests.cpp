@@ -4,6 +4,11 @@
 // Playback table", that Action Buttons additionally has Direct Action, and that a cell must not be
 // given an unconditional Go. These tests pin exactly those three claims.
 #include "gma2port/playback_window.hpp"
+// The executor editor is a UI surface, so its pixel test needs the renderer and the session state.
+#include "gma2port/browser.hpp"
+#include "gma2port/executor.hpp"
+#include "gma2port/surface.hpp"
+#include "gma2port/ui.hpp"
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -113,6 +118,37 @@ int main() {
         assert(d.ok);
         assert(s.direct_action);
         std::printf("ok: Direct Action is refused on fader windows, fader modes on Action Buttons\n");
+    }
+
+    // --- §B1: the executor editor reaches the SCREEN -----------------------------------------
+    // The six actions existed only as strings in cell_edit.cpp: nothing in the program opened the
+    // editor or drew it. A name with no path to a pixel is "drawn but dead" in its purest form.
+    // Rendering with the editor closed and open, and comparing, proves a pixel reaches it.
+    {
+        gma2port::ExecutorBank bank;
+        bank.assign_sequences({"S1"});
+        gma2port::ShowSummary show;
+        gma2port::Browser br;
+        SessionState st;
+        st.executors = &bank;
+        gma2port::Ui ui;
+
+        gma2port::Surface closed(400, 300);
+        ui.render_window(closed, 0, 0, 400, 300, SessionState::WindowType::PlaybackBig, show, br,
+                         st, 0);
+
+        st.executor_editor = 0;
+        gma2port::Surface opened(400, 300);
+        ui.render_window(opened, 0, 0, 400, 300, SessionState::WindowType::PlaybackBig, show, br,
+                         st, 0);
+
+        long changed = 0;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x)
+                if (closed.at(x, y) != opened.at(x, y))
+                    ++changed;
+        assert(changed > 0);
+        std::printf("ok: the executor editor is painted when open (%ld px)\n", changed);
     }
 
     std::printf("all playback window tests passed\n");

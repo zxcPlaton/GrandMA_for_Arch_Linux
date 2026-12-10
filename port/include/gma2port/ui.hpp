@@ -194,6 +194,11 @@ struct SessionState {
     // selected executor's title green and points cue commands at it, so it has to be state.
     static constexpr int kNoExecutor = -1;
     int selected_executor = kNoExecutor;
+    // §B1: the executor editor is a TEMPORARY editor opened by Edit or by the middle of a Mini
+    // Executor -- explicitly NOT a row context menu. -1 means closed. Held on the session so the
+    // renderer and the hit test read one value, which is the only way the box drawn and the box
+    // pressed can be the same box.
+    int executor_editor = kNoExecutor;
     // Which executor's Assign Menu is open (red title on the desk), or kNoExecutor.
     int assign_executor = kNoExecutor;
     // Which executor's temporary sequence editor is open (dark red title), or kNoExecutor.

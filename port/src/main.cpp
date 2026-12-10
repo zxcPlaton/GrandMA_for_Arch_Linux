@@ -2757,6 +2757,105 @@ int main(int argc, char** argv) {
                                   : wtype == SessionState::WindowType::PlaybackSmall
                                       ? gma2port::PlaybackWindowKind::PlaybackSmall
                                       : gma2port::PlaybackWindowKind::ActionButtons;
+                // §B1: the editor's six actions, hit-tested in the SAME rects the renderer drew. The
+                // geometry is recomputed from the same numbers (centred box, 15px rows) so a press
+                // cannot land on a row nobody painted.
+                if (session.executor_editor != SessionState::kNoExecutor) {
+                  const int ew = std::min(body.w - 12, 210);
+                  const int eh = 6 + static_cast<int>(gma2port::kExecutorEditorActionCount) * 15 + 8;
+                  const int ex = body.x + (body.w - ew) / 2;
+                  const int ey = body.y + (body.h - eh) / 2;
+                  if (mx >= ex && mx < ex + ew && my >= ey && my < ey + eh) {
+                    const int rel = my - (ey + 4 + 15);
+                    const int action = rel >= 0 ? rel / 15 : -1;
+                    if (action >= 0 &&
+                        static_cast<std::size_t>(action) < gma2port::kExecutorEditorActionCount) {
+                      const auto act =
+                          static_cast<gma2port::ExecutorEditorAction>(static_cast<std::size_t>(action));
+                      const char* name = gma2port::executor_editor_action_name(
+                          static_cast<std::size_t>(action));
+                      switch (act) {
+                      case gma2port::ExecutorEditorAction::EditPreviousCue:
+                      case gma2port::ExecutorEditorAction::EditCurrentCue:
+                      case gma2port::ExecutorEditorAction::EditNextCue: {
+                        // "Previous / Current / Next cue" is a PLAYHEAD question, so it is asked of the
+                        // console, which owns the position. No console means no answer, and the reply
+                        // says that rather than inventing cue 1.
+                        if (session.console == nullptr || session.executors == nullptr) {
+                          response_text = std::string(name) + ": no console to ask";
+                          session.response_ok = false;
+                          break;
+                        }
+                        const int seq =
+                            session.executors->sequence_of(static_cast<std::size_t>(
+                                std::max(0, session.executor_editor)));
+                        int target = session.console->current_cue();
+                        if (act == gma2port::ExecutorEditorAction::EditNextCue)
+                          ++target;
+                        else if (act == gma2port::ExecutorEditorAction::EditPreviousCue)
+                          --target;
+                        const auto* cue = session.console->find_cue(seq, target);
+                        if (cue == nullptr) {
+                          response_text = std::string(name) + ": no cue " +
+                                          std::to_string(target) + " in sequence " +
+                                          std::to_string(seq);
+                          session.response_ok = false;
+                        } else {
+                          session.sel_row = target;
+                          session.sel_window = cell_idx;
+                          response_text = std::string(name) + ": cue " + std::to_string(target);
+                          session.response_ok = true;
+                        }
+                        break;
+                      }
+                      case gma2port::ExecutorEditorAction::CmdDisable:
+                      case gma2port::ExecutorEditorAction::TestCmd:
+                        // Both need the cue's stored CMD text, which this port does not decode -- so
+                        // they refuse by NAME instead of pretending to act. §B1 lists them; decoding
+                        // them is a file-format job, not a UI one.
+                        response_text = std::string(name) +
+                                        ": this port does not decode a cue's CMD text";
+                        session.response_ok = false;
+                        break;
+                      case gma2port::ExecutorEditorAction::Label: {
+                        // Label opens a text editor seeded with the CURRENT name, which is how every
+                        // other editor in this port starts. It does not invent a name.
+                        const int lbl_target = session.console != nullptr
+                                                   ? session.console->current_cue()
+                                                   : 0;
+                        const int lbl_seq =
+                            session.executors != nullptr
+                                ? session.executors->sequence_of(static_cast<std::size_t>(
+                                      std::max(0, session.executor_editor)))
+                                : 0;
+                        const auto* cue = session.console != nullptr
+                                              ? session.console->find_cue(lbl_seq, lbl_target)
+                                              : nullptr;
+                        session.edit_row = lbl_target;
+                        session.edit_column =
+                            static_cast<int>(gma2port::CueColumn::Name);
+                        session.edit_window = cell_idx;
+                        session.edit_buffer = cue != nullptr ? cue->label : std::string();
+                        response_text = "Edit label for cue " + std::to_string(lbl_target);
+                        session.response_ok = true;
+                        break;
+                      }
+                      }
+                      session.response = response_text.c_str();
+                      std::fprintf(stderr, "executor-editor: %s ok=%d\n", name,
+                                   session.response_ok ? 1 : 0);
+                      redraw();
+                      break;
+                    }
+                    // A press inside the box but not on a row keeps it open; a press outside closes it.
+                    redraw();
+                    break;
+                  }
+                  // Outside the box: close the temporary editor.
+                  session.executor_editor = SessionState::kNoExecutor;
+                  redraw();
+                  break;
+                }
                 const auto& st = session.playback_settings.at(
                     static_cast<std::size_t>(kind));
                 if (!gma2port::playback_press_runs(kind, st)) {
@@ -2768,6 +2867,38 @@ int main(int argc, char** argv) {
                   std::fprintf(stderr, "playback-window: press refused, direct_action=0\n");
                   redraw();
                   break;
+                }
+                // §B1: the MIDDLE of a Mini Executor opens the editor. With no direct action this is
+                // the only way in, which is exactly why the spec names it: a cell that only reads
+                // state still has to be able to reach its settings.
+                if (session.executors != nullptr) {
+                  const int cols_hit = std::max(1, (body.w - 8) / 74);
+                  const int cell_h_hit =
+                      kind == gma2port::PlaybackWindowKind::PlaybackBig
+                          ? 48
+                          : (kind == gma2port::PlaybackWindowKind::PlaybackSmall ? 26 : 30);
+                  const int lx = mx - body.x - 5;
+                  const int ly = my - body.y - 16;
+                  if (lx >= 0 && ly >= 0) {
+                    const int col_hit = lx / 74;
+                    const int row_hit = ly / cell_h_hit;
+                    const int idx_hit = row_hit * cols_hit + col_hit;
+                    if (col_hit < cols_hit && idx_hit >= 0 &&
+                        static_cast<std::size_t>(idx_hit) < session.executors->size()) {
+                      const int cx = body.x + 5 + col_hit * 74;
+                      // The middle third of the cell body, as §B1 says "средняя часть Mini Executor".
+                      if (mx >= cx + 23 && mx < cx + 47) {
+                        session.executor_editor = idx_hit;
+                        session.selected_executor = idx_hit;
+                        response_text = "Edit Executor " + std::to_string(idx_hit + 1);
+                        session.response = response_text.c_str();
+                        session.response_ok = true;
+                        std::fprintf(stderr, "executor-editor: open on %d\n", idx_hit);
+                        redraw();
+                        break;
+                      }
+                    }
+                  }
                 }
               }
               if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {
