@@ -2451,6 +2451,35 @@ int main(int argc, char** argv) {
                                  ctl.label);
                   }
                 }
+                // §A2/A3/A5 Display tab: `Readout` picks how a level is PRINTED. The manual lists
+                // seven values and states the same setting also changes the Encoder Bar, so it is a
+                // session value the renderer reads -- not a per-dialog tick.
+                //
+                // Handled BEFORE the per-sheet branches and for every sheet kind that documents it,
+                // because otherwise it would be one more row that flips its own checkbox: measured
+                // before this, `Readout` had no handler on Fixture, Channel or SequenceExec.
+                if (std::string(ctl.label) == "Readout" &&
+                    (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel ||
+                     sk == gma2port::SheetKind::SequenceExec)) {
+                  const int rv = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  const auto want = gma2port::readout_at(
+                      rv < 0 ? 0 : static_cast<std::size_t>(rv) % gma2port::kReadoutCount);
+                  session.readout = want;
+                  if (gma2port::readout_supported(want)) {
+                    response_text = std::string("Readout: ") + gma2port::readout_name(want);
+                    session.response_ok = true;
+                  } else {
+                    // Natural and Physical need fixture-profile ranges this port does not decode.
+                    // Naming the substitution is honest; printing an invented range is not.
+                    response_text = std::string("Readout: ") + gma2port::readout_name(want) +
+                                    " needs fixture-profile ranges; showing Percent instead";
+                    session.response_ok = false;
+                  }
+                  session.response = response_text.c_str();
+                  std::fprintf(stderr, "sheet: Readout -> %s (supported=%d)\n",
+                               gma2port::readout_name(want),
+                               gma2port::readout_supported(want) ? 1 : 0);
+                }
                 // §A5: the DMX sheet's display switches must reach the MODEL, not only the dialog's
                 // own stored value. Until this existed the four Show Additional variants, Absolute
                 // readout and Show Only Selected were rows you could click that changed nothing on

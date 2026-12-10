@@ -5,6 +5,7 @@
 #include "gma2port/command_dialogs.hpp"
 #include "gma2port/channel_sheet.hpp"
 #include "gma2port/dmx_sheet.hpp"
+#include "gma2port/readout.hpp"
 #include "gma2port/command_line.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"
@@ -163,6 +164,13 @@ struct SessionState {
     DmxAdditional dmx_additional = DmxAdditional::OnlyValues;
     bool dmx_readout_absolute = false;
     bool dmx_only_selected = false;
+    // §A2/A3/A5 Display tab: how sheets PRINT a level. ONE value, read by the renderer, because the
+    // manual says the same readout also drives the Encoder Bar -- a value only the dialog knew would
+    // be one more "switch that lies".
+    //
+    // Default Percent is what the sheets printed before this existed, so no appearance changes
+    // silently.
+    Readout readout = Readout::Percent;
     // §A8: per-window playback settings, held ONCE per window kind so the renderer and the click
     // handler read the same values. Before this the model (playback_window.cpp) existed and was
     // fully tested, but nothing in the UI ever consulted it: Direct Action, the fader mode and the

@@ -1603,12 +1603,35 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       }
       s.text(bx + 4, by + 2, "FIXTURE  ADDR    LEVEL", t_.text_dim, 1);
       line = 1;
+      // The header promised LEVEL, but the row only ever drew number+name -- the level was never
+      // read, so the sheet could not answer "what is this fixture doing". The level now comes from the
+      // console's own last DMX frame at the fixture's patched address, formatted by the
+      // SessionState::readout model so the Display tab changes what is printed here.
       for (const auto& e : patch_items) {
         if (line >= max_lines)
           break;
         std::string row = e.number;
         while (row.size() < 8) row += ' ';
         row += e.name;
+        while (row.size() < 24) row += ' ';
+
+        int level = -1; // -1 = unknown: drawn as nothing rather than as a confident 0
+        if (session.console != nullptr) {
+          int fixture_no = 0;
+          for (char c : e.number) {
+            if (c < '0' || c > '9')
+              break;
+            fixture_no = fixture_no * 10 + (c - '0');
+          }
+          const auto* pe = fixture_no > 0 ? session.console->patch().find(fixture_no) : nullptr;
+          if (pe != nullptr && pe->address >= 1) {
+            const auto frame = session.console->dmx_frame(pe->universe);
+            const auto idx = static_cast<std::size_t>(pe->address - 1);
+            if (idx < frame.size())
+              level = frame[idx];
+          }
+        }
+        row += level >= 0 ? gma2port::readout_text(session.readout, level) : std::string("-");
         s.text(bx + 4, by + 2 + line * 12, row, t_.text, 1);
         ++line;
       }
@@ -2415,9 +2438,12 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             // measured on a live run, so the filter is on the attribute being empty, not on the value
             // merely existing. Colour and other attributes live in the programmer panel, not here.
             if (v.number == fx && v.is_fixture && v.attribute.empty()) {
-              char buf[24];
-              std::snprintf(buf, sizeof buf, "%d%%", static_cast<int>(v.percent + 0.5));
-              level = buf;
+              // Printed through the Readout MODEL, not a fixed "%d%%": the Display tab documents
+              // seven readouts and this column was hardcoded to Percent, so choosing Hex or Decimal
+              // changed nothing here. The programmer stores a PERCENT, so it is converted to the
+              // 8-bit level the readout formats (the same 0..255 scale the DMX wire uses).
+              const int lvl = static_cast<int>(v.percent * 255.0 / 100.0 + 0.5);
+              level = gma2port::readout_text(session.readout, lvl);
               break;
             }
           }
