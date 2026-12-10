@@ -2382,6 +2382,13 @@ int main(int argc, char** argv) {
                   } else if (clbl == "Hide Empty Cells") {
                     session.channel_display.hide_empty = cv != 0;
                     std::fprintf(stderr, "channel: hide empty -> %d\n", cv != 0 ? 1 : 0);
+                  } else if (clbl == "Enable Mask") {
+                    // §A3 Layer Mask. This toggle was drawn and read by nobody; now it filters the
+                    // sheet to the selected fixtures. The other three controls in that tab
+                    // (Select Mask, Follow Selected Mask, Save Mask Always) need mask STORAGE the
+                    // spec does not describe, so they refuse by name instead of pretending.
+                    session.channel_display.enable_mask = cv != 0;
+                    std::fprintf(stderr, "channel: enable mask -> %d\n", cv != 0 ? 1 : 0);
                   } else if (clbl == "Channel Sort") {
                     // §A3 lists Channel Sort in both Display and Title Buttons. It was drawn as a
                     // control and reached NO model: pressing it changed a bit nobody painted with, and
@@ -2612,8 +2619,14 @@ int main(int argc, char** argv) {
               if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {
                 const int visual = ui.channel_row_at(body.h, mx - body.x, my - body.y);
                 if (visual >= 0) {
-                  const std::size_t idx =
+                  // The SAME visible-row list the renderer walked, so the n-th painted row is the n-th
+                  // clickable row even with a mask on or Hide Empty Cells set.
+                  const auto visible_rows = gma2port::channel_visible_indices(
+                      session.channel_display, session.channel_rows, programmer.selection());
+                  const std::size_t vpos =
                       static_cast<std::size_t>(visual) + static_cast<std::size_t>(session.pool_scroll);
+                  const std::size_t idx =
+                      vpos < visible_rows.size() ? visible_rows[vpos] : session.channel_rows.size();
                   if (idx < session.channel_rows.size()) {
                     const auto& row = session.channel_rows[idx];
                     const int fixture = gma2port::channel_row_fixture(row);

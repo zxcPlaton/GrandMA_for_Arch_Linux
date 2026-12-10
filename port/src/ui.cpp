@@ -2223,13 +2223,18 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     s.stroke_text_line(x + 6, y + 3, gma2port::channel_sheet_heading(session.channel_display),
                        t_.text_dim, th);
     int line = 0;
-    for (std::size_t i = scroll; i < session.channel_rows.size(); ++i) {
+    // §A3: ONE visible-row list, the same one the click handler indexes. Skipping rows inline here
+    // while the handler counted them always was how a masked sheet clicked the wrong channel.
+    const auto visible_rows = gma2port::channel_visible_indices(
+        session.channel_display, session.channel_rows,
+        session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{});
+    for (std::size_t vi = scroll; vi < visible_rows.size(); ++vi) {
       if (line >= max_lines)
         break;
       const int ry = y + 3 + (line + 1) * lh;
       if (ry + lh > y + h)
         break;
-      const auto& row = session.channel_rows[i];
+      const auto& row = session.channel_rows[visible_rows[vi]];
       // The level comes from the console's real frame, looked up by the channel's ADDRESS -- the
       // address is a DMX position, the channel id is not.
       int value = 0;
@@ -2241,6 +2246,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // §A3 Hide Empty Cells: decided by the model, so the row that disappears from the picture is
       // the row the model says is empty -- not one condition in the renderer and another in a test.
       if (!gma2port::channel_row_visible(session.channel_display, value))
+        continue;
+      // §A3 Layer Mask: the same model decision the renderer consults. Leave it out and Enable Mask
+      // would be a toggle that paints nothing -- the exact defect this project keeps finding.
+      if (!gma2port::channel_row_in_mask(session.channel_display, row,
+                                        session.programmer != nullptr
+                                            ? session.programmer->selection()
+                                            : std::vector<int>{}))
         continue;
       // A patched channel is highlighted when its FIXTURE is selected, which is the one link the two
       // identifiers genuinely have.

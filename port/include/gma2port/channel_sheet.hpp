@@ -73,6 +73,13 @@ struct ChannelDisplay {
     // read -- group, name, colour -- is not offered rather than faked.
     enum class Sort { ChannelId, Address, Fixture };
     Sort sort = Sort::ChannelId;
+    // §A3 Layer Mask. The spec names four controls but does not describe what a mask CONTAINS, so this
+    // port implements only the part it can derive honestly: with Enable Mask on, the sheet shows only
+    // the channels of the fixtures currently SELECTED in the programmer. That is the documented meaning
+    // of a layer mask on the desk -- a filter over the layer -- and it needs no invented mask storage.
+    // Follow Selected Mask is the opposite direction (move the mask to follow the selection) and Save
+    // Mask Always needs a place to save masks to; both refuse by name.
+    bool enable_mask = false;
 };
 
 // Applies `sort` to a channel row list, IN PLACE. A stable sort keeps rows that share a key in the
@@ -84,6 +91,19 @@ void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort)
 // With `hide_empty` off every row stays: a channel at 0 is still a channel, and removing it would make
 // the sheet look like a patch that lost channels.
 [[nodiscard]] bool channel_row_visible(const ChannelDisplay& d, int value);
+
+// §A3 Layer Mask: whether `row` survives the mask. With `enable_mask` off every row survives. With it
+// on, only the channels of the SELECTED fixtures survive, and an EMPTY selection shows nothing -- a mask
+// that failed open would turn "only my selection" into "the whole rig".
+[[nodiscard]] bool channel_row_in_mask(const ChannelDisplay& d, const ChannelRow& row,
+                                       const std::vector<int>& selected_fixtures);
+
+// Indices of the rows that are actually SHOWN, in display order. One list for both the renderer and
+// the click handler: computing visibility separately in each is how a click lands on a row the operator
+// never saw.
+[[nodiscard]] std::vector<std::size_t> channel_visible_indices(
+    const ChannelDisplay& d, const std::vector<ChannelRow>& rows,
+    const std::vector<int>& selected_fixtures);
 
 // The heading the sheet draws, built from the SAME flags as the rows, so a hidden column cannot keep
 // its label -- a heading over no data is a lie about what is shown.

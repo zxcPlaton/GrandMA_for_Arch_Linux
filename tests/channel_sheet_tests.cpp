@@ -170,6 +170,44 @@ int main() {
     std::printf("ok: Channel Sort orders by channel id, address or fixture, and is stable\n");
   }
 
+  // §A3 Layer Mask: Enable Mask filters to the SELECTED fixtures, and fails CLOSED.
+  {
+    const auto make = [](int fix) {
+      gma2port::ChannelRow r;
+      r.channel_id = static_cast<std::uint32_t>(fix);
+      r.address = static_cast<std::uint16_t>(fix);
+      r.fixture = fix;
+      return r;
+    };
+    const std::vector<gma2port::ChannelRow> rows{make(1), make(2), make(3), make(0)};
+    gma2port::ChannelDisplay d;
+
+    // Mask off: every row survives, whatever is selected.
+    assert(gma2port::channel_row_in_mask(d, rows[0], {}));
+    assert(gma2port::channel_row_in_mask(d, rows[2], {999}));
+
+    d.enable_mask = true;
+    // Mask on with an EMPTY selection shows NOTHING. A mask that failed open would turn "only my
+    // selection" into "the whole rig" -- the opposite of what was asked.
+    const auto none = gma2port::channel_visible_indices(d, rows, {});
+    assert(none.empty());
+
+    // Mask on with a selection keeps only those fixtures' channels AND the unpatched (0) row does not
+    // sneak in on a fixture-number match unless 0 is actually selected.
+    const auto some = gma2port::channel_visible_indices(d, rows, {2, 3});
+    assert(some.size() == 2);
+    assert(rows[some[0]].fixture == 2);
+    assert(rows[some[1]].fixture == 3);
+    // The indices are into the FULL list, which is what makes a click on a painted row resolve to the
+    // same row the renderer painted.
+    assert(some[0] == 1 && some[1] == 2);
+
+    // Mask off again: the full list comes back, in order.
+    d.enable_mask = false;
+    assert(gma2port::channel_visible_indices(d, rows, {2}).size() == rows.size());
+    std::printf("ok: Enable Mask filters to the selected fixtures and fails closed\n");
+  }
+
   std::printf("all channel sheet tests passed\n");
   return 0;
 }

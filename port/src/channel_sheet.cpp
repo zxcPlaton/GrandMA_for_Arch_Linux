@@ -46,6 +46,36 @@ bool channel_row_visible(const ChannelDisplay& d, int value) {
   return value != 0;
 }
 
+bool channel_row_in_mask(const ChannelDisplay& d, const ChannelRow& row,
+                         const std::vector<int>& selected_fixtures) {
+  if (!d.enable_mask)
+    return true;
+  // An EMPTY selection with the mask on shows NOTHING, not everything. A mask that fails open would
+  // make "show me only my selection" silently mean "show me the whole rig", which is the opposite of
+  // what the operator asked for.
+  if (selected_fixtures.empty())
+    return false;
+  return std::find(selected_fixtures.begin(), selected_fixtures.end(), row.fixture) !=
+         selected_fixtures.end();
+}
+
+std::vector<std::size_t> channel_visible_indices(const ChannelDisplay& d,
+                                                  const std::vector<ChannelRow>& rows,
+                                                  const std::vector<int>& selected_fixtures) {
+  // ONE list, consulted by both the renderer and the click handler. The renderer used to skip hidden
+  // rows inline while the click handler indexed the FULL row list, so with a mask or Hide Empty on, a
+  // click on the third visible row selected whatever fixture happened to be third in the unfiltered
+  // list -- the draw/hit disagreement this project has now hit in four different places.
+  std::vector<std::size_t> out;
+  out.reserve(rows.size());
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    if (!channel_row_in_mask(d, rows[i], selected_fixtures))
+      continue;
+    out.push_back(i);
+  }
+  return out;
+}
+
 std::string channel_sheet_heading(const ChannelDisplay& d) {
   // Built from the flags, so a hidden column takes its label with it: a heading over no data is a lie
   // about what the sheet is showing.
