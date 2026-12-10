@@ -319,6 +319,32 @@ int main() {
         std::printf("ok: Direct Action is visible (armed %ld px vs %ld px off)\n", on_px, off_px);
     }
 
+    // --- §A6: the Fixtures bar acts on the LIVE selection ----------------------------------
+    // The bar's buttons were wired to a stored list nothing filled, so every operation would have
+    // refused forever. The source must be the programmer's live selection, not a copy: a stale copy
+    // means the bar acts on a set the operator cannot see.
+    {
+        gma2port::Programmer prog;
+        SessionState st;
+        st.programmer = &prog;
+
+        // Nothing selected: the bar refuses by name instead of acting on the whole patch.
+        assert(gma2port::patch_selected_from(st).empty());
+
+        assert(prog.apply(gma2port::parse_command("Fixture 3 Thru 5", {})).ok);
+        const auto sel = gma2port::patch_selected_from(st);
+        assert(sel == std::vector<int>({3, 4, 5}));
+
+        // It follows the programme, not a snapshot: a new selection changes the answer.
+        assert(prog.apply(gma2port::parse_command("Fixture 9", {})).ok);
+        assert(gma2port::patch_selected_from(st) == std::vector<int>({9}));
+
+        // No programmer at all: empty, so the operations refuse rather than inventing a selection.
+        SessionState bare;
+        assert(gma2port::patch_selected_from(bare).empty());
+        std::printf("ok: the Fixtures bar reads the live selection, and nothing else\n");
+    }
+
     std::printf("all screen switch tests passed\n");
     return 0;
 }

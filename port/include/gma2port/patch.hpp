@@ -43,6 +43,13 @@ public:
 
     [[nodiscard]] const PatchEntry* find(int fixture) const;
 
+    // Removes one fixture's patch entry. Returns false when the fixture was not patched.
+    //
+    // §A6 needs this: the Fixtures table's bottom bar must act on the SELECTED fixtures, and a Delete
+    // Fixture that could not actually unpatch anything would be a button that lies. Kept beside set()
+    // so the table is the only place that owns its entries.
+    bool erase(int fixture);
+
     // Fixture type name for a fixture, or "" when it is a plain dimmer. Held in the
     // table rather than in PatchEntry so adding types did not force every existing
     // aggregate initialiser to spell an empty string.

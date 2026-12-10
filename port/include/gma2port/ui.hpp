@@ -290,6 +290,10 @@ struct SessionState {
     // Which of the two bottom-bar tables is active: true when the Layers table is the target, false
     // when the Fixtures table is. §A6 says the bottom buttons depend on which one is active.
     bool patch_layers_active = true;
+    // §A6: the FIXTURES table's own clipboard. Separate from PatchLayers::clipboard because one holds
+    // fixture numbers and the other holds a layer's members; sharing one would let a Cut on Layers
+    // paste into Fixtures.
+    gma2port::PatchFixtureClipboard patch_fixture_clipboard;
 
     // ---- The screen is a grid of windows ---------------------------------------------
     //
@@ -794,5 +798,14 @@ private:
 // executor, Last Go follows the last Go pressed. Returns 0 -- not sequence 1 -- when there is no
 // answer, so the caller can say "not linked" instead of silently showing the first sequence.
 [[nodiscard]] int cue_sheet_sequence(const SessionState& session);
+
+// The fixtures a Patch-table operation should act on.
+//
+// §A6 says the Fixtures buttons act on the SELECTED fixtures. Read from the programmer's live selection
+// on every call rather than from a stored copy: a stored copy would go stale the moment the operator
+// selects something else, and the bar would then act on a set nobody can see. Returns an empty vector
+// when there is no programmer, which makes every operation refuse by name instead of acting on
+// everything patched.
+[[nodiscard]] std::vector<int> patch_selected_from(const SessionState& session);
 
 } // namespace gma2port

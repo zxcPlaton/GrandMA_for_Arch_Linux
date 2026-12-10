@@ -19,6 +19,7 @@
 // really is. Add Layer creates a second empty layer, so the operator can see the mechanism work; the
 // other buttons refuse by name where they have no backend, per "не имитируй её выполнение".
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,48 @@ PatchBarRect patch_bar_rect(int bar_x, int bar_y, int bar_w, std::size_t index);
 
 // Which bar button is under (px, py), or -1.
 int patch_bar_at(int bar_x, int bar_y, int bar_w, int px, int py);
+
+// ---- the FIXTURES bar -------------------------------------------------------------------------
+//
+// §A6: "Для Fixtures соответствующие операции должны относиться к выбранным приборам."
+//
+// The spec lists button NAMES for the Layers table and only says "the corresponding operations" for
+// Fixtures. So this bar carries exactly the layer operations that HAVE a fixture meaning -- Delete,
+// Cut, Copy, Paste -- and not Add/Export/Diagnostic, which correspond to nothing about a fixture.
+// Inventing fixture-specific names the spec never gives is what this port refuses to do.
+//
+// Every one of them acts on the SELECTION, never on "all fixtures", because that is the sentence the
+// spec actually wrote.
+enum class PatchFixtureButton { Delete, Cut, Copy, Paste };
+constexpr std::size_t kPatchFixtureBarCount = 4;
+
+const char* patch_fixture_button_label(PatchFixtureButton button);
+PatchFixtureButton patch_fixture_button(std::size_t index);
+PatchBarRect patch_fixture_rect(int bar_x, int bar_y, int bar_w, std::size_t index);
+int patch_fixture_at(int bar_x, int bar_y, int bar_w, int px, int py);
+
+// A fixture clipboard, separate from the layer clipboard: one holds fixture numbers, the other holds a
+// layer's members. Sharing one would let a Cut on the Layers table paste into the Fixtures table.
+struct PatchFixtureClipboard {
+    std::vector<int> fixtures;
+    bool is_cut = false;
+};
+
+// Applies a Fixtures-bar button to `selection`, the programmer's currently selected fixtures.
+//
+// `remove` is called for each fixture the operation must unpatch. It is a callback rather than a
+// PatchTable& so this model stays testable without a console, and so the ONE place that owns the patch
+// table remains the caller. Delete and Cut call it; Copy and Paste never do -- a Copy that unpatched
+// would be a Cut.
+struct PatchFixtureApply {
+    std::vector<int> removed;
+    std::vector<int> refused; // selected fixtures the patch table did not have
+    bool ok = false;
+    std::string reason;
+};
+PatchFixtureApply patch_fixtures_apply(const std::vector<int>& selection, PatchFixtureButton button,
+                                       PatchFixtureClipboard& clipboard,
+                                       const std::function<bool(int)>& remove);
 
 // ---- the layer model -------------------------------------------------------------------------
 

@@ -191,4 +191,145 @@ int patch_layer_at(const PatchLayerLayout& layout, std::size_t layer_count, int 
     return -1;
 }
 
+// ---- the FIXTURES bar -------------------------------------------------------------------------
+namespace {
+struct FxDef {
+    const char* label;
+    int width;
+};
+// Labels reuse the layer bar's wording for the operations that HAVE a fixture meaning. §A6 names no
+// separate set, so inventing fixture-specific names would be inventing interface.
+const FxDef kFxDefs[kPatchFixtureBarCount] = {
+    {"Delete Fixture", 96}, {"Cut Fixture", 84}, {"Copy Fixture", 90}, {"Paste Fixture", 96},
+};
+} // namespace
+
+const char* patch_fixture_button_label(PatchFixtureButton button) {
+    switch (button) {
+    case PatchFixtureButton::Delete:
+        return kFxDefs[0].label;
+    case PatchFixtureButton::Cut:
+        return kFxDefs[1].label;
+    case PatchFixtureButton::Copy:
+        return kFxDefs[2].label;
+    case PatchFixtureButton::Paste:
+        return kFxDefs[3].label;
+    }
+    return "";
+}
+
+PatchFixtureButton patch_fixture_button(std::size_t index) {
+    switch (index) {
+    case 0:
+        return PatchFixtureButton::Delete;
+    case 1:
+        return PatchFixtureButton::Cut;
+    case 2:
+        return PatchFixtureButton::Copy;
+    default:
+        return PatchFixtureButton::Paste;
+    }
+}
+
+PatchBarRect patch_fixture_rect(int bar_x, int bar_y, int bar_w, std::size_t index) {
+    PatchBarRect out;
+    if (index >= kPatchFixtureBarCount)
+        return out; // empty rect, same rule as the layer bar
+    int x = bar_x;
+    for (std::size_t i = 0; i < index; ++i)
+        x += kFxDefs[i].width + kGap;
+    const int avail = bar_x + bar_w - x;
+    if (avail <= 0)
+        return out;
+    out.x = x;
+    out.y = bar_y;
+    out.w = std::min(kFxDefs[index].width, avail);
+    out.h = kButtonH;
+    return out;
+}
+
+int patch_fixture_at(int bar_x, int bar_y, int bar_w, int px, int py) {
+    if (py < bar_y || py >= bar_y + kButtonH)
+        return -1;
+    for (std::size_t i = 0; i < kPatchFixtureBarCount; ++i) {
+        const auto r = patch_fixture_rect(bar_x, bar_y, bar_w, i);
+        if (r.w <= 0)
+            continue;
+        if (px >= r.x && px < r.x + r.w)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+PatchFixtureApply patch_fixtures_apply(const std::vector<int>& selection, PatchFixtureButton button,
+                                       PatchFixtureClipboard& clipboard,
+                                       const std::function<bool(int)>& remove) {
+    PatchFixtureApply out;
+    // The spec's sentence is about the SELECTION, so an empty selection is refused by name rather than
+    // quietly acting on every fixture in the patch.
+    if (selection.empty()) {
+        out.reason = std::string(patch_fixture_button_label(button)) +
+                     ": nothing selected (these operations act on the selection)";
+        return out;
+    }
+    switch (button) {
+    case PatchFixtureButton::Delete:
+        for (const int f : selection) {
+            if (remove(f))
+                out.removed.push_back(f);
+            else
+                out.refused.push_back(f);
+        }
+        out.ok = !out.removed.empty();
+        out.reason = "deleted " + std::to_string(out.removed.size()) + " fixture(s)" +
+                     (out.refused.empty()
+                          ? ""
+                          : ", " + std::to_string(out.refused.size()) + " were not patched");
+        return out;
+    case PatchFixtureButton::Cut:
+        for (const int f : selection) {
+            if (remove(f)) {
+                out.removed.push_back(f);
+                clipboard.fixtures.push_back(f);
+            } else {
+                out.refused.push_back(f);
+            }
+        }
+        clipboard.is_cut = true;
+        out.ok = !out.removed.empty();
+        out.reason = "cut " + std::to_string(out.removed.size()) + " fixture(s) to the clipboard" +
+                     (out.refused.empty()
+                          ? ""
+                          : ", " + std::to_string(out.refused.size()) + " were not patched");
+        return out;
+    case PatchFixtureButton::Copy:
+        // A Copy must not unpatch anything: that would make it a Cut, which is the quiet data loss this
+        // port refuses. It only reads the selection.
+        for (const int f : selection) {
+            if (std::find(clipboard.fixtures.begin(), clipboard.fixtures.end(), f) ==
+                clipboard.fixtures.end())
+                clipboard.fixtures.push_back(f);
+        }
+        clipboard.is_cut = false;
+        out.ok = true;
+        out.reason = "copied " + std::to_string(selection.size()) + " selected fixture(s)";
+        return out;
+    case PatchFixtureButton::Paste:
+        if (clipboard.fixtures.empty()) {
+            out.reason = "Paste Fixture: the fixture clipboard is empty";
+            return out;
+        }
+        // Pasting needs a "duplicate a patch entry" operation this port does not have, and inventing one
+        // would unpatch or renumber real fixtures. Reporting the clip and refusing the rest is the
+        // honest half-step.
+        out.ok = false;
+        out.reason = "Paste Fixture: " + std::to_string(clipboard.fixtures.size()) +
+                     " fixture(s) on the clipboard; pasting needs a duplicate-patch operation this "
+                     "port does not have";
+        return out;
+    }
+    out.reason = "unknown";
+    return out;
+}
+
 } // namespace gma2port

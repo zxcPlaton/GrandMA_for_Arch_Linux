@@ -64,6 +64,26 @@ const PatchEntry* PatchTable::find(int fixture) const {
   return it == entries_.end() ? nullptr : &*it;
 }
 
+bool PatchTable::erase(int fixture) {
+  const auto it = std::find_if(entries_.begin(), entries_.end(),
+                               [&](const PatchEntry& e) { return e.fixture == fixture; });
+  if (it == entries_.end())
+    return false;
+  entries_.erase(it);
+  // The type, attribute and inversion records belong to the entry, so they go with it. Leaving them
+  // behind would let a re-patch of the same number inherit the previous fixture's type silently,
+  // which is how the wrong profile ends up driving a light.
+  types_.erase(fixture);
+  inverted_.erase(fixture);
+  for (auto ait = channel_attributes_.begin(); ait != channel_attributes_.end();) {
+    if (ait->first.first == fixture)
+      ait = channel_attributes_.erase(ait);
+    else
+      ++ait;
+  }
+  return true;
+}
+
 void PatchTable::set_type(int fixture, std::string type) {
   if (type.empty())
     types_.erase(fixture);

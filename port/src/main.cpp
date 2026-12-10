@@ -3233,6 +3233,32 @@ int main(int argc, char** argv) {
               }
               const int bb =
                   gma2port::patch_bar_at(body.x + 4, bar_y + 2, body.w - 8, mx, my);
+              // §A6: the bottom bar's buttons depend on WHICH TABLE is active. Checking the Layers bar
+              // unconditionally meant the Fixtures table's own buttons could never be pressed, so the
+              // "corresponding operations" existed on screen and nowhere else.
+              if (!session.patch_layers_active) {
+                const int fb =
+                    gma2port::patch_fixture_at(body.x + 4, bar_y + 2, body.w - 8, mx, my);
+                if (fb >= 0) {
+                  const auto fbutton = gma2port::patch_fixture_button(static_cast<std::size_t>(fb));
+                  // The operations act on the SELECTION (the spec's sentence), and they unpatch
+                  // through the one table that owns the entries.
+                  const auto fres = gma2port::patch_fixtures_apply(
+                      gma2port::patch_selected_from(session), fbutton,
+                      session.patch_fixture_clipboard,
+                      [&](int fixture) { return console.patch().erase(fixture); });
+                  response_text = std::string(gma2port::patch_fixture_button_label(fbutton)) +
+                                  ": " + fres.reason;
+                  session.response = response_text.c_str();
+                  session.response_ok = fres.ok;
+                  std::fprintf(stderr,
+                               "patch-fx-bar: %s ok=%d removed=%zu refused=%zu %s\n",
+                               gma2port::patch_fixture_button_label(fbutton), fres.ok ? 1 : 0,
+                               fres.removed.size(), fres.refused.size(), fres.reason.c_str());
+                  redraw();
+                  break;
+                }
+              }
               if (bb >= 0) {
                 const auto button = gma2port::patch_bar_button(static_cast<std::size_t>(bb));
                 std::string why;

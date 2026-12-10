@@ -978,7 +978,28 @@ void Ui::patch_table(Surface& s, int x, int y, int w, int h,
              t_.text, 1);
     }
   } else {
-    s.text(x + 6, bar_y + 6, "Fixture actions apply to the selected fixtures", t_.text_dim, 1);
+    // §A6: "Для Fixtures соответствующие операции должны относиться к выбранным приборам." This used
+    // to be a caption -- the spec's sentence painted as text rather than implemented, with the
+    // operations reachable nowhere. Now it is the real bar, drawn from the same rects the click
+    // handler hit-tests, and every button acts on the selection.
+    for (std::size_t i = 0; i < gma2port::kPatchFixtureBarCount; ++i) {
+      const auto r = gma2port::patch_fixture_rect(x + 4, bar_y + 2, w - 8, i);
+      if (r.w <= 0)
+        continue;
+      s.fill_rect(r.x, r.y, r.w, r.h, t_.well);
+      s.frame_rect(r.x, r.y, r.w, r.h, t_.frame);
+      s.text(r.x + 4, r.y + 3, gma2port::patch_fixture_button_label(gma2port::patch_fixture_button(i)),
+             t_.text, 1);
+    }
+    // Say how many fixtures the operations would act on: "selected" with no count is how a button
+    // ends up acting on nothing without telling anybody. Read from the SAME function the click handler
+    // uses, so the count on screen and the set acted on cannot differ.
+    const auto sel_fixtures = gma2port::patch_selected_from(session);
+    const std::string sel_note =
+        sel_fixtures.empty()
+            ? std::string("no fixtures selected")
+            : std::to_string(sel_fixtures.size()) + " selected";
+    s.text(x + w - 4 - static_cast<int>(sel_note.size()) * 7, bar_y + 6, sel_note, t_.text_dim, 1);
   }
 }
 
@@ -2819,4 +2840,12 @@ int gma2port::cue_sheet_sequence(const SessionState& session) {
     return 0;
   // The executor's SEQUENCE, not its number: an executor number is not a sequence number.
   return session.executors->sequence_of(idx);
+}
+
+std::vector<int> gma2port::patch_selected_from(const SessionState& session) {
+  // Read the programmer's LIVE selection. A stored copy would go stale the moment the operator selects
+  // something else, and the Fixtures bar would then act on a set nobody can see on screen.
+  if (session.programmer == nullptr)
+    return {};
+  return session.programmer->selection();
 }
