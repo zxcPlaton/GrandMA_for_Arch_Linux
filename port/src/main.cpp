@@ -2898,6 +2898,25 @@ int main(int argc, char** argv) {
                 session.sel_row = frow;
                 session.sel_column = 0;
                 session.sel_window = cell_idx;
+                // §B2: `Edit` pending + a press on a fixture opens the Edit Fixture POP-UP instead of
+                // just selecting. That is the second of the three documented ways in, and without it
+                // the pop-up was reachable only by typing the whole command.
+                // pending_verb_from_word() matches a COMPLETE word by contract and the line holds
+                // "Edit " with a trailing space, so the first word is what must be tested -- the same
+                // slicing the pool cells needed.
+                const std::string edit_line = line.text();
+                if (gma2port::pending_verb_from_word(edit_line.substr(0, edit_line.find(' '))) ==
+                    gma2port::PendingVerb::Edit) {
+                  session.edit_fixture = fitems[static_cast<std::size_t>(frow)].fixture;
+                  line.set_text("");
+                  response_text = "Edit Fixture " + fxnum + ": modules and attributes";
+                  session.response = response_text.c_str();
+                  session.response_ok = true;
+                  std::fprintf(stderr, "edit-fixture: opened by Edit+click on row %d fixture %s\n",
+                               frow, fxnum.c_str());
+                  redraw();
+                  break;
+                }
                 const auto cmd = gma2port::parse_command("Select Fixture " + fxnum +
                                                              " If Fixture " + fxnum,
                                                          summary.attribute_names);
