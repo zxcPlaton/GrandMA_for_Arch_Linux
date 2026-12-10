@@ -2557,6 +2557,13 @@ int main(int argc, char** argv) {
                     // correctly and turned "Set10" into 0 -- so the tenth button silently selected
                     // the FIRST set, and "Set10" could never be reached. A value only proven by the
                     // short case is not proven.
+                    // §A4 lists "Set1-Set5" for THIS sheet, while §A2/A3 list Set1-Set10 for the Fixture
+                    // and Channel sheets. The two limits are different and the spec states both, so the
+                    // cue sheet keeps five. An earlier change of mine raised the shared count to ten and
+                    // claimed the spec named ten everywhere -- it does not: line 193 says "Set1-Set5".
+                    // The parse below still handles two digits, because the fixture and channel sheets
+                    // legitimately need Set10.
+                    constexpr int kCueSheetSetLimit = 5;
                     int idx = 0;
                     for (std::size_t k = 3; k < slbl.size(); ++k) {
                       if (slbl[k] < '0' || slbl[k] > '9') {
@@ -2565,15 +2572,16 @@ int main(int argc, char** argv) {
                       }
                       idx = idx * 10 + (slbl[k] - '0');
                     }
-                    if (idx >= 1 && idx <= static_cast<int>(gma2port::kCueColumnSetCount)) {
+                    if (idx >= 1 && idx <= kCueSheetSetLimit &&
+                        idx <= static_cast<int>(gma2port::kCueColumnSetCount)) {
                       session.cue_column_set = static_cast<std::size_t>(idx - 1);
                       const auto& sset = gma2port::cue_column_set(session.cue_column_set);
                       std::fprintf(stderr, "sheet: %s (%s) verified=%d\n", sset.name, sset.intent,
                                    sset.verified ? 1 : 0);
                     } else {
                       // Out of range refused by name rather than aliased onto Set1.
-                      std::fprintf(stderr, "sheet: %s is outside Set1-Set%zu\n", slbl.c_str(),
-                                   gma2port::kCueColumnSetCount);
+                      std::fprintf(stderr, "sheet: %s is outside Set1-Set%d for this sheet\n",
+                                   slbl.c_str(), kCueSheetSetLimit);
                     }
                   }
                 }
