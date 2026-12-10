@@ -1,0 +1,50 @@
+Program: gma2onpc.exe
+FUNCTION 140b58720
+Incoming reference: 141b6c7f0
+Total incoming references: 1
+
+void FUN_140b58720(void)
+
+{
+  undefined4 uVar1;
+  
+  FUN_140b59750();
+  uVar1 = FUN_140129440();
+  _set_new_mode(uVar1);
+  return;
+}
+
+
+FUNCTION 140b58b50
+Incoming reference: 141b6c868
+Incoming reference: 140011054
+Incoming reference: 140011204
+Incoming reference: 1400113a4
+Incoming reference: 140011534
+Incoming reference: 140011824
+Incoming reference: 140011d94
+Incoming reference: 140012894
+Incoming reference: 140012a24
+Incoming reference: 140012c02
+Incoming reference: 140012d64
+Incoming reference: 140012f04
+Incoming reference: 1400133a4
+Incoming reference: 140013534
+Incoming reference: 1400139a4
+Incoming reference: 1400148c7
+Incoming reference: 1400151d8
+Incoming reference: 140015354
+Incoming reference: 1400162a2
+Incoming reference: 140016420
+Total incoming references: 2102
+
+int FUN_140b58b4c(void)
+
+{
+  longlong lVar1;
+  
+  lVar1 = FUN_140b58afc();
+  return (lVar1 != 0) - 1;
+}
+
+
