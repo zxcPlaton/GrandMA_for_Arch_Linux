@@ -1,0 +1,32 @@
+Program: gma2onpc.exe
+FUNCTION 1402cf43a
+Incoming reference: 141b0b860
+Total incoming references: 1
+
+undefined1 * FUN_1402cf430(void)
+
+{
+  longlong lVar1;
+  
+  if (*(int *)(*(longlong *)ThreadLocalStoragePointer + 4) < DAT_141ae6db0) {
+    FUN_140b58eec(&DAT_141ae6db0);
+    if (DAT_141ae6db0 == -1) {
+      FUN_140b58b4c(FUN_140c02020);
+      FUN_140b58e8c(&DAT_141ae6db0);
+    }
+  }
+  lVar1 = 0;
+  do {
+    if (0 < lVar1) {
+      DAT_141ae6db8 = FUN_140339080(DAT_141ae6db8,&DAT_140db2b68);
+    }
+    DAT_141ae6db8 = FUN_140339080(DAT_141ae6db8,(&DAT_1414f38c0)[lVar1]);
+    lVar1 = lVar1 + 1;
+  } while (lVar1 < 0x1e);
+  if (DAT_141ae6db8 == 0) {
+    return &DAT_140d8b460;
+  }
+  return (undefined1 *)(DAT_141ae6db8 + 0x18);
+}
+
+

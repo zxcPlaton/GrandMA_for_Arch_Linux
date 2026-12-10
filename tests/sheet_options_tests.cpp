@@ -1,0 +1,397 @@
+// Sheet Options are per-window, per-sheet-type, and must not become a universal menu.
+//
+// The spec (section A) is emphatic: there is no universal context menu; the yellow ball opens THAT
+// window's own settings; different instances of the same type may hold different settings. This test
+// asserts the properties that make that true, plus two things that are easy to get wrong:
+//
+//   - the Channel Sheet is NOT a copy of the Fixture Sheet (it lacks Sheet Style, has no horizontal
+//     scrollbar, and its title buttons carry Channel Sort rather than Fixture Sort)
+//   - the Sequence Executor Sheet is called that, not "Cue Sheet"
+//   - a window that is not a sheet (Setup, Patch, Playback, Network) gets NO options at all
+#include "gma2port/sheet_options.hpp"
+#include "gma2port/surface.hpp"
+#include "gma2port/ui.hpp"
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+using namespace gma2port;
+
+namespace {
+const SheetControl* find_control(SheetKind kind, const char* tab_name, const char* label) {
+    std::size_t n = 0;
+    const SheetTab* tabs = sheet_tabs(kind, n);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (std::string(tabs[i].name) != tab_name)
+            continue;
+        for (std::size_t c = 0; c < tabs[i].control_count; ++c)
+            if (std::string(tabs[i].controls[c].label) == label)
+                return &tabs[i].controls[c];
+    }
+    return nullptr;
+}
+bool has_control(SheetKind kind, const char* tab_name, const char* label) {
+    return find_control(kind, tab_name, label) != nullptr;
+}
+} // namespace
+
+int main() {
+    // --- the spec's own names ---------------------------------------------------------------
+    assert(std::string(sheet_kind_name(SheetKind::Fixture)) == "Fixture Sheet");
+    assert(std::string(sheet_kind_name(SheetKind::Channel)) == "Channel Sheet");
+    // The spec explicitly rejects the invented "Cue Sheet" here.
+    assert(std::string(sheet_kind_name(SheetKind::SequenceExec)) == "Sequence Executor Sheet");
+    assert(std::string(sheet_kind_name(SheetKind::Dmx)) == "DMX Sheet");
+    std::printf("ok: sheet names follow the specification, including Sequence Executor Sheet\n");
+
+    // --- windows that are not sheets get no options ----------------------------------------
+    {
+        SheetKind k = SheetKind::Fixture;
+        assert(!sheet_kind_from_title("SETUP", k));
+        assert(!sheet_kind_from_title("PATCH", k));
+        assert(!sheet_kind_from_title("PLAYBACK", k));
+        assert(!sheet_kind_from_title("NETWORK", k));
+        assert(!sheet_kind_from_title("EMPTY", k));
+        assert(sheet_kind_from_title("FIXTURE SHEET", k) && k == SheetKind::Fixture);
+        assert(sheet_kind_from_title("DMX", k) && k == SheetKind::Dmx);
+        assert(sheet_kind_from_title("CUE SHEET", k) && k == SheetKind::SequenceExec);
+        std::printf("ok: Setup/Patch/Playback/Network are not sheets and get no options dialog\n");
+    }
+
+    // --- A1: every sheet has the four header actions (geometry covers all) ------------------
+    {
+        std::size_t n = 0;
+        (void)sheet_tabs(SheetKind::Fixture, n);
+        assert(n == 5); // Tools, Layer Mask, Display, Title Buttons, Mask (Local)
+        (void)sheet_tabs(SheetKind::Channel, n);
+        assert(n == 4); // no Mask (Local) documented for Channel
+        (void)sheet_tabs(SheetKind::SequenceExec, n);
+        assert(n == 4);
+        (void)sheet_tabs(SheetKind::Dmx, n);
+        assert(n == 3); // Tools, Display, Title Buttons
+        std::printf("ok: tab counts match the documented grouping per sheet type\n");
+    }
+
+    // --- A2: Fixture Sheet controls the spec lists ------------------------------------------
+    {
+        assert(has_control(SheetKind::Fixture, "Tools", "Preset Control"));
+        assert(has_control(SheetKind::Fixture, "Tools", "ScrollBar horizontal"));
+        assert(has_control(SheetKind::Fixture, "Layer Mask", "Follow Selected Mask"));
+        assert(has_control(SheetKind::Fixture, "Display", "Sheet Style"));
+        assert(has_control(SheetKind::Fixture, "Display", "Merge Same Values"));
+        assert(has_control(SheetKind::Fixture, "Display", "MixColor Readout"));
+        assert(has_control(SheetKind::Fixture, "Title Buttons", "Set10"));
+        const auto* style = find_control(SheetKind::Fixture, "Display", "Sheet Style");
+        assert(style->kind == ControlKind::Choice && style->choice_count == 2);
+        assert(std::string(style->choices[0]) == "Horizontal");
+        assert(std::string(style->choices[1]) == "Vertical");
+        const auto* readout = find_control(SheetKind::Fixture, "Display", "Readout");
+        assert(readout->choice_count == 7);
+        // The documented order of the seven readout values.
+        assert(std::string(readout->choices[0]) == "Natural");
+        assert(std::string(readout->choices[6]) == "Hex16");
+        const auto* cue = find_control(SheetKind::Fixture, "Display", "Cue Colors");
+        assert(cue->choice_count == 3);
+        assert(std::string(cue->choices[2]) == "My Exec");
+        const auto* pre = find_control(SheetKind::Fixture, "Display", "Preset Readout");
+        assert(pre->choice_count == 3 && std::string(pre->choices[2]) == "Numbers & Names");
+        const auto* sym = find_control(SheetKind::Fixture, "Display", "Symbol Output");
+        assert(sym->choice_count == 5 && std::string(sym->choices[4]) == "DMX Layer");
+        std::printf("ok: Fixture Sheet lists every documented control with the documented choices\n");
+    }
+
+    // --- A3: the Channel Sheet is NOT the Fixture Sheet copied ------------------------------
+    {
+        // Documented absences.
+        assert(!has_control(SheetKind::Channel, "Display", "Sheet Style"));
+        assert(!has_control(SheetKind::Channel, "Tools", "ScrollBar horizontal"));
+        assert(!has_control(SheetKind::Channel, "Display", "Merge Same Values"));
+        assert(!has_control(SheetKind::Channel, "Display", "MixColor Readout"));
+        assert(!has_control(SheetKind::Channel, "Display", "Feature Sort"));
+        // Documented presence.
+        assert(has_control(SheetKind::Channel, "Display", "Channel Sort"));
+        assert(has_control(SheetKind::Channel, "Title Buttons", "Channel Sort"));
+        assert(!has_control(SheetKind::Channel, "Title Buttons", "Fixture Sort"));
+        assert(has_control(SheetKind::Channel, "Tools", "ScrollBar vertical"));
+        std::printf("ok: Channel Sheet differs from Fixture Sheet as documented (Channel Sort, "
+                    "no Sheet Style, no horizontal scrollbar)\n");
+    }
+
+    // --- A4: Sequence Executor Sheet ------------------------------------------------------
+    {
+        assert(has_control(SheetKind::SequenceExec, "Layer Mask", "Link Mode"));
+        const auto* lm = find_control(SheetKind::SequenceExec, "Layer Mask", "Link Mode");
+        assert(lm->choice_count == 3);
+        assert(std::string(lm->choices[0]) == "Link Selected");
+        assert(std::string(lm->choices[1]) == "Not Linked");
+        assert(std::string(lm->choices[2]) == "Link Last Go");
+        assert(has_control(SheetKind::SequenceExec, "Display", "Hide Timing Countdown"));
+        assert(has_control(SheetKind::SequenceExec, "Display", "Autoscroll"));
+        assert(has_control(SheetKind::SequenceExec, "Title Buttons", "Set5"));
+        // Set1-Set5 only, not Set1-Set10: the spec says five for this sheet.
+        assert(!has_control(SheetKind::SequenceExec, "Title Buttons", "Set6"));
+        std::printf("ok: Sequence Executor Sheet has Link Mode with the three documented modes\n");
+    }
+
+    // --- A5: DMX Sheet --------------------------------------------------------------------
+    {
+        assert(has_control(SheetKind::Dmx, "Tools", "DMX Readout Absolute"));
+        const auto* add = find_control(SheetKind::Dmx, "Display", "Show Additional");
+        assert(add->choice_count == 4);
+        assert(std::string(add->choices[0]) == "Show only Values");
+        assert(std::string(add->choices[3]) == "Show Address");
+        assert(has_control(SheetKind::Dmx, "Title Buttons", "Release All"));
+        assert(has_control(SheetKind::Dmx, "Display", "Show Only Selected"));
+        std::printf("ok: DMX Sheet has Show Additional with its four documented variants\n");
+    }
+
+    // --- per-instance state: two windows of one type can differ ---------------------------
+    {
+        SheetOptionsState a;
+        SheetOptionsState b;
+        a.reset(SheetKind::Fixture);
+        b.reset(SheetKind::Fixture);
+        // Tab 2 is Display; control 0 is Sheet Style.
+        assert(a.value(2, 0) == 0);
+        assert(a.set_value(2, 0, 1)); // Vertical
+        assert(a.value(2, 0) == 1);
+        assert(b.value(2, 0) == 0); // the other instance is untouched
+        std::printf("ok: two Fixture Sheet instances hold independent settings\n");
+    }
+
+    // --- an unsupported control refuses to change -----------------------------------------
+    {
+        SheetOptionsState s;
+        s.reset(SheetKind::Fixture);
+        // Tab 2 Display control 1 is Font, documented but unsupported here.
+        const auto* font = find_control(SheetKind::Fixture, "Display", "Font");
+        assert(font->unsupported);
+        const int before = s.value(2, 1);
+        assert(!s.set_value(2, 1, 3));
+        assert(s.value(2, 1) == before);
+        std::printf("ok: an unsupported control is listed but refuses to change value\n");
+    }
+
+    // --- out of range is refused, not invented --------------------------------------------
+    {
+        SheetOptionsState s;
+        s.reset(SheetKind::Dmx);
+        assert(!s.set_value(99, 0, 1));
+        assert(!s.set_value(0, 999, 1));
+        assert(s.value(99, 0) == 0);
+        // A Choice value past its own count is refused.
+        assert(!s.set_value(1, 3, 9)); // Show Additional has 4 values
+        std::printf("ok: out-of-range tab/control/choice are refused rather than clamped silently\n");
+    }
+
+    // --- geometry: the dialog and its hit tests agree -------------------------------------
+    {
+        const auto l = sheet_options_layout(100, 100, 800, 600);
+        assert(l.w > 0 && l.h > 0);
+        assert(l.x >= 100 && l.y >= 100);
+        // Centred on the window.
+        assert(l.x + l.w <= 900);
+        // Each header action is reachable and distinct.
+        for (std::size_t i = 0; i < 4; ++i) {
+            const int cx = l.header_x[i] + l.header_w[i] / 2;
+            const int cy = l.header_y[i] + l.header_h[i] / 2;
+            assert(sheet_action_at(l, cx, cy) == static_cast<int>(i));
+        }
+        // Tabs are reachable for the sheet that owns them.
+        std::size_t n = 0;
+        (void)sheet_tabs(SheetKind::Fixture, n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const int cx = l.tab_x + static_cast<int>(i) * (l.tab_w / static_cast<int>(n)) + 4;
+            assert(sheet_tab_at(l, SheetKind::Fixture, cx, l.tab_y + 4) == static_cast<int>(i));
+        }
+        // A point outside the dialog hits nothing.
+        assert(sheet_action_at(l, 0, 0) == -1);
+        assert(sheet_tab_at(l, SheetKind::Fixture, 0, 0) == -1);
+        std::printf("ok: header buttons and tabs are each reachable and distinct\n");
+    }
+
+    // --- rows are bounded by the tab's own control count ----------------------------------
+    {
+        const auto l = sheet_options_layout(0, 0, 900, 700);
+        std::size_t n = 0;
+        const SheetTab* tabs = sheet_tabs(SheetKind::Dmx, n);
+        (void)tabs;
+        // DMX Tools has 3 controls; the 4th row must not report a control.
+        assert(sheet_row_at(l, SheetKind::Dmx, 0, l.row_x + 4, l.row_y + 3 * l.row_h + 2) == -1);
+        assert(sheet_row_at(l, SheetKind::Dmx, 0, l.row_x + 4, l.row_y + 4) == 0);
+        std::printf("ok: control rows stop at the tab's own count\n");
+    }
+
+    // --- the dialog must FIT the window it belongs to --------------------------------------
+    // A live failure: a 238px-wide Fixture Sheet window produced a 320px dialog whose x went
+    // negative, so it was drawn mostly off-screen and a click on its tabs landed outside it. The
+    // window-derived size has to win over any comfortable minimum.
+    {
+        const auto l = sheet_options_layout(5, 269, 238, 252);
+        assert(l.w <= 238);
+        assert(l.h <= 252);
+        assert(l.x >= 5);
+        assert(l.y >= 269);
+        assert(l.x + l.w <= 5 + 238);
+        assert(l.y + l.h <= 269 + 252);
+        // And it must still be usable: every header button inside the window.
+        for (std::size_t i = 0; i < 4; ++i) {
+            assert(l.header_x[i] >= 5);
+            assert(l.header_x[i] + l.header_w[i] <= 5 + 238);
+        }
+        std::printf("ok: on a 238px window the dialog fits inside it (x=%d w=%d)\n", l.x, l.w);
+    }
+
+    // --- A1: Load from Default refuses when nothing was ever saved -------------------------
+    // The honesty case. Reporting "loaded" for a default nothing stored is a fake success.
+    {
+        SheetOptionsState d;
+        d.reset(SheetKind::Dmx);
+        assert(!SheetOptionsState::has_default(SheetKind::Dmx));
+        assert(!d.load_from_default());
+        std::printf("ok: Load from Default refuses when no default exists\n");
+    }
+
+    // --- A1: Save to Default then Load from Default round-trips into ANOTHER instance -------
+    {
+        SheetOptionsState a;
+        a.reset(SheetKind::Fixture);
+        // Tab 2 is Display, control 0 is Sheet Style (Horizontal/Vertical).
+        assert(a.set_value(2, 0, 1));
+        assert(a.save_to_default());
+        assert(SheetOptionsState::has_default(SheetKind::Fixture));
+
+        SheetOptionsState b;
+        b.reset(SheetKind::Fixture);
+        assert(b.value(2, 0) == 0); // a fresh instance starts from the documented default
+        assert(b.load_from_default());
+        assert(b.value(2, 0) == 1); // the saved value arrives
+        std::printf("ok: Save to Default / Load from Default round-trips across instances\n");
+    }
+
+    // --- an instance with no values cannot erase the type's saved default ------------------
+    {
+        SheetOptionsState empty;
+        assert(!empty.save_to_default()); // never reset(), so there is nothing to save
+        assert(SheetOptionsState::has_default(SheetKind::Fixture));
+        SheetOptionsState c;
+        c.reset(SheetKind::Fixture);
+        assert(c.load_from_default());
+        assert(c.value(2, 0) == 1);
+        std::printf("ok: an empty instance cannot erase the type's saved default\n");
+    }
+
+    // §A: every control this port claims to HONOUR must actually exist in the documented tables, and
+    // every toggle that is not honoured must be refused. Without this pair of assertions the honoured
+    // list could name a control that was renamed or removed, and the UI would dim a control that works.
+    {
+      // 1. Each honoured label exists somewhere in the tables.
+      const char* honoured[] = {"Columns",
+                                "Release All",
+                                "Show Additional",
+                                "DMX Readout Absolute",
+                                "Show Only Selected",
+                                "Programmer Colors",
+                                "Channel ID",
+                                "Fixture ID",
+                                "Hide Empty Cells",
+                                "Enable Mask",
+                                "Channel Sort",
+                                "Hide Timing Countdown",
+                                "Autoscroll",
+                                "Auto Scroll",
+                                "Link Mode",
+                                "Set1",
+                                "Set2",
+                                "Set3",
+                                "Set4",
+                                "Set5"};
+      const gma2port::SheetKind kinds[] = {gma2port::SheetKind::Fixture, gma2port::SheetKind::Channel,
+                                          gma2port::SheetKind::SequenceExec,
+                                          gma2port::SheetKind::Dmx};
+      for (const char* want : honoured) {
+        bool found = false;
+        for (const auto kind : kinds) {
+          std::size_t tn = 0;
+          const auto* tabs = gma2port::sheet_tabs(kind, tn);
+          for (std::size_t t = 0; t < tn && !found; ++t)
+            for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+              if (std::strcmp(tabs[t].controls[c].label, want) == 0) {
+                found = true;
+                break;
+              }
+        }
+        assert(found);
+        assert(gma2port::control_has_backend(want));
+      }
+      // 2. A control the tables actually carry but that is NOT honoured must be refused -- so no
+      //    switch can silently flip. "Font" is such a control on the Fixture Sheet.
+      assert(!gma2port::control_has_backend("Font"));
+      assert(!gma2port::control_has_backend("Namefield"));
+      assert(!gma2port::control_has_backend("Merge Same Values"));
+      assert(!gma2port::control_has_backend(nullptr));
+      std::printf("ok: honoured sheet controls exist and unhonoured ones are refused\n");
+    }
+
+    // §A2 Title Buttons must be VISIBLE in the sheet's header, not merely a stored bit. A control that
+    // can be ticked while the header never changes is the defect this whole line of work is about, so the
+    // check is a pixel count in the header band: off and on must differ, and by MORE ink, because a button
+    // was added.
+    {
+      const auto header_lit = [](const gma2port::Surface& sf) {
+        long lit = 0;
+        for (int y = 0; y < 20; ++y)
+          for (int x = 0; x < 400; ++x) {
+            const std::uint32_t c = sf.at(x, y);
+            if ((((c >> 16) & 255u) + ((c >> 8) & 255u) + (c & 255u)) > 150u)
+              ++lit;
+          }
+        return lit;
+      };
+
+      gma2port::Ui ui;
+      gma2port::SessionState st;
+      gma2port::ShowSummary show;
+      gma2port::Browser br;
+      st.sheet_options[0].reset(SheetKind::Fixture);
+      // The sheet draws nothing but "no fixtures patched" without a patch, and it returns before the
+      // header -- measured: with an empty patch both counts were 0 and the assertion failed. A test that
+      // needs to see a header must first give the sheet rows.
+      gma2port::Console con{std::shared_ptr<gma2port::OutputSink>{}};
+      gma2port::PatchEntry pe;
+      pe.fixture = 1;
+      pe.universe = 1;
+      pe.address = 1;
+      pe.footprint = 1;
+      assert(con.patch().set(pe));
+      st.console = &con;
+
+      std::size_t tab_n = 0;
+      const auto* tl = sheet_tabs(SheetKind::Fixture, tab_n);
+      std::size_t tbi = tab_n;
+      for (std::size_t i = 0; i < tab_n; ++i)
+        if (std::string(tl[i].name) == "Title Buttons")
+          tbi = i;
+      assert(tbi < tab_n);
+
+      gma2port::Surface off_surface(400, 300);
+      ui.render_window(off_surface, 0, 0, 400, 300,
+                       gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
+      const long off = header_lit(off_surface);
+
+      // "Set1" is the seventh control on the Title Buttons tab, in the spec's own order.
+      assert(st.sheet_options[0].set_value(tbi, 6, 1));
+      gma2port::Surface on_surface(400, 300);
+      ui.render_window(on_surface, 0, 0, 400, 300,
+                       gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
+      const long on = header_lit(on_surface);
+
+      assert(on > off);
+      std::printf("ok: a Title Button reaches the header (lit %ld -> %ld)\n", off, on);
+    }
+
+    std::printf("all sheet options tests passed\n");
+    return 0;
+}
