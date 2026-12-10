@@ -15,6 +15,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/output.hpp"
 #include "gma2port/programmer.hpp"
+#include "gma2port/surface.hpp"
 #include <memory>
 #include <cassert>
 #include <cstdio>
@@ -203,6 +204,65 @@ int main() {
         bare.selected_executor = 0;
         assert(cue_sheet_sequence(bare) == 0);
         std::printf("ok: the cue sheet resolves ONE executor's sequence, and 0 rather than seq 1\n");
+    }
+
+    // --- §A4: the ACTIVE cue gets a yellow frame -------------------------------------------
+    // "Активный cue выделяется жёлтой рамкой." The active cue is the PLAYHEAD's, not the selected
+    // cell: selecting a cue to edit must not pretend the sequence is playing it. Proved by counting
+    // the frame's pixels, because a frame the branch claims to draw and a frame on screen are
+    // different claims -- and this port has already shipped a header that promised a column it never
+    // painted.
+    {
+        gma2port::ExecutorBank bank;
+        bank.assign_sequences({"S1"});
+        gma2port::Console con{std::shared_ptr<gma2port::OutputSink>{}};
+        con.set_executors(&bank);
+        gma2port::Programmer prog;
+        assert(prog.apply(gma2port::parse_command("Fixture 1 At Full", {})).ok);
+        assert(con.apply(gma2port::parse_command("Store Cue 1", {}), prog).ok);
+        assert(con.apply(gma2port::parse_command("Store Cue 2", {}), prog).ok);
+
+        gma2port::ShowSummary show;
+        show.cues.resize(2);
+        show.cues[0].number = "1";
+        show.cues[1].number = "2";
+        show.cue_sequences = {1, 1};
+
+        gma2port::Ui ui;
+        gma2port::Browser br;
+        SessionState st;
+        st.console = &con;
+        st.executors = &bank;
+        st.cue_sheet_link = SessionState::CueSheetLink::Selected;
+        st.selected_executor = 0;
+        assert(cue_sheet_sequence(st) == 1);
+
+        const auto warn_px = [](const gma2port::Surface& sf) {
+            long n = 0;
+            for (int y = 0; y < 300; ++y)
+                for (int x = 0; x < 1400; ++x) {
+                    const std::uint32_t c = sf.at(x, y);
+                    const unsigned r = (c >> 16) & 255u, g = (c >> 8) & 255u, b = c & 255u;
+                    if (r > 150 && r < 220 && g > 100 && g < 160 && b < 70)
+                        ++n;
+                }
+            return n;
+        };
+
+        // Before any Go there is NO active cue, so there must be no frame. Drawing one on cue 1 just
+        // because it is first would claim the sequence is standing on a cue it has never reached.
+        gma2port::Surface before(1400, 300);
+        ui.render_window(before, 0, 0, 1400, 300, SessionState::WindowType::CueSheet, show, br, st,
+                         0);
+        assert(warn_px(before) == 0);
+
+        assert(con.apply(gma2port::parse_command("Go Cue 1", {}), prog).ok);
+        assert(con.current_cue() == 1);
+        gma2port::Surface after(1400, 300);
+        ui.render_window(after, 0, 0, 1400, 300, SessionState::WindowType::CueSheet, show, br, st,
+                         0);
+        assert(warn_px(after) > 0);
+        std::printf("ok: the active cue is framed, and nothing is framed before a Go\n");
     }
 
     std::printf("all screen switch tests passed\n");

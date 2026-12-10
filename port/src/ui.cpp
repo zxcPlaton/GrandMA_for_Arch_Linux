@@ -2522,6 +2522,39 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       if (ry + lay.row_h > y + h)
         break;
       const auto& cue = show.cues[i];
+      // §A4: "Активный cue выделяется жёлтой рамкой." The ACTIVE cue is the playhead's: the cue the
+      // sequence is sitting on right now. It is a different fact from the SELECTED cell (§B), and the
+      // two can point at different rows -- selecting a cue to edit it must not move the playhead, and
+      // the playhead moving on Go must not move the selection. Drawing one as if it were the other
+      // would make "where am I" and "what am I editing" the same question.
+      const bool is_active = session.console != nullptr &&
+                             static_cast<int>(i) < static_cast<int>(show.cue_sequences.size()) &&
+                             show.cue_sequences[i] == static_cast<std::size_t>(sheet_seq) &&
+                             [&] {
+                               int n = 0;
+                               for (char ch : cue.number)
+                                 if (ch >= '0' && ch <= '9')
+                                   n = n * 10 + (ch - '0');
+                               return n == session.console->current_cue() &&
+                                      session.console->current_sequence() == sheet_seq;
+                             }();
+      if (is_active) {
+        // A FRAME, not a fill: a filled row would hide the values it is marking. Four thin edges in
+        // the theme's warning colour, which is the palette's yellow.
+        s.fill_rect(lay.x[0], ry, lay.x[kCueColumnCount - 1] + lay.w[kCueColumnCount - 1] - lay.x[0],
+                    1, t_.warn);
+        s.fill_rect(lay.x[0], ry + lay.row_h - 1,
+                    lay.x[kCueColumnCount - 1] + lay.w[kCueColumnCount - 1] - lay.x[0], 1, t_.warn);
+        s.fill_rect(lay.x[0], ry, 1, lay.row_h, t_.warn);
+        s.fill_rect(lay.x[kCueColumnCount - 1] + lay.w[kCueColumnCount - 1] - 1, ry, 1, lay.row_h,
+                    t_.warn);
+        static std::size_t last_active = static_cast<std::size_t>(-1);
+        if (last_active != i) {
+          std::fprintf(stderr, "cue-active: row=%d number='%s'\n", static_cast<int>(i),
+                       cue.number.c_str());
+          last_active = i;
+        }
+      }
       // Real values from the show. Times come from the decoded cue timing; an ABSENT time is drawn
       // empty rather than 0.0, because 0.0 is a real instant time.
       gma2port::CueCellValues v;
