@@ -514,6 +514,17 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // failure for a command the console handles correctly.
     r = {true, ""};
     break;
+  case CommandKind::Fix:
+    // `Fix Executor n` marks an executor as fixed for all pages. That is SESSION state (it is what
+    // paints the title orange -- §F2), not a programmer value, so the programmer accepts it as a
+    // pass-through and the application performs it. Refusing here would report a failure for a
+    // command the window implements.
+    //
+    // NOTE: this case is also the FIX for a real -Wswitch warning that appeared when the Fix kind was
+    // added: `enumeration value 'Fix' not handled in switch`. Warnings stay fatal here, and the
+    // warning was right -- a new kind with no arm would have fallen through to nothing.
+    r = {true, ""};
+    break;
   case CommandKind::Off:
     r = off(cmd);
     break;

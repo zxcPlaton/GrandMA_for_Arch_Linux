@@ -544,6 +544,65 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  // Documented hard-key shortcuts (official Key Overview, evidence/key-overview-shortcuts.tsv).
+  //
+  // The panel's own keys SEND these words -- `Full `, `Zero `, `Fix ` -- so before this every press
+  // typed a word the parser answered "unknown command" to. That is the same defect class as the
+  // `Please` key, which was fixed earlier for exactly this reason.
+  //
+  // Full / Zero take an optional object selector: the documented examples are `Fixture 1 Full` and
+  // `Fixture 5 Zero`, where the OBJECT comes first. So they are also accepted as a SUFFIX on an
+  // object selector (see the object-selector branch), and here only the bare form is handled:
+  // a bare `Full`/`Zero` acts on the current selection, which is what the key does from the desk.
+  if (head == "full" || head == "zero") {
+    // `Fixture 1 Full` / `Fixture 5 Zero` are the DOCUMENTED examples, i.e. the object comes FIRST.
+    // Those are handled by the object-selector branch below, which accepts these two words as a
+    // value. Reaching here means the bare key was pressed, and its meaning is "apply to the current
+    // selection" -- so it becomes exactly the At command the desk would run, rather than a second
+    // implementation of "write 100%" that could drift from the first.
+    ++i;
+    if (i < toks.size()) {
+      cmd.error = std::string(head == "full" ? "Full" : "Zero") +
+                  " takes no argument here: name the object first (Fixture 1 " +
+                  (head == "full" ? "Full" : "Zero") + ")";
+      return cmd;
+    }
+    cmd.kind = CommandKind::SetAt;
+    cmd.target.kind = ObjectKind::Fixture; // empty ranges = the current selection
+    cmd.at.mode = head == "full" ? AtMode::Full : AtMode::Zero;
+    cmd.at.percent = head == "full" ? 100.0 : 0.0;
+    return cmd;
+  }
+  if (head == "fix") {
+    // "Fixes and unfixes an executor for all pages" -- the documented example is
+    // `Fix Executor 1.2`, so the executor number is REQUIRED. Without it there is nothing to fix, and
+    // guessing which executor would fix the wrong one.
+    ++i;
+    cmd.kind = CommandKind::Fix;
+    if (i >= toks.size()) {
+      cmd.kind = CommandKind::Incomplete;
+      cmd.error = "Fix needs an executor, e.g. Fix Executor 1";
+      return cmd;
+    }
+    if (lower(toks[i].text) != "executor") {
+      cmd.error = "Fix takes an executor, e.g. Fix Executor 1";
+      return cmd;
+    }
+    ++i;
+    cmd.target.kind = ObjectKind::Executor;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.kind = CommandKind::Incomplete;
+      cmd.error = "Fix needs an executor number, e.g. Fix Executor 1";
+      return cmd;
+    }
+    if (i < toks.size()) {
+      cmd.error = "Fix takes one executor list, not " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
   if (head == "invert") {
     // Invert Pan|Tilt for the selected fixtures, or for named ones. The axis must be
     // named: guessing which one the user meant would silently mirror the wrong axis,
@@ -1363,6 +1422,14 @@ Command parse_command_inner(const std::string& line) {
     if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
       return cmd;
     if (cmd.target.ranges.empty()) {
+      // §C8: pressing `Cue`, `Fixture`, `Group`, `Sequence`, `Executor`, `Preset`, `Channel`
+      // alone must NOT be an instant parser error -- the desk is waiting for the number, which
+      // the operator may well supply by CLICKING a cell. This is the same rule bare Store/Copy/
+      // Move/Delete already follow, and the object words were the one family still punishing it.
+      //
+      // Measured before this: `Cue` gave "expected an object number after Cue" as CommandKind
+      // ::Invalid, so the command line reported an error for a key that had done nothing wrong.
+      cmd.kind = CommandKind::Incomplete;
       cmd.error = "expected an object number after " + toks[0].text;
       return cmd;
     }
@@ -1412,6 +1479,23 @@ Command parse_command_inner(const std::string& line) {
           cmd.error = "unexpected trailing " + toks[i].text;
           return cmd;
         }
+        return cmd;
+      }
+      // `<selector> Full` / `<selector> Zero` -- the DOCUMENTED forms in the official Key Overview
+      // are exactly `Fixture 1 Full` and `Fixture 5 Zero`, so the value trails the selector. Before
+      // this, `Fixture 1 Full` was rejected (measured: kind=Invalid) while the bare `Full` key
+      // worked, i.e. the documented example was the one form that failed.
+      //
+      // Parsed as the At command it means, not as a new kind: one implementation of "write 100%".
+      if (w == "full" || w == "zero") {
+        ++i;
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        cmd.kind = CommandKind::SetAt;
+        cmd.at.mode = w == "full" ? AtMode::Full : AtMode::Zero;
+        cmd.at.percent = w == "full" ? 100.0 : 0.0;
         return cmd;
       }
       // `<selector> Fade 2.5` / `<selector> Delay 1` set the timing a cue stores.

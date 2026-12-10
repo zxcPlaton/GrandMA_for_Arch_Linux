@@ -128,7 +128,6 @@ void test_negative_cases_are_explicit() {
   };
   const Case cases[] = {
       {"frobnicate 1"},          // unknown command
-      {"fixture"},               // selector without number
       {"fixture 1 at"},          // At without value
       {"fixture 1 at 200"},      // out of 0..100
       {"fixture 1 at abc"},      // not a number
@@ -153,12 +152,26 @@ void test_negative_cases_are_explicit() {
 // object. That is NOT the same as an unknown command, so these must parse as Incomplete with a
 // helpful message -- deliberately excluded from the invalid list above.
 void test_waiting_verbs_are_incomplete_not_invalid() {
+  // §C8 names Store/Copy/Move/Delete, but the RULE is general: a verb whose argument has not arrived
+  // is understood and waiting, not unknown. The object words (Fixture, Channel, Group, Sequence,
+  // Executor, Preset, Cue) were the last family still answering with an error: pressing the desk's
+  // `Fixture` key types `Fixture ` and then the operator types or CLICKS the number, so painting red
+  // the instant the key is pressed is wrong. Measured before the fix: `fixture` gave
+  // "expected an object number after fixture" as CommandKind::Invalid.
+  //
+  // This test used to pin `fixture` into the INVALID list above. That pinned the old behaviour, so the
+  // entry was MOVED here rather than deleted: the change is deliberate and this is where it is
+  // asserted, alongside cases that must STILL be errors.
   for (const char* line : {"store", "delete", "copy", "move", "update", "label", "assign",
-                           "select"}) {
+                           "select", "fixture", "channel", "group", "sequence", "executor",
+                           "preset", "cue"}) {
     const auto c = gma2port::parse_command(line);
     CHECK(c.kind == gma2port::CommandKind::Incomplete);
     CHECK(!c.error.empty()); // it still says what is missing
   }
+  // The distinction must survive: a real selector error is still an error.
+  CHECK(gma2port::parse_command("fixture 1 at").kind == gma2port::CommandKind::Invalid);
+  CHECK(gma2port::parse_command("fixture thru 5").kind == gma2port::CommandKind::Invalid);
   // A genuinely unknown verb stays invalid; the distinction must survive.
   CHECK(gma2port::parse_command("frobnicate").kind == gma2port::CommandKind::Invalid);
 }
@@ -188,6 +201,41 @@ void test_case_insensitive() {
   CHECK(gma2port::parse_command("CLEAR").kind == gma2port::CommandKind::Clear);
   CHECK(gma2port::parse_command("FIXTURE 1 AT 50").kind ==
         gma2port::CommandKind::SetAt);
+}
+
+// Official Key Overview (evidence/key-overview-shortcuts.tsv) documents Full / Zero / Fix, and the
+// port's own 90-key panel SENDS those words. Before this the parser answered "unknown command", so
+// pressing the key could only print an error -- the same defect the Please key had.
+//
+// Full/Zero become the At command they mean (AtMode::Full/Zero) rather than new kinds: there must be
+// one implementation of "write 100%", and the first attempt with two kinds produced -Wswitch errors.
+void test_full_zero_fix_shortcuts() {
+  // Documented form: value trails the selector (`Fixture 1 Full`, `Fixture 5 Zero`).
+  {
+    const auto c = gma2port::parse_command("Fixture 1 Full");
+    CHECK(c.kind == gma2port::CommandKind::SetAt);
+    CHECK(c.at.mode == gma2port::AtMode::Full);
+    CHECK(c.target.numbers().size() == 1 && c.target.numbers()[0] == 1);
+  }
+  {
+    const auto c = gma2port::parse_command("Fixture 5 Zero");
+    CHECK(c.kind == gma2port::CommandKind::SetAt);
+    CHECK(c.at.mode == gma2port::AtMode::Zero);
+  }
+  // Bare key form: acts on the current selection, so it must parse too, not error.
+  CHECK(gma2port::parse_command("Full").kind == gma2port::CommandKind::SetAt);
+  CHECK(gma2port::parse_command("Zero").kind == gma2port::CommandKind::SetAt);
+  CHECK(gma2port::parse_command("Full").at.mode == gma2port::AtMode::Full);
+  // Fix requires an executor: guessing which one would fix the wrong executor.
+  {
+    const auto c = gma2port::parse_command("Fix Executor 1");
+    CHECK(c.kind == gma2port::CommandKind::Fix);
+    CHECK(c.target.numbers().size() == 1 && c.target.numbers()[0] == 1);
+  }
+  // A bare Fix is waiting for its executor, not unknown.
+  CHECK(gma2port::parse_command("Fix").kind == gma2port::CommandKind::Incomplete);
+  // And it refuses anything that is not an executor by name.
+  CHECK(gma2port::parse_command("Fix Fixture 1").kind == gma2port::CommandKind::Invalid);
 }
 
 void test_raw_is_preserved() {
@@ -259,6 +307,7 @@ int main() {
   test_waiting_verbs_are_incomplete_not_invalid();
   test_slash_question_asks_for_that_verbs_options();
   test_case_insensitive();
+  test_full_zero_fix_shortcuts();
   test_raw_is_preserved();
   test_decimal_timing_accepted();
   test_show_vocabulary_is_used_and_scoped();

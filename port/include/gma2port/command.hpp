@@ -101,6 +101,15 @@ enum class CommandKind {
     // down runs its pan and tilt backwards, and the console fixes that in the patch so
     // every cue afterwards is right instead of every cue being wrong.
     Invert,
+    // `Fix Executor n` -- "Fixes and unfixes an executor for all pages" (official Key Overview,
+    // evidence/key-overview-shortcuts.tsv). The panel's Fix key SENT this word and the parser
+    // answered "unknown command: Fix", so the key could only print an error.
+    //
+    // NOTE: `Full` and `Zero` are NOT kinds. They parse to SetAt with AtMode::Full/Zero, i.e. the
+    // exact command the desk would run, so there is one implementation of "write 100%" and not two
+    // that can drift. Adding kinds for them here is what produced -Wswitch errors: three enum values
+    // with no handler.
+    Fix,
     // Edit Fixture N: open the Edit Fixture pop-up for the named fixtures. §B2 lists this as one of
     // the three ways to reach that dialog (hold the name, Edit + click, Edit Fixture N) and the
     // parser had no Edit verb at all, so the whole dialog was unreachable by command.
