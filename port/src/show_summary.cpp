@@ -242,6 +242,7 @@ ShowSummary load_summary(const std::string& path) {
           if (type_node.record.class_id != 64)
             continue;
           std::vector<std::string> slots;
+          std::vector<std::string> labels;
           for (const auto& p : type_node.children) {
             if (p.record.class_id != 65)
               continue;
@@ -249,7 +250,12 @@ ShowSummary load_summary(const std::string& path) {
             // An unnamed preset still occupies its slot: dropping it would renumber every preset
             // after it, silently pointing the user at the wrong object.
             slots.push_back(nm ? *nm : std::string());
+            labels.push_back(gma2port::read_preset_label(
+                container.bytes.data(), container.bytes.size(),
+                static_cast<std::size_t>(p.record.payload_offset),
+                static_cast<std::size_t>(p.record.end_offset)));
           }
+          pin.labels_by_type.push_back(std::move(labels));
           pin.slots_by_type.push_back(std::move(slots));
         }
         return;

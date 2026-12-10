@@ -68,6 +68,16 @@ std::vector<PresetType> read_preset_types(const std::byte* data, std::size_t siz
     return out;
 }
 
+std::string read_preset_label(const std::byte* data, std::size_t size, std::size_t body_offset,
+                              std::size_t body_end) {
+    // Measured: the label is a length-prefixed string at body+0x30, in every class-65 body measured in
+    // mean girls and theatre_demo. read_len_string's own bound refuses binary noise, so a body that
+    // does not carry a label yields an empty string rather than a plausible-looking one.
+    if (data == nullptr || body_end <= body_offset + 0x34)
+        return {};
+    return read_len_string(data, size, body_offset + 0x30);
+}
+
 std::vector<PresetEntry> build_preset_entries(const PresetPoolInput& input,
                                               const std::vector<PresetType>& types) {
     std::vector<PresetEntry> out;
@@ -89,6 +99,12 @@ std::vector<PresetEntry> build_preset_entries(const PresetPoolInput& input,
             e.slot = slot;
             e.number = std::to_string(type_no) + "." + std::to_string(slot);
             e.name = input.slots_by_type[ti][si];
+            // A preset the show leaves unnamed still carries the label the desk gave it. Preferring the
+            // real name and falling back to the label is not a guess: both strings come out of the file,
+            // and the label is consulted only where the name is empty.
+            if (e.name.empty() && ti < input.labels_by_type.size() &&
+                si < input.labels_by_type[ti].size())
+                e.name = input.labels_by_type[ti][si];
             e.type_name = type_label;
             out.push_back(std::move(e));
         }

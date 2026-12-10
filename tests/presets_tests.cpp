@@ -115,6 +115,40 @@ void test_an_unnamed_preset_keeps_its_slot() {
     std::cout << "ok: an unnamed preset still occupies its slot\n";
 }
 
+void test_body_label_names_an_otherwise_unnamed_preset() {
+    // Measured in mean girls: a DIMMER preset with no name in the record header carries "25%" at
+    // body+0x30, and a COLOR preset named "red" carries "red" there. The label is therefore real file
+    // content, and using it where the NAME is empty fills blank pool cells with the desk's own words
+    // instead of "(unnamed)".
+    PresetPoolInput in;
+    in.slots_by_type = {{"", "red"}};
+    in.labels_by_type = {{"25%", "red"}};
+    const auto e = gma2port::build_preset_entries(in, {});
+    assert(e.size() == 2);
+    // The label is used only where the name is empty.
+    assert(e[0].name == "25%");
+    // A preset that HAS a name keeps it; the label never overwrites real data.
+    assert(e[1].name == "red");
+
+    // A caller with names only (no label list at all) keeps working and stays unnamed.
+    PresetPoolInput bare;
+    bare.slots_by_type = {{""}};
+    const auto b = gma2port::build_preset_entries(bare, {});
+    assert(b.size() == 1);
+    assert(b[0].name.empty());
+
+    // A short label list must not read past its end.
+    PresetPoolInput shortl;
+    shortl.slots_by_type = {{"", ""}};
+    shortl.labels_by_type = {{"only-first"}};
+    const auto s = gma2port::build_preset_entries(shortl, {});
+    assert(s.size() == 2);
+    assert(s[0].name == "only-first");
+    assert(s[1].name.empty());
+
+    std::cout << "ok: a body label names an unnamed preset, and never overwrites a real one\n";
+}
+
 void test_no_types_means_numbers_without_labels() {
     PresetPoolInput in;
     in.slots_by_type = {{"a"}};
@@ -187,6 +221,7 @@ int main() {
     test_typed_address_round_trips();
     test_addresses_that_must_not_collide();
     test_flat_presets_are_not_typed_addresses();
+    test_body_label_names_an_otherwise_unnamed_preset();
     std::cout << "all presets tests passed\n";
     return 0;
 }

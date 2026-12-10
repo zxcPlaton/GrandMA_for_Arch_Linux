@@ -57,7 +57,27 @@ struct PresetEntry {
 struct PresetPoolInput {
     // Per type, in order: the preset names of its slots (empty string = unnamed preset).
     std::vector<std::vector<std::string>> slots_by_type;
+    // Per type, in order: the BODY LABEL of each slot, when one could be read.
+    //
+    // Measured across mean girls: a preset the record header names carries the SAME text here
+    // ("red", "wash move"), while one the header leaves blank carries the console's own automatic
+    // label instead ("25%", "75%", "100%"). It is therefore a display label, NOT a level and not a
+    // second name -- a dimmer preset labelled "100%" describes what it does, and feeding that number
+    // to the engine as a level would be inventing semantics the bytes do not state. Using it as the
+    // fallback name turns eight unnamed pool cells into eight usable ones without making anything up:
+    // the desk itself wrote those words.
+    std::vector<std::vector<std::string>> labels_by_type;
 };
+
+// Reads the display LABEL a preset body carries at body+0x30.
+//
+// This is not a level and not a second name. Measured across mean girls: a preset the record header
+// names repeats that same text here ("red", "wash move"); a preset the header leaves blank carries the
+// console's own automatic label ("25%", "75%", "100%"). So the label describes the preset the way the
+// desk describes it, and using it as a NAME fallback is honest -- the bytes say it. Turning "100%" into
+// a level would not be: the number is a label, and the level machinery expects a different grammar.
+[[nodiscard]] std::string read_preset_label(const std::byte* data, std::size_t size,
+                                            std::size_t body_offset, std::size_t body_end);
 
 [[nodiscard]] std::vector<PresetEntry> build_preset_entries(const PresetPoolInput& input,
                                                             const std::vector<PresetType>& types);
