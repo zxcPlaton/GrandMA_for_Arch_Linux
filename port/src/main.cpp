@@ -356,6 +356,12 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
     }
   }
 
+  // §A: a switched-away screen REPLACES the working area. Its panel is drawn above, so painting the
+  // window bodies afterwards put the old sheet text back on top of it -- measured as Masters bars and
+  // headings sharing pixels with stale Fixture/Channel/Cue contents. The bodies are the Command
+  // screen's content, so they are drawn only when the Command screen is showing.
+  if (session.screen_view == SV::Command) {
+
   // Fill the window bodies with the real window contents, using the views' own geometry.
   //
   // Each body is CLEARED to the well colour immediately before its own contents are drawn. Without
@@ -388,6 +394,8 @@ void draw_console_layout(gma2port::Surface& s, gma2port::Ui& ui,
     }
     ++slot;
   }
+
+  } // end: window bodies are the Command screen's content
 
   // The physical console.
   gma2port::ConsolePanel::render(s, w, h, t, session.pressed_console_key, session.shift_layer,
