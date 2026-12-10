@@ -122,6 +122,32 @@ int main() {
         std::printf("ok: precision reaches the view\n");
     }
 
+    // §F3: the Dimmer knob must move the INTENSITY, not a look-alike attribute.
+    //
+    // The knob is labelled "Dimmer", and main.cpp builds `At +N Dimmer` from that label, so the word
+    // reaching the programmer is "dimmer". That used to be neither "dim" nor "", so it fell into the
+    // ATTRIBUTE branch: success reported, an entry written under a name that resolves to no DMX
+    // channel. Measured before the fix, on the wire: `At +10 Dimmer` returned ok twice and left
+    // channel 1 at 0, while `At +10 dim` gave 26. A control that says it worked and changes nothing is
+    // exactly what §F4 exists to catch.
+    {
+        Programmer p;
+        run(p, "Fixture 1");
+        const auto r = p.apply(parse_command("At 40 Dimmer", kNoAttrs));
+        assert(r.ok);
+        // Intensity lives in raw_values(); an equal-named entry in attributes() would be the bug.
+        const auto it = p.raw_values().find(1);
+        assert(it != p.raw_values().end());
+        assert(it->second == 40.0);
+        assert(p.attributes().find({1, "dimmer"}) == p.attributes().end());
+        // The show's own spelling must land on the same place.
+        Programmer q;
+        run(q, "Fixture 1");
+        assert(q.apply(parse_command("At 40 dim", kNoAttrs)).ok);
+        assert(q.raw_values().at(1) == 40.0);
+        std::printf("ok: the Dimmer knob writes intensity, not a look-alike attribute\n");
+    }
+
     std::printf("all encoder tests passed\n");
     return 0;
 }

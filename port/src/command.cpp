@@ -221,8 +221,8 @@ bool is_attribute_name(const std::string& word) {
   // (measured 233/210/238 across three real shows, each different), so the parser
   // consults the active vocabulary as well. Recognising a name only lets it parse;
   // whether any fixture has it is still the patch's decision.
-  if (word == "dim" || word == "red" || word == "green" || word == "blue" ||
-      word == "white" || word == "colour" || word == "color" ||
+  if (word == "dim" || word == "dimmer" || word == "red" || word == "green" ||
+      word == "blue" || word == "white" || word == "colour" || word == "color" ||
       word == "pan" || word == "tilt")
     return true;
   const auto& names = active_attribute_names();

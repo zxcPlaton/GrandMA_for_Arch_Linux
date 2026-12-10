@@ -359,7 +359,16 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   // An attribute command is not a dimmer level: `Fixture 1 At Red Full` must set
   // red and leave the dimmer alone. Storing it in values_ would silently
   // overwrite the dimmer, which is exactly the failure this split prevents.
-  if (!cmd.attribute.empty() && cmd.attribute != "dim") {
+  //
+  // "dimmer" IS the intensity, under the name the encoder actually sends. The encoder knob is
+  // labelled "Dimmer" (workspace.cpp's attribute table), main.cpp builds `At +5 Dimmer` from it, and
+  // the parser lowercases the word to "dimmer". This test only knew "dim", so the Dimmer knob wrote
+  // an entry into attributes_ under the name "dimmer" that resolves to no DMX channel at all --
+  // measured: `At +10 Dimmer` returned ok=1 twice and left channel 1 at 0, while `At +10 dim` gave 26.
+  // A knob that reports success and moves nothing is the worst case in this project's list.
+  const std::string attr_name = cmd.attribute;
+  const bool is_intensity = attr_name.empty() || attr_name == "dim" || attr_name == "dimmer";
+  if (!is_intensity) {
     if (cmd.target.kind != ObjectKind::Fixture)
       return {false, "attributes are only implemented for fixtures, not " +
                          std::string(object_kind_name(cmd.target.kind))};
