@@ -1638,6 +1638,46 @@ int main(int argc, char** argv) {
         // The command dialog, when open, is the MOST modal thing on screen: it is drawn last, so a
         // click on it must be consumed here before anything underneath can see it. Checked before
         // the Sheet Options dialog for the same reason it is drawn after it.
+        // §B2: the Edit Fixture pop-up is drawn LAST and is therefore the most modal thing on
+        // screen, so it consumes a click first -- otherwise a press aimed at its own X would edit the
+        // sheet cell behind it.
+        if (session.edit_fixture > 0) {
+          const int ex = win.width / 8;
+          const int ey = win.height / 6;
+          const int ew = win.width * 3 / 4;
+          const int eh = win.height * 2 / 3;
+          if (mx >= ex && mx < ex + ew && my >= ey && my < ey + eh) {
+            const int hb =
+                gma2port::edit_fixture_header_at(ex, ey, ew, mx, my);
+            if (hb >= 0) {
+              const std::string label = gma2port::edit_fixture_header_label(
+                  static_cast<std::size_t>(hb));
+              if (label == "X") {
+                session.edit_fixture = -1;
+                response_text = "Edit Fixture closed";
+                session.response_ok = true;
+              } else if (label == "Previous") {
+                // Walk the fixture list downward, stopping at 1. Moving to a fixture the show does not
+                // have would open a pop-up about nothing.
+                session.edit_fixture = std::max(1, session.edit_fixture - 1);
+                response_text = "Edit Fixture " + std::to_string(session.edit_fixture);
+                session.response_ok = true;
+              } else {
+                session.edit_fixture += 1;
+                response_text = "Edit Fixture " + std::to_string(session.edit_fixture);
+                session.response_ok = true;
+              }
+              session.response = response_text.c_str();
+              std::fprintf(stderr, "edit-fixture: header %d '%s' -> %d\n", hb, label.c_str(),
+                           session.edit_fixture);
+              redraw();
+              break;
+            }
+            // Any other press on the pop-up is consumed: it is modal, and letting it reach the cells
+            // underneath is how a modal panel ceases to be modal.
+            break;
+          }
+        }
         if (session.dialog != DialogKind::Closed) {
           const int dx0 = 8;
           const int dy0 = 60;
