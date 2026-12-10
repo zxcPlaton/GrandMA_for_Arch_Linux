@@ -641,6 +641,22 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  if (head == "cmd") {
+    // §E CMD (Scr) switches to the main Command Screen. This port has ONE screen row and the command
+    // line is always present, so there is no second command screen to switch to. Name that instead of
+    // letting the panel button answer "unknown command: Cmd".
+    cmd.error = "CMD: this port has one command screen; the command line is always visible";
+    return cmd;
+  }
+  if (head == "shortcut") {
+    // §E lists Shortcut (Ins) as a screen switch, and the panel draws the button, but this port has no
+    // hardware-shortcut MODE: every key already does one fixed thing. Refusing by NAME is the honest
+    // answer -- a flag no behaviour reads would be the decorative stub the spec forbids, and
+    // "unknown command" would be a lie because the button exists on screen.
+    cmd.error =
+        "Shortcut: this port has no hardware-shortcut mode to toggle (the key has a fixed meaning)";
+    return cmd;
+  }
   if (head == "speed") {
     ++i;
     if (i >= toks.size() || !toks[i].is_number) {
