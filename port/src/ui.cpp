@@ -12,6 +12,7 @@
 // the earlier handler used Ui::render's private rectangle, which the live layout never painted.
 #include "gma2port/pool.hpp"
 #include <cstdio>
+#include <cstring>
 #include <cctype>
 #include <string>
 #include <algorithm>
@@ -1934,6 +1935,34 @@ void Ui::executor_column(Surface& s, int x, int y, int w, int h,
     if (i >= bank->size())
       continue; // an empty cell on the last page, not a wrapped-around executor
     const auto& e = bank->executors()[i];
+
+    // §F2: the cell's title carries FIVE different states and each one must be its own colour. A
+    // single colour for all of them would make "selected" and "Assign Menu open" indistinguishable,
+    // and the colour is the only thing that tells an operator which editor is open on which executor.
+    // Precedence is the spec's own list order reversed: the most specific editor wins over selection,
+    // because an open editor is what a click would go to next.
+    const int exec_idx = static_cast<int>(i);
+    std::uint32_t title_fill = t_.panel;
+    const char* title_state = "normal";
+    if (session.executor_editor == exec_idx) {
+      title_fill = t_.exec_editor;
+      title_state = "editor";
+    } else if (session.assign_executor == exec_idx) {
+      title_fill = t_.exec_assign;
+      title_state = "assign";
+    } else if (session.fixed_executor == exec_idx) {
+      title_fill = t_.warn;
+      title_state = "fixed";
+    } else if (session.selected_executor == exec_idx) {
+      title_fill = t_.ok;
+      title_state = "selected";
+    }
+    static bool color_logged = false;
+    if (!color_logged && std::strcmp(title_state, "normal") != 0) {
+      std::fprintf(stderr, "executor-title: idx=%d state=%s\n", exec_idx, title_state);
+      color_logged = true;
+    }
+    s.fill_rect(r.x + 2, r.y + 16, r.w - 4, 12, title_fill);
 
     // Button: the top third, lit when the executor is running.
     const int btn_h = r.h / 3;

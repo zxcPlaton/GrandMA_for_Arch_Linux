@@ -63,6 +63,11 @@ struct Theme {
     // Semantic states used by the console UI
     std::uint32_t ok = 0x4C9A4C;
     std::uint32_t warn = 0xC08020;
+    // §F2 gives the Mini Executor title five distinct colours. Red and dark red were absent, and a
+    // state without its own colour must borrow one from another state -- which is exactly how two
+    // different states end up looking identical.
+    std::uint32_t exec_assign = 0xC02020; // RED: Assign Menu open
+    std::uint32_t exec_editor = 0x701010; // DARK RED: temporary sequence editor open
 
     // --- metrics ----------------------------------------------------------------
     //

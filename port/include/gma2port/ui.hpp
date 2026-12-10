@@ -200,6 +200,11 @@ struct SessionState {
     // selected executor's title green and points cue commands at it, so it has to be state.
     static constexpr int kNoExecutor = -1;
     int selected_executor = kNoExecutor;
+    // §F2 names FIVE title colours and each is a different state, so each needs its own field --
+    // deriving one from another would paint two different states the same colour:
+    //   Black normal / Green selected / Orange fixed / Red Assign Menu open / Dark Red editor open.
+    // -1 means "no executor in that state".
+    int fixed_executor = kNoExecutor;
     // §B1: the executor editor is a TEMPORARY editor opened by Edit or by the middle of a Mini
     // Executor -- explicitly NOT a row context menu. -1 means closed. Held on the session so the
     // renderer and the hit test read one value, which is the only way the box drawn and the box

@@ -3712,6 +3712,12 @@ int main(int argc, char** argv) {
             } else if (ehit.zone == Workspace::ExecutorZone::Middle) {
               // The middle band is the temporary Sequence Executor Editor.
               session.editor_executor = ehit.index;
+              // §F2/B1: the editor box, the title colour and the Workspace executor view each read a
+              // field. The MIDDLE-zone click used to set only `editor_executor` while the box and the
+              // colour read `executor_editor`, so the middle of a Mini Executor opened nothing -- the
+              // click that §B1 names as the only way in when Direct Action is off. Both fields are set
+              // here so every reader sees the same open editor.
+              session.executor_editor = ehit.index;
               session.assign_executor = gma2port::SessionState::kNoExecutor;
               response_text = "Edit Executor " + std::to_string(number);
               session.response = response_text.c_str();
