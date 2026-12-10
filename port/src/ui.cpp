@@ -2228,6 +2228,18 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     const auto visible_rows = gma2port::channel_visible_indices(
         session.channel_display, session.channel_rows,
         session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{});
+    {
+      // Direct evidence that the filter reached the PICTURE, not just the model: the same numbers the
+      // loop below will walk. A screenshot cannot show this while the options dialog covers the sheet.
+      static std::string last;
+      const std::string now = std::to_string(visible_rows.size()) + "/" +
+                              std::to_string(session.channel_rows.size()) + " mask=" +
+                              (session.channel_display.enable_mask ? "1" : "0");
+      if (now != last) {
+        std::fprintf(stderr, "channel-render: %s\n", now.c_str());
+        last = now;
+      }
+    }
     for (std::size_t vi = scroll; vi < visible_rows.size(); ++vi) {
       if (line >= max_lines)
         break;
