@@ -97,7 +97,10 @@ struct Theme {
     // 670..855 two executor rows, 855..950 executor keys) over a 925-pixel content height.
     static constexpr double kAttrBand = 0.292;    // 270/925
     static constexpr double kWindowBand = 0.368;  // 340/925
-    static constexpr double kCommandBand = 0.038; //  35/925
+    // ~31px at 1280x800, the reference height. The old 0.038 measured 28px, which made the
+    // prompt, the typed text and the status share a band three pixels too short for
+    // legible descenders.
+    static constexpr double kCommandBand = 0.042; //  calibrated: 31px at 1280x800
     static constexpr double kExecBand = 0.200;    // 185/925
     static constexpr double kExecKeyBand = 0.102;
 

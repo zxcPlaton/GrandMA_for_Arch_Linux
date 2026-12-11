@@ -11,6 +11,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -198,6 +199,86 @@ void test_workspace_controls_are_reachable() {
   std::cout << "ok: workspace tabs, layers, encoders and executors are reachable\n";
 }
 
+// FIX-25: the command band is the reference height, and a long refusal is never silently dropped.
+void test_command_band_and_long_response() {
+  Theme t;
+  int bad = 0;
+  const int W = 1280, H = 800;
+
+  // The reference is ~31px at 1280x800. The old 0.038 measured 28px.
+  const Rect cmd = Workspace::command_rect(W, H, t);
+  std::printf("  command band h=%d at y=%d\n", cmd.h, cmd.y);
+  if (cmd.h < 29 || cmd.h > 33) {
+    std::printf("    FAIL: command band is %dpx, reference is ~31\n", cmd.h);
+    ++bad;
+  }
+
+  auto render_with = [&](const std::string& resp, bool ok, Surface& s) {
+    s.fill_rect(0, 0, s.width(), s.height(), 0);
+    Workspace::render(s, W, H, t, 0, 0, nullptr, 0, "", resp, ok, nullptr, 0, nullptr, 0, 0,
+                      nullptr);
+  };
+
+  Surface blank(W, H);
+  render_with("", true, blank);
+
+  // A refusal far too wide for the inline slot. The old code skipped drawing it entirely
+  // (`if (rx > caret_x + 6)`), so an unsupported command produced a blank screen.
+  std::string long_refusal =
+      "Prvw: no preview backend exists in this port, so the key cannot preview anything; ";
+  long_refusal +=
+      "Go reports nothing to output because the tracked state is empty for that sequence; ";
+  long_refusal += "Stage View carries no float coordinates, so it cannot be projected";
+  Surface refused(W, H);
+  render_with(long_refusal, false, refused);
+
+  int warn = 0;
+  const auto* rp = refused.data();
+  for (int i = 0; i < W * H; ++i)
+    if (rp[i] == t.warn)
+      ++warn;
+  std::printf("  warn-coloured pixels for a long refusal = %d\n", warn);
+  if (warn <= 0) {
+    std::printf("    FAIL: the refusal painted nothing\n");
+    ++bad;
+  }
+
+  // Whatever it drew must not land ON the command row.
+  const auto* bp = blank.data();
+  int min_y = H, max_y = -1;
+  for (int y = 0; y < H; ++y)
+    for (int x = 0; x < W; ++x)
+      if (bp[y * W + x] != rp[y * W + x]) {
+        if (y < min_y) min_y = y;
+        if (y > max_y) max_y = y;
+      }
+  std::printf("  refusal ink spans y%d..%d, command row starts at y%d\n", min_y, max_y, cmd.y);
+  if (max_y < 0) {
+    std::printf("    FAIL: nothing changed\n");
+    ++bad;
+  } else if (min_y < cmd.y && max_y >= cmd.y) {
+    std::printf("    FAIL: the response band overlaps the command row\n");
+    ++bad;
+  }
+
+  // A short response still takes the inline slot rather than inflating into a band.
+  Surface shortresp(W, H);
+  render_with("ok", true, shortresp);
+  const auto* sp = shortresp.data();
+  int diff = 0;
+  for (int i = 0; i < W * H; ++i)
+    if (bp[i] != sp[i])
+      ++diff;
+  std::printf("  short response changed pixels = %d\n", diff);
+  if (diff <= 0) {
+    std::printf("    FAIL: short response not drawn\n");
+    ++bad;
+  }
+  if (bad != 0)
+    std::abort();
+  std::cout << "ok: command band is 31px and long refusals stay visible above it\n";
+}
+
 void test_workspace_windows_are_title_then_body() {
   for (const auto& [w, h] : kSizes) {
     Theme t;
@@ -346,6 +427,7 @@ int main() {
   test_every_console_key_is_reachable_and_inside_the_panel();
   test_console_keys_do_not_overlap_except_the_special_controls();
   test_workspace_controls_are_reachable();
+  test_command_band_and_long_response();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
   test_rounded_and_circular_primitives_paint_the_right_shape();

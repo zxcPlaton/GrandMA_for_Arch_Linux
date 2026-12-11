@@ -861,7 +861,10 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         int th = std::max(11, std::min(Theme::kKeyTextH, cmd.h - 8));
         const int prompt_w = stroke_text_width(prompt, th);
         int x = cmd.x + dot + 8;
-        stroke_text(s, x, cmd.y + (cmd.h - th) / 2, prompt, t.command_text, th);
+        // FIX-25: the reference prompt is GREY on the teal face, not bright cyan. The cyan
+        // was the typed text's colour leaking onto the prompt, which made the two
+        // indistinguishable at a glance.
+        stroke_text(s, x, cmd.y + (cmd.h - th) / 2, prompt, t.text_dim, th);
         x += prompt_w;
 
         const int plus_w = std::max(16, cmd.h - 8);
@@ -880,17 +883,82 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
             s.fill_rect(caret_x, cmd.y + 4, 2, cmd.h - 8, t.text);
 
         // Status on the right, then the '+' button at the very edge.
+        //
+        // FIX-25: this used to be `if (rx > caret_x + 6) draw(...)`. A response wider than the
+        // space left of the caret -- which is EVERY long refusal, and refusals are the text that
+        // matters most -- was simply not drawn. No truncation mark, no ellipsis: the message
+        // vanished, so a user who typed an unsupported command saw nothing at all. The inline slot
+        // is kept for short status, and anything that does not fit is wrapped into a reserved
+        // response band above the command row, where its whole text stays readable.
+        const std::uint32_t resp_colour = response_ok ? t.ok : t.warn;
+        constexpr int kRespH = 11;
+        bool drew_inline = false;
         if (!response.empty()) {
-            const int rw = stroke_text_width(response, 11);
+            const int rw = stroke_text_width(response, kRespH);
             const int rx = cmd.x + cmd.w - plus_w - 8 - rw;
-            if (rx > caret_x + 6)
-                stroke_text(s, rx, cmd.y + (cmd.h - 11) / 2, response,
-                            response_ok ? t.ok : t.warn, 11);
+            if (rx > caret_x + 6) {
+                stroke_text(s, rx, cmd.y + (cmd.h - kRespH) / 2, response, resp_colour, kRespH);
+                drew_inline = true;
+            }
+        }
+        if (!response.empty() && !drew_inline) {
+            // Wrap into the band above the command line. It is claimed from the workspace area,
+            // not painted over a window: geometry stays positive and contained.
+            const int avail_w = cmd.w - 12;
+            std::vector<std::string> lines;
+            std::string current_line;
+            for (std::size_t ci = 0; ci < response.size(); ++ci) {
+                const char c = response[ci];
+                std::string candidate = current_line + c;
+                if (stroke_text_width(candidate, kRespH) > avail_w && !current_line.empty()) {
+                    lines.push_back(current_line);
+                    current_line = std::string(1, c);
+                } else {
+                    current_line = candidate;
+                }
+            }
+            if (!current_line.empty())
+                lines.push_back(current_line);
+            // Keep the most recent lines that fit in the band; older ones are counted, not
+            // silently dropped -- the user is told how many lines are above the fold.
+            int max_lines = std::max(1, (cmd.y - content.y) / (kRespH + 2));
+            std::size_t first = 0;
+            std::size_t hidden = 0;
+            if (lines.size() > static_cast<std::size_t>(max_lines)) {
+                hidden = lines.size() - static_cast<std::size_t>(max_lines);
+                first = hidden;
+            }
+            int ry = cmd.y - 3 - static_cast<int>(lines.size() - first) * (kRespH + 2);
+            if (ry < content.y)
+                ry = content.y;
+            const Rect band{cmd.x, ry, cmd.w, cmd.y - ry};
+            if (!band.empty()) {
+                s.fill_rect(band.x, band.y, band.w, band.h, t.background);
+                s.frame_rect(band.x, band.y, band.w, band.h, resp_colour);
+            }
+            if (hidden > 0) {
+                const std::string more = "+" + std::to_string(hidden) + " more";
+                stroke_text(s, cmd.x + 3, ry + 1, more, t.text_dim, kRespH - 1);
+                ry += kRespH + 2;
+            }
+            for (std::size_t li = first; li < lines.size(); ++li) {
+                if (ry + kRespH > cmd.y)
+                    break;
+                stroke_text(s, cmd.x + 3, ry + 1, lines[li], resp_colour, kRespH);
+                ry += kRespH + 2;
+            }
         }
         const Rect plus{cmd.x + cmd.w - plus_w - 2, cmd.y + 2, plus_w, cmd.h - 4};
         s.rounded_rect(plus.x, plus.y, plus.w, plus.h, 4, t.key_face);
         s.rounded_frame(plus.x, plus.y, plus.w, plus.h, 4, t.accent_dark, 1);
-        stroke_text_centered(s, plus.x, plus.y + (plus.h - 15) / 2, plus.w, "+", t.text, 15);
+        // FIX-25: the reference plus is LARGE and YELLOW. It is also not decoration -- it opens
+        // the Calculator, which is a real command the parser already accepts, so its click target
+        // is wired rather than painted. Drawing it in body white made it read as a bullet.
+        int plus_h = std::max(10, plus.h - 2);
+        while (plus_h > 9 && stroke_text_width("+", plus_h) > plus.w - 2)
+            --plus_h;
+        stroke_text_centered(s, plus.x, plus.y + (plus.h - plus_h) / 2, plus.w, "+", t.accent,
+                             plus_h);
     }
 
     // --- executor cells ---------------------------------------------------------------
