@@ -1,0 +1,70 @@
+Program: gma2onpc.exe
+FUNCTION 1402d74f0
+Incoming reference: 141b0befc
+Incoming reference: 140990d34
+Incoming reference: 1402d74d6
+Total incoming references: 3
+
+undefined8 * FUN_1402d74f0(undefined8 *param_1)
+
+{
+  FUN_1401a3b00();
+  param_1[1] = &DAT_140e08668;
+  *param_1 = &DAT_140e08690;
+  param_1[5] = &DAT_140e085e0;
+  param_1[6] = &DAT_140e085d0;
+  param_1[7] = &DAT_140e08658;
+  param_1[8] = &DAT_140e08648;
+  param_1[0x1c] = 0;
+  param_1[0x1d] = 0;
+  param_1[0x1e] = 0;
+  param_1[0x1f] = 0;
+  *(undefined4 *)(param_1 + 0x20) = 0;
+  param_1[0x21] = 0;
+  param_1[0x1b] = 0;
+  return param_1;
+}
+
+
+FUNCTION 1401a3b00
+Incoming reference: 141afb6cc
+Incoming reference: 1401f06db
+Incoming reference: 1402d6549
+Incoming reference: 1401a3bd9
+Incoming reference: 14014acb2
+Incoming reference: 1401b4e49
+Incoming reference: 1401c4959
+Incoming reference: 1401c9c59
+Incoming reference: 1401dcbb9
+Incoming reference: 140221c29
+Incoming reference: 14024d86d
+Incoming reference: 140252e56
+Incoming reference: 1402b3b19
+Incoming reference: 1402c6259
+Incoming reference: 1402d74f9
+Incoming reference: 1409892b9
+Incoming reference: 140aea769
+Total incoming references: 17
+
+undefined8 * FUN_1401a3b00(undefined8 *param_1)
+
+{
+  FUN_140174110();
+  param_1[1] = &DAT_140d89b50;
+  *param_1 = &DAT_140d89500;
+  param_1[5] = &DAT_140d89b78;
+  param_1[6] = &DAT_140d89be0;
+  param_1[7] = &DAT_140d89bf0;
+  param_1[8] = &DAT_140d89c00;
+  param_1[0x13] = &DAT_140d8a388;
+  param_1[0x14] = 0x38;
+  param_1[0x16] = 1;
+  param_1[0x15] = 0;
+  *(undefined4 *)(param_1 + 0x17) = 0;
+  param_1[0x18] = 0;
+  param_1[0x19] = &DAT_140d8a440;
+  *(undefined4 *)(param_1 + 0x1a) = 0;
+  return param_1;
+}
+
+

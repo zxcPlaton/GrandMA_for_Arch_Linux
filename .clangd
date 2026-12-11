@@ -1,0 +1,81 @@
+# Editor diagnostics on the Windows host.
+#
+# Authoritative validation for this project is the native GCC build inside the Arch
+# research distro, which uses its own CMake compilation database and is unaffected by
+# the settings here:
+#
+#     cmake --build . -j8 && ctest
+#
+# The distro is reached from the Linux side, so there is no readable sysroot on the
+# Windows host. A previous version of this file pointed -isystem at
+# //wsl.localhost/GrandMA-Arch-Research/usr/include, which does not exist: WSL runs in
+# mirrored networking here and does not publish that 9P mount. clangd then could not
+# find even <string>, and every file including a standard header reported a screen of
+# "unknown type name" errors that looked like broken code and were not. Ten such
+# phantom blockers were chased in this repository before the cause was found.
+#
+# So: the headers are a local copy of the distro's, taken with
+#
+#     cp -a /usr/include/.                ~/arch-sysroot/usr/include/
+#     cp -r /usr/include/c++/16           ~/arch-sysroot/usr/include/c++/
+#     cp -r /usr/lib/gcc/.../16           ~/arch-sysroot/usr/lib/gcc/.../
+#
+# Refresh that copy when the toolchain major version changes. clangd still does not
+# see the full set (it is a host-side approximation), so the authoritative check is
+# always g++ inside the distro:
+#
+#     g++ -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Wconversion \
+#         -I include -I port/include port/src/<file>.cpp
+#
+# Recorded because ten phantom blockers were chased in this repository before the
+# cause -- an unreachable //wsl.localhost path -- was found.
+If:
+  PathMatch: '.*'
+CompileFlags:
+  Add:
+    - -std=c++20
+    # The target triple is required, and it is the whole fix.
+    #
+    # Without it clangd falls back to the HOST target, and `clangd --check` showed
+    # exactly that: -triple x86_64-pc-windows-msvc19.33.0 together with -fms-extensions
+    # and -fms-compatibility. A Windows/MSVC triple has no GNU extensions, so every use
+    # of __int128 / __float128 / __GCC_ATOMIC_* inside the Arch glibc and libstdc++
+    # headers became a hard error, reported at the include lines of THIS repo's files.
+    # That is why the phantom blockers kept returning however many were marked: the
+    # cause was the triple, never the headers.
+    #
+    # An earlier note here said a --target made clangd look for builtin headers that
+    # are not on this host. That was true of an incomplete setup: with the Arch sysroot
+    # below in place, all standard headers come from there, and the triple only decides
+    # the target's builtin type model -- which is precisely what was wrong.
+    - --target=x86_64-pc-linux-gnu
+    - -IC:/Users/mman9/grandma2-linux-research/include
+    - -IC:/Users/mman9/grandma2-linux-research/port/include
+    - -isystem
+    - C:/Users/mman9/arch-sysroot/usr/include/c++/16
+    - -isystem
+    - C:/Users/mman9/arch-sysroot/usr/include/c++/16/x86_64-pc-linux-gnu
+    - -isystem
+    - C:/Users/mman9/arch-sysroot/usr/lib/gcc/x86_64-pc-linux-gnu/16/include
+    - -isystem
+    - C:/Users/mman9/arch-sysroot/usr/include
+---
+# The private ABI probe is C, not C++; its version-pinned metadata is generated
+# outside the public source tree. Authoritative validation is the native GCC build.
+If:
+  PathMatch: 'experiments/native-core/.*\.c'
+CompileFlags:
+  Compiler: gcc
+  Add:
+    - -std=c11
+    - -DCONFIG_X86_64
+    - -Iexperiments/native-core
+---
+# A .clangd file applies to the whole tree it sits in, including the reference
+# binaries' extracted sources, which are not ours to compile.
+If:
+  PathMatch: 'vendor/.*'
+CompileFlags:
+  Add:
+    - -xc
+    - -Wno-everything
