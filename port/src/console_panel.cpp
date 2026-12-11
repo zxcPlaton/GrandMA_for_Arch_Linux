@@ -90,7 +90,10 @@ constexpr ConsolePanel::Key kKeys[] = {
     // the word "Please", and sending that word made the key answer "unknown command: Please" --
     // a hard key whose only effect was an error message. Empty text marks it as "submit the
     // buffer", which is also what makes it safe to press with nothing typed.
-    {"Please", "", K::Execute, B::Numpad, 4, 1, 2},
+    // FIX-20: the reference right-aligns Please. It occupied columns 1-2 (i.e. its right
+    // edge stopped short of the keypad edge); columns 2-3 make its right edge agree with
+    // the keys above it, which is what the audit asked for.
+    {"Please", "", K::Execute, B::Numpad, 4, 2, 2},
 
     // ---- navigation cluster, under the keypad ---------------------------------------------
     {"Full", "Full ", K::Text, B::Nav, 0, 0, 1},

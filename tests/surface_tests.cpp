@@ -8,6 +8,7 @@
 // The fix must hold for every off-surface direction, so all four are tested, as
 // well as the partially visible case which must still draw.
 
+#include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/console.hpp"
@@ -353,8 +354,40 @@ void test_page_arrows_stop_at_the_ends() {
 // Each was added in a separate change, and the only thing that catches a mistake is
 // asserting that a click on one strip cannot land on another. An overlap would make a
 // digit press send "Clear", silently.
-void test_keypad_and_function_keys_do_not_overlap() {
-  const gma2port::Ui ui;
+// FIX-20: Please is right-aligned, so its right edge agrees with the keypad keys above it.
+// It occupied columns 1-2, which stopped short of the keypad edge; the reference right-aligns it.
+// A span that moved but did not reach the edge would look almost right, so the RIGHT EDGES are
+// compared rather than the column index -- that is the property the audit actually names.
+void test_please_is_right_aligned_with_the_keypad() {
+  gma2port::Theme t;
+  for (const auto& [w, h] : {std::pair<int, int>{1280, 800}, {1368, 912}, {1920, 1080}}) {
+    std::size_t please = gma2port::ConsolePanel::key_count();
+    std::size_t at = gma2port::ConsolePanel::key_count();
+    for (std::size_t i = 0; i < gma2port::ConsolePanel::key_count(); ++i) {
+      const std::string label = gma2port::ConsolePanel::keys()[i].label;
+      if (label == "Please")
+        please = i;
+      if (label == "At")
+        at = i;
+    }
+    assert(please != gma2port::ConsolePanel::key_count());
+    assert(at != gma2port::ConsolePanel::key_count());
+
+    const gma2port::Rect pr = gma2port::ConsolePanel::key_rect(w, h, t, please);
+    const gma2port::Rect ar = gma2port::ConsolePanel::key_rect(w, h, t, at);
+    assert(!pr.empty() && !ar.empty());
+    // The right edges must agree -- this is what "right-aligned" means, and it does not depend on
+    // which columns were chosen to achieve it.
+    assert(pr.x + pr.w == ar.x + ar.w);
+    // And Please must be wider than one key, because it spans two.
+    assert(pr.w > ar.w);
+    // It must still be the key its centre hit-tests to, or the move silently broke input.
+    assert(gma2port::ConsolePanel::key_at(w, h, t, pr.x + pr.w / 2, pr.y + pr.h / 2) == please);
+  }
+  std::cout << "ok: Please is right-aligned with the keypad and still hit-tests to itself\n";
+}
+
+void test_keypad_and_function_keys_do_not_overlap() {  const gma2port::Ui ui;
   const int w = 1280;
   const int h = 800;
   const auto cmd = ui.command_line(w, h);
@@ -911,6 +944,7 @@ int main() {
   test_cue_list_and_executors_do_not_overlap();
   test_every_executor_is_reachable_through_the_pages();
   test_page_arrows_stop_at_the_ends();
+  test_please_is_right_aligned_with_the_keypad();
   test_keypad_and_function_keys_do_not_overlap();
   test_keypad_keeps_the_desk_shape();
   test_shift_layer_is_reachable_and_same_geometry();
