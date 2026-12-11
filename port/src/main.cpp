@@ -1980,13 +1980,24 @@ int main(int argc, char** argv) {
             else if (label == "Freeze")
               session.freeze = !session.freeze;
             else if (label == "Prvw")
-              session.freeze = !session.freeze;
+              // Prvw is NOT Freeze. The old branch flipped `session.freeze`, which is a different
+              // desk function with a different visible effect -- an audit measured the second click
+              // changing 0 pixels after logging "Prvw toggled". This port has no preview backend at
+              // all (grep finds no preview state anywhere), so the honest answer is a refusal that
+              // says what is missing. Aliasing Preview to Freeze was the worst outcome: it claimed
+              // success while doing someone else's job.
+              session.set_response("Prvw: no preview backend in this port (not aliased to Freeze)",
+                                   false);
             else if (label == "Highlt")
               // Highlt is a TOGGLE in the key table, so it never reaches the Execute branch where a
               // `label == "Highlt"` check was first added by mistake. The log said "toggled" while
               // nothing changed: that line is printed for every Toggle, which is why it looked fine.
               session.highlight_on = !session.highlight_on;
-            std::fprintf(stderr, "console: %s toggled\n", label.c_str());
+            // A toggle must not CLAIM it toggled when its branch refused. Prvw prints its own refusal
+            // via set_response(), so this line would contradict it -- and it was exactly this
+            // unconditional log that made the broken Prvw look like it worked.
+            if (label != "Prvw")
+              std::fprintf(stderr, "console: %s toggled\n", label.c_str());
           } else if (k.kind == ConsolePanel::KeyKind::Screen) {
             // A view switch. These are NOT commands and never reach the parser: `Masters` used to
             // type itself into the command line and come back "unknown command: Masters".
