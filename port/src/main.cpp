@@ -1992,11 +1992,29 @@ int main(int argc, char** argv) {
               // Highlt is a TOGGLE in the key table, so it never reaches the Execute branch where a
               // `label == "Highlt"` check was first added by mistake. The log said "toggled" while
               // nothing changed: that line is printed for every Toggle, which is why it looked fine.
-              session.highlight_on = !session.highlight_on;
-            // A toggle must not CLAIM it toggled when its branch refused. Prvw prints its own refusal
-            // via set_response(), so this line would contradict it -- and it was exactly this
-            // unconditional log that made the broken Prvw look like it worked.
-            if (label != "Prvw")
+              //
+              // AND the flag alone is not Highlight. `Console::highlight_on_` is the real state -- it
+              // captures the selected fixtures, refuses when nothing is selected, and drives the
+              // output at console.cpp:1623. Flipping only a session copy left the screen tinted while
+              // the renderer kept reading the console's unchanged value. So Highlt runs the SAME
+              // parse/apply path as the letter `h`: one implementation of "toggle Highlight".
+              {
+                const auto hl = gma2port::parse_command("Highlight", summary.attribute_names);
+                const auto hl_res = console.apply(hl, programmer);
+                session.highlight_on = console.highlight_on();
+                if (!hl_res.message.empty()) {
+                  session.set_response(hl_res.message, hl_res.ok);
+                  std::fprintf(stderr, "console: Highlt -> %s (highlight_on=%d)\n",
+                               hl_res.message.c_str(), session.highlight_on ? 1 : 0);
+                } else {
+                  std::fprintf(stderr, "console: Highlt -> highlight_on=%d\n",
+                               session.highlight_on ? 1 : 0);
+                }
+              }
+            // A toggle must not CLAIM it toggled when its branch refused. Prvw and Highlt print their
+            // own outcome via set_response(), so this line would contradict them -- and it was exactly
+            // this unconditional log that made the broken Prvw look like it worked.
+            if (label != "Prvw" && label != "Highlt")
               std::fprintf(stderr, "console: %s toggled\n", label.c_str());
           } else if (k.kind == ConsolePanel::KeyKind::Screen) {
             // A view switch. These are NOT commands and never reach the parser: `Masters` used to
