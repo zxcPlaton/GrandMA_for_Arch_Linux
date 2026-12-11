@@ -944,7 +944,12 @@ int main(int argc, char** argv) {
             gma2port::SessionState::WindowType type;
             if (!gma2port::Ui::window_type_from_name(parsed.window_type, type)) {
               applied.ok = false;
-              applied.message = "Window: unknown type '" + parsed.window_type + "'";
+              // A type that exists on the desk but cannot be drawn is NOT "unknown": saying so
+              // would be a different, untrue claim. The named refusal explains what is missing.
+              const char* why = gma2port::Ui::window_type_refusal(parsed.window_type);
+              applied.message = why != nullptr
+                                    ? std::string("Window: ") + why
+                                    : "Window: unknown type '" + parsed.window_type + "'";
             } else {
               session.windows[cell] = type;
               session.focus_window = cell;

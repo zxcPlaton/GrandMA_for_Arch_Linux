@@ -366,7 +366,32 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "playbacksmall") { out = SessionState::WindowType::PlaybackSmall; return true; }
   if (key == "actionbuttons" || key == "actionbutton") { out = SessionState::WindowType::ActionButtons; return true; }
   if (key == "pool" || key == "pools") { out = SessionState::WindowType::Pool; return true; }
+  // Stage View is a REAL window on the desk and a real finding of the audit (FIX-15), so it must not
+  // answer "unknown type" -- that claims the user typed something that does not exist. It is refused
+  // here with a reason instead: this port has no fixture POSITION data to draw a stage from. Measured
+  // on theatre_demo_show: class 57 (3D) has 48 objects, but not one contains a single plausible float
+  // coordinate, and the decoder has no view/projection model. Drawing invented wireframes would be a
+  // fabricated rig, which the project forbids. `stage_refusal_reason()` carries this to the user.
   return false;
+}
+
+const char* Ui::window_type_refusal(const std::string& name) {
+  // A window type that EXISTS on the desk but that this port cannot draw must say WHY, rather than
+  // answering "unknown type" -- which tells the operator they typed something that is not there.
+  // Each entry below is a measured absence, not a guess.
+  std::string key;
+  for (char c : name) {
+    if (c == ' ' || c == '_' || c == '-')
+      continue;
+    key += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  if (key == "stage" || key == "stageview")
+    // FIX-15. Measured on theatre_demo_show: class 57 (3D) has 48 objects and NOT ONE contains a
+    // single plausible float coordinate; the decoder has no view/projection model either. A stage
+    // drawn from invented wireframes would be a fabricated rig.
+    return "Stage View: this port has no fixture POSITION data to draw a stage (class 57 carries no "
+           "coordinates in the available shows) and no view/projection model";
+  return nullptr;
 }
 
 Ui::Rect Ui::window_menu_row_rect(int width, int height, std::size_t row) const {

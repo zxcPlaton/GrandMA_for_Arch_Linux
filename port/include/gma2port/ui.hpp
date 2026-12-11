@@ -616,6 +616,10 @@ public:
     [[nodiscard]] static const char* window_type_name(std::size_t index);
     [[nodiscard]] static bool window_type_from_name(const std::string& name,
                                                     SessionState::WindowType& out);
+    // Non-null when `name` is a window type that EXISTS on the desk but that this port cannot
+    // draw, carrying the measured reason. "unknown type" would claim the operator typed
+    // something that is not there, which is a different and untrue statement.
+    [[nodiscard]] static const char* window_type_refusal(const std::string& name);
     // Row rect of the type menu, so a click and the painted row cannot disagree.
     [[nodiscard]] Rect window_menu_row_rect(int width, int height, std::size_t row) const;
     [[nodiscard]] int window_menu_row_at(int width, int height, int px, int py) const;
