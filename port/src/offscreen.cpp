@@ -209,6 +209,12 @@ int main(int argc, char** argv) {
   }
 
   gma2port::Ui ui;
+  // Same env switch as the live window, so an offscreen frame is still a statement about it.
+  {
+    gma2port::Theme th = ui.theme();
+    gma2port::apply_chrome_mode_from_env(th);
+    ui = gma2port::Ui(th);
+  }
   gma2port::Surface surface(1280, 800);
   browser.ensure_visible(ui.browser_rows(surface.width(), surface.height()));
 

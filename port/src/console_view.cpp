@@ -1,5 +1,7 @@
 #include "gma2port/console_view.hpp"
 
+#include <cstdlib>
+
 #include <algorithm>
 #include <cstddef>
 #include <string>
@@ -57,12 +59,19 @@ void draw_console_layout(Surface& s, Ui& ui,
   s.clear(t.background);
 
   // Title bar with the show name: the one piece of chrome above both halves.
-  s.fill_rect(0, 0, w, t.title_bar, t.panel_dark);
-  s.fill_rect(0, t.title_bar - 1, w, 1, t.accent_dark);
-  s.stroke_text_line(8, 6, "grandMA2 onPC", t.accent, 15);
-  const std::string shown_show = summary.show_name.empty() ? "NO SHOW" : summary.show_name;
-  const int sw = stroke_text_width(shown_show, 13);
-  s.stroke_text_line(w - sw - 10, 7, shown_show, t.text_dim, 13);
+  //
+  // FIX-27: in reference-matched chrome the band is ZERO, and the reference title is the window
+  // manager's rather than something the client paints. Drawing into a zero-height band would put
+  // a hairline at y=-1 and text above the surface, so the whole block is skipped when there is no
+  // band. The geometry below is already recomputed from title_bar, so nothing is merely hidden.
+  if (t.title_bar > 0) {
+    s.fill_rect(0, 0, w, t.title_bar, t.panel_dark);
+    s.fill_rect(0, t.title_bar - 1, w, 1, t.accent_dark);
+    s.stroke_text_line(8, 6, "grandMA2 onPC", t.accent, 15);
+    const std::string shown_show = summary.show_name.empty() ? "NO SHOW" : summary.show_name;
+    const int sw = stroke_text_width(shown_show, 13);
+    s.stroke_text_line(w - sw - 10, 7, shown_show, t.text_dim, 13);
+  }
 
   // The workspace: tabs, layers, encoders, windows, command line, executors.
   const int tab = static_cast<int>(active_tab);
@@ -645,16 +654,32 @@ void draw_console_layout(Surface& s, Ui& ui,
 
   // The status strip along the very bottom, kept because the network and frame counters are the
   // only way to tell "no rig connected" from "rig talking and nothing patched to it".
-  const int sy = h - t.status_bar;
-  s.fill_rect(0, sy, w, t.status_bar, t.panel_dark);
-  s.fill_rect(0, sy, w, 1, t.frame);
-  std::string status = std::string("PROTOCOL ") +
-                       (session.protocol != nullptr ? session.protocol : "none") + "   UNIVERSE " +
-                       std::to_string(session.universe) + "   PATCHED " +
-                       std::to_string(ConsolePanel::key_count()) + " KEYS";
-  if (session.input != nullptr)
-    status += "   DMX IN " + std::to_string(session.input->frames_received());
-  s.stroke_text_line(8, sy + 5, status, t.text_dim, 11);
+  //
+  // FIX-28: it is a deliberate port EXTENSION, so it stays in the default diagnostic mode. In
+  // reference-matched chrome the band is zero and the space belongs to the content above -- the
+  // band arithmetic already accounts for that, so this is a genuine reclaim rather than a hidden
+  // draw.
+  if (t.status_bar > 0) {
+    const int sy = h - t.status_bar;
+    s.fill_rect(0, sy, w, t.status_bar, t.panel_dark);
+    s.fill_rect(0, sy, w, 1, t.frame);
+    std::string status = std::string("PROTOCOL ") +
+                         (session.protocol != nullptr ? session.protocol : "none") +
+                         "   UNIVERSE " + std::to_string(session.universe) + "   PATCHED " +
+                         std::to_string(ConsolePanel::key_count()) + " KEYS";
+    if (session.input != nullptr)
+      status += "   DMX IN " + std::to_string(session.input->frames_received());
+    s.stroke_text_line(8, sy + 5, status, t.text_dim, 11);
+  }
+}
+
+void apply_chrome_mode_from_env(Theme& t) {
+  // GMA2_REFERENCE_CHROME=1 matches the reference client's chrome: no internal title band and no
+  // footer. Anything else, including absence, keeps the diagnostic default -- a mode that a typo
+  // turns on silently would be worse than no mode.
+  const char* v = std::getenv("GMA2_REFERENCE_CHROME");
+  const bool on = v != nullptr && v[0] == '1' && v[1] == '\0';
+  t.set_reference_chrome(on);
 }
 
 } // namespace gma2port

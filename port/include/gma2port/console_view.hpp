@@ -50,6 +50,14 @@ void draw_console_layout(Surface& s, Ui& ui, const ShowSummary& summary, const B
                          std::size_t active_layer,
                          const WindowLayout* window_frames = nullptr);
 
+// FIX-27/28: reference-matched chrome is opt-in, and it must be applied by ONE function so the
+// live window and the offscreen probe agree about which bands exist. A vendor-neutral environment
+// switch rather than a new command keyword: nothing in the specification defines a command for
+// this, and inventing one would put an undocumented word in the parser.
+//
+// Default (unset) keeps the diagnostic footer and the internal title band, as the audit requires.
+void apply_chrome_mode_from_env(Theme& t);
+
 } // namespace gma2port
 
 #endif

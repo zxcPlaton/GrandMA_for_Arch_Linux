@@ -83,6 +83,32 @@ struct Theme {
     // window instead of being pinned to one resolution.
     int title_bar = 26;
     int status_bar = 22;
+
+    // FIX-27/28: a REFERENCE-MATCHED chrome mode, off by default.
+    //
+    // The audit is explicit that neither the 22px footer nor the 26px internal title band is
+    // "missing" -- the footer is a deliberate port extension (it carries protocol/universe/DMX
+    // counters, which is the only way to tell "no rig connected" from "rig talking, nothing
+    // patched"), and the reference's title is the WINDOW MANAGER's, not something the client
+    // draws. So the default keeps both. What was missing is a way to say "match the reference
+    // client exactly", and that mode must RECLAIM the geometry, not merely stop drawing into it:
+    // a 22px band of dead space is worse than a visible diagnostic strip.
+    //
+    // In matched mode the internal title band and the footer both go to zero, so every band
+    // below them is recomputed from a taller content area by the existing band arithmetic. That
+    // is why this is a theme field rather than a render-time `if`: the hit tests read the same
+    // numbers, so a control cannot be painted where it cannot be clicked.
+    bool reference_chrome = false;
+
+    // Apply the mode. ONE function, so the renderer, the hit tests and the offscreen probe cannot
+    // disagree about which bands exist -- two copies of this rule is how a control ends up drawn
+    // but dead.
+    void set_reference_chrome(bool on) {
+        reference_chrome = on;
+        // 26px internal show title and 22px footer, both absent in the reference client.
+        title_bar = on ? 0 : 26;
+        status_bar = on ? 0 : 22;
+    }
     int command_bar = 34;   // kept for callers that still ask; the new command line is taller
     int button_height = 22;
     int gap = 2;

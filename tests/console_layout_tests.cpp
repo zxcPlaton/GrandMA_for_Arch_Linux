@@ -477,10 +477,67 @@ void test_executor_band_holds_the_grid_not_invented_pools() {
   std::cout << "ok: the executor band holds the grid and the programmer reaches the pixels\n";
 }
 
+// FIX-27/28: reference-matched chrome is an explicit mode that RECLAIMS geometry.
+//
+// The audit is clear that neither the 26px internal title band nor the 22px footer is a defect:
+// the footer is a deliberate port extension carrying protocol/universe/DMX counters, and the
+// reference title belongs to the window manager. What was missing is a supported way to match the
+// reference client -- and it must reclaim the space rather than paint nothing into a reserved
+// band, because a 22px strip of dead pixels is worse than a visible diagnostic.
+void test_reference_chrome_reclaims_its_bands() {
+  const int W = 1280, H = 800;
+
+  {
+    Theme t;
+    t.set_reference_chrome(false);
+    assert(t.title_bar == 26);
+    assert(t.status_bar == 22);
+    std::cout << "  default: title_bar=26 status_bar=22\n";
+  }
+  {
+    Theme t;
+    t.set_reference_chrome(true);
+    assert(t.title_bar == 0);
+    assert(t.status_bar == 0);
+    std::cout << "  matched: title_bar=0 status_bar=0\n";
+  }
+
+  // The console must GROW when the bands are reclaimed. Checking the height is what proves the
+  // space was reclaimed; checking that we stopped drawing would prove the opposite.
+  Theme plain;
+  plain.set_reference_chrome(false);
+  Theme matched;
+  matched.set_reference_chrome(true);
+  const Rect plain_console = ConsolePanel::console_rect(W, H, plain);
+  const Rect matched_console = ConsolePanel::console_rect(W, H, matched);
+  std::printf("  console height: %d default -> %d matched\n", plain_console.h, matched_console.h);
+  assert(matched_console.h > plain_console.h);
+  // Exactly the two reclaimed bands, and nothing else.
+  assert(matched_console.h - plain_console.h == 48);
+
+  // Both modes must keep every key on the surface: a mode change that pushes keys off the bottom
+  // would be a regression dressed as a layout option.
+  for (const bool on : {false, true}) {
+    Theme t;
+    t.set_reference_chrome(on);
+    int outside = 0;
+    for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+      const Rect r = ConsolePanel::key_rect(W, H, t, i);
+      if (r.empty())
+        continue;
+      if (r.x < 0 || r.y < 0 || r.x + r.w > W || r.y + r.h > H)
+        ++outside;
+    }
+    assert(outside == 0);
+  }
+  std::cout << "ok: reference chrome reclaims exactly 48px and keeps every key on screen\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
   test_console_keys_do_not_overlap_except_the_special_controls();
+  test_reference_chrome_reclaims_its_bands();
   test_workspace_controls_are_reachable();
   test_command_band_and_long_response();
   test_executor_band_holds_the_grid_not_invented_pools();

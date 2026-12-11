@@ -285,6 +285,12 @@ int main(int argc, char** argv) {
     return 1;
 
   gma2port::Ui ui;
+  // FIX-27/28: opt-in reference chrome, applied before any geometry is asked for.
+  {
+    gma2port::Theme th = ui.theme();
+    gma2port::apply_chrome_mode_from_env(th);
+    ui = gma2port::Ui(th);
+  }
   gma2port::Surface surface(width, height);
   gma2port::Browser browser;
   browser.load(summary.hierarchy);
