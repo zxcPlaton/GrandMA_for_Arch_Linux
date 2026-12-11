@@ -302,6 +302,45 @@ void test_viewport_offsets_every_primitive() {
 
 } // namespace
 
+// FIX-22: the Grand Master's caption and its percentage must be drawn OUTSIDE the fader track.
+//
+// The measured defect: on a 73x40 cell the 8px handle was drawn across the same rows as "GM" and
+// the number, so the audit saw overlapping labels. A handle may move; a caption that disappears
+// under it at some positions is a value nobody can read at exactly the wrong moment.
+void test_grand_master_captions_survive_every_handle_position() {
+  Theme t;
+  const std::size_t gm = ConsolePanel::find("Grand Master");
+  assert(gm != ConsolePanel::kNoKey);
+  const Rect r = ConsolePanel::key_rect(1280, 800, t, gm);
+  assert(!r.empty());
+  const int text_h = std::max(8, r.h / 5);
+  const int pct_start = r.h - text_h - 1;
+
+  for (int pct : {0, 25, 50, 75, 100}) {
+    Surface s(1280, 800);
+    ConsolePanel::render(s, 1280, 800, t, ConsolePanel::kNoKey, false, false, false, false, pct);
+    const auto* p = s.data();
+    const int stride = s.width();
+    auto band_ink = [&](int rel_y0, int rel_y1) {
+      int n = 0;
+      for (int ry = rel_y0; ry < rel_y1; ++ry) {
+        for (int x = r.x; x < r.x + r.w; ++x) {
+          const std::uint32_t c = p[(r.y + ry) * stride + x];
+          const int red = static_cast<int>((c >> 16) & 0xFF);
+          const int green = static_cast<int>((c >> 8) & 0xFF);
+          if (red > 70 && green > 60)
+            ++n;
+        }
+      }
+      return n;
+    };
+    // Both the top caption and the bottom percentage must be present at EVERY handle position.
+    assert(band_ink(0, text_h) > 0);
+    assert(band_ink(pct_start, r.h) > 0);
+  }
+  std::cout << "ok: the Grand Master captions are never covered by its handle\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -311,6 +350,7 @@ int main() {
   test_the_stroke_font_draws_and_scales();
   test_rounded_and_circular_primitives_paint_the_right_shape();
   test_viewport_offsets_every_primitive();
+  test_grand_master_captions_survive_every_handle_position();
   std::cout << "all console layout tests passed\n";
   return 0;
 }

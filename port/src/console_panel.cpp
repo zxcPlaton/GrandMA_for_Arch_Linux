@@ -407,24 +407,32 @@ void draw_grand_master(Surface& s, const Rect& r, const Theme& t, int percent) {
     s.rounded_rect(r.x, r.y, r.w, r.h, radius, t.key_face);
     s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 2);
 
-    const int track_x = r.x + r.w / 2 - std::max(1, r.w / 12);
-    const int track_w = std::max(2, r.w / 6);
-    const int top = r.y + 6;
-    const int bottom = r.y + r.h - 6;
-    s.fill_rect(track_x, top, track_w, bottom - top, 0x000000);
-    s.frame_rect(track_x, top, track_w, bottom - top, t.accent_dim);
+    // FIX-22: the caption and the percentage used to be drawn INSIDE the same ~40px cell as the
+    // fader track and its handle, so at the measured size (73x40) the 8px handle swept over both
+    // the "GM" text at y+2 and the number at y+28 -- the audit saw them as overlapping labels.
+    // The captions now get their own rows at the top and bottom, and the track lives strictly
+    // between them, so the handle can never cover either.
+    const int text_h = std::max(8, r.h / 5);
+    const int label_y = r.y + 1;
+    const int pct_y = r.y + r.h - text_h - 1;
+    const int top = label_y + text_h + 1;
+    const int bottom = pct_y - 1;
 
-    const int travel = bottom - top;
-    const int handle_h = std::max(8, travel / 10);
-    const int hy = bottom - handle_h - (travel - handle_h) * percent / 100;
-    s.fill_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent_dark);
-    s.frame_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent);
-    s.frame_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent);
+    if (bottom - top >= 4) {
+        const int track_x = r.x + r.w / 2 - std::max(1, r.w / 12);
+        const int track_w = std::max(2, r.w / 6);
+        s.fill_rect(track_x, top, track_w, bottom - top, 0x000000);
+        s.frame_rect(track_x, top, track_w, bottom - top, t.accent_dim);
 
-    const std::string label = "GM";
-    stroke_text_centered(s, r.x, r.y + 2, r.w, label, t.text_dim, 10);
-    const std::string pct = std::to_string(percent);
-    stroke_text_centered(s, r.x, bottom - 12, r.w, pct, t.accent, 11);
+        const int travel = bottom - top;
+        const int handle_h = std::max(3, std::min(travel / 2, travel / 10));
+        const int hy = bottom - handle_h - (travel - handle_h) * percent / 100;
+        s.fill_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent_dark);
+        s.frame_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent);
+    }
+
+    stroke_text_centered(s, r.x, label_y, r.w, "GM", t.text_dim, text_h);
+    stroke_text_centered(s, r.x, pct_y, r.w, std::to_string(percent), t.accent, text_h);
 }
 
 } // namespace
