@@ -264,9 +264,11 @@ int Workspace::encoder_precision_at(int width, int height, const Theme& t, int p
         const Rect r = encoder_precision_rect(width, height, t, i);
         if (r.empty() || !r.contains(px, py))
             continue;
-        // Three equal zones across the switch.
-        const int third = std::max(1, r.w / 3);
-        const int which = (px - r.x) / third;
+        // FIX-18: the reference stacks Normal / Fine / Ultra VERTICALLY in one right-aligned
+        // selector; the old code divided the selector into three columns. Three vertical zones,
+        // each its own non-overlapping hit rectangle, is what the audit asks to verify.
+        const int third = std::max(1, r.h / 3);
+        const int which = (py - r.y) / third;
         return static_cast<int>(i) * 10 + std::min(2, std::max(0, which));
     }
     return -1;
@@ -543,16 +545,26 @@ void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const 
 
     if (!precision.empty()) {
         // Normal / Fine / Ultra, drawn as three zones with the current one lit.
-        static const char* const modes[3] = {"N", "F", "U"};
-        const int third = std::max(1, precision.w / 3);
+        // Stacked vertically, as on the desk: one right-aligned selector holding all three.
+        static const char* const modes[3] = {"Normal", "Fine", "Ultra"};
+        static const char* const short_modes[3] = {"N", "F", "U"};
+        const int third = std::max(1, precision.h / 3);
         for (int i = 0; i < 3; ++i) {
-            const int zx = precision.x + i * third;
+            const int zy = precision.y + i * third;
+            const int zh = (i == 2) ? std::max(1, precision.h - 2 * third) : third;
             const bool on = (mode == i);
-            s.fill_rect(zx, precision.y, third, precision.h, on ? t.accent_dim : 0x000000);
-            s.frame_rect(zx, precision.y, third, precision.h, on ? t.accent : t.accent_dim);
-            stroke_text(s, zx + (third - stroke_text_width(modes[i], 9)) / 2,
-                        precision.y + (precision.h - 9) / 2, modes[i],
-                        on ? t.key_text_lit : t.text_dim, 9);
+            s.fill_rect(precision.x, zy, precision.w, zh, on ? t.accent_dim : 0x000000);
+            s.frame_rect(precision.x, zy, precision.w, zh, on ? t.accent : t.accent_dim);
+            // Use the full word when it fits, otherwise the desk's single letter. A label that does
+            // not fit its own box is an overlap, not a label.
+            const char* label = modes[i];
+            int fh = 9;
+            if (stroke_text_width(label, fh) > precision.w - 4)
+                label = short_modes[i];
+            while (fh > 6 && stroke_text_width(label, fh) > precision.w - 2)
+                --fh;
+            stroke_text(s, precision.x + (precision.w - stroke_text_width(label, fh)) / 2,
+                        zy + (zh - fh) / 2, label, on ? t.key_text_lit : t.text_dim, fh);
         }
     }
 }
