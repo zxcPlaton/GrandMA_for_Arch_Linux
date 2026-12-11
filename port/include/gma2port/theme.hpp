@@ -23,7 +23,10 @@ struct Theme {
     //
     // The operator gave exact values for these and they agree with the measured capture, so they
     // are used as given rather than re-derived.
-    std::uint32_t background = 0x191919; // #191919  the desk's general background
+    // FIX-26: the audit sampled the reference's dominant background at #1A1A1A, not #191919.
+    // One unit per channel is invisible individually, but it is the value that appears in
+    // every flat interior, so the whole screen was very slightly off the measured colour.
+    std::uint32_t background = 0x1A1A1A; // #1A1A1A  sampled dominant background
     std::uint32_t panel = 0x303030;
     std::uint32_t panel_dark = 0x282828;
     std::uint32_t well = 0x000000;
@@ -37,7 +40,9 @@ struct Theme {
 
     // A key is a NEARLY BLACK slab with a gold hairline. The earlier grey gradient was the single
     // biggest reason the panel still read as a web form: 72 grey tiles in a grid.
-    std::uint32_t key_face = 0x050505;
+    // FIX-26: reference key faces sample as TRUE BLACK #000000, not #050505. Kept distinct
+    // from `well`, which is also black but is a well rather than a key.
+    std::uint32_t key_face = 0x000000;
     std::uint32_t key_face_lit = 0x2E2A10; // a lit key keeps its gold tint, not a grey fill
     std::uint32_t key_outline = 0xB88D00;
     std::uint32_t key_text = 0xB5B5B5;
@@ -48,7 +53,9 @@ struct Theme {
     std::uint32_t tab_selected = 0x4A5A46;  // grey-green face of the chosen tab
     std::uint32_t tab_green = 0x2E6B2E;
     std::uint32_t tab_green_lit = 0x6FCF6F;
-    std::uint32_t title_blue = 0x103A64;    // saturated navy, not pale grey-blue
+    // FIX-26: the reference Stage title samples as #00007F. The old #103A64 was a guess at
+    // "saturated navy" and is visibly lighter and greener than the measured value.
+    std::uint32_t title_blue = 0x00007F;    // #00007F  sampled Stage title
     std::uint32_t title_blue_text = 0xCFE2F5;
     std::uint32_t command_teal = 0x0E3B3B;
     std::uint32_t command_text = 0x4FE0D8;
