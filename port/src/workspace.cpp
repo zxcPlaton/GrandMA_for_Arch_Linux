@@ -35,9 +35,6 @@ constexpr std::size_t kAttrBarCount = sizeof(kAttributeBar) / sizeof(kAttributeB
 
 // Height of the tab strip and the layer strip, as fractions of the content height. Kept out of the
 // band constants because they sit INSIDE the attribute band.
-constexpr double kTabStripFrac = 0.050;
-constexpr double kLayerStripFrac = 0.044;
-
 } // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -69,6 +66,29 @@ Rect exec_key_band(int width, int height, const Theme& t) {
                          Theme::kExecBand,
                      Theme::kExecKeyBand);
 }
+
+// Height of the tab strip and the layer strip, CALIBRATED from the reference rather than taken as
+// a fraction of the attribute band. The old fractions produced 12px at both 1280x800 and 1600x950;
+// the reference is ~41px and ~38px. Scaling by width (see Theme::kRefWidth) keeps the proportion at
+// every size. They are still clamped to the band so a very short window cannot push the layers out
+// of the workspace entirely.
+int scaled_ref(int ref_px, int width, const Theme& t) {
+    return std::max(1, ref_px * width / Theme::kRefWidth);
+}
+int tab_strip_h(int width, int height, const Theme& t) {
+    const Rect band = attr_band(width, height, t);
+    const int want = scaled_ref(Theme::kRefTabH, width, t);
+    // Leave at least a usable layer bar and one encoder row inside the band.
+    const int ceiling = std::max(8, band.h - std::max(8, scaled_ref(Theme::kRefLayerH, width, t)) - 4);
+    return std::max(8, std::min(want, ceiling));
+}
+int layer_strip_h(int width, int height, const Theme& t) {
+    const Rect band = attr_band(width, height, t);
+    const int want = scaled_ref(Theme::kRefLayerH, width, t);
+    const int ceiling = std::max(8, band.h - tab_strip_h(width, height, t) - 4);
+    return std::max(8, std::min(want, ceiling));
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -81,7 +101,7 @@ Rect Workspace::tab_rect(int width, int height, const Theme& t, std::size_t i) {
     if (i >= kTabCount)
         return Rect{};
     const Rect band = attr_band(width, height, t);
-    const int strip_h = std::max(14, static_cast<int>(band.h * kTabStripFrac));
+    const int strip_h = tab_strip_h(width, height, t);
     const int sw = band.w / static_cast<int>(kTabCount);
     const int gap = std::max(1, sw / 40);
     return Rect{band.x + static_cast<int>(i) * sw + gap / 2, band.y + 1, sw - gap, strip_h - 2};
@@ -98,8 +118,8 @@ int Workspace::tab_at(int width, int height, const Theme& t, int px, int py) {
 
 Rect Workspace::attribute_bar_rect(int width, int height, const Theme& t) {
     const Rect band = attr_band(width, height, t);
-    const int tab_h = std::max(14, static_cast<int>(band.h * kTabStripFrac));
-    const int bar_h = std::max(12, static_cast<int>(band.h * kLayerStripFrac));
+    const int tab_h = tab_strip_h(width, height, t);
+    const int bar_h = layer_strip_h(width, height, t);
     return Rect{band.x + 1, band.y + tab_h + 1, band.w - 2, bar_h};
 }
 
@@ -179,7 +199,13 @@ Rect Workspace::encoder_rect(int width, int height, const Theme& t, std::size_t 
     const int col_w = zone.w / static_cast<int>(kEncoderCount);
 
     // The knob is a circle, so it is sized by the smaller of the two dimensions it has room for.
-    const int diameter = std::max(0, std::min(knob_h, col_w - 8));
+    // FIX-19: cap the disc at the reference diameter. Sizing it purely from the space left over
+    // (min(knob_h, col_w - 8)) made it 141px at 1280x800 and 174px at 1600x950 where the reference
+    // is ~100px -- the knobs dominated the panel and pushed the labels off. The cap scales with
+    // width like the other reference metrics, and the smaller of cap / available space still wins
+    // so a cramped window shrinks the disc rather than overflowing it.
+    const int cap = scaled_ref(Theme::kRefEncoderD, width, t);
+    const int diameter = std::max(0, std::min({knob_h, col_w - 8, cap}));
     const int cx = zone.x + static_cast<int>(i) * col_w + col_w / 2;
     const int cy = zone.y + label_h + 2 + knob_h / 2;
     return Rect{cx - diameter / 2, cy - diameter / 2, diameter, diameter};

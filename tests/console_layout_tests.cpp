@@ -108,6 +108,31 @@ void test_workspace_controls_are_reachable() {
     }
     assert(Workspace::tab_at(w, h, t, ws.x + ws.w + 50, ws.y + 50) == -1);
 
+    // FIX-16/17/19: the tab strip, the layer bar and the encoder discs were sized from fractions
+    // of the attribute band and came out far too small (tabs and layers 12px at EVERY size), or far
+    // too large (141px discs at 1280x800). They are now calibrated against the reference at the
+    // reference width, so they must track width and stay in a believable range.
+    {
+      const Rect tab0 = Workspace::tab_rect(w, h, t, 0);
+      const Rect bar = Workspace::attribute_bar_rect(w, h, t);
+      const Rect enc = Workspace::encoder_rect(w, h, t, 0);
+      const int expect_tab = Theme::kRefTabH * w / Theme::kRefWidth;
+      const int expect_layer = Theme::kRefLayerH * w / Theme::kRefWidth;
+      assert(tab0.h >= expect_tab - 6 && tab0.h <= expect_tab + 2);
+      assert(bar.h >= expect_layer - 6 && bar.h <= expect_layer + 2);
+      // Tall enough to hold a label at all, which 12px effectively was not.
+      assert(tab0.h >= Theme::kSmallLabelH);
+      assert(bar.h >= Theme::kSmallLabelH);
+      // The disc is capped at the reference diameter and stays circular.
+      const int cap = Theme::kRefEncoderD * w / Theme::kRefWidth;
+      assert(enc.w <= cap + 1);
+      assert(enc.w == enc.h);
+      assert(enc.w > 0);
+      // Order: tabs above the layer bar, both inside the attribute band.
+      assert(tab0.y + tab0.h <= bar.y + 1);
+      assert(bar.y + bar.h <= ws.y + ws.h);
+    }
+
     // Value layers.
     for (std::size_t i = 0; i < Workspace::kLayerCount; ++i) {
       const Rect r = Workspace::layer_rect(w, h, t, i);

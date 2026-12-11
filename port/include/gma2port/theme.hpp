@@ -100,6 +100,21 @@ struct Theme {
     static constexpr double kCommandBand = 0.038; //  35/925
     static constexpr double kExecBand = 0.200;    // 185/925
     static constexpr double kExecKeyBand = 0.102;
+
+    // Reference-calibrated pixel metrics. The fractions above reproduce the BANDS, but three
+    // controls were sized from those bands and came out far too small: the audit measured tabs and
+    // layer buttons at 12px where the reference has ~40 and ~38, and encoder discs at 141px where
+    // the reference is ~100.
+    //
+    // These are expressed at the reference client width 1368 and scaled by width, so they hold
+    // their proportion at any window size instead of being pinned to one resolution. Scaling by
+    // WIDTH rather than height is deliberate: a wide short window must not shrink the tab strip to
+    // nothing, and the reference normalisation the audit used is also width-based.
+    static constexpr int kRefWidth = 1368;
+    static constexpr int kRefTabH = 41;     // reference attribute tab strip
+    static constexpr int kRefLayerH = 38;   // reference layer button bar
+    static constexpr int kRefEncoderD = 100; // reference encoder disc diameter
+    static constexpr int kRefLampMargin = 47; // leading lamp margin before the first tab
 };
 
 
