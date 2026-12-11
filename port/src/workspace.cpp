@@ -60,6 +60,14 @@ Rect exec_band(int width, int height, const Theme& t) {
                      Theme::kAttrBand + Theme::kWindowBand + Theme::kCommandBand,
                      Theme::kExecBand);
 }
+// Width of the reference's centre separator between the two executor banks. Scaled from the
+// reference width and clamped so a narrow window still has live cells on both sides.
+int executor_separator_w(int band_w) {
+    if (band_w < 40)
+        return 0;
+    return std::max(2, std::min(10, band_w / 60));
+}
+
 Rect exec_key_band(int width, int height, const Theme& t) {
     return band_rect(content_of(width, height, t),
                      Theme::kAttrBand + Theme::kWindowBand + Theme::kCommandBand +
@@ -365,7 +373,21 @@ Rect Workspace::executor_cell_rect(int width, int height, const Theme& t, std::s
     const int cw = band.w / static_cast<int>(kExecutorCols);
     const int ch = band.h / static_cast<int>(kExecutorRows);
     const int gap = std::max(1, std::min(4, cw / 24));
-    return Rect{band.x + col * cw + gap, band.y + row * ch + gap, cw - 2 * gap, ch - 2 * gap};
+    // FIX-23: the reference splits the grid into two banks with a centre separator. The separator is
+    // not painted ON a cell -- it takes its own column out of the two centre cells, so the column
+    // count still holds and no cell is left straddling the divide.
+    const int sep = executor_separator_w(band.w);
+    const bool left_half = col < static_cast<int>(kExecutorCols) / 2;
+    Rect cell{band.x + col * cw + gap, band.y + row * ch + gap, cw - 2 * gap, ch - 2 * gap};
+    if (sep > 0) {
+        if (left_half)
+            cell.w -= sep / 2;
+        else
+            cell.x += sep - sep / 2, cell.w -= sep / 2;
+    }
+    if (cell.w < 1)
+        return Rect{};
+    return cell;
 }
 
 int Workspace::executor_cell_at(int width, int height, const Theme& t, int px, int py) {
@@ -385,11 +407,9 @@ int Workspace::executor_cell_at(int width, int height, const Theme& t, int px, i
 Workspace::ExecutorHit Workspace::executor_hit(int width, int height, const Theme& t, int px,
                                                int py) {
     for (std::size_t i = 0; i < kExecutorCells; ++i) {
-        for (std::size_t k = 0; k < 2; ++k) {
-            const Rect kr = executor_key_rect(width, height, t, i, k);
-            if (!kr.empty() && kr.contains(px, py))
-                return ExecutorHit{static_cast<int>(i), ExecutorZone::Key, k};
-        }
+        const Rect kr = executor_key_rect(width, height, t, i, 0);
+        if (!kr.empty() && kr.contains(px, py))
+            return ExecutorHit{static_cast<int>(i), ExecutorZone::Key, 0};
     }
     for (std::size_t i = 0; i < kExecutorCells; ++i) {
         const Rect r = executor_cell_rect(width, height, t, i);
@@ -407,16 +427,18 @@ Workspace::ExecutorHit Workspace::executor_hit(int width, int height, const Them
 
 Rect Workspace::executor_key_rect(int width, int height, const Theme& t, std::size_t i,
                                   std::size_t key) {
-    if (i >= kExecutorCells || key > 1)
+    if (i >= kExecutorCells || key > 0)
         return Rect{};
     const Rect cell = executor_cell_rect(width, height, t, i);
     const Rect band = exec_key_band(width, height, t);
     if (cell.empty() || band.empty())
         return Rect{};
+    // FIX-24: the reference has ONE wide assignment button per executor, not a pair of half-width
+    // Go/Off keys. Drawing forty keys under twenty cards was the audit's complaint, and the pair was
+    // also why the bottom strip looked nothing like the reference. The backend Off capability is not
+    // deleted -- it is simply no longer a permanently visible key here.
     const int ch = band.h / 2;
-    const int cw = cell.w / 2;
-    return Rect{cell.x + static_cast<int>(key) * cw, band.y + static_cast<int>(i / kExecutorCols) * ch,
-                cw - 1, ch - 1};
+    return Rect{cell.x, band.y + static_cast<int>(i / kExecutorCols) * ch, cell.w, ch - 1};
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -879,20 +901,44 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         draw_executor(s, executor_cell_rect(width, height, t, i), t, view);
     }
 
+    // --- the centre separator between the two banks (FIX-23) --------------------------
+    {
+        const Rect band = exec_band(width, height, t);
+        const int sep = band.empty() ? 0 : executor_separator_w(band.w);
+        if (sep > 0) {
+            const int sx = band.x + band.w / 2 - sep / 2;
+            s.fill_rect(sx, band.y + 1, sep, band.h - 2, 0x000000);
+            s.fill_rect(sx + sep / 2, band.y + 1, 1, band.h - 2, t.accent_dark);
+        }
+    }
+
     // --- executor keys ----------------------------------------------------------------
-    static const char* const key_labels[2] = {"Go", "Off"};
+    // FIX-24: one wide assignment button per executor, as the reference draws them. The label is
+    // the executor's ASSIGNED FUNCTION when it has one and "Empty" when it does not -- an empty
+    // button that read "Go" would claim a cue is ready to start when nothing is assigned.
     for (std::size_t i = 0; i < kExecutorCells; ++i) {
-        for (std::size_t k = 0; k < 2; ++k) {
-            const Rect r = executor_key_rect(width, height, t, i, k);
-            if (r.empty())
-                continue;
-            const int radius = std::min(3, std::min(r.w, r.h) / 2);
-            s.rounded_rect(r.x, r.y, r.w, r.h, radius, t.key_face);
-            s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 1);
-            int th = std::max(8, std::min(12, r.h - 2));
-            while (th > 7 && stroke_text_width(key_labels[k], th) > r.w - 2)
-                --th;
-            stroke_text_centered(s, r.x, r.y + (r.h - th) / 2, r.w, key_labels[k], t.key_text, th);
+        const Rect r = executor_key_rect(width, height, t, i, 0);
+        if (r.empty())
+            continue;
+        ExecutorView view;
+        if (i < exec_count)
+            view = executors[i];
+        const std::string assigned = view.label != nullptr ? view.label : "";
+        const bool live = view.running || !assigned.empty();
+        const std::string text = assigned.empty() ? (view.running ? "Go" : "Empty") : assigned;
+        const int radius = std::min(3, std::min(r.w, r.h) / 2);
+        s.rounded_rect(r.x, r.y, r.w, r.h, radius, t.key_face);
+        // A quiet outline for an unassigned cell: the old accent frame made all twenty look active.
+        s.rounded_frame(r.x, r.y, r.w, r.h, radius, live ? t.accent_dark : t.frame, 1);
+        int th = std::max(8, std::min(12, r.h - 2));
+        while (th > 7 && stroke_text_width(text, th) > r.w - 4)
+            --th;
+        stroke_text_centered(s, r.x, r.y + (r.h - th) / 2, r.w, text,
+                             live ? t.key_text : t.text_dim, th);
+        // The inset assignment mark: a small filled pip in the corner of an assigned button.
+        if (live) {
+            const int pip = std::max(2, std::min(4, r.h / 4));
+            s.fill_rect(r.x + 2, r.y + 2, pip, pip, t.accent);
         }
     }
 }

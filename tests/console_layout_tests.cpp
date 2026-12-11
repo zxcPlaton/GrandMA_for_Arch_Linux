@@ -181,9 +181,9 @@ void test_workspace_controls_are_reachable() {
       assert(!r.empty());
       assert(Workspace::executor_cell_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) ==
              static_cast<int>(i));
-      // The two keys under every cell.
+      // ONE wide assignment button under every cell (FIX-24), and no phantom second key.
       assert(!Workspace::executor_key_rect(w, h, t, i, 0).empty());
-      assert(!Workspace::executor_key_rect(w, h, t, i, 1).empty());
+      assert(Workspace::executor_key_rect(w, h, t, i, 1).empty());
     }
 
     // The slices must not be drawn on top of each other, or a click on the command line would also

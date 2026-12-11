@@ -726,6 +726,46 @@ void test_go_is_sequence_aware() {
   std::cout << "ok: Go is sequence aware and picks the right cue\n";
 }
 
+// FIX-23: each executor card must show the cue ITS OWN sequence sits on.
+//
+// The drawn view used to initialise `cue` to "" and never touch it again, so a card showed no cue
+// even after Go. The obvious repair -- reuse `current_cue()` -- is wrong: that reports the global
+// playhead, which would make every card display the same cue. This pins the per-sequence lookup.
+void test_each_executor_reports_its_own_cue() {
+  auto console = gma2port::Console{};
+  auto programmer = gma2port::Programmer{};
+
+  gma2port::StoredCue a;
+  a.sequence = 1;
+  a.number = 5;
+  a.label = "OPENERS";
+  a.channels[1] = 80.0;
+  console.put_cue(a);
+
+  gma2port::StoredCue b;
+  b.sequence = 2;
+  b.number = 9;
+  b.label = "FINALE";
+  b.channels[2] = 90.0;
+  console.put_cue(b);
+
+  // Before anything runs, no sequence claims a cue: a card cannot invent one.
+  assert(console.current_cue_of(1) == 0);
+  assert(console.current_cue_of(2) == 0);
+
+  // Starting sequence 2 must advance ONLY sequence 2.
+  const auto r = console.apply(gma2port::parse_command("Go Sequence 2", {}), programmer);
+  assert(r.ok);
+  assert(console.current_cue_of(2) == 9);
+  assert(console.current_cue_of(1) == 0);
+
+  // The label a card appends is the real stored one.
+  const auto* found = console.find_cue(2, 9);
+  assert(found != nullptr);
+  assert(found->label == "FINALE");
+  std::cout << "ok: every executor reports its own sequence's cue\n";
+}
+
 // Update merges into an existing cue and keeps that cue's timing. Store would
 // replace the cue and take the pending timing instead -- the difference is what
 // makes Update safe for fixing one fixture in a live cue.
@@ -2260,6 +2300,7 @@ int main() {
   test_stored_cue_keeps_colour_and_fades_it();
   test_master_scales_sent_frame();
   test_go_is_sequence_aware();
+  test_each_executor_reports_its_own_cue();
   test_two_sequences_play_at_once();
   test_flash_reaches_wire_and_restores();
   test_update_refuses_missing_cue();

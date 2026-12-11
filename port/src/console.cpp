@@ -158,6 +158,11 @@ const StoredCue* Console::find_cue(int sequence, int number) const {
   return nullptr;
 }
 
+int Console::current_cue_of(int sequence) const {
+  const auto it = playheads_.find(sequence);
+  return it == playheads_.end() ? 0 : it->second;
+}
+
 // Which cues the programmer could actually update.
 //
 // The desk lights the Update key only when there is something to update, so the port needs the same

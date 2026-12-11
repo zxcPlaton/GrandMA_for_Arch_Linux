@@ -86,6 +86,10 @@ void draw_console_layout(Surface& s, Ui& ui,
   static Workspace::ExecutorView execs[Workspace::kExecutorCells];
   static char exec_num[Workspace::kExecutorCells][8];
   static std::string exec_label[Workspace::kExecutorCells];
+  // FIX-23: the cue line was a permanent empty literal, so a card showed no cue even after Go.
+  // These own the text the drawn view points at; keeping them static like the label is what makes
+  // the pointer valid after this function returns.
+  static std::string exec_cue[Workspace::kExecutorCells];
   const std::size_t per = Workspace::kExecutorCells;
   for (std::size_t i = 0; i < per; ++i) {
     std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + i);
@@ -110,6 +114,24 @@ void draw_console_layout(Surface& s, Ui& ui,
         execs[i].running = session.console != nullptr
                                ? session.console->sequence_active(e.sequence)
                                : e.button_on;
+        // FIX-23: show the executor's ACTUAL current cue, read from the console engine for that
+        // executor's own sequence. The audit saw cue labels absent even after Go because this field
+        // was initialised to "" and never touched again -- the card drew an empty string forever.
+        // Nothing is invented: if the engine has no cue for that sequence the line stays empty,
+        // and a cue with no stored label is shown by number, which is how the desk shows it.
+        if (session.console != nullptr && e.sequence > 0) {
+          const int cue_num = session.console->current_cue_of(e.sequence);
+          if (cue_num > 0) {
+            exec_cue[i] = "Cue " + std::to_string(cue_num);
+            if (const auto* found = session.console->find_cue(e.sequence, cue_num);
+                found != nullptr && !found->label.empty())
+              exec_cue[i] += " " + found->label;
+            execs[i].cue = exec_cue[i].c_str();
+          } else {
+            exec_cue[i].clear();
+            execs[i].cue = nullptr;
+          }
+        }
       }
     }
   }

@@ -191,6 +191,12 @@ public:
     // re-implementing the same search outside the class.
     [[nodiscard]] const StoredCue* find_cue(int sequence, int number) const;
 
+    // The cue number each sequence's own playhead sits on, or 0 when that sequence has not been
+    // started. Separate from current_cue() because that reports the LAST-Go sequence only; the
+    // executor grid asks about EVERY executor at once, and answering with the global playhead made
+    // every card show the same cue (FIX-23).
+    [[nodiscard]] int current_cue_of(int sequence) const;
+
     // Cue numbers whose stored values already cover everything the programmer is holding, i.e.
     // cues that `Update` would actually change. The desk LIGHTS the Update key when there is
     // something to update, and that is a fact about the show and the programmer -- not a guess.

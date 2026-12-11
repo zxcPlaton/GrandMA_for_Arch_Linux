@@ -38,16 +38,23 @@ int main() {
             assert(middle && middle.index == static_cast<int>(i));
             assert(middle.zone == Workspace::ExecutorZone::Middle);
 
-            // Keys: both are reachable and distinct.
-            for (std::size_t k = 0; k < 2; ++k) {
+            // Key: the reference draws ONE wide assignment button per executor (FIX-24), so a
+            // single reachable key zone is correct here and it must map to key index 0.
+            for (std::size_t k = 0; k < 1; ++k) {
                 const Rect kr = Workspace::executor_key_rect(w, h, t, i, k);
                 assert(!kr.empty());
+                // The key sits UNDER its own card and never strays sideways into a neighbour.
+                assert(kr.x >= cell.x - 1);
+                assert(kr.x + kr.w <= cell.x + cell.w + 1);
                 const auto hit =
                     Workspace::executor_hit(w, h, t, kr.x + kr.w / 2, kr.y + kr.h / 2);
                 assert(hit && hit.index == static_cast<int>(i));
                 assert(hit.zone == Workspace::ExecutorZone::Key);
                 assert(hit.key == k);
             }
+            // A SECOND key must not exist: forty half-width keys under twenty cards was exactly the
+            // defect the audit named, so its absence is asserted rather than assumed.
+            assert(Workspace::executor_key_rect(w, h, t, i, 1).empty());
         }
 
         // The zones must be DISJOINT: a title click must never also be a middle click, or the
