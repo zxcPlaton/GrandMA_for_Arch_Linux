@@ -8,6 +8,11 @@
 #include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
 #include "gma2port/workspace.hpp"
+#include "gma2port/console_view.hpp"
+#include "gma2port/browser.hpp"
+#include "gma2port/command.hpp"
+#include "gma2port/programmer.hpp"
+#include "gma2port/ui.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -422,12 +427,63 @@ void test_grand_master_captions_survive_every_handle_position() {
   std::cout << "ok: the Grand Master captions are never covered by its handle\n";
 }
 
+// FIX-30: the reference band holds the executor grid, and the live programmer still drives it.
+//
+// The audit explicitly authorises NO source change here -- it only requires that §B8's live
+// programmer update keeps working and that no legacy SHOW/PRESETS/FIXTURES strip is transplanted
+// into this space. So this asserts two PRESENCES: the grid is in the band, and a real programmer
+// value reaches the frame. If someone later inserts invented pools here, the grid check fails and
+// the change has to be made deliberately.
+void test_executor_band_holds_the_grid_not_invented_pools() {
+  Theme t;
+  const int W = 1280, H = 800;
+
+  const Rect cell0 = Workspace::executor_cell_rect(W, H, t, 0);
+  const Rect cmd = Workspace::command_rect(W, H, t);
+  assert(!cell0.empty());
+  // The grid begins below the command row: it owns the reference band.
+  assert(cell0.y >= cmd.y + cmd.h);
+  std::printf("  executor cell 0 = x%d y%d %dx%d\n", cell0.x, cell0.y, cell0.w, cell0.h);
+
+  // A real programmer value must reach the PIXELS, not just the model.
+  auto render = [&](bool with_value, Surface& s) {
+    gma2port::Programmer prog;
+    const auto sel = prog.apply(gma2port::parse_command("Fixture 1", {}));
+    assert(sel.ok);
+    if (with_value)
+    {
+      const auto set = prog.apply(gma2port::parse_command("Fixture 1 At 50", {}));
+      assert(set.ok);
+    }
+    gma2port::Ui ui;
+    gma2port::ShowSummary summary;
+    gma2port::Browser browser;
+    gma2port::SessionState session;
+    session.programmer = &prog;
+    s.fill_rect(0, 0, s.width(), s.height(), 0);
+    gma2port::draw_console_layout(s, ui, summary, browser, session, "", 0, 0, 0, nullptr);
+  };
+  Surface without(W, H), with(W, H);
+  render(false, without);
+  render(true, with);
+  int changed = 0;
+  const auto* a = without.data();
+  const auto* b = with.data();
+  for (int i = 0; i < W * H; ++i)
+    if (a[i] != b[i])
+      ++changed;
+  std::printf("  changed pixels when the programmer holds 50%% = %d\n", changed);
+  assert(changed > 0);
+  std::cout << "ok: the executor band holds the grid and the programmer reaches the pixels\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
   test_console_keys_do_not_overlap_except_the_special_controls();
   test_workspace_controls_are_reachable();
   test_command_band_and_long_response();
+  test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
   test_rounded_and_circular_primitives_paint_the_right_shape();
