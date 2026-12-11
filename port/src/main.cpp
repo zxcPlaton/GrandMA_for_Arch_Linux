@@ -1965,7 +1965,12 @@ int main(int argc, char** argv) {
             const Rect r = ConsolePanel::key_rect(win.width, win.height, th, key);
             const int rel = r.h > 8 ? (my - r.y - 8) * 100 / (r.h - 16) : 50;
             session.grand_master = std::max(0, std::min(100, 100 - rel));
-            std::fprintf(stderr, "console: Grand Master %d%%\n", session.grand_master);
+            // The number on screen is not the master. `Console::set_master()` is what SCALES cue
+            // output before it reaches the sink; without this call the fader was a label that
+            // moved while the DMX frame did not. Both are set: the drawn position and the output.
+            console.set_master(static_cast<double>(session.grand_master) / 100.0);
+            std::fprintf(stderr, "console: Grand Master %d%% (output master %.2f)\n",
+                         session.grand_master, console.master());
           } else if (k.kind == ConsolePanel::KeyKind::Toggle) {
             // These labels come from the key table and are NOT the command words. `Prvw` is the
             // printed key, `Preview` is the command -- comparing the command word meant the toggle
@@ -2095,11 +2100,15 @@ int main(int argc, char** argv) {
               // command line. There is NO `session.blackout` field -- inventing one would be a
               // second master that nothing else reads.
               session.grand_master = session.grand_master == 0 ? 100 : 0;
+              // Same rule as the Grand Master fader: the number on screen is not the master.
+              // Without this the panic key reported 0% while the sink kept sending the old frame.
+              console.set_master(static_cast<double>(session.grand_master) / 100.0);
               response_text =
                   std::string("Grand Master ") + std::to_string(session.grand_master) + "%";
               session.set_response(response_text);
               session.response_ok = true;
-              std::fprintf(stderr, "console: B.O. -> grand master %d%%\n", session.grand_master);
+              std::fprintf(stderr, "console: B.O. -> grand master %d%% (output master %.2f)\n",
+                           session.grand_master, console.master());
             } else if (!text.empty()) {
               for (char ch : text)
                 line.insert(std::string(1, ch));
