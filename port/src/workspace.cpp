@@ -73,6 +73,7 @@ Rect exec_key_band(int width, int height, const Theme& t) {
 // every size. They are still clamped to the band so a very short window cannot push the layers out
 // of the workspace entirely.
 int scaled_ref(int ref_px, int width, const Theme& t) {
+    static_cast<void>(t); // the reference metrics are width-only by design
     return std::max(1, ref_px * width / Theme::kRefWidth);
 }
 int tab_strip_h(int width, int height, const Theme& t) {
