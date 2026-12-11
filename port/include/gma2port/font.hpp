@@ -33,9 +33,17 @@ struct Glyph {
 
 // Line segments on a 0..1 x 0..1 canvas. Written out explicitly because a font that is generated
 // from rules is a font that renders every letter the same.
+// Size of the stroke glyph table. Kept as a named constant because the DRAWING and the MEASURING
+// paths must check the same bound -- when they disagreed, only one of them was guarded.
+constexpr std::size_t kGlyphCount = 128;
+// The glyph drawn for a byte that has no entry (all of 128..255, plus any unfilled slot). A
+// visible box is honest: the character is shown as unknown rather than silently vanishing.
+constexpr std::size_t kFallbackGlyphIndex = 127;
+
 inline const std::vector<Glyph>& stroke_font() {
     static const std::vector<Glyph> font = [] {
-        std::vector<Glyph> f(128);
+        // 128 entries is the table size; every lookup must be checked against it.
+        std::vector<Glyph> f(kGlyphCount);
         auto seg = [](float x0, float y0, float x1, float y1) {
             return Stroke{{{x0, y0}, {x1, y1}}, false};
         };
@@ -163,8 +171,12 @@ inline int stroke_text(Surface& s, int x, int y, const std::string& text, std::u
     const float thickness = std::max(1.0f, em * stroke_scale);
     float cursor = static_cast<float>(x);
     for (const char ch : text) {
+        // FIX-14: `font` holds 128 glyphs but the index came from an unsigned char, which spans
+        // 0..255. Any byte >= 128 read PAST the end of the table -- AddressSanitizer reported a
+        // heap-buffer-overflow on exactly that read. The index is now range-checked and an
+        // unmapped byte renders the fallback box, so a text field can never walk off the table.
         const unsigned char uc = static_cast<unsigned char>(ch);
-        const Glyph& g = font[uc];
+        const Glyph& g = font[uc < font.size() ? uc : kFallbackGlyphIndex];
         const float gw = g.advance * em;
         for (const auto& st : g.strokes) {
             const std::size_t n = st.points.size();
@@ -188,8 +200,14 @@ inline int stroke_text(Surface& s, int x, int y, const std::string& text, std::u
 inline int stroke_text_width(const std::string& text, int height) {
     const auto& font = stroke_font();
     float total = 0.0f;
-    for (const char ch : text)
-        total += font[static_cast<unsigned char>(ch)].advance * static_cast<float>(height);
+    for (const char ch : text) {
+        // Same bounds rule as stroke_text(): an out-of-range byte must measure the fallback, not
+        // read past the table. A width of 0 would also make two different strings render
+        // identically, which is its own kind of lie.
+        const unsigned char uc = static_cast<unsigned char>(ch);
+        total += font[uc < font.size() ? uc : kFallbackGlyphIndex].advance *
+                 static_cast<float>(height);
+    }
     return static_cast<int>(total);
 }
 

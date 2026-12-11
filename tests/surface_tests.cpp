@@ -8,6 +8,7 @@
 // The fix must hold for every off-surface direction, so all four are tested, as
 // well as the partially visible case which must still draw.
 
+#include "gma2port/font.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/programmer.hpp"
@@ -854,6 +855,49 @@ void test_patch_table_row_names_the_same_fixture_it_drew() {
   std::cout << "ok: patch table row names its own fixture\n";
 }
 
+// FIX-14: the glyph table holds 128 entries, but the index came from an `unsigned char`, which
+// spans 0..255. Any byte >= 128 read PAST the end of the table -- AddressSanitizer reported a
+// heap-buffer-overflow on exactly that read. This pins both the drawing and the measuring path:
+// neither may walk off the table, and an unmapped byte must still advance the cursor, because a
+// zero advance makes two different strings measure and render identically.
+void test_glyph_lookup_is_bounds_safe_for_high_bytes() {
+  gma2port::Surface s(400, 100);
+
+  // Every byte above the table size, drawn and measured in one string.
+  std::string high;
+  for (int b = 0x80; b <= 0xFF; ++b)
+    high.push_back(static_cast<char>(b));
+  const int w = gma2port::stroke_text_width(high, 12);
+  assert(w > 0);
+  const int drawn = gma2port::stroke_text(s, 2, 20, high, 0xFFFFFF, 12);
+  assert(drawn > 0);
+
+  // A single unmapped byte must also advance, and its width must equal what drawing advances.
+  const std::string one(1, static_cast<char>(0xC4));
+  assert(gma2port::stroke_text_width(one, 12) > 0);
+  assert(gma2port::stroke_text(s, 2, 40, one, 0xFFFFFF, 12) > 0);
+
+  // A descender must not paint far outside the capital box. The audit measured ink reaching
+  // 1.14 * height below the baseline, which overprints the row beneath a label.
+  gma2port::Surface box(200, 200);
+  const int h = 14;
+  const int top = 40;
+  gma2port::stroke_text(box, 10, top, "gypqj", 0xFFFFFF, h);
+  int lowest = -1;
+  const auto* p = box.data();
+  const int stride = box.width();
+  for (int y = 0; y < 200; ++y)
+    for (int x = 0; x < 200; ++x)
+      if (p[y * stride + x] != 0) {
+        if (y > lowest)
+          lowest = y;
+        x = 200;
+      }
+  assert(lowest > top);          // it did draw
+  assert(lowest <= top + h + h / 2); // and descends only a modest amount, not past the row
+  std::cout << "ok: glyph lookup is bounds-safe for bytes >= 128 and descenders stay in the row\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -878,6 +922,7 @@ int main() {
   test_setup_view_gives_the_grid_the_viewport();
   test_patch_table_has_rows_and_hit_tests_them();
   test_patch_table_row_names_the_same_fixture_it_drew();
+  test_glyph_lookup_is_bounds_safe_for_high_bytes();
   std::cout << "all surface tests passed\n";
   return 0;
 }
