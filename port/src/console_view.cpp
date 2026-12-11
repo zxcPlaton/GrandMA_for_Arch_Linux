@@ -1,0 +1,638 @@
+#include "gma2port/console_view.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <utility>
+
+#include "gma2port/cell_edit.hpp"
+#include "gma2port/edit_fixture.hpp"
+#include "gma2port/font.hpp"
+#include "gma2port/masters.hpp"
+#include "gma2port/command_dialogs.hpp"
+#include "gma2port/console_panel.hpp"
+#include "gma2port/sheet_options.hpp"
+#include "gma2port/surface.hpp"
+#include "gma2port/theme.hpp"
+#include "gma2port/ui.hpp"
+#include "gma2port/window_layout.hpp"
+#include "gma2port/workspace.hpp"
+
+namespace gma2port {
+
+// Index of a cell among the VISIBLE slots, or SessionState::kNoWindow when the cell is
+// empty or beyond the cap. One function so the renderer, the ball hit test and the dialog
+// hit test cannot disagree about which slot a cell occupies.
+std::size_t visible_slot_of(const SessionState& session, std::size_t cell) {
+  std::size_t slot = 0;
+  for (std::size_t i = 0; i < SessionState::kWindowCells && slot < kVisibleWindows; ++i) {
+    if (session.windows[i] == SessionState::WindowType::Empty)
+      continue;
+    if (i == cell)
+      return slot;
+    ++slot;
+  }
+  return SessionState::kNoWindow;
+}
+
+// Number of visible windows, capped exactly as the renderer caps them.
+std::size_t visible_window_count(const SessionState& session) {
+  std::size_t n = 0;
+  for (std::size_t i = 0; i < SessionState::kWindowCells && n < kVisibleWindows; ++i) {
+    if (session.windows[i] != SessionState::WindowType::Empty)
+      ++n;
+  }
+  return n;
+}
+
+void draw_console_layout(Surface& s, Ui& ui,
+                         const ShowSummary& summary, const Browser& browser,
+                         const SessionState& session, const std::string& command_text,
+                         std::size_t focused_window, std::size_t active_tab,
+                         std::size_t active_layer,
+                         const WindowLayout* window_frames) {
+  const Theme t = ui.theme();
+  const int w = s.width();
+  const int h = s.height();
+  s.clear(t.background);
+
+  // Title bar with the show name: the one piece of chrome above both halves.
+  s.fill_rect(0, 0, w, t.title_bar, t.panel_dark);
+  s.fill_rect(0, t.title_bar - 1, w, 1, t.accent_dark);
+  s.stroke_text_line(8, 6, "grandMA2 onPC", t.accent, 15);
+  const std::string shown_show = summary.show_name.empty() ? "NO SHOW" : summary.show_name;
+  const int sw = stroke_text_width(shown_show, 13);
+  s.stroke_text_line(w - sw - 10, 7, shown_show, t.text_dim, 13);
+
+  // The workspace: tabs, layers, encoders, windows, command line, executors.
+  const int tab = static_cast<int>(active_tab);
+  static Workspace::EncoderView enc[4];
+  const int attr_group = tab >= 0 && tab < 8 ? tab : 0;
+  for (int i = 0; i < 4; ++i) {
+    // Read the encoder from the programmer through ONE tested function. The logic used to be inlined
+    // here, where no test could reach it, so a knob whose drawn value was unrelated to the fixtures
+    // would still have looked fine.
+    enc[i] = session.programmer != nullptr
+                 ? Workspace::encoder_view(*session.programmer,
+                                                     static_cast<std::size_t>(attr_group),
+                                                     static_cast<std::size_t>(i),
+                                                     session.encoder_precision)
+                 : Workspace::EncoderView{};
+    if (enc[i].attribute == nullptr || enc[i].attribute[0] == '\0')
+      enc[i].attribute = Workspace::encoder_attribute(
+          static_cast<std::size_t>(attr_group), static_cast<std::size_t>(i));
+    enc[i].precision = session.encoder_precision;
+  }
+  static Workspace::ExecutorView execs[Workspace::kExecutorCells];
+  static char exec_num[Workspace::kExecutorCells][8];
+  static std::string exec_label[Workspace::kExecutorCells];
+  const std::size_t per = Workspace::kExecutorCells;
+  for (std::size_t i = 0; i < per; ++i) {
+    std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + i);
+    exec_num[i][sizeof(exec_num[i]) - 1] = '\0';
+    execs[i] = Workspace::ExecutorView{exec_num[i], "", "", 0, false};
+    // The title colour is state, not decoration: selected, pinned, assign-menu open, editor open.
+    if (session.selected_executor == static_cast<int>(i))
+      execs[i].state = Workspace::ExecutorState::Selected;
+    if (session.assign_executor == static_cast<int>(i))
+      execs[i].state = Workspace::ExecutorState::AssignOpen;
+    if (session.editor_executor == static_cast<int>(i))
+      execs[i].state = Workspace::ExecutorState::EditorOpen;
+    if (session.executors != nullptr) {
+      const std::size_t idx = i;
+      if (idx < session.executors->size()) {
+        const auto& e = session.executors->executors()[idx];
+        exec_label[i] = e.label;
+        execs[i].label = exec_label[i].c_str();
+        execs[i].level = static_cast<int>(e.fader * 100.0 + 0.5);
+        // "Running" must come from the ENGINE, not from the button flag: a released executor still
+        // has its button on, so a flag-driven highlight kept claiming a stopped sequence was live.
+        execs[i].running = session.console != nullptr
+                               ? session.console->sequence_active(e.sequence)
+                               : e.button_on;
+      }
+    }
+  }
+
+  // Which windows to show, and their titles. The types come from the session, so `Window 1 DMX`
+  // and a click on a title both change this list rather than a separate drawing decision.
+  //
+  // There used to be a LOCAL 9-entry title array here, indexed by the WindowType enum. The enum grew
+  // to 13 when PlaybackBig/PlaybackSmall/ActionButtons/Pool were added, and `Window 1 Playback Big`
+  // indexed past the end of a 9-entry array -- an out-of-bounds read of a static pointer table, which
+  // measured as SIGSEGV (-11). The fix is not a longer local table: it is to ask the ONE function that
+  // owns the mapping, which is checked against window_type_count() by a test.
+  static const char* titles[kVisibleWindows];
+  const std::size_t shown = visible_window_count(session);
+  {
+    std::size_t slot = 0;
+    for (std::size_t i = 0; i < SessionState::kWindowCells && slot < shown; ++i) {
+      const auto type = session.windows[i];
+      if (type == SessionState::WindowType::Empty)
+        continue;
+      const std::size_t idx = static_cast<std::size_t>(type);
+      const char* name = Ui::window_type_name(idx);
+      // Never a null into a std::string, and never a silent empty label: an unknown index is a
+      // hard-coded table/count mismatch, so say so on screen instead of crashing.
+      titles[slot++] = name != nullptr ? name : "UNNAMED WINDOW TYPE";
+    }
+  }
+
+  const std::string resp = session.response != nullptr ? session.response : "";
+  // Window frames, when the caller has them. `frame(i)` falls back to the grid for a missing one, so
+  // an offscreen render without frames is unchanged.
+  static Rect frame_buf[SessionState::kWindowCells];
+  const Rect* frames_ptr = nullptr;
+  if (window_frames != nullptr) {
+    for (std::size_t i = 0; i < SessionState::kWindowCells; ++i)
+      frame_buf[i] = window_frames->frame(i).rect();
+    frames_ptr = frame_buf;
+  }
+  Workspace::render(s, w, h, t, active_tab, active_layer, enc, 4, command_text, resp,
+                              session.response_ok, execs, per, titles, shown,
+                              focused_window < shown ? focused_window : 0, frames_ptr);
+
+  // The view switcher must CHANGE THE SCREEN, or it is a key that reports a state nobody sees.
+  // Masters, Extern and the numbered screens replace the working area with their own content; the
+  // overlay is an inset that leaves the desk visible around it.
+  using SV = SessionState::ScreenView;
+  if (session.screen_view != SV::Command) {
+    const Rect area = Workspace::window_area_rect(w, h, t);
+    if (!area.empty()) {
+      const int inset = session.screen_view == SV::Overlay ? area.h / 6 : 0;
+      const Rect panel{area.x, area.y + inset, area.w, area.h - 2 * inset};
+      s.fill_rect(panel.x, panel.y, panel.w, panel.h, t.well);
+      s.frame_rect(panel.x, panel.y, panel.w, panel.h, t.accent_dark);
+
+      const char* name = "COMMAND";
+      switch (session.screen_view) {
+      case SV::Masters: name = "MASTERS"; break;
+      case SV::Extern1: name = "EXTERN 1"; break;
+      case SV::Extern2: name = "EXTERN 2"; break;
+      case SV::Screen2: name = "SCREEN 2"; break;
+      case SV::Screen3: name = "SCREEN 3"; break;
+      case SV::Screen4: name = "SCREEN 4"; break;
+      case SV::Overlay: name = "COMMAND OVERLAY"; break;
+      case SV::Command: break;
+      }
+      const int th = std::min(18, std::max(11, panel.h / 10));
+      const int tw = stroke_text_width(name, th);
+      s.stroke_text_line(panel.x + (panel.w - tw) / 2, panel.y + 10, name, t.accent, th);
+
+      // The MASTERS view shows real levels from the console, because a masters screen that draws
+      // made-up faders would be worse than no screen.
+      if (session.screen_view == SV::Masters && session.console != nullptr) {
+        // All five DOCUMENTED master types are listed, each drawn from the real backend value where
+        // one exists. The three with no backend are drawn dimmed and labelled unavailable: a fader at
+        // a made-up 100% would be the fake the spec forbids.
+        const auto rows = master_rows(*session.console);
+        // The fader geometry comes from masters_layout(): the renderer and the click handler share
+        // it so a click cannot grab a different master than the bar under the pointer.
+        const auto mlay = masters_layout(panel.x, panel.y, panel.w, panel.h);
+        int ry = mlay.rows_top;
+        const int bar_x = mlay.label_x;
+        const int bar_w = mlay.bar_w;
+        for (const auto& r : rows) {
+          char line[128];
+          if (r.available)
+            std::snprintf(line, sizeof line, "%s  %d%%", r.label.c_str(),
+                          static_cast<int>(r.value * 100.0 + 0.5));
+          else
+            std::snprintf(line, sizeof line, "%s  unavailable", r.label.c_str());
+          line[sizeof(line) - 1] = '\0';
+          s.stroke_text_line(bar_x, ry, line, r.available ? t.text : t.text_dim, 12);
+          // A bar only for a real master. Drawing an empty bar for an unavailable one would imply a
+          // value of zero, which is a different claim from "there is nothing here".
+          if (r.available && bar_w > 10) {
+            const int by = ry + 2;
+            s.fill_rect(mlay.bar_x, by, bar_w, mlay.bar_h, 0x000000);
+            s.fill_rect(mlay.bar_x, by, static_cast<int>(bar_w * r.value), mlay.bar_h,
+                        t.accent_dark);
+            s.frame_rect(mlay.bar_x, by, bar_w, mlay.bar_h, t.accent_dim);
+          }
+          ry += mlay.row_h;
+          if (ry > panel.y + panel.h - 14)
+            break;
+        }
+      } else if (session.screen_view == SV::Overlay) {
+        // The overlay is the virtual command section: the live command line and its response.
+        s.stroke_text_line(panel.x + 16, panel.y + 40, command_text, t.command_text, 14);
+        if (!resp.empty())
+          s.stroke_text_line(panel.x + 16, panel.y + 62, resp,
+                             session.response_ok ? t.ok : t.warn, 11);
+      } else {
+        // The extern and numbered screens carry their own workspace state, which this single-window
+        // port keeps in one session. Saying so is honest: the switch works, the extra screens are
+        // the SingleScreen behaviour rather than pretend multi-window.
+        s.stroke_text_line(panel.x + 16, panel.y + 40,
+                           session.executor_bank_two ? "Executor bank 16-30 / 116-130"
+                                                     : "Executor bank 1-15 / 101-115",
+                           t.text_dim, 12);
+      }
+    }
+  }
+
+  // §A: a switched-away screen REPLACES the working area. Its panel is drawn above, so painting the
+  // window bodies afterwards put the old sheet text back on top of it -- measured as Masters bars and
+  // headings sharing pixels with stale Fixture/Channel/Cue contents. The bodies are the Command
+  // screen's content, so they are drawn only when the Command screen is showing.
+  if (session.screen_view == SV::Command) {
+
+  // Fill the window bodies with the real window contents, using the views' own geometry.
+  //
+  // Each body is CLEARED to the well colour immediately before its own contents are drawn. Without
+  // that, `Workspace::render` fills every body first and this loop paints contents on top, so a
+  // window drawn EARLIER bleeds through a window drawn later wherever the rectangles overlap --
+  // measured as an enlarged Patch showing PATCH and CHANNEL SHEET text in the same pixels. Clearing
+  // per window makes each body opaque, which is what a floating window is.
+  std::size_t slot = 0;
+  for (std::size_t i = 0; i < SessionState::kWindowCells && slot < shown; ++i) {
+    const auto type = session.windows[i];
+    if (type == SessionState::WindowType::Empty)
+      continue;
+    const Rect body = (frames_ptr != nullptr && !frame_buf[slot].empty())
+                                    ? Rect{frame_buf[slot].x,
+                                                     frame_buf[slot].y + 18,
+                                                     frame_buf[slot].w,
+                                                     frame_buf[slot].h - 18}
+                                    : Workspace::window_body_rect(w, h, t, slot, shown);
+    if (!body.empty()) {
+      // Opaque per-window background + frame, redrawn here rather than relying on the earlier pass.
+      s.fill_rect(body.x, body.y, body.w, body.h, t.well);
+      s.frame_rect(body.x, body.y, body.w, body.h, t.frame);
+      // The scroll offset belongs to the WINDOW KIND: a Fixture Sheet scrolls its patch rows, every other
+      // kind currently has no scroll of its own and gets 0. Passing a bare literal 0 was why the sheet
+      // could not scroll and why a click below the fold named the wrong fixture.
+      ui.render_window(s, body.x, body.y, body.w, body.h, type, summary, browser, session,
+                       type == SessionState::WindowType::FixtureSheet
+                           ? static_cast<std::size_t>(std::max(0, session.fixture_scroll))
+                           : 0);
+    }
+    ++slot;
+  }
+
+  } // end: window bodies are the Command screen's content
+
+  // The physical console.
+  ConsolePanel::render(s, w, h, t, session.pressed_console_key, session.shift_layer,
+                                 session.blind, session.freeze, session.highlight_on,
+                                 session.grand_master);
+
+  // ---- Sheet Options dialog, drawn ON TOP of everything ----------------------------------
+  //
+  // The dialog belongs to one window CELL and appears only when that window's yellow ball was
+  // clicked. It is not a universal menu: the tabs and controls come from that cell's own sheet
+  // kind, and its values live per cell (session.sheet_options[cell]).
+  if (session.sheet_options_window != SessionState::kNoWindow) {
+    const std::size_t cell = session.sheet_options_window;
+    const char* cell_title = nullptr;
+    switch (session.windows[cell]) {
+    case SessionState::WindowType::FixtureSheet: cell_title = "FIXTURE SHEET"; break;
+    case SessionState::WindowType::ChannelSheet: cell_title = "CHANNEL SHEET"; break;
+    case SessionState::WindowType::CueSheet: cell_title = "SEQUENCE EXECUTOR SHEET"; break;
+    case SessionState::WindowType::Dmx: cell_title = "DMX"; break;
+    default: break;
+    }
+    SheetKind kind;
+    if (cell_title != nullptr && sheet_kind_from_title(cell_title, kind)) {
+      // The dialog is laid out over the CELL it belongs to, found by walking the visible slots.
+      Rect cell_rect{};
+      std::size_t slot = 0;
+      for (std::size_t i = 0; i < SessionState::kWindowCells && i <= cell; ++i) {
+        if (session.windows[i] == SessionState::WindowType::Empty)
+          continue;
+        if (i == cell) {
+          cell_rect = Workspace::window_body_rect(w, h, t, slot, shown);
+          break;
+        }
+        ++slot;
+      }      const auto lay = sheet_options_layout(cell_rect.x, cell_rect.y, cell_rect.w,
+                                                      cell_rect.h);
+      // Dim what is behind, so the dialog reads as modal over that window. blend_rect takes
+      // 0..255, not a fraction: passing 0.55f truncated to 0 and would have drawn NO dim at all.
+      s.blend_rect(lay.x, lay.y, lay.w, lay.h, 0x000000, 140);
+      s.fill_rect(lay.x, lay.y, lay.w, lay.h, t.panel_dark);
+      s.frame_rect(lay.x, lay.y, lay.w, lay.h, t.accent);
+
+      // Title: the sheet's own name, so the user can tell which window they are configuring.
+      s.stroke_text_line(lay.x + 8, lay.y - 18 > 0 ? lay.y - 18 : lay.y + 2,
+                         sheet_kind_name(kind), t.accent, 13);
+
+      // Header: the four documented actions (A1).
+      //
+      // On a cell-sized dialog each button is ~50px wide, and "Save to Default" is ~15 characters --
+      // the audit measured the four labels OVERPRINTING each other. A label is now shortened to a
+      // form that fits the button it is drawn in, and the font is reduced until it fits, rather than
+      // drawn centred and allowed to spill into its neighbour.
+      static const char* const action_labels[] = {"Save", "Load", "Delete", "X"};
+      static const char* const action_full[] = {"Save to Default", "Load from Default",
+                                                "Delete Window", "Close"};
+      for (std::size_t i = 0; i < 4; ++i) {
+        // The yellow X is the accent colour; the rest are normal keys.
+        const bool is_close = i == 3;
+        s.fill_rect(lay.header_x[i], lay.header_y[i], lay.header_w[i], lay.header_h[i],
+                    is_close ? t.key_face_lit : t.key_face);
+        s.frame_rect(lay.header_x[i], lay.header_y[i], lay.header_w[i], lay.header_h[i],
+                     is_close ? t.accent : t.key_outline);
+        // Fit to the button: start at 11px and shrink until it fits, then fall back to the short
+        // form. The full wording is kept in a tooltip-free comment above rather than being drawn
+        // outside its box -- text that leaves its button is not a label, it is an overlap.
+        const int avail = lay.header_w[i] - 4;
+        int fh = 11;
+        while (fh > 6 && stroke_text_width(action_full[i], fh) > avail)
+          --fh;
+        const char* shown_label = action_full[i];
+        if (stroke_text_width(shown_label, fh) > avail) {
+          shown_label = action_labels[i];
+          while (fh > 6 && stroke_text_width(shown_label, fh) > avail)
+            --fh;
+        }
+        const int tw = stroke_text_width(shown_label, fh);
+        s.stroke_text_line(lay.header_x[i] + (lay.header_w[i] - tw) / 2,
+                           lay.header_y[i] + (lay.header_h[i] - fh) / 2, shown_label,
+                           is_close ? t.accent : t.key_text, fh);
+      }
+
+      // Tab strip.
+      std::size_t tab_n = 0;
+      const auto* tabs = sheet_tabs(kind, tab_n);
+      const auto& state = session.sheet_options[cell];
+      const int tab_w = tab_n > 0 ? lay.tab_w / static_cast<int>(tab_n) : lay.tab_w;
+      for (std::size_t i = 0; i < tab_n; ++i) {
+        const int tx = lay.tab_x + static_cast<int>(i) * tab_w;
+        const bool active = i == state.active_tab;
+        s.fill_rect(tx, lay.tab_y, tab_w - 2, lay.tab_h,
+                    active ? t.tab_selected : t.key_face);
+        s.frame_rect(tx, lay.tab_y, tab_w - 2, lay.tab_h,
+                     active ? t.accent : t.tab_outline);
+        const int th = 10;
+        // Same rule as the header buttons: shrink the tab caption until it fits its own tab, and never
+        // draw it past the tab's edge. With 5 tabs in ~206px each is ~41px wide, and "Title Buttons"
+        // at 10px is wider than that -- the audit measured tabs whose labels ran together.
+        int fh = th;
+        while (fh > 6 && stroke_text_width(tabs[i].name, fh) > tab_w - 4)
+          --fh;
+        const int tw = stroke_text_width(tabs[i].name, fh);
+        // Centre, but clamp the left edge so a still-too-wide caption starts inside its tab instead
+        // of bleeding into the neighbour.
+        int tx_text = tx + (tab_w - 2 - tw) / 2;
+        if (tx_text < tx + 1)
+          tx_text = tx + 1;
+        s.stroke_text_line(tx_text, lay.tab_y + (lay.tab_h - fh) / 2,
+                           tabs[i].name, active ? t.accent : t.tab_outline, fh);
+      }
+
+      // The selected tab's controls, one row each, with the CURRENT VALUE drawn from the cell's own
+      // state. A control the backend cannot honour is drawn dimmed and labelled so, never as if it
+      // were working.
+      if (state.active_tab < tab_n) {
+        const auto& tab = tabs[state.active_tab];
+        // §A3: the dialog is capped by its window, so a tab with 14 controls had six of them drawn
+        // NOWHERE and unclickable. Scroll offset is applied here and in the hit test through the same
+        // sheet_row_at(scroll), so what is painted is what answers.
+        const int visible = sheet_visible_rows(lay, cell_rect.h);
+        int first = static_cast<int>(session.sheet_options[cell].row_scroll);
+        if (visible > 0 && first > 0 &&
+            static_cast<std::size_t>(first) + static_cast<std::size_t>(visible) >
+                tab.control_count &&
+            tab.control_count > static_cast<std::size_t>(visible))
+          first = static_cast<int>(tab.control_count) - visible;
+        if (first < 0)
+          first = 0;
+        int y = lay.row_y;
+        for (std::size_t c = static_cast<std::size_t>(first);
+             c < tab.control_count && y + lay.row_h < lay.y + lay.h; ++c) {
+          const auto& ctl = tab.controls[c];
+          // The SAME predicate the click handler refuses with. A control whose value nothing reads is
+          // dimmed and labelled "unsupported" instead of showing a confident On/Off -- a checkbox that
+          // says "On" when no code reads it is the decorative stub this spec rejects.
+          const bool dead = ctl.unsupported ||
+                            ((ctl.kind == ControlKind::Toggle ||
+                              ctl.kind == ControlKind::Choice) &&
+                             !control_has_backend(kind, ctl.label));
+          const std::uint32_t fg = dead ? t.text_dim : t.text;
+          s.stroke_text_line(lay.row_x + 4, y + 5, ctl.label, fg, 11);
+          // The value, right-aligned: choice name, On/Off, or "(unsupported)".
+          std::string val;
+          if (dead) {
+            val = "unsupported";
+          } else if (ctl.kind == ControlKind::Choice) {
+            const int v = state.value(state.active_tab, c);
+            if (v >= 0 && static_cast<std::size_t>(v) < ctl.choice_count)
+              val = ctl.choices[v];
+          } else if (ctl.kind == ControlKind::Toggle) {
+            val = state.value(state.active_tab, c) != 0 ? "On" : "Off";
+          }
+          if (!val.empty()) {
+            const int vw = stroke_text_width(val, 11);
+            s.stroke_text_line(lay.row_x + lay.row_w - vw - 6, y + 5, val,
+                               ctl.unsupported ? t.text_dim : t.accent, 11);
+          }
+          y += lay.row_h;
+        }
+      }
+    }
+  }
+
+  // ---- the cell editor, drawn over the sheet it belongs to (§B1) ---------------------------
+  //
+  // A TYPE-APPROPRIATE editor, not a generic text box: a time cell gets a time editor, a Trig cell
+  // gets its three choices. Drawn between the sheet and the command dialogs, because it belongs to
+  // a cell rather than to the whole workspace.
+  if (session.edit_row >= 0 && session.edit_column >= 0 && session.edit_window != SessionState::kNoWindow) {
+    const std::size_t cell_i = session.edit_window;
+    if (cell_i < SessionState::kWindowCells) {
+      // Find the drawn body of that cell through the same frame layout the sheet used.
+      Rect body{};
+      std::size_t slot = 0;
+      for (std::size_t i = 0; i < SessionState::kWindowCells && i <= cell_i; ++i) {
+        if (session.windows[i] == SessionState::WindowType::Empty)
+          continue;
+        if (i == cell_i) {
+          body = Workspace::window_body_rect(w, h, t, slot, shown);
+          break;
+        }
+        ++slot;
+      }
+      if (!body.empty()) {
+        const auto col = cue_column_at(static_cast<std::size_t>(session.edit_column));
+        const auto kind = cue_column_editor(col);
+        const int ew = std::min(body.w - 8, 260);
+        const int eh = 26 + kTriggerChoiceCount * 17;
+        const int ex = body.x + 4;
+        const int ey = std::min(body.y + 30, body.y + body.h - eh - 2);
+        s.blend_rect(ex, ey, ew, eh, 0x000000, 170);
+        s.fill_rect(ex, ey, ew, eh, t.panel_dark);
+        s.frame_rect(ex, ey, ew, eh, t.accent);
+        s.stroke_text_line(ex + 5, ey + 4, cue_column_heading(col), t.accent, 11);
+        const std::string shown_value = session.edit_buffer;
+        if (kind == CellEditor::Choice) {
+          // The three documented choices, with the current one marked. Typing a word that is not one of
+          // them is refused by trigger_choice_from_name, not silently defaulted to Go.
+          const int current = trigger_choice_from_name(shown_value);
+          for (std::size_t c = 0; c < kTriggerChoiceCount; ++c) {
+            const bool sel = static_cast<int>(c) == current;
+            const int ly = ey + 22 + static_cast<int>(c) * 17;
+            if (sel)
+              s.fill_rect(ex + 3, ly - 2, ew - 6, 15, t.tab_selected);
+            s.stroke_text_line(ex + 7, ly, trigger_choice_name(c),
+                               sel ? t.accent : t.text, 11);
+          }
+        } else {
+          // Text / Number / Time / Command: show the buffer with a caret, so the user can see what
+          // will be written and which kind of value is expected.
+          s.stroke_text_line(ex + 5, ey + 20, shown_value + "_", t.text, 11);
+          const char* hint = kind == CellEditor::Time      ? "seconds, e.g. 2.5"
+                             : kind == CellEditor::Number  ? "number"
+                             : kind == CellEditor::Command ? "command text"
+                                                                     : "text";
+          s.stroke_text_line(ex + 5, ey + 34, hint, t.text_dim, 10);
+        }
+      }
+    }
+  }
+
+  // ---- command dialogs, drawn ON TOP of everything ---------------------------------------
+  //
+  // Section C: Assign / Update / Store Options / Delete Cue are real panels. The rows come from
+  // dialog_rows(), which reads the live Console and Programmer, so a fresh show shows headings and
+  // nothing else. Drawn last so it is visibly modal over the Sheet Options dialog too.
+  if (session.dialog != DialogKind::Closed) {
+    // Laid over the workspace area rather than the whole screen: covering the console keys would
+    // hide the way out, and the panel belongs to the window the command came from.
+    const int host_x = 8;
+    const int host_y = 60;
+    const int host_w = w * 58 / 100 - 16;
+    const int host_h = h - 60 - t.status_bar - 8;
+    const auto lay = dialog_layout(host_x, host_y, host_w, host_h);
+    s.blend_rect(lay.x, lay.y, lay.w, lay.h, 0x000000, 150);
+    s.fill_rect(lay.x, lay.y, lay.w, lay.h, t.panel_dark);
+    s.frame_rect(lay.x, lay.y, lay.w, lay.h, t.accent);
+    s.stroke_text_line(lay.x + 6, lay.y + 6, dialog_kind_title(session.dialog), t.accent,
+                       12);
+    // §C2: the documented header buttons. Drawn through the SAME geometry the hit test uses, so a
+    // button that is painted is a button that answers. Before this the Assign Menu had no visible way
+    // out at all -- only Escape, which the spec does not offer.
+    {
+      const std::size_t hb = dialog_header_button_count(session.dialog);
+      for (std::size_t i = 0; i < hb; ++i) {
+        const auto r = dialog_header_button_rect(lay, i);
+        if (r.w <= 0)
+          continue;
+        s.fill_rect(r.x, r.y, r.w, r.h, t.panel);
+        s.frame_rect(r.x, r.y, r.w, r.h, t.frame);
+        const char* label = dialog_header_button_label(session.dialog, i);
+        if (label != nullptr) {
+          // Clip rather than overrun the neighbouring button.
+          std::string text = label;
+          while (!text.empty() && stroke_text_width(text, 8) > r.w - 4)
+            text.pop_back();
+          s.stroke_text_line(r.x + 2, r.y + 2, text, t.text, 8);
+        }
+      }
+    }
+
+    const auto rows = dialog_rows(session.dialog, session.console, session.programmer,
+                                            session.update_options, session.store_options,
+                                            session.assign_type);
+    int y = lay.rows_top;
+    int drawn = 0;
+    for (std::size_t i = 0; i < rows.size() && drawn < lay.max_rows; ++i) {
+      const auto& r = rows[i];
+      if (r.heading) {
+        s.fill_rect(lay.x + 2, y, lay.w - 4, lay.row_h - 1, t.panel);
+        s.stroke_text_line(lay.x + 6, y + 4, r.label, t.text_dim, 10);
+        ++drawn;
+        y += lay.row_h;
+        continue;
+      }
+      const bool sel = static_cast<int>(i) == session.dialog_selected_row;
+      if (sel)
+        s.fill_rect(lay.x + 2, y, lay.w - 4, lay.row_h - 1, t.tab_selected);
+      s.stroke_text_line(lay.x + 6, y + 4, r.label, sel ? t.accent : t.text, 10);
+      if (!r.value.empty()) {
+        const int vw = stroke_text_width(r.value, 10);
+        s.stroke_text_line(lay.x + lay.w - vw - 6, y + 4, r.value, t.accent, 10);
+      }
+      ++drawn;
+      y += lay.row_h;
+    }
+    // Say so when the list does not fit, rather than silently showing a prefix.
+    if (static_cast<int>(rows.size()) > drawn) {
+      const int more = static_cast<int>(rows.size()) - drawn;
+      s.stroke_text_line(lay.x + 6, lay.y + lay.h - 14, std::to_string(more) + " more...",
+                         t.text_dim, 10);
+    }
+  }
+
+  // §B2: the Edit Fixture pop-up. Two tables as the spec describes: the fixture's MODULES and their
+  // properties on top, the module ATTRIBUTES below. Editable fields look different from read-only
+  // ones, and the header carries Previous / Next / close -- all three are drawn and hit-tested below.
+  if (session.edit_fixture > 0) {
+    const int px = w / 8;
+    const int py = h / 6;
+    const int pw = w * 3 / 4;
+    const int ph = h * 2 / 3;
+    s.blend_rect(px, py, pw, ph, 0x000000, 150);
+    s.fill_rect(px, py, pw, ph, t.panel_dark);
+    s.frame_rect(px, py, pw, ph, t.accent);
+    s.stroke_text_line(px + 6, py + 6,
+                       "EDIT FIXTURE " + std::to_string(session.edit_fixture), t.accent, 12);
+    for (std::size_t i = 0; i < kEditFixtureHeaderCount; ++i) {
+      const auto r = edit_fixture_header_rect(px, py, pw, i);
+      if (r.w <= 0)
+        continue;
+      s.fill_rect(r.x, r.y, r.w, r.h, t.panel);
+      s.frame_rect(r.x, r.y, r.w, r.h, t.frame);
+      s.stroke_text_line(r.x + 4, r.y + 3, edit_fixture_header_label(i), t.text, 9);
+    }
+    const auto model = edit_fixture_model(session, session.edit_fixture);
+    int ty = py + kEditFixtureBodyTop;
+    s.stroke_text_line(px + 6, ty, "MODULE / PROPERTY", t.text_dim, 9);
+    s.stroke_text_line(px + pw / 2, ty, "VALUE", t.text_dim, 9);
+    ty += 14;
+    for (const auto& row : model.modules) {
+      if (ty + 12 > py + ph - 16)
+        break;
+      s.stroke_text_line(px + 6, ty, row.first, t.text, 9);
+      // An editable property is drawn in the accent and on a filled cell; a read-only one is dim.
+      // §B2 requires the two to be visually different, not merely different in code.
+      if (row.second.editable) {
+        s.fill_rect(px + pw / 2 - 2, ty - 2, pw / 2 - 8, 12, t.well);
+        s.stroke_text_line(px + pw / 2, ty, row.second.value, t.accent, 9);
+      } else {
+        s.stroke_text_line(px + pw / 2, ty, row.second.value, t.text_dim, 9);
+      }
+      ty += 12;
+    }
+    ty += 6;
+    s.stroke_text_line(px + 6, ty, "ATTRIBUTES", t.text_dim, 9);
+    ty += 14;
+    for (const auto& row : model.attributes) {
+      if (ty + 12 > py + ph - 6)
+        break;
+      s.stroke_text_line(px + 6, ty, row.first, t.text, 9);
+      s.stroke_text_line(px + pw / 2, ty, row.second.value,
+                         row.second.editable ? t.accent : t.text_dim, 9);
+      ty += 12;
+    }
+    if (model.modules.empty())
+      s.stroke_text_line(px + 6, py + kEditFixtureBodyTop + 14,
+                         "this fixture has no decoded modules", t.text_dim, 9);
+  }
+
+  // The status strip along the very bottom, kept because the network and frame counters are the
+  // only way to tell "no rig connected" from "rig talking and nothing patched to it".
+  const int sy = h - t.status_bar;
+  s.fill_rect(0, sy, w, t.status_bar, t.panel_dark);
+  s.fill_rect(0, sy, w, 1, t.frame);
+  std::string status = std::string("PROTOCOL ") +
+                       (session.protocol != nullptr ? session.protocol : "none") + "   UNIVERSE " +
+                       std::to_string(session.universe) + "   PATCHED " +
+                       std::to_string(ConsolePanel::key_count()) + " KEYS";
+  if (session.input != nullptr)
+    status += "   DMX IN " + std::to_string(session.input->frames_received());
+  s.stroke_text_line(8, sy + 5, status, t.text_dim, 11);
+}
+
+} // namespace gma2port

@@ -1,0 +1,82 @@
+Program: gma2onpc.exe
+FUNCTION 14032edf0
+Incoming reference: 141b113d4
+Incoming reference: 14124f1d0
+Incoming reference: 140010db6
+Incoming reference: 140010e38
+Incoming reference: 140010eba
+Incoming reference: 14001235c
+Incoming reference: 1400123de
+Incoming reference: 140012466
+Incoming reference: 1400124e8
+Incoming reference: 14001256a
+Incoming reference: 140012671
+Incoming reference: 1400126f9
+Incoming reference: 1400146fe
+Incoming reference: 140014784
+Incoming reference: 1400147f5
+Incoming reference: 14001587c
+Incoming reference: 1400158e9
+Incoming reference: 1400159e7
+Incoming reference: 140015a54
+Incoming reference: 140015ac1
+Total incoming references: 277
+
+longlong FUN_14032edf0(longlong param_1,undefined8 param_2,undefined4 param_3,undefined8 param_4,
+                      undefined8 param_5,undefined8 param_6,undefined8 param_7,undefined4 param_8,
+                      undefined4 param_9,undefined4 param_10)
+
+{
+  *(undefined8 *)(param_1 + 0x18) = 0;
+  *(undefined8 *)(param_1 + 0x20) = 0;
+  *(undefined8 *)(param_1 + 0x28) = 0;
+  *(undefined8 *)(param_1 + 0x48) = 0;
+  *(undefined8 *)(param_1 + 0x50) = 0;
+  *(undefined8 *)(param_1 + 0x58) = 0;
+  *(undefined8 *)(param_1 + 0x68) = 0;
+  *(undefined8 *)(param_1 + 0x60) = 0;
+  FUN_14032fc20(param_1,param_3,0,param_4,param_5,0,param_7,0,0,param_6,param_8,param_9,0,0,param_10
+               );
+  return param_1;
+}
+
+
+FUNCTION 14032fb90
+Incoming reference: 141b114d0
+Incoming reference: 14124f668
+Incoming reference: 140010ee3
+Incoming reference: 1400110ab
+Incoming reference: 14001124b
+Incoming reference: 1400113db
+Incoming reference: 1400116cb
+Incoming reference: 140011c3b
+Incoming reference: 140012722
+Incoming reference: 1400128cb
+Incoming reference: 140012bf5
+Incoming reference: 140012d9b
+Incoming reference: 140013240
+Incoming reference: 1400133db
+Incoming reference: 140013844
+Incoming reference: 140013ed7
+Incoming reference: 1400148ba
+Incoming reference: 140014d72
+Incoming reference: 1400151cb
+Incoming reference: 140016295
+Total incoming references: 829
+
+longlong FUN_14032fb90(longlong param_1)
+
+{
+  *(undefined8 *)(param_1 + 0x18) = 0;
+  *(undefined8 *)(param_1 + 0x20) = 0;
+  *(undefined8 *)(param_1 + 0x28) = 0;
+  *(undefined8 *)(param_1 + 0x48) = 0;
+  *(undefined8 *)(param_1 + 0x50) = 0;
+  *(undefined8 *)(param_1 + 0x58) = 0;
+  *(undefined8 *)(param_1 + 0x68) = 0;
+  *(undefined8 *)(param_1 + 0x60) = 0;
+  FUN_14032fc20(param_1,0xffffffff,0xffffffff,0,0,0,0,0,0,0,0,0,0,0,0);
+  return param_1;
+}
+
+
