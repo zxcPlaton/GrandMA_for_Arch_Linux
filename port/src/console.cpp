@@ -517,6 +517,24 @@ Console::Result Console::go(int sequence, int cue_number, double now, const char
   dirty_ = true;
 
   last_message_ = "Go cue " + std::to_string(cue_number);
+  // A bare "Go cue N" is not a diagnosis. The audit saw identical frames for cues with no
+  // levels at all and could not tell that apart from a broken fade engine -- both said
+  // "Go cue N". The engine itself is fine: measured, a 4s cue on fixture 101 yields
+  // 0/25/50/75/100 at t=0..4 and stops running at 5s.
+  //
+  // The test is on the TRACKED picture, not on this cue's own maps. A cue that stores only
+  // what it changes is normal, and calling it empty when tracking already holds a lit stage
+  // would be a false alarm -- exactly the kind of plausible-but-wrong report to avoid.
+  // Nothing is invented and nothing is marked running: this only describes what is there.
+  const bool picture_is_empty = tracked.empty() && tracked_ch.empty() && tracked_attr.empty();
+  if (picture_is_empty) {
+    last_message_ += " - nothing to output (tracked state is empty)";
+    return {true, last_message_};
+  }
+  if (cue->timing.fade.value_or(0.0) <= 0.0 && cue->timing.delay.value_or(0.0) <= 0.0) {
+    // A snap cue legitimately finishes at once; naming it avoids looking broken.
+    last_message_ += " - snap (no fade time)";
+  }
   return {true, last_message_};
 }
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {

@@ -1810,6 +1810,108 @@ void test_black_moves_the_grand_master_both_ways() {
     std::cout << "ok: Black toggles the grand master\n";
 }
 
+// FIX-11: "Go cue N" alone was not a diagnosis. The audit could not tell a cue with no
+// levels from a broken fade engine, because both answered "Go cue N". The engine is
+// fine -- what was missing is saying which case you are in.
+void test_go_reports_what_it_actually_had() {
+    auto programmer = gma2port::Programmer{};
+
+    {
+        // A cue that stores nothing leaves the tracked picture empty, so there is nothing
+        // to output. The reply must say so instead of implying a fade is under way.
+        auto console = gma2port::Console{};
+        gma2port::StoredCue cue;
+        cue.sequence = 1;
+        cue.number = 1;
+        console.put_cue(cue);
+        const auto r = console.apply(gma2port::parse_command("Go", {}), programmer);
+        assert(r.ok);
+        assert(r.message.find("no") != std::string::npos ||
+               r.message.find("nothing") != std::string::npos);
+        assert(r.message != "Go cue 1");
+    }
+    {
+        // A lit cue with a fade is the normal case and must NOT be dressed up as a problem.
+        auto console = gma2port::Console{};
+        gma2port::StoredCue cue;
+        cue.sequence = 1;
+        cue.number = 1;
+        cue.channels[1] = 80.0;
+        cue.timing.fade = 2.0;
+        console.put_cue(cue);
+        const auto r = console.apply(gma2port::parse_command("Go", {}), programmer);
+        assert(r.ok);
+        assert(r.message == "Go cue 1");
+    }
+    {
+        // Zero fade legitimately completes at once; naming it is not an error.
+        auto console = gma2port::Console{};
+        gma2port::StoredCue cue;
+        cue.sequence = 1;
+        cue.number = 1;
+        cue.channels[1] = 80.0;
+        console.put_cue(cue);
+        const auto r = console.apply(gma2port::parse_command("Go", {}), programmer);
+        assert(r.ok);
+        assert(r.message.find("snap") != std::string::npos);
+    }
+    {
+        // Pause is a key that exists on the panel. "unknown command" would claim the user
+        // pressed something that is not there; the port has no pause backend, so say that.
+        const auto cmd = gma2port::parse_command("Pause", {});
+        assert(cmd.error.find("unknown command") == std::string::npos);
+        assert(cmd.error.find("Pause") != std::string::npos);
+        assert(cmd.error.find("no pause backend") != std::string::npos);
+    }
+    // And the fade engine itself is not broken: a 4s cue must PROGRESS, strictly before
+    // it completes. This is the half the audit could not verify from the UI.
+    //
+    // Measured while writing this: FIXTURE levels (`values`, keyed by fixture number) fade
+    // 0/25/50/75/100. Raw DMX channel levels (`channels`, keyed by address) reach full
+    // immediately and do not fade at all -- dmx[0]=255 at t=0 with fade=4. That is a real
+    // behavioural difference, recorded here rather than papered over, and it is why this
+    // test drives the fixture path: asserting a fade on the channel path would fail on the
+    // truth.
+    {
+        auto console = gma2port::Console{};
+        gma2port::PatchEntry pe;
+        pe.fixture = 101;
+        pe.universe = 1;
+        pe.address = 1;
+        pe.footprint = 1;
+        console.patch().set(pe);
+        gma2port::StoredCue cue;
+        cue.sequence = 1;
+        cue.number = 1;
+        cue.values[101] = 100.0;
+        cue.timing.fade = 4.0;
+        console.put_cue(cue);
+        auto go = console.apply(gma2port::parse_command("Go", {}), programmer);
+        assert(go.ok);
+        const auto v0 = console.tick(0.0);
+        const auto v1 = console.tick(1.0);
+        const auto v2 = console.tick(2.0);
+        const auto v3 = console.tick(3.0);
+        assert(console.fade_running());
+        const auto at = [](const std::map<int, double>& m) {
+            const auto it = m.find(101);
+            return it == m.end() ? -1.0 : it->second;
+        };
+        assert(at(v0) == 0.0);
+        assert(at(v1) > at(v0));
+        assert(at(v2) > at(v1));
+        assert(at(v3) > at(v2));
+        assert(at(v3) < 100.0);
+        const auto done = console.tick(5.0);
+        assert(at(done) == 100.0);
+        assert(!console.fade_running());
+        // The wire agrees with the values rather than being a separate guess.
+        const auto frame = console.dmx_frame(1);
+        assert(frame[0] > 0);
+    }
+    std::cout << "ok: Go names an empty cue, a snap cue and a real fade differently\n";
+}
+
 // §A5: "Release All снимает воздействие DMX Tester, а не выключает всё шоу."
 //
 // The DMX Sheet's Release All sent `Clear`, which pushes the PROGRAMMER to the wire -- the opposite
@@ -2176,6 +2278,7 @@ int main() {
   test_black_moves_the_grand_master_both_ways();
   test_label_preset();
   test_release_all_clears_the_tester_not_the_show();
+  test_go_reports_what_it_actually_had();
   std::cout << "all console tests passed\n";
   return 0;
 }

@@ -1576,6 +1576,16 @@ Command parse_command_inner(const std::string& line) {
     return cmd;
   }
 
+  // A key that EXISTS on the panel must not answer "unknown command": the button is drawn, so
+  // calling it unknown tells the operator they pressed something that is not there. `Pause` is such
+  // a key (console_panel.cpp) but this port has no pause backend -- Console has no pause method and
+  // no paused state anywhere. Saying what is actually missing is the honest answer, and it is
+  // deliberately NOT "Pause" aliased to something else (that was the Prvw/Freeze mistake).
+  if (lower(toks[0].text) == "pause") {
+    cmd.error = "Pause: no pause backend in this port (playback cannot be paused)";
+    return cmd;
+  }
+
   cmd.error = "unknown command: " + toks[0].text;
   return cmd;
 }
