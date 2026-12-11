@@ -103,8 +103,11 @@ constexpr ConsolePanel::Key kKeys[] = {
     {"Down", "Down ", K::Text, B::Nav, 3, 1, 1},
 
     // ---- right-hand service column ---------------------------------------------------------
-    {"CMD", "Cmd ", K::Text, B::Right, 0, 0, 1},
-    {"Shortcut", "Shortcut ", K::Text, B::Right, 1, 0, 1},
+    // FIX-21: the reference captions name BOTH the key and the keyboard shortcut it maps to, on two
+    // lines ("CMD" over "Scr", "Shortcut" over "Ins"). The command text is unchanged -- only the
+    // printed label carries the hint, so the key still types exactly what it typed before.
+    {"CMD\nScr", "Cmd ", K::Text, B::Right, 0, 0, 1},
+    {"Shortcut\nIns", "Shortcut ", K::Text, B::Right, 1, 0, 1},
     {"Delete", "Delete ", K::Text, B::Right, 2, 0, 1},
     {"Copy", "Copy ", K::Text, B::Right, 3, 0, 1},
     {"Move", "Move ", K::Text, B::Right, 4, 0, 1},
@@ -130,8 +133,11 @@ constexpr ConsolePanel::Key kKeys[] = {
     {"Masters", "", K::Screen, B::Far, 0, 0, 1},
     {"Extern 1", "", K::Screen, B::Far, 1, 0, 1},
     {"Extern 2", "", K::Screen, B::Far, 2, 0, 1},
-    {"Executor 1-15", "", K::Screen, B::Far, 3, 0, 1},
-    {"Executor 16-30", "", K::Screen, B::Far, 4, 0, 1},
+    // FIX-21: the reference captions show BOTH numbering ranges, because the desk's executor banks
+    // are 1..15 while the numbered keys are 101..115. Leaving one out made the key name a range the
+    // operator never sees on the grid.
+    {"Executor 1-15\n101-115", "", K::Screen, B::Far, 3, 0, 1},
+    {"Executor 16-30\n116-130", "", K::Screen, B::Far, 4, 0, 1},
     {"Screen 2", "", K::Screen, B::Far, 5, 0, 1},
     {"Screen 3", "", K::Screen, B::Far, 6, 0, 1},
     {"Screen 4", "", K::Screen, B::Far, 7, 0, 1},
@@ -262,9 +268,19 @@ bool ConsolePanel::key_is_grand_master(std::size_t index) {
 std::size_t ConsolePanel::find(const char* label) {
     if (label == nullptr)
         return kNoKey;
-    for (std::size_t i = 0; i < kKeyCount; ++i)
-        if (std::string_view(kKeys[i].label) == label)
+    const std::string_view want(label);
+    for (std::size_t i = 0; i < kKeyCount; ++i) {
+        const std::string_view have(kKeys[i].label);
+        if (have == want)
             return i;
+        // A key may carry an AUTHORED two-line caption ("CMD\nScr", "Executor\n1-15/101-115").
+        // The key is identified by its FIRST line -- that is its name; the second line is the hint
+        // printed under it. Without this, adding a hint breaks every caller that addresses the key
+        // by name, which is exactly what happened to screen-switch-tests.
+        const std::size_t nl = have.find('\n');
+        if (nl != std::string_view::npos && have.substr(0, nl) == want)
+            return i;
+    }
     return kNoKey;
 }
 
@@ -283,13 +299,25 @@ ConsolePanel::LabelLayout ConsolePanel::fit_label(const std::string& text, int f
     std::string line1 = text;
     std::string line2;
 
-    // Two lines only fit if the face is tall enough for both plus a pixel of leading.
-    const bool can_wrap = face_h >= 24 && text.find(' ') != std::string::npos &&
-                          stroke_text_width(text, Theme::kKeyTextH) > max_w;
-    if (can_wrap) {
-        const std::size_t split = text.rfind(' ');
-        line1 = text.substr(0, split);
-        line2 = text.substr(split + 1);
+    // FIX-21: an explicit newline is an AUTHORED two-line caption, used where the desk prints the
+    // key name over the shortcut it maps to ("CMD" over "Scr") or both executor ranges. That is a
+    // different thing from wrapping, which happens when a single long word will not fit, so it is
+    // honoured first and unconditionally (subject only to the face being tall enough).
+    const std::size_t newline = text.find('\n');
+    if (newline != std::string::npos) {
+        line1 = text.substr(0, newline);
+        line2 = text.substr(newline + 1);
+        if (face_h < 18)
+            return out; // no room for two lines: draw nothing rather than a half-legend
+    } else {
+        // Two lines only fit if the face is tall enough for both plus a pixel of leading.
+        const bool can_wrap = face_h >= 24 && text.find(' ') != std::string::npos &&
+                              stroke_text_width(text, Theme::kKeyTextH) > max_w;
+        if (can_wrap) {
+            const std::size_t split = text.rfind(' ');
+            line1 = text.substr(0, split);
+            line2 = text.substr(split + 1);
+        }
     }
 
     int th = std::min(Theme::kKeyTextH, face_h - 2);
