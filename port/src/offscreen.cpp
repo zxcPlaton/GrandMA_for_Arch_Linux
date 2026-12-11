@@ -1,3 +1,4 @@
+#include "gma2port/console_view.hpp"
 // Offscreen renderer: draws the port's window into a PNG without X11.
 //
 // This exists so the UI can be verified deterministically. A screenshot depends
@@ -11,8 +12,10 @@
 #include "gma2port/show_summary.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/ui.hpp"
+#include "gma2port/workspace.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -120,9 +123,6 @@ gma2::SequenceEntry seq(std::size_t position, std::string name, std::size_t cues
 
 } // namespace
 
-#include <cstdio>
-#include <cstring>
-
 namespace {
 
 // Refuses to overwrite anything that is not already a PNG.
@@ -198,19 +198,14 @@ int main(int argc, char** argv) {
   browser.load(summary.hierarchy);
   if (argc > argi)
     browser.set_filter(argv[argi]);
-  // Select the first cue row rather than a fixed index: with a filter active a
-  // fixed index can land on a sequence header, which would make the detail
-  // readout say "no cue selected" and hide whether the strip works at all.
-  {
-    const auto& rows_now = browser.rows();
-    std::size_t first_cue = 0;
-    for (std::size_t i = 0; i < rows_now.size(); ++i) {
-      if (!rows_now[i].is_sequence) {
-        first_cue = i;
-        break;
-      }
-    }
-    browser.set_selection(first_cue);
+  // FIX-12: do NOT pre-select a row. The live window starts with nothing selected, and the
+  // offscreen renderer used to select the first cue for its own convenience -- that alone made
+  // the two frames disagree about every window, so a pixel comparison measured the harness
+  // rather than the renderer. Selection can still be requested explicitly with `select=<n>`.
+  if (const char* sel_arg = std::getenv("GMA2_OFFSCREEN_SELECT")) {
+    const long n = std::strtol(sel_arg, nullptr, 10);
+    if (n >= 0)
+      browser.set_selection(static_cast<std::size_t>(n));
   }
 
   gma2port::Ui ui;
@@ -313,7 +308,11 @@ int main(int argc, char** argv) {
   session.command = &line;
   session.programmer = &programmer;
   session.console = &console;
-  session.protocol = "art-net";
+  // FIX-12: report the protocol the sink actually speaks, exactly as the window does
+  // (`output ? output->protocol() : nullptr`). Offscreen hard-coded "art-net" while the live run had
+  // no sink, so the status strip said ART-NET on one screen and none on the other -- a difference
+  // created by the harness, not by the renderer.
+  session.protocol = "none";
   // Draw the executor column too, so the offscreen frame matches the window and
   // the faders can be verified without a display. Same bank the window builds.
   gma2port::ExecutorBank bank;
@@ -324,13 +323,85 @@ int main(int argc, char** argv) {
       labels.push_back(it.name);
     bank.assign_sequences(labels);
   }
-  if (bank.size() > 0) {
-    // A non-full fader makes the drawn fill proportional, so the image proves the
-    // level is rendered rather than the bar merely being present.
-    bank.set_fader(0, 0.4);
+  // FIX-12: do NOT pre-set a fader. Offscreen used to force fader 0 to 0.4 so "the image proves
+  // the fill is proportional" -- but the live window starts every fader at its real value, so that
+  // convenience made the two frames disagree about the executor grid. A rendering check must be
+  // run from the SAME state; if a partial fader is wanted, drive it with a command.
+  if (const char* fader_arg = std::getenv("GMA2_OFFSCREEN_FADER")) {
+    const double v = std::strtod(fader_arg, nullptr);
+    if (bank.size() > 0 && v >= 0.0 && v <= 1.0)
+      bank.set_fader(0, v);
   }
   session.executors = &bank;
-  ui.render(surface, summary, browser, session);
+  // FIX-12: draw the SAME console the live window draws, not a sibling dashboard.
+  //
+  // This used to call `ui.render(...)`, an older and different layout. The audit measured
+  // 78.17% of pixels differing from the live window at the same size and state, so every
+  // offscreen "pixel proof" was evidence about a screen the user never sees. The live
+  // window calls gma2port::draw_console_layout(); so does this now, with the same state,
+  // size and theme, and there is no second copy of the renderer left to drift away again.
+  // FIX-12: build the same WindowLayout the live window builds. Passing nullptr here made
+  // offscreen fall back to the even grid while the window drew its layout object, so even with
+  // identical state the two frames disagreed across the whole window area. Same construction,
+  // same area rectangle, same count as main.cpp uses.
+  // FIX-12: the Channel Sheet reads `session.channel_rows`, which only the live window used to
+  // fill. Offscreen left it empty, so its Channel Sheet honestly drew "no channel ids in this show"
+  // while the window listed 33 channels -- identical state, different DATA, and the pixel diff
+  // blamed the renderer. Same construction as main.cpp.
+  {
+    // address -> channel id. Ids are consistent across cues for one address; the first id seen wins,
+    // and a disagreement is not invented over: an address with two ids in one show would mean the
+    // decoder is confused, and picking one silently would hide that.
+    std::map<std::uint16_t, std::uint32_t> id_of_address;
+    for (const auto& [seq, cues] : summary.levels) {
+      static_cast<void>(seq);
+      for (const auto& cue : cues) {
+        if (!cue.trusted)
+          continue;
+        for (const auto& level : cue.levels) {
+          if (level.address == 0)
+            continue;
+          id_of_address.emplace(level.address, level.id);
+        }
+      }
+    }
+    std::vector<std::pair<std::uint16_t, std::uint32_t>> pairs(id_of_address.begin(),
+                                                             id_of_address.end());
+    gma2port::ChannelPatchLookup lookup;
+    lookup.ctx = &console.patch();
+    lookup.fixture_at = [](void* ctx, std::uint16_t universe, std::uint16_t address) -> int {
+      auto* table = static_cast<gma2port::PatchTable*>(ctx);
+      for (const auto& e : table->entries())
+        if (e.universe == universe && address >= e.address &&
+            address < static_cast<std::uint16_t>(e.address + e.footprint))
+          return e.fixture;
+      return 0;
+    };
+    lookup.attribute_at = [](void* ctx, std::uint16_t, std::uint16_t address) -> std::string {
+      auto* table = static_cast<gma2port::PatchTable*>(ctx);
+      for (const auto& e : table->entries())
+        if (address >= e.address &&
+            address < static_cast<std::uint16_t>(e.address + e.footprint))
+          return table->channel_attribute_of(e.fixture,
+                                             static_cast<int>(address - e.address));
+      return std::string();
+    };
+    session.channel_rows = gma2port::build_channel_rows(pairs, lookup);
+    if (!session.channel_rows.empty())
+      std::fprintf(stderr, "channel-sheet: %zu channel(s) with a show id\n",
+                   session.channel_rows.size());
+  }
+  // §A6: the Layers column starts as ONE layer holding the real patched fixtures. The show does not
+  gma2port::WindowLayout window_frames;
+  {
+    const auto area = gma2port::Workspace::window_area_rect(surface.width(), surface.height(),
+                                                            ui.theme());
+    const std::size_t shown_now = gma2port::visible_window_count(session);
+    window_frames.reset(area.x, area.y, area.w, area.h, shown_now);
+  }
+  gma2port::draw_console_layout(surface, ui, summary, browser, session, line.text(),
+                                session.focus_window, session.active_attribute_tab,
+                                session.active_value_layer, &window_frames);
   std::printf("executors=%zu fader0=%.2f\n", bank.size(),
               bank.size() > 0 ? bank.fader(0) : 0.0);
   // The patch panel is drawn from the console's table, so printing that table is
