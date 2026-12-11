@@ -37,6 +37,9 @@ public:
     static constexpr std::size_t kLayerCount = 8;
     static const char* layer_label(std::size_t i);
     static Rect layer_rect(int width, int height, const Theme& t, std::size_t i);
+    // The group-name cell at the left of the attribute bar. NOT a layer: a click there must not select
+    // a layer, so the hit test has to be able to recognise it as deliberately inert.
+    static Rect layer_name_rect(int width, int height, const Theme& t);
     static int layer_at(int width, int height, const Theme& t, int px, int py);
 
     // --- encoders ------------------------------------------------------------------

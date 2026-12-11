@@ -115,15 +115,32 @@ const char* Workspace::attribute_bar_label(std::size_t i) {
 
 const char* Workspace::layer_label(std::size_t i) { return i < kLayerCount ? kLayers[i] : ""; }
 
+// The group-name cell at the left of the attribute bar. It is NOT a layer button: a click there must
+// not select a layer. Exposed so the hit test can recognise it as deliberately inert instead of
+// letting the click fall through to layer 0.
+Rect Workspace::layer_name_rect(int width, int height, const Theme& t) {
+    const Rect bar = attribute_bar_rect(width, height, t);
+    if (bar.empty())
+        return Rect{};
+    const int name_w = std::max(60, bar.w / 8);
+    return Rect{bar.x, bar.y, name_w, bar.h};
+}
+
 Rect Workspace::layer_rect(int width, int height, const Theme& t, std::size_t i) {
     if (i >= kLayerCount)
         return Rect{};
     const Rect bar = attribute_bar_rect(width, height, t);
     if (bar.empty())
         return Rect{};
-    const int sw = bar.w / static_cast<int>(kLayerCount);
-    const int gap = std::max(1, sw / 40);
-    return Rect{bar.x + static_cast<int>(i) * sw + gap / 2, bar.y, sw - gap, bar.h};
+    // The SAME geometry the renderer uses: a fixed name cell, then eight equal buttons across the
+    // REST. The old version divided the WHOLE bar by eight and ignored the name cell, so every button
+    // sat ~17px left of where it was painted -- measured as clicking the painted Value Layer selecting
+    // Eff.Layer, plus one painted button with no hit target at all. Two copies of one formula is how a
+    // control gets drawn in one place and clickable in another.
+    const int name_w = std::max(60, bar.w / 8);
+    const int rest = bar.w - name_w;
+    const int bw = rest / static_cast<int>(kLayerCount);
+    return Rect{bar.x + name_w + static_cast<int>(i) * bw, bar.y, bw - 1, bar.h};
 }
 
 int Workspace::layer_at(int width, int height, const Theme& t, int px, int py) {
@@ -730,17 +747,15 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
     // --- the attribute bar: group name, then the buttons ------------------------------
     const Rect bar = attribute_bar_rect(width, height, t);
     if (!bar.empty()) {
-        // The group name takes a fixed share on the left, then the eight buttons divide the rest.
-        const int name_w = std::max(60, bar.w / 8);
-        draw_bar_button(s, Rect{bar.x, bar.y, name_w, bar.h}, t,
-                        active_tab < kTabCount ? kTabs[active_tab] : "", false, true);
-        const int rest = bar.w - name_w;
-        const int n = static_cast<int>(kAttrBarCount) - 1;
-        const int bw = rest / n;
-        for (int i = 1; i <= n; ++i) {
-            const bool on = static_cast<std::size_t>(i - 1) == active_layer;
-            draw_bar_button(s, Rect{bar.x + name_w + (i - 1) * bw, bar.y, bw - 1, bar.h}, t,
-                            kAttributeBar[i], on, false);
+        // The group name takes a fixed share on the left, then the eight buttons divide the rest --
+        // now taken from layer_name_rect()/layer_rect() rather than recomputed here, so the painted
+        // button and the clickable button are the same rectangle by construction.
+        const Rect name_cell = layer_name_rect(width, height, t);
+        draw_bar_button(s, name_cell, t, active_tab < kTabCount ? kTabs[active_tab] : "", false,
+                        true);
+        for (std::size_t i = 0; i < kLayerCount; ++i) {
+            const bool on = i == active_layer;
+            draw_bar_button(s, layer_rect(width, height, t, i), t, kAttributeBar[i + 1], on, false);
         }
     }
 

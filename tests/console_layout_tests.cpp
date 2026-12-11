@@ -116,6 +116,27 @@ void test_workspace_controls_are_reachable() {
       assert(Workspace::layer_label(i) != nullptr);
     }
 
+    // The layer buttons must begin AFTER the group-name cell. The measured defect this pins: the hit
+    // test divided the whole bar by eight while the renderer reserved a name cell first, so every
+    // painted button was clickable ~17px to its left -- clicking the painted Value Layer selected
+    // Eff.Layer, and the last painted button had no hit target at all.
+    {
+      const Rect name = Workspace::layer_name_rect(w, h, t);
+      const Rect first = Workspace::layer_rect(w, h, t, 0);
+      assert(!name.empty());
+      assert(first.x >= name.x + name.w);
+      // The name cell is deliberately inert: a click there must not pick a layer.
+      assert(Workspace::layer_at(w, h, t, name.x + name.w / 2, name.y + name.h / 2) == -1);
+      // Consecutive buttons must not overlap, or two layers claim the same pixel.
+      for (std::size_t i = 0; i + 1 < Workspace::kLayerCount; ++i)
+        assert(Workspace::layer_rect(w, h, t, i).x + Workspace::layer_rect(w, h, t, i).w <=
+               Workspace::layer_rect(w, h, t, i + 1).x);
+      // The buttons must stay inside the bar they are painted in.
+      const Rect bar = Workspace::attribute_bar_rect(w, h, t);
+      const Rect last = Workspace::layer_rect(w, h, t, Workspace::kLayerCount - 1);
+      assert(last.x + last.w <= bar.x + bar.w);
+    }
+
     // Encoders: round, so the hit test is circular. The centre must hit and a corner of the
     // bounding box must NOT, or the knob would swallow the space around it.
     for (std::size_t i = 0; i < Workspace::kEncoderCount; ++i) {
