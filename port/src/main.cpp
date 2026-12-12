@@ -1940,6 +1940,16 @@ int main(int argc, char** argv) {
               if (st.active_tab < tn) {
                 const auto& ctl = tabs[st.active_tab].controls[row];
                 if (ctl.unsupported) {
+                  // FIX-29: this branch used to print to stderr and nothing else, so a click on a
+                  // visibly enabled control produced NO response on screen -- the exact complaint
+                  // the audit raised about "Font only logs refusal, no fresh visible response".
+                  // A refusal the user cannot see is indistinguishable from a dead control.
+                  const char* why = gma2port::control_unsupported_reason(ctl.label);
+                  response_text = std::string(ctl.label) + ": " +
+                                  (why != nullptr ? why : "not supported in this port") +
+                                  "; value left unchanged";
+                  session.set_response(response_text);
+                  session.response_ok = false;
                   std::fprintf(stderr, "sheet: '%s' is unsupported, refused\n", ctl.label);
                 } else if (ctl.kind == gma2port::ControlKind::Toggle) {
                   // One rule for every toggle, not a hard-coded pair. "Not marked unsupported" is NOT

@@ -37,6 +37,46 @@ bool has_control(SheetKind kind, const char* tab_name, const char* label) {
 }
 } // namespace
 
+// FIX-29: an unsupported control must give a NAMED reason, never a silent no-op.
+//
+// The audit's complaint was that the Font control "only logs refusal, no fresh visible response":
+// drawn as enabled, click did nothing visible, refusal only on stderr. A refusal the user cannot
+// see is indistinguishable from a dead control. The model half of that -- a specific reason
+// existing for every unsupported control -- is what this pins.
+//
+// It found a real one on the first run: "Columns" was marked unsupported in three sheets with NO
+// entry in the reason table, so its refusal could only be the generic fallback.
+static void test_every_unsupported_control_has_a_named_reason() {
+    const gma2port::SheetKind kinds[] = {gma2port::SheetKind::Fixture,
+                                         gma2port::SheetKind::Channel,
+                                         gma2port::SheetKind::SequenceExec,
+                                         gma2port::SheetKind::Dmx};
+    int checked = 0;
+    for (const auto sk : kinds) {
+        std::size_t tabs = 0;
+        const auto* tab_list = gma2port::sheet_tabs(sk, tabs);
+        for (std::size_t t = 0; t < tabs; ++t) {
+            const auto& tab = tab_list[t];
+            for (std::size_t r = 0; r < tab.control_count; ++r) {
+                const auto& ctl = tab.controls[r];
+                if (!ctl.unsupported)
+                    continue;
+                ++checked;
+                const char* why = gma2port::control_unsupported_reason(ctl.label);
+                assert(why != nullptr);
+                // A one-word reason is not a reason. This floor is deliberately low: it catches
+                // "n/a" and empty strings without dictating anyone's wording.
+                assert(std::strlen(why) >= 20);
+            }
+        }
+    }
+    assert(checked >= 15);
+    // The audit's own named example.
+    assert(gma2port::control_unsupported_reason("Font") != nullptr);
+    std::printf("ok: all %d unsupported controls give a named reason\n", checked);
+}
+
+
 int main() {
     // --- the spec's own names ---------------------------------------------------------------
     assert(std::string(sheet_kind_name(SheetKind::Fixture)) == "Fixture Sheet");
@@ -457,6 +497,8 @@ int main() {
       std::printf("ok: a Title Button reaches the header (lit %ld -> %ld)\n", off, on);
     }
 
+    test_every_unsupported_control_has_a_named_reason();
     std::printf("all sheet options tests passed\n");
+
     return 0;
 }

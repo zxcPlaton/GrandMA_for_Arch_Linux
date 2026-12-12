@@ -376,6 +376,11 @@ const char* control_unsupported_reason(const char* label) {
         {"Preset Readout", "the sheets have no preset-id column yet, so there is nothing to relabel"},
         {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
         {"Marker", "the show carries no marker objects"},
+        // FIX-29: "Columns" was marked unsupported with NO reason at all, so a click could only fall
+        // back to a generic message -- and a refusal without a reason is indistinguishable from a bug.
+        // The specific fact: the sheets draw a fixed column count; no renderer reads a Columns value.
+        {"Columns",
+         "the sheets draw a fixed column count; no renderer reads a Columns value in this port"},
         {"Font", "this port uses one built-in bitmap font; it has no font set to choose from"},
         {"Multi Control", "needs several simultaneously open sheet contexts; the port shows one"},
         // --- gaps in THIS PORT's feature coverage ---
