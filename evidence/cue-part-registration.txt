@@ -1,0 +1,110 @@
+Program: gma2onpc.exe
+FUNCTION 0x14001acb0
+Incoming reference: 141aece10
+Incoming reference: 141206780
+Total incoming references: 2
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+void FUN_14001acb0(void)
+
+{
+  longlong lVar1;
+  char cVar2;
+  longlong lVar3;
+  char *pcVar4;
+  char *pcVar5;
+  longlong lVar6;
+  undefined1 auStack_c8 [32];
+  undefined8 uStack_a8;
+  char acStack_98 [128];
+  ulonglong uStack_18;
+  
+  uStack_a8 = 0xfffffffffffffffe;
+  uStack_18 = DAT_14138a048 ^ (ulonglong)auStack_c8;
+  FUN_140332e30(&DAT_1413e1cd0);
+  _DAT_1416e17e8 = _DAT_1416e17e8 + 1;
+  DAT_1413e1c78 = 0x60;
+  _DAT_1413e1c80 = &DAT_140dac608;
+  _DAT_1413e1c88 = FUN_14014e040;
+  _DAT_1413e1c90 = &DAT_1417b63f0;
+  _DAT_1413e1c98 = &DAT_1417b63f0;
+  DAT_1413e1ca0 = 4;
+  DAT_1413e1ca8 = &DAT_140dac418;
+  _DAT_1413e1cc0 = 0x178;
+  lVar6 = 0;
+  _DAT_1413e1cc8 = 0;
+  _DAT_1413e1d28 = &DAT_1417b0710;
+  _DAT_1413e1cc4 = 1;
+  pcVar5 = "CuePart";
+  pcVar4 = acStack_98;
+  cVar2 = 'C';
+  do {
+    pcVar5 = pcVar5 + 1;
+    if ((' ' < cVar2) && (cVar2 != '|')) {
+      *pcVar4 = cVar2;
+      pcVar4 = pcVar4 + 1;
+    }
+    cVar2 = *pcVar5;
+  } while (cVar2 != '\0');
+  *pcVar4 = '\0';
+  if (acStack_98[0] != '\0') {
+    lVar3 = -1;
+    do {
+      lVar6 = lVar3 + 1;
+      lVar1 = lVar3 + 1;
+      lVar3 = lVar6;
+    } while (acStack_98[lVar1] != '\0');
+  }
+  lVar3 = FUN_140338ac0(DAT_1413e1cb0,lVar6,0);
+  if ((lVar3 != 0) && (lVar6 != 0)) {
+    memcpy(lVar3 + 0x18,acStack_98,lVar6);
+  }
+  DAT_1413e1cb0 = lVar3;
+  FUN_140173910(&DAT_1413e1c70);
+  FUN_140b58b4c(&DAT_140bfd620);
+  FUN_140b58630(uStack_18 ^ (ulonglong)auStack_c8);
+  return;
+}
+
+
+[0] at 0x1417b0710 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[1] at 0x1417b07a0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[2] at 0x1417b0830 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[3] at 0x1417b08c0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[4] at 0x1417b0950 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[5] at 0x1417b09e0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[6] at 0x1417b0a70 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[7] at 0x1417b0b00 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[8] at 0x1417b0b90 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[9] at 0x1417b0c20 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[10] at 0x1417b0cb0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[11] at 0x1417b0d40 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[12] at 0x1417b0dd0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[13] at 0x1417b0e60 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[14] at 0x1417b0ef0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[15] at 0x1417b0f80 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[16] at 0x1417b1010 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[17] at 0x1417b10a0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[18] at 0x1417b1130 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[19] at 0x1417b11c0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[20] at 0x1417b1250 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[21] at 0x1417b12e0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[22] at 0x1417b1370 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[23] at 0x1417b1400 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[24] at 0x1417b1490 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[25] at 0x1417b1520 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[26] at 0x1417b15b0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[27] at 0x1417b1640 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[28] at 0x1417b16d0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[29] at 0x1417b1760 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[30] at 0x1417b17f0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[31] at 0x1417b1880 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[32] at 0x1417b1910 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[33] at 0x1417b19a0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[34] at 0x1417b1a30 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[35] at 0x1417b1ac0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[36] at 0x1417b1b50 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[37] at 0x1417b1be0 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[38] at 0x1417b1c70 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>
+[39] at 0x1417b1d00 id=0 type=0 flags=0x0 memberOff=0x0 name=<null>

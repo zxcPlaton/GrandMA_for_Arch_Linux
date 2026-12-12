@@ -1,0 +1,206 @@
+#pragma once
+#include <cstdint>
+
+namespace gma2port {
+
+// The console's colours, measured rather than chosen.
+//
+// Two captures were measured. Scr/cap A (evidence/wine-onpc-ui-2026-12-06.png, 676x400) and the
+// user's own full-size capture (Screenshot_284.png, 1919x1145) agree on the dominant values, which
+// is why they are trusted:
+//
+//     rgb(0,0,0)      41.8%   window BODIES, key faces, the screen itself
+//     rgb(26,26,26)   24.7%   chrome: title bars, the frame around the screen
+//     rgb(48,48,48)    0.7%   a few raised panel faces
+//     rgb(80,80,80)    0.6%   the thin line that separates one window from the next
+//
+// The first version of this file had those numbers right and applied them upside down: every
+// window body was filled with the panel grey and black was kept for thin insets. That single
+// inversion is why the port looked like a settings dialog. A console is a black screen with a few
+// grey controls on it, not a grey dialog with a black inset.
+struct Theme {
+    // --- surfaces ---------------------------------------------------------------
+    //
+    // The operator gave exact values for these and they agree with the measured capture, so they
+    // are used as given rather than re-derived.
+    // FIX-26: the audit sampled the reference's dominant background at #1A1A1A, not #191919.
+    // One unit per channel is invisible individually, but it is the value that appears in
+    // every flat interior, so the whole screen was very slightly off the measured colour.
+    std::uint32_t background = 0x1A1A1A; // #1A1A1A  sampled dominant background
+    std::uint32_t panel = 0x303030;
+    std::uint32_t panel_dark = 0x282828;
+    std::uint32_t well = 0x000000;
+    std::uint32_t frame = 0x3A3A3A;
+
+    // --- the console's own accent colours ---------------------------------------
+    std::uint32_t accent = 0xFFFF00;      // #FFFF00  an ACTIVE label
+    // FIX-26 residual: this is the field that actually paints most key/panel outlines -- the
+    // earlier pass changed `key_outline`, which only the dialog headers read, and a pixel probe then
+    // showed 11389 outline pixels still in the GUESSED colour while the measured one appeared ZERO
+    // times. #B88D00 does not occur in the reference at all (see the metal census below).
+    std::uint32_t accent_dark = 0xE8A901; // #E8A901  measured dominant reference metal
+    std::uint32_t accent_dim = 0x6A5208;
+    std::uint32_t gold_face = 0x2A2205;
+
+    // A key is a NEARLY BLACK slab with a gold hairline. The earlier grey gradient was the single
+    // biggest reason the panel still read as a web form: 72 grey tiles in a grid.
+    // FIX-26: reference key faces sample as TRUE BLACK #000000, not #050505. Kept distinct
+    // from `well`, which is also black but is a well rather than a key.
+    std::uint32_t key_face = 0x000000;
+    std::uint32_t key_face_lit = 0x2E2A10; // a lit key keeps its gold tint, not a grey fill
+    // FIX-26 residual: #B88D00 was a guess and does not occur in the reference AT ALL. Measured over
+    // the whole reference client (34413 warm-metal pixels), the outline palette is three distinct
+    // values, not one antialiased colour -- they are only adjacent 3.1% of the time, so this is real
+    // structure and not edge blending:
+    //     #E8A901 9608 px (27.9%)   #BF8D06 7607 px (22.1%)   #BA8701 4331 px (12.6%)
+    // The dominant one is used for the general key outline. The other two are genuinely different
+    // outline values, but the report does not say WHICH control gets which, so assigning them per
+    // element would be invention; only the dominant is adopted.
+    std::uint32_t key_outline = 0xE8A901;
+    // The two secondary reference metal values, recorded so a later pass can assign them per element
+    // once the mapping is known, rather than re-measuring or guessing.
+    static constexpr std::uint32_t kRefMetalMid = 0xBF8D06;
+    static constexpr std::uint32_t kRefMetalDark = 0xBA8701;
+    std::uint32_t key_text = 0xB5B5B5;
+    std::uint32_t key_text_lit = 0xFFFF00;
+
+    // --- semantic colours measured on the original ------------------------------
+    std::uint32_t tab_outline = 0x7FBF7F;   // light green hairline around every attribute tab
+    std::uint32_t tab_selected = 0x4A5A46;  // grey-green face of the chosen tab
+    std::uint32_t tab_green = 0x2E6B2E;
+    std::uint32_t tab_green_lit = 0x6FCF6F;
+    // FIX-26: the reference Stage title samples as #00007F. The old #103A64 was a guess at
+    // "saturated navy" and is visibly lighter and greener than the measured value.
+    std::uint32_t title_blue = 0x00007F;    // #00007F  sampled Stage title
+    std::uint32_t title_blue_text = 0xCFE2F5;
+    std::uint32_t command_teal = 0x0E3B3B;
+    std::uint32_t command_text = 0x4FE0D8;
+    std::uint32_t trackball = 0xD8B22E;
+
+    // --- text -------------------------------------------------------------------
+    std::uint32_t text = 0xEDEDED;
+    std::uint32_t text_dim = 0x9A9A9A;
+    std::uint32_t text_muted = 0x606060;
+    std::uint32_t text_black = 0x101010;
+
+    // Semantic states used by the console UI
+    std::uint32_t ok = 0x4C9A4C;
+    std::uint32_t warn = 0xC08020;
+    // §F2 gives the Mini Executor title five distinct colours. Red and dark red were absent, and a
+    // state without its own colour must borrow one from another state -- which is exactly how two
+    // different states end up looking identical.
+    std::uint32_t exec_assign = 0xC02020; // RED: Assign Menu open
+    std::uint32_t exec_editor = 0x701010; // DARK RED: temporary sequence editor open
+
+    // --- metrics ----------------------------------------------------------------
+    //
+    // At 1600x950 the original's hardware keys are about 60x55 pixels and its text is comfortably
+    // readable. These are that layout expressed as fractions and minimums so it scales to any
+    // window instead of being pinned to one resolution.
+    int title_bar = 26;
+    int status_bar = 22;
+
+    // FIX-27/28: a REFERENCE-MATCHED chrome mode, off by default.
+    //
+    // The audit is explicit that neither the 22px footer nor the 26px internal title band is
+    // "missing" -- the footer is a deliberate port extension (it carries protocol/universe/DMX
+    // counters, which is the only way to tell "no rig connected" from "rig talking, nothing
+    // patched"), and the reference's title is the WINDOW MANAGER's, not something the client
+    // draws. So the default keeps both. What was missing is a way to say "match the reference
+    // client exactly", and that mode must RECLAIM the geometry, not merely stop drawing into it:
+    // a 22px band of dead space is worse than a visible diagnostic strip.
+    //
+    // In matched mode the internal title band and the footer both go to zero, so every band
+    // below them is recomputed from a taller content area by the existing band arithmetic. That
+    // is why this is a theme field rather than a render-time `if`: the hit tests read the same
+    // numbers, so a control cannot be painted where it cannot be clicked.
+    bool reference_chrome = false;
+
+    // Apply the mode. ONE function, so the renderer, the hit tests and the offscreen probe cannot
+    // disagree about which bands exist -- two copies of this rule is how a control ends up drawn
+    // but dead.
+    void set_reference_chrome(bool on) {
+        reference_chrome = on;
+        // 26px internal show title and 22px footer, both absent in the reference client.
+        title_bar = on ? 0 : 26;
+        status_bar = on ? 0 : 22;
+    }
+    int command_bar = 34;   // kept for callers that still ask; the new command line is taller
+    int button_height = 22;
+    int gap = 2;
+
+    // The reference layout at 1600x950, as fractions so it scales instead of being pinned to one
+    // resolution. The numbers in the comments are the operator's coordinates.
+    static constexpr double kWorkspaceFraction = 0.58; // 0..930 of 1600
+    static constexpr double kConsoleFraction = 0.42;   // 930..1600
+
+    static constexpr int kKeyW = 60;
+    static constexpr int kKeyH = 55;
+    static constexpr int kKeyRadius = 5;
+    static constexpr int kKeyTextH = 15;   // 14..16 px at 1600x950, as asked
+    static constexpr int kLabelH = 15;
+    static constexpr int kSmallLabelH = 11;
+
+    // Vertical bands of the workspace, as fractions of the content height. Derived from the
+    // operator's Y coordinates (25..295 attributes, 295..635 windows, 635..670 command line,
+    // 670..855 two executor rows, 855..950 executor keys) over a 925-pixel content height.
+    static constexpr double kAttrBand = 0.292;    // 270/925
+    static constexpr double kWindowBand = 0.368;  // 340/925
+    // ~31px at 1280x800, the reference height. The old 0.038 measured 28px, which made the
+    // prompt, the typed text and the status share a band three pixels too short for
+    // legible descenders.
+    static constexpr double kCommandBand = 0.042; //  calibrated: 31px at 1280x800
+    static constexpr double kExecBand = 0.200;    // 185/925
+    static constexpr double kExecKeyBand = 0.102;
+
+    // Reference-calibrated pixel metrics. The fractions above reproduce the BANDS, but three
+    // controls were sized from those bands and came out far too small: the audit measured tabs and
+    // layer buttons at 12px where the reference has ~40 and ~38, and encoder discs at 141px where
+    // the reference is ~100.
+    //
+    // These are expressed at the reference client width 1368 and scaled by width, so they hold
+    // their proportion at any window size instead of being pinned to one resolution. Scaling by
+    // WIDTH rather than height is deliberate: a wide short window must not shrink the tab strip to
+    // nothing, and the reference normalisation the audit used is also width-based.
+    static constexpr int kRefWidth = 1368;
+    static constexpr int kRefTabH = 41;     // reference attribute tab strip
+    static constexpr int kRefLayerH = 38;   // reference layer button bar
+    static constexpr int kRefEncoderD = 100; // reference encoder disc diameter
+    static constexpr int kRefLampMargin = 47; // leading lamp margin before the first tab
+};
+
+
+inline std::uint32_t rgb(int r, int g, int b) {
+    return (static_cast<std::uint32_t>(r) << 16) | (static_cast<std::uint32_t>(g) << 8) |
+           static_cast<std::uint32_t>(b);
+}
+
+inline int red_of(std::uint32_t c) { return static_cast<int>((c >> 16) & 0xFF); }
+inline int green_of(std::uint32_t c) { return static_cast<int>((c >> 8) & 0xFF); }
+inline int blue_of(std::uint32_t c) { return static_cast<int>(c & 0xFF); }
+
+// Blends src over dst with 0..255 alpha.
+inline std::uint32_t blend(std::uint32_t dst, std::uint32_t src, int alpha) {
+    const int inv = 255 - alpha;
+    const int r = (red_of(src) * alpha + red_of(dst) * inv) / 255;
+    const int g = (green_of(src) * alpha + green_of(dst) * inv) / 255;
+    const int b = (blue_of(src) * alpha + blue_of(dst) * inv) / 255;
+    return rgb(r, g, b);
+}
+
+// Darkens a colour towards black by `percent` (0..100). Used to build a key's gradient from one
+// base colour, so a caller names the key's colour once instead of two hex values that can drift.
+inline std::uint32_t shade(std::uint32_t c, int percent) {
+    const int keep = 100 - (percent < 0 ? 0 : (percent > 100 ? 100 : percent));
+    return rgb(red_of(c) * keep / 100, green_of(c) * keep / 100, blue_of(c) * keep / 100);
+}
+
+// Lightens towards white by `percent`.
+inline std::uint32_t tint(std::uint32_t c, int percent) {
+    const int p = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    return rgb(red_of(c) + (255 - red_of(c)) * p / 100,
+               green_of(c) + (255 - green_of(c)) * p / 100,
+               blue_of(c) + (255 - blue_of(c)) * p / 100);
+}
+
+} // namespace gma2port

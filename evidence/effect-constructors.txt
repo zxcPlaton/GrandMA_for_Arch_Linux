@@ -1,0 +1,108 @@
+Program: gma2onpc.exe
+FUNCTION 1402bbf80
+Incoming reference: 141b0a87c
+Incoming reference: 1409ba6c9
+Incoming reference: 1402bbf66
+Total incoming references: 3
+
+undefined8 * FUN_1402bbf80(undefined8 *param_1)
+
+{
+  undefined8 uVar1;
+  
+  FUN_140174110();
+  param_1[1] = &DAT_140e15c98;
+  *param_1 = &DAT_140e15ce0;
+  param_1[5] = &DAT_140e15c30;
+  param_1[6] = &DAT_140e15cd0;
+  param_1[7] = &DAT_140e15cc0;
+  param_1[8] = &DAT_140e15c20;
+  param_1[0x17] = 0;
+  param_1[0x18] = 0;
+  param_1[0x19] = 0;
+  param_1[0x1a] = 0;
+  uVar1 = *(undefined8 *)(param_1[0xf] + 0x169a8);
+  param_1[0x1f] = 0;
+  param_1[0x20] = 0;
+  param_1[0x1e] = &DAT_140e16318;
+  param_1[0x21] = uVar1;
+  param_1[0x25] = 0;
+  *(undefined4 *)(param_1 + 0x13) = 0xffffffff;
+  *(undefined4 *)((longlong)param_1 + 0xac) = 0x3f800000;
+  *(undefined8 *)((longlong)param_1 + 0x9c) = 0;
+  *(undefined4 *)((longlong)param_1 + 0xa4) = 0;
+  *(undefined4 *)(param_1 + 0x15) = 7;
+  param_1[0x16] = 0xffffffffffffffff;
+  *(undefined8 *)((longlong)param_1 + 0xe4) = 0xffffffffffffffff;
+  param_1[0x17] = 0;
+  *(undefined4 *)(param_1 + 0x18) = 0x42c80000;
+  *(undefined8 *)((longlong)param_1 + 0xc4) = 0x42c80000;
+  *(undefined4 *)((longlong)param_1 + 0xcc) = 0xc3b40000;
+  *(undefined4 *)(param_1 + 0x1a) = 0x42c80000;
+  *(undefined8 *)((longlong)param_1 + 0xd4) = 0x42c80000;
+  *(undefined8 *)((longlong)param_1 + 0xdc) = 0;
+  *(undefined8 *)((longlong)param_1 + 0x114) = 1;
+  *(undefined8 *)((longlong)param_1 + 0x11c) = 0;
+  *(undefined4 *)((longlong)param_1 + 0x124) = 0;
+  *(undefined1 *)(param_1 + 0x26) = 1;
+  return param_1;
+}
+
+
+FUNCTION 1401c4c90
+Incoming reference: 141afd4c0
+Incoming reference: 140a6ee29
+Incoming reference: 1401c4c76
+Total incoming references: 3
+
+undefined8 * FUN_1401c4c90(undefined8 *param_1)
+
+{
+  FUN_1401a3bd0();
+  *param_1 = &DAT_140dc44b0;
+  param_1[1] = &DAT_140dc4468;
+  param_1[5] = &DAT_140dc4400;
+  param_1[6] = &DAT_140dc44a0;
+  param_1[7] = &DAT_140dc4490;
+  param_1[8] = &DAT_140dc43b0;
+  param_1[0x1c] = 0;
+  param_1[0x1d] = &DAT_140dc43c0;
+  param_1[0x1e] = 0x34;
+  param_1[0x20] = 1;
+  param_1[0x1f] = 0;
+  *(undefined4 *)(param_1 + 0x21) = 0;
+  param_1[0x22] = 0;
+  param_1[0x23] = 0;
+  param_1[0x24] = 0;
+  param_1[0x25] = &DAT_140da6a00;
+  param_1[0x27] = 0;
+  param_1[0x26] = 0;
+  param_1[0x28] = 0;
+  *(undefined1 *)(param_1 + 0x29) = 0;
+  param_1[0x2a] = param_1;
+  param_1[0x2b] = 0;
+  param_1[0x2c] = &DAT_140dc4370;
+  param_1[0x2e] = 0;
+  param_1[0x2d] = 0;
+  param_1[0x2f] = 0;
+  *(undefined1 *)(param_1 + 0x30) = 1;
+  param_1[0x31] = param_1;
+  *(undefined4 *)(param_1 + 0x32) = 0;
+  memset(param_1 + 0x35,0,0x80);
+  *(undefined4 *)((longlong)param_1 + 0x1a4) = 0;
+  memset(param_1 + 0x35,0,0x80);
+  *(undefined4 *)(param_1 + 0x34) = 0;
+  memset(param_1 + 0x46,0,0x80);
+  *(undefined4 *)((longlong)param_1 + 0x22c) = 0;
+  memset(param_1 + 0x46,0,0x80);
+  *(undefined4 *)(param_1 + 0x45) = 0;
+  param_1[0x56] = 0;
+  param_1[0x57] = 0;
+  *(undefined4 *)(param_1 + 0x1c) = 0;
+  *(undefined4 *)((longlong)param_1 + 0xe4) = 5;
+  *(uint *)(param_1 + 10) = *(uint *)(param_1 + 10) & 0xfbffffff;
+  *(undefined8 *)((longlong)param_1 + 0x194) = 0;
+  return param_1;
+}
+
+
