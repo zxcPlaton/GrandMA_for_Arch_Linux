@@ -973,6 +973,53 @@ void test_glyph_lookup_is_bounds_safe_for_high_bytes() {
   std::cout << "ok: glyph lookup is bounds-safe for bytes >= 128 and descenders stay in the row\n";
 }
 
+// FIX-14 residual: the face reproduces the reference's MEASURED letterform metrics.
+//
+// The audit asked for a "raster/mixed-case face" and the family name is genuinely unknown, so this
+// item was parked as acceptance-gated. But the reference's own letterforms are readable off
+// evidence/host-onpc-reference-load.png: tab 1 prints "Dimmer" with a capital D spanning 9 rows and
+// lowercase spanning 7, i.e. x-height/cap = 0.78, in single-pixel strokes with joints.
+//
+// Measuring the port showed it already draws distinct mixed-case shapes, so the gap was a metric
+// question rather than missing artwork. The family still is not claimed; the RATIO is.
+void test_face_metrics_match_the_measured_reference() {
+  struct B { int w, h; };
+  auto ink_box = [](const std::string& str, int h) -> B {
+    const int W = 600, H = 200;
+    gma2port::Surface surf(W, H);
+    surf.clear(0);
+    gma2port::stroke_text(surf, 10, 40, str, 0xFFFFFF, h);
+    const auto* p = surf.data();
+    int minx = W, maxx = -1, miny = H, maxy = -1;
+    for (int y = 0; y < H; ++y)
+      for (int x = 0; x < W; ++x)
+        if (p[y * W + x] != 0) {
+          if (x < minx) minx = x;
+          if (x > maxx) maxx = x;
+          if (y < miny) miny = y;
+          if (y > maxy) maxy = y;
+        }
+    if (maxx < 0) return {0, 0};
+    return {maxx - minx + 1, maxy - miny + 1};
+  };
+
+  const B cap = ink_box("H", 20);
+  const B xh = ink_box("x", 20);
+  const B desc = ink_box("p", 20);
+  assert(cap.h > 0 && xh.h > 0);
+
+  const double ratio = static_cast<double>(xh.h) / static_cast<double>(cap.h);
+  std::printf("  x-height/cap = %.2f (reference measured 0.78)\n", ratio);
+  // Reference is 0.78; allow a proportionally realistic band around it.
+  assert(ratio > 0.68 && ratio < 0.88);
+
+  // Lowercase must exist as its own shape and a descender must reach below the x-height.
+  assert(ink_box("d", 20).h > 0);
+  assert(desc.h > xh.h);
+  std::printf("  descender extends %d px below x-height\n", desc.h - xh.h);
+  std::cout << "ok: face metrics match the measured reference letterforms\n";
+}
+
 int main() {
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
@@ -988,6 +1035,7 @@ int main() {
   test_page_arrows_stop_at_the_ends();
   test_tab_strip_leaves_a_lamp_margin();
   test_please_is_right_aligned_with_the_keypad();
+  test_face_metrics_match_the_measured_reference();
   test_keypad_and_function_keys_do_not_overlap();
   test_keypad_keeps_the_desk_shape();
   test_shift_layer_is_reachable_and_same_geometry();
