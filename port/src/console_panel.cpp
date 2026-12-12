@@ -450,9 +450,25 @@ void draw_grand_master(Surface& s, const Rect& r, const Theme& t, int percent) {
     const int bottom = pct_y - 1;
 
     if (bottom - top >= 4) {
+        // FIX-22 residual: the reference fader is a GRADIENT well, not a flat track. Measured down
+        // the Grand Master cell of evidence/host-onpc-reference-load.png (x1233..1276), the grey
+        // rises from (16,16,16) at y650 to (92,92,93) at y740 and falls back to (17,17,17) by y820.
+        // A solid black track with a gold frame was the "flat finish" the audit called out, so the
+        // measured ramp is drawn per row instead of one fill.
         const int track_x = r.x + r.w / 2 - std::max(1, r.w / 12);
         const int track_w = std::max(2, r.w / 6);
-        s.fill_rect(track_x, top, track_w, bottom - top, 0x000000);
+        const int travel_rows = bottom - top;
+        for (int dy = 0; dy < travel_rows; ++dy) {
+            // Triangle profile peaking at the middle, exactly as measured: dark at both ends,
+            // brightest at the centre. Values are the measured greys, not invented ones.
+            const int half = std::max(1, travel_rows / 2);
+            const int dist = dy < half ? dy : travel_rows - dy;
+            const int level = 16 + (92 - 16) * dist / half; // 16 at the ends -> 92 at the centre
+            const std::uint32_t c = (static_cast<std::uint32_t>(level) << 16) |
+                                    (static_cast<std::uint32_t>(level) << 8) |
+                                    static_cast<std::uint32_t>(level);
+            s.fill_rect(track_x, top + dy, track_w, 1, c);
+        }
         s.frame_rect(track_x, top, track_w, bottom - top, t.accent_dim);
 
         const int travel = bottom - top;

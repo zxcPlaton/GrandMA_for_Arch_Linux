@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <set>
 #include <string>
 
 namespace {
@@ -572,6 +573,49 @@ void test_fade_layer_button_has_the_green_outline() {
   std::cout << "ok: exactly one layer button (Fade) carries the green outline\n";
 }
 
+// FIX-22 residual: the Grand Master track is a measured GRADIENT, not a flat fill.
+//
+// Measured down the GM cell of evidence/host-onpc-reference-load.png (x1233..1276): the grey rises
+// from (16,16,16) at y650 to (92,92,93) at y740 and falls back to (17,17,17) by y820. A solid black
+// track was the "flat finish" the audit named. A flat track yields one or two grey levels; a real
+// gradient yields many, which is what makes this measurable rather than a matter of taste.
+void test_grand_master_track_is_a_gradient() {
+  Theme t;
+  const int W = 1280, H = 800;
+  Surface s(W, H);
+  s.clear(t.background);
+  ConsolePanel::render(s, W, H, t, 0, false, false, false, false, 50);
+
+  // The GM cell, by its documented geometry.
+  const Rect r{1112, 469, 73, 40};
+  std::set<std::uint32_t> greys;
+  const auto* p = s.data();
+  for (int y = r.y; y < r.y + r.h; ++y) {
+    for (int x = r.x + r.w / 3; x < r.x + 2 * r.w / 3; ++x) {
+      const std::uint32_t c = p[y * W + x];
+      const std::uint32_t rr = (c >> 16) & 0xFF, gg = (c >> 8) & 0xFF, bb = c & 0xFF;
+      if (rr == gg && gg == bb)
+        greys.insert(c);
+    }
+  }
+  std::printf("  distinct grey levels in the GM track = %zu\n", greys.size());
+  assert(greys.size() >= 6);
+
+  // And it must span a real range, not a couple of adjacent shades.
+  std::uint32_t lo = 0xFFFFFFFF, hi = 0;
+  for (auto c : greys) {
+    if (c != 0 && c < lo)
+      lo = c;
+    if (c > hi)
+      hi = c;
+  }
+  const unsigned lo_v = lo & 0xFF, hi_v = hi & 0xFF;
+  std::printf("  gradient spans #%06X..#%06X\n", lo, hi);
+  assert(hi_v >= 60);
+  assert(lo_v <= 40);
+  std::cout << "ok: the Grand Master track is a gradient spanning the measured greys\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -580,6 +624,7 @@ int main() {
   test_workspace_controls_are_reachable();
   test_command_band_and_long_response();
   test_fade_layer_button_has_the_green_outline();
+  test_grand_master_track_is_a_gradient();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
