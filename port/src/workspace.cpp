@@ -111,9 +111,17 @@ Rect Workspace::tab_rect(int width, int height, const Theme& t, std::size_t i) {
         return Rect{};
     const Rect band = attr_band(width, height, t);
     const int strip_h = tab_strip_h(width, height, t);
-    const int sw = band.w / static_cast<int>(kTabCount);
+    // FIX-16 residual: the reference has a LAMP block to the left of the first tab (measured at
+    // x15..37 on a 1368px client) and the eight tabs occupy roughly 55% of the client, NOT the full
+    // band. Drawing them across the whole band is why they read as a toolbar instead of a tab strip.
+    // kRefLampMargin was already declared for this and never read -- a constant nothing consumes is
+    // the same kind of lie as a control nothing reads.
+    const int lamp = std::min(band.w / 3, scaled_ref(Theme::kRefLampMargin, width, t));
+    const int usable = std::max(1, band.w - lamp);
+    const int sw = usable / static_cast<int>(kTabCount);
     const int gap = std::max(1, sw / 40);
-    return Rect{band.x + static_cast<int>(i) * sw + gap / 2, band.y + 1, sw - gap, strip_h - 2};
+    return Rect{band.x + lamp + static_cast<int>(i) * sw + gap / 2, band.y + 1, sw - gap,
+                strip_h - 2};
 }
 
 int Workspace::tab_at(int width, int height, const Theme& t, int px, int py) {
@@ -802,6 +810,19 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
     s.fill_rect(0, t.title_bar, content.w, content.h, t.background);
 
     // --- attribute tabs ---------------------------------------------------------------
+    // FIX-16 residual: draw the lamp block the reference has to the left of the first tab. Without
+    // it the 47px margin is just an empty gap, which looks like a layout bug rather than a feature.
+    // Only the block is claimed -- the reference lamp's exact graphic/label is not copied.
+    {
+        const Rect first = tab_rect(width, height, t, 0);
+        const int lamp_w = first.x - content.x - 2;
+        if (lamp_w > 4) {
+            const int lh = std::max(6, std::min(first.h - 4, 10));
+            const int ly = first.y + (first.h - lh) / 2;
+            s.fill_rect(content.x + 3, ly, std::max(4, lamp_w - 6), lh, 0x000000);
+            s.frame_rect(content.x + 3, ly, std::max(4, lamp_w - 6), lh, t.accent_dark);
+        }
+    }
     for (std::size_t i = 0; i < kTabCount; ++i)
         draw_tab(s, tab_rect(width, height, t, i), t, kTabs[i], i == active_tab);
 

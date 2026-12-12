@@ -15,6 +15,7 @@
 #include "gma2port/programmer.hpp"
 
 #include "gma2port/ui.hpp"
+#include "gma2port/workspace.hpp"
 #include "gma2port/setup_tree.hpp"
 #include <cassert>
 #include <iostream>
@@ -358,6 +359,47 @@ void test_page_arrows_stop_at_the_ends() {
 // It occupied columns 1-2, which stopped short of the keypad edge; the reference right-aligns it.
 // A span that moved but did not reach the edge would look almost right, so the RIGHT EDGES are
 // compared rather than the column index -- that is the property the audit actually names.
+// FIX-16 residual: the reference tab strip starts after a LAMP margin, and the eight tabs cover
+// about 55% of the client rather than the whole band.
+//
+// Measured on evidence/host-onpc-reference-load.png: eight runs of 91/92px spanning x50..807 of a
+// 1368px client, with a yellow lamp block at x15..37. The port previously drew the tabs edge to
+// edge from x=1, which is why they read as a toolbar. `kRefLampMargin` was already declared and
+// never read -- a constant nothing consumes is the same lie as a control nothing reads.
+void test_tab_strip_leaves_a_lamp_margin() {
+  gma2port::Theme t;
+  for (const auto& [w, h] : {std::pair<int, int>{1368, 839}, {1280, 800}, {1600, 950}}) {
+    const gma2port::Rect first = gma2port::Workspace::tab_rect(w, h, t, 0);
+    const gma2port::Rect last = gma2port::Workspace::tab_rect(w, h, t, gma2port::Workspace::kTabCount - 1);
+    assert(!first.empty() && !last.empty());
+    // A real margin, not a token pixel.
+    assert(first.x >= 8);
+    // Equal tiling: the strip is a row of comparable tabs, not a ragged set.
+    int minw = first.w, maxw = first.w;
+    for (std::size_t i = 1; i < gma2port::Workspace::kTabCount; ++i) {
+      const gma2port::Rect r = gma2port::Workspace::tab_rect(w, h, t, i);
+      minw = std::min(minw, r.w);
+      maxw = std::max(maxw, r.w);
+      // No overlap with its neighbour.
+      assert(gma2port::Workspace::tab_rect(w, h, t, i - 1).x +
+                   gma2port::Workspace::tab_rect(w, h, t, i - 1).w <=
+             r.x);
+    }
+    assert(maxw - minw <= 2);
+    // The share of the client the tabs occupy, compared with the reference's ~55%.
+    const int span = last.x + last.w - first.x;
+    const int share = span * 100 / w;
+    assert(share >= 45 && share <= 70);
+    // And every tab still answers for itself after the shift.
+    for (std::size_t i = 0; i < gma2port::Workspace::kTabCount; ++i) {
+      const gma2port::Rect r = gma2port::Workspace::tab_rect(w, h, t, i);
+      assert(gma2port::Workspace::tab_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) ==
+             static_cast<int>(i));
+    }
+  }
+  std::cout << "ok: the tab strip starts after a lamp margin and still hit-tests per tab\n";
+}
+
 void test_please_is_right_aligned_with_the_keypad() {
   gma2port::Theme t;
   for (const auto& [w, h] : {std::pair<int, int>{1280, 800}, {1368, 912}, {1920, 1080}}) {
@@ -944,6 +986,7 @@ int main() {
   test_cue_list_and_executors_do_not_overlap();
   test_every_executor_is_reachable_through_the_pages();
   test_page_arrows_stop_at_the_ends();
+  test_tab_strip_leaves_a_lamp_margin();
   test_please_is_right_aligned_with_the_keypad();
   test_keypad_and_function_keys_do_not_overlap();
   test_keypad_keeps_the_desk_shape();
