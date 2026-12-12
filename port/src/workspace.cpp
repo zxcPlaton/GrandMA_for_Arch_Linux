@@ -5,6 +5,8 @@
 // arithmetic path -- the earlier version computed the tabs twice and they responded where they were
 // not painted.
 #include "gma2port/workspace.hpp"
+
+#include <cstring>
 #include "gma2port/ui.hpp"
 #include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
@@ -485,7 +487,14 @@ void draw_bar_button(Surface& s, const Rect& r, const Theme& t, const char* labe
     }
     const int radius = std::min(4, std::min(r.w, r.h) / 2);
     s.rounded_rect(r.x, r.y, r.w, r.h, radius, active ? t.tab_selected : t.key_face);
-    s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 1);
+    // FIX-17 residual: the reference gives the Fade layer control a GREEN outline while its
+    // neighbours are gold. Measured on evidence/host-onpc-reference-load.png in the layer band
+    // (y77..115): green-dominant pixels (0,255,0)x57 and (0,204,0)x49, alongside gold
+    // (232,169,1)x318 and (186,135,1)x237. The port drew every layer button gold, so Fade was
+    // indistinguishable from its neighbours. Only the Fade button carries the green; the exact
+    // shades are the reference's own antialiased edge, so the documented semantic colours are used.
+    const bool is_fade = label != nullptr && std::strcmp(label, "Fade") == 0;
+    s.rounded_frame(r.x, r.y, r.w, r.h, radius, is_fade ? t.tab_green_lit : t.accent_dark, 1);
     const std::string text = label;
     int th = std::max(8, std::min(Theme::kSmallLabelH + 2, r.h - 4));
     while (th > 7 && stroke_text_width(text, th) > r.w - 4)

@@ -533,6 +533,45 @@ void test_reference_chrome_reclaims_its_bands() {
   std::cout << "ok: reference chrome reclaims exactly 48px and keeps every key on screen\n";
 }
 
+// FIX-17 residual: the Fade layer button is outlined GREEN, its neighbours gold.
+//
+// Measured on evidence/host-onpc-reference-load.png in the layer band (y77..115): green-dominant
+// pixels (0,255,0)x57 and (0,204,0)x49 alongside gold (232,169,1)x318 and (186,135,1)x237. The port
+// drew every layer button gold, so Fade was visually identical to its neighbours -- the audit's
+// "no distinct Fade-green outline". Exactly ONE button may carry the green; two would be as wrong
+// as none, because then the colour stops meaning a specific control.
+void test_fade_layer_button_has_the_green_outline() {
+  Theme t;
+  const int W = 1280, H = 800;
+  Surface s(W, H);
+  Workspace::render(s, W, H, t, 0, 0, nullptr, 0, "", "", true, nullptr, 0, nullptr, 0, 0,
+                    nullptr);
+
+  const auto* p = s.data();
+  int green_total = 0;
+  for (int i = 0; i < W * H; ++i)
+    if (p[i] == t.tab_green_lit)
+      ++green_total;
+  assert(green_total > 0);
+
+  int green_buttons = 0;
+  for (std::size_t i = 0; i < Workspace::kLayerCount; ++i) {
+    const Rect r = Workspace::layer_rect(W, H, t, i);
+    if (r.empty())
+      continue;
+    bool any = false;
+    for (int x = r.x; x < r.x + r.w && !any; ++x)
+      if (p[r.y * W + x] == t.tab_green_lit)
+        any = true;
+    if (any)
+      ++green_buttons;
+  }
+  std::printf("  green-outlined layer buttons = %d (green px total %d)\n", green_buttons,
+              green_total);
+  assert(green_buttons == 1);
+  std::cout << "ok: exactly one layer button (Fade) carries the green outline\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -540,6 +579,7 @@ int main() {
   test_reference_chrome_reclaims_its_bands();
   test_workspace_controls_are_reachable();
   test_command_band_and_long_response();
+  test_fade_layer_button_has_the_green_outline();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
