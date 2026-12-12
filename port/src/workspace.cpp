@@ -506,7 +506,14 @@ void draw_bar_button(Surface& s, const Rect& r, const Theme& t, const char* labe
     // indistinguishable from its neighbours. Only the Fade button carries the green; the exact
     // shades are the reference's own antialiased edge, so the documented semantic colours are used.
     const bool is_fade = label != nullptr && std::strcmp(label, "Fade") == 0;
-    s.rounded_frame(r.x, r.y, r.w, r.h, radius, is_fade ? t.tab_green_lit : t.accent_dark, 1);
+    // FIX-26 residual: a bevelled rim. The reference separates the three metal values by DIRECTION
+    // (light sides, mid top rule, dark bottom lip), not by element; one colour all the way round is
+    // what flattened its raised look.
+    if (is_fade)
+        s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.tab_green_lit, 1);
+    else
+        s.bevel_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, Theme::kRefMetalDark,
+                      Theme::kRefMetalMid, 1);
     const std::string text = label;
     int th = std::max(8, std::min(Theme::kSmallLabelH + 2, r.h - 4));
     while (th > 7 && stroke_text_width(text, th) > r.w - 4)

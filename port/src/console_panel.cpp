@@ -354,7 +354,10 @@ void draw_key(Surface& s, const Rect& r, const Theme& t, const char* label, bool
         // controls an operator touches without looking.
         s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 2);
     } else {
-        s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.key_outline, 1);
+        // FIX-26 residual: bevelled rim, matching the reference's light sides / mid top /
+        // dark bottom split.
+        s.bevel_frame(r.x, r.y, r.w, r.h, radius, t.key_outline, Theme::kRefMetalDark,
+                      Theme::kRefMetalMid, 1);
     }
 
     const std::string text = label != nullptr ? label : "";

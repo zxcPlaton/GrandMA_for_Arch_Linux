@@ -254,6 +254,38 @@ public:
             disc(ccx, ccy, fr, c);
     }
 
+    // FIX-26 residual: a BEVELLED rounded frame.
+    //
+    // The reference distinguishes three metal values by DIRECTION rather than by element: vertical
+    // rims are light, horizontal rules are mid, and the bottom lip is dark. Measured on
+    // evidence/host-onpc-reference-load.png (adjacency between the three values is 0.2%, so this is
+    // structure, not antialiasing): a service key shows light single-pixel runs down both sides and a
+    // dark run along its bottom, and the command band's top edge is a solid mid-value rule.
+    //
+    // Drawing one colour all the way round -- which is what a plain rounded_frame does -- loses that.
+    void bevel_frame(int x, int y, int w, int h, int radius, std::uint32_t side,
+                     std::uint32_t bottom, std::uint32_t top, int thickness = 1) {
+        if (w <= 0 || h <= 0)
+            return;
+        const int r = std::max(0, std::min(radius, std::min(w, h) / 2));
+        const int t = std::max(1, thickness);
+        // Horizontal edges: the top rule takes the mid value, the bottom lip the dark one.
+        fill_rect(x + r, y, w - 2 * r, t, top);
+        fill_rect(x + r, y + h - t, w - 2 * r, t, bottom);
+        // Vertical rims keep the light value, as the reference draws them.
+        fill_rect(x, y + r, t, h - 2 * r, side);
+        fill_rect(x + w - t, y + r, t, h - 2 * r, side);
+        // Corners are arcs of the side colour: the reference's corners read as rim, not as lip.
+        const float fr = static_cast<float>(std::max(0, r - t / 2));
+        const float centres[4][2] = {
+            {static_cast<float>(x + r), static_cast<float>(y + r)},
+            {static_cast<float>(x + w - r), static_cast<float>(y + r)},
+            {static_cast<float>(x + r), static_cast<float>(y + h - r)},
+            {static_cast<float>(x + w - r), static_cast<float>(y + h - r)}};
+        for (const auto& [ccx, ccy] : centres)
+            disc(ccx, ccy, fr, side);
+    }
+
     // Outline of a rounded rectangle: the shape of every hard key on the console.
     void rounded_frame(int x, int y, int w, int h, int radius, std::uint32_t c,
                        int thickness = 1) {

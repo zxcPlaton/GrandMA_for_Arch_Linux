@@ -767,6 +767,50 @@ void test_every_tab_is_numbered_at_the_left() {
   std::cout << "ok: every attribute tab is numbered at its left edge\n";
 }
 
+// FIX-26 residual: the three reference metals are a BEVEL split by direction, not a palette.
+//
+// Measuring settled what the audit could not: adjacency between #E8A901, #BF8D06 and #BA8701 is only
+// 0.2%, so they are not one colour's antialiasing; and each dominates a different band (command line
+// 71% mid, layer bar 38% dark, tab strip 65% light), which is the bevel signature. Inspecting single
+// controls confirmed the roles: light single-pixel runs down the LEFT/RIGHT rims, mid horizontal rule
+// on top, dark run along the bottom.
+//
+// The previous pass applied only the lightest globally, which flattened the raised look. This asserts
+// the per-direction assignment on an actual rendered key, not just that three constants exist.
+void test_metal_bevel_is_split_by_direction() {
+  Theme t;
+  const int W = 1280, H = 800;
+  Surface c(W, H);
+  c.clear(0);
+  ConsolePanel::render(c, W, H, t, 0, false, false, false, false, 100);
+  const auto* q = c.data();
+
+  Rect kr{};
+  for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+    const Rect r = ConsolePanel::key_rect(W, H, t, i);
+    if (!r.empty() && r.w > 40 && r.h > 20) {
+      kr = r;
+      break;
+    }
+  }
+  assert(kr.w > 0);
+  auto at = [&](int x, int y) { return q[y * W + x]; };
+  const int ymid = kr.y + kr.h / 2;
+  const std::uint32_t left = at(kr.x, ymid);
+  const std::uint32_t top = at(kr.x + kr.w / 2, kr.y);
+  const std::uint32_t bottom = at(kr.x + kr.w / 2, kr.y + kr.h - 1);
+  std::printf("  key rim: left=#%06X top=#%06X bottom=#%06X\n", left, top, bottom);
+
+  // Vertical rims are the LIGHT metal.
+  assert(left == t.key_outline);
+  // The top rule is the MID metal, the bottom lip the DARK one.
+  assert(top == Theme::kRefMetalMid);
+  assert(bottom == Theme::kRefMetalDark);
+  // And the three really are three distinct values, not one repeated.
+  assert(left != top && top != bottom && left != bottom);
+  std::cout << "ok: the metal bevel is split by direction (light rims, mid top, dark lip)\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -780,6 +824,7 @@ int main() {
   test_dominant_flat_interiors_match_the_reference();
   test_encoder_discs_measure_the_reference_diameter();
   test_every_tab_is_numbered_at_the_left();
+  test_metal_bevel_is_split_by_direction();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();

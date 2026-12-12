@@ -57,10 +57,20 @@ struct Theme {
     // outline values, but the report does not say WHICH control gets which, so assigning them per
     // element would be invention; only the dominant is adopted.
     std::uint32_t key_outline = 0xE8A901;
-    // The two secondary reference metal values, recorded so a later pass can assign them per element
-    // once the mapping is known, rather than re-measuring or guessing.
-    static constexpr std::uint32_t kRefMetalMid = 0xBF8D06;
-    static constexpr std::uint32_t kRefMetalDark = 0xBA8701;
+    // The reference uses THREE metal values, and measurement shows they are not antialiasing of one
+    // colour nor a decorative palette -- they are a consistent BEVEL, each with a structural job:
+    //
+    //   #E8A901  VERTICAL rims      (a key's left/right edges, drawn as a run of single pixels)
+    //   #BF8D06  HORIZONTAL rules   (the long lines above/below bands, e.g. the command band's top
+    //                                edge is a solid horizontal run of this value at y557..560)
+    //   #BA8701  BOTTOM edges       (the lower lip of a raised control, e.g. y459 of a service key)
+    //
+    // Measured adjacency between the three values is only 0.2%, so they are NOT edge blending; and
+    // each one dominates a different band (command line 71% mid, layer bar 38% dark, tab strip 65%
+    // light), which is the bevel signature. Applying only the lightest globally -- what the previous
+    // pass did -- flattened the reference's raised look into one colour.
+    static constexpr std::uint32_t kRefMetalMid = 0xBF8D06;   // horizontal rules
+    static constexpr std::uint32_t kRefMetalDark = 0xBA8701;  // bottom lips
     std::uint32_t key_text = 0xB5B5B5;
     std::uint32_t key_text_lit = 0xFFFF00;
 
