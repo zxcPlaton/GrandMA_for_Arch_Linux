@@ -695,23 +695,20 @@ void test_screen_is_a_grid_of_independent_windows() {
   gma2port::SessionState::WindowType bogus{};
   assert(!gma2port::Ui::window_type_from_name("not a window", bogus));
 
-  // FIX-15: Stage View exists on the desk but this port cannot draw it. "unknown type" would tell
-  // the operator they typed something that is not there, which is a different and untrue claim.
-  // The refusal must NAME stage and state the missing data, and a genuinely unknown word must
-  // still have no refusal (otherwise every typo would look like a measured limitation).
+  // FIX-15 CORRECTED: this block used to assert that "stage" was an UNKNOWN type that the port
+  // refused for lack of position data. Both halves of that were wrong. Class-57 records do carry
+  // x/y/z at payload +96/+100/+104, so Stage View is now a real window: the name must RESOLVE and
+  // the refusal must be gone. Leaving the old assertions in place would encode a false measurement
+  // as a required behaviour, which is how a wrong claim outlives its correction.
   {
     gma2port::SessionState::WindowType stage{};
-    assert(!gma2port::Ui::window_type_from_name("stage", stage));
-    const char* why = gma2port::Ui::window_type_refusal("stage");
-    assert(why != nullptr);
-    const std::string reason(why);
-    assert(reason.find("Stage") != std::string::npos);
-    // The reason has to be about the MEASURED absence, not a vague apology.
-    assert(reason.find("POSITION") != std::string::npos);
-    // Spellings the operator may plausibly type reach the same refusal.
-    assert(gma2port::Ui::window_type_refusal("Stage View") != nullptr);
-    assert(gma2port::Ui::window_type_refusal("stageview") != nullptr);
-    // A word that is not a desk feature has no measured reason behind it.
+    assert(gma2port::Ui::window_type_from_name("stage", stage));
+    assert(stage == gma2port::SessionState::WindowType::StageView);
+    // The refusal table must not still refuse a type that now works.
+    assert(gma2port::Ui::window_type_refusal("stage") == nullptr);
+    assert(gma2port::Ui::window_type_refusal("Stage View") == nullptr);
+    assert(gma2port::Ui::window_type_refusal("stageview") == nullptr);
+    // A word that is not a desk feature still has no measured reason behind it.
     assert(gma2port::Ui::window_type_refusal("not a window") == nullptr);
   }
 

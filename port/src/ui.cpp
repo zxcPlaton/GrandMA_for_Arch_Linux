@@ -11,6 +11,7 @@
 // One pool geometry source for the renderer AND the click handler. Including it here is the point:
 // the earlier handler used Ui::render's private rectangle, which the live layout never painted.
 #include "gma2port/pool.hpp"
+#include "gma2port/stage_view.hpp"
 #include <cstdio>
 #include <cstring>
 #include <cctype>
@@ -299,7 +300,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 13; }
+std::size_t Ui::window_type_count() { return 14; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -322,6 +323,7 @@ const char* Ui::window_type_name(std::size_t index) {
   // A pool window. Without this entry the name function returns nullptr and the window-title code
   // appends it to a std::string -- the same crash that happened when the playback types were added.
   case 12: return "Pool";
+  case 13: return "Stage View";
   default: return nullptr;
   }
 }
@@ -366,12 +368,14 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "playbacksmall") { out = SessionState::WindowType::PlaybackSmall; return true; }
   if (key == "actionbuttons" || key == "actionbutton") { out = SessionState::WindowType::ActionButtons; return true; }
   if (key == "pool" || key == "pools") { out = SessionState::WindowType::Pool; return true; }
-  // Stage View is a REAL window on the desk and a real finding of the audit (FIX-15), so it must not
-  // answer "unknown type" -- that claims the user typed something that does not exist. It is refused
-  // here with a reason instead: this port has no fixture POSITION data to draw a stage from. Measured
-  // on theatre_demo_show: class 57 (3D) has 48 objects, but not one contains a single plausible float
-  // coordinate, and the decoder has no view/projection model. Drawing invented wireframes would be a
-  // fabricated rig, which the project forbids. `stage_refusal_reason()` carries this to the user.
+  // FIX-15: Stage View is now a REAL window type backed by real geometry.
+  //
+  // The previous refusal here said class 57 "carries no coordinates" -- that was measured wrongly.
+  // Dumping class-57 payloads shows a float triple at +96/+100/+104 holding ordinary scene metres,
+  // e.g. "Relaxing M 1" at (1.210, 4.127, 0.000). load_stage_geometry() reads them; the renderer
+  // draws them. No wireframe is invented: an item with no readable triple is skipped rather than
+  // placed at the origin.
+  if (key == "stage" || key == "stageview") { out = SessionState::WindowType::StageView; return true; }
   return false;
 }
 
@@ -385,12 +389,7 @@ const char* Ui::window_type_refusal(const std::string& name) {
       continue;
     key += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
-  if (key == "stage" || key == "stageview")
-    // FIX-15. Measured on theatre_demo_show: class 57 (3D) has 48 objects and NOT ONE contains a
-    // single plausible float coordinate; the decoder has no view/projection model either. A stage
-    // drawn from invented wireframes would be a fabricated rig.
-    return "Stage View: this port has no fixture POSITION data to draw a stage (class 57 carries no "
-           "coordinates in the available shows) and no view/projection model";
+  // FIX-15 no longer refuses Stage View: the coordinates exist and the window draws them.
   return nullptr;
 }
 
@@ -1782,6 +1781,85 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       row("SEQUENCES  " + std::to_string(show.sequences.size()));
       break;
     }
+    case SessionState::WindowType::StageView: {
+      // FIX-15: draw the show's REAL 3D items as a stage plan.
+      //
+      // The geometry is decoded from class-57 records (payload +96/+100/+104 = x/y/z in metres), not
+      // invented. Drawing a plan rather than a perspective means no view matrix has to be guessed:
+      // x runs across, y runs up the screen. z is reported in the caption but not projected, because
+      // the file does not say which axis the desk treats as "up" and a wrong guess would silently
+      // lay the rig on its side.
+      if (show.file.empty()) {
+        s.text(bx + 4, by + 4, "no show loaded", t_.text_dim, 1);
+        break;
+      }
+      const auto geo = gma2port::load_stage_geometry(show.file);
+      if (!geo.walked) {
+        s.text(bx + 4, by + 4, "show file could not be read", t_.warn, 1);
+        break;
+      }
+      if (geo.items.empty()) {
+        // An empty stage is information: this show carries no positioned 3D items. Saying so is the
+        // honest result, distinct from the old claim that the class has no coordinates at all.
+        s.text(bx + 4, by + 4, "this show carries no positioned 3D items", t_.text_dim, 1);
+        break;
+      }
+      const auto b = gma2port::stage_bounds(geo);
+      // Fit the plan into the body with a margin, preserving aspect so the rig is not stretched.
+      const int pad = 10;
+      const int plot_w = std::max(1, bw - 2 * pad);
+      const int plot_h = std::max(1, bh - 2 * pad - 14);
+      const float span_x = std::max(1e-3f, b.max_x - b.min_x);
+      const float span_y = std::max(1e-3f, b.max_y - b.min_y);
+      const float scale = std::min(static_cast<float>(plot_w) / span_x,
+                                   static_cast<float>(plot_h) / span_y);
+      const float cx = (b.min_x + b.max_x) * 0.5f;
+      const float cy = (b.min_y + b.max_y) * 0.5f;
+      const float px0 = static_cast<float>(bx + pad) + static_cast<float>(plot_w) * 0.5f;
+      const float py0 = static_cast<float>(by + pad + 14) + static_cast<float>(plot_h) * 0.5f;
+      auto to_screen = [&](float x, float y, int& sx, int& sy) {
+        sx = static_cast<int>(px0 + (x - cx) * scale);
+        sy = static_cast<int>(py0 - (y - cy) * scale);
+      };
+      // A grid so the plan reads as a plan and the extent is visible.
+      for (int gx = 0; gx <= 4; ++gx) {
+        const int gxp = bx + pad + plot_w * gx / 4;
+        for (int yy = by + pad + 14; yy < by + pad + 14 + plot_h; yy += 2)
+          s.fill_rect(gxp, yy, 1, 1, t_.text_dim);
+      }
+      for (int gy = 0; gy <= 4; ++gy) {
+        const int gyp = by + pad + 14 + plot_h * gy / 4;
+        for (int xx = bx + pad; xx < bx + pad + plot_w; xx += 2)
+          s.fill_rect(xx, gyp, 1, 1, t_.text_dim);
+      }
+      // Items: a filled marker plus a label for the ones that have a recovered name.
+      int drawn = 0;
+      for (const auto& it : geo.items) {
+        int sx = 0, sy = 0;
+        to_screen(it.x, it.y, sx, sy);
+        if (sx < bx || sx >= bx + bw || sy < by || sy >= by + bh)
+          continue;
+        s.fill_rect(sx - 2, sy - 2, 5, 5, t_.accent_dark);
+        if (!it.name.empty()) {
+          std::string nm = it.name;
+          if (nm.size() > 18)
+            nm.resize(18);
+          s.text(sx + 5, sy - 4, nm, t_.text, 1);
+        }
+        ++drawn;
+      }
+      // The header states the measurement, so a screenshot is self-describing: how many items and the
+      // real extent, which is exactly what a stage plan is for.
+      char hdr[128];
+      std::snprintf(hdr, sizeof hdr, "STAGE  %d items  x %.2f..%.2f  y %.2f..%.2f",
+                    static_cast<int>(geo.items.size()), static_cast<double>(b.min_x),
+                    static_cast<double>(b.max_x), static_cast<double>(b.min_y),
+                    static_cast<double>(b.max_y));
+      s.text(bx + 4, by + 2, hdr, t_.text_dim, 1);
+      if (drawn == 0)
+        s.text(bx + 4, by + 18, "items lie outside the plotted extent", t_.warn, 1);
+      break;
+    }
     case SessionState::WindowType::Pool: {
       // A pool drawn as a WINDOW. The live layout had no pool surface, and wiring clicks to Ui::render's
       // rectangles put the handler on an invisible box over encoder 0. Here the pool body comes from
@@ -3033,6 +3111,57 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const std::string text = pool_prefix + entry.number + "  " + shown_name;
       s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);
     }
+    break;
+  }
+  case SessionState::WindowType::StageView: {
+    // FIX-15: the live window path. Offscreen and live must draw the same thing, so this case is the
+    // same projection as the offscreen one: a plan, x across and y up, fitted with preserved aspect.
+    // The geometry comes from the show's class-57 records; nothing here is invented.
+    if (show.file.empty()) {
+      s.stroke_text_line(x + 6, y + 4, "no show loaded", t_.text_dim, 9);
+      break;
+    }
+    const auto geo = gma2port::load_stage_geometry(show.file);
+    if (!geo.walked) {
+      s.stroke_text_line(x + 6, y + 4, "show file could not be read", t_.warn, 9);
+      break;
+    }
+    if (geo.items.empty()) {
+      s.stroke_text_line(x + 6, y + 4, "this show carries no positioned 3D items", t_.text_dim, 9);
+      break;
+    }
+    const auto b = gma2port::stage_bounds(geo);
+    const int pad = 8;
+    const int plot_w = std::max(1, w - 2 * pad);
+    const int plot_h = std::max(1, h - 2 * pad - 12);
+    const float span_x = std::max(1e-3f, b.max_x - b.min_x);
+    const float span_y = std::max(1e-3f, b.max_y - b.min_y);
+    const float scale = std::min(static_cast<float>(plot_w) / span_x,
+                                 static_cast<float>(plot_h) / span_y);
+    const float cx = (b.min_x + b.max_x) * 0.5f;
+    const float cy = (b.min_y + b.max_y) * 0.5f;
+    const float px0 = static_cast<float>(x + pad) + static_cast<float>(plot_w) * 0.5f;
+    const float py0 = static_cast<float>(y + pad + 12) + static_cast<float>(plot_h) * 0.5f;
+    int drawn = 0;
+    for (const auto& it : geo.items) {
+      const int sx = static_cast<int>(px0 + (it.x - cx) * scale);
+      const int sy = static_cast<int>(py0 - (it.y - cy) * scale);
+      if (sx < x || sx >= x + w || sy < y || sy >= y + h)
+        continue;
+      s.fill_rect(sx - 1, sy - 1, 3, 3, t_.accent_dark);
+      if (!it.name.empty()) {
+        std::string nm = it.name;
+        if (nm.size() > 16)
+          nm.resize(16);
+        s.stroke_text_line(sx + 4, sy - 4, nm, t_.text, 9);
+      }
+      ++drawn;
+    }
+    char hdr[112];
+    std::snprintf(hdr, sizeof hdr, "STAGE  %d items", static_cast<int>(geo.items.size()));
+    s.stroke_text_line(x + 4, y + 2, hdr, t_.text_dim, 9);
+    if (drawn == 0)
+      s.stroke_text_line(x + 4, y + 14, "items lie outside the plotted extent", t_.warn, 9);
     break;
   }
   }

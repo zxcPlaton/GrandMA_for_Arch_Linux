@@ -398,6 +398,11 @@ struct SessionState {
         // a box nobody painted -- over encoder 0. Making the pool a window type means the renderer
         // and the click handler both go through window_body_rect, so they cannot disagree.
         Pool,
+        // FIX-15: a real Stage View. This is not a decoration: the geometry comes from class-57
+        // records in the show itself (payload +96/+100/+104 are x/y/z in metres), measured on
+        // theatre_demo_show as 24 items with names like "Relaxing M 1" at (1.210, 4.127, 0.000).
+        // An earlier pass refused this window claiming those coordinates did not exist; they do.
+        StageView,
     };
     // How many cells the screen is divided into: two columns by three rows. That is enough to
     // hold the windows an operator uses at once and, at 1280x800, still leaves every cell large
