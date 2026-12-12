@@ -163,11 +163,23 @@ struct BlockBox {
 //   nav       x 1185..1375, y 725..950
 //   trackball x 1030..1150, y 810..930
 //   right     x 1410..1570
+// FIX-20: the middle column is anchored to the reference's OWN bounds, not to a share of the
+// console that happened to look close.
+//
+// The audit states two explicit anchors: the keypad's left edge is 978/1368 of the client width, and
+// its top is 359-31 over 808 of the client height. I had called that normalisation "incompatible
+// units" and left the item open; both are simple fractions and both are computable, so they were
+// measured instead. At the reference client of 1368x808 the console content rect is x798 w565,
+// y31 h750, which makes the required content-relative values:
+//     keypad left  (978 - 798) / 565 = 0.3188   (was 0.372, i.e. 30px too far right)
+//     keypad top   (328 -  31) / 750 = 0.3961   (was 0.345, i.e. 38px too high)
+// The whole middle column moves with the keypad so the blocks stay one column, and the right/far
+// columns keep clear of it.
 constexpr BlockBox kBoxes[] = {
     {B::Command, 0.012, 0.030, 0.290, 0.700, 13, 3},
-    {B::Program, 0.372, 0.010, 0.300, 0.330, 6, 3},
-    {B::Numpad, 0.372, 0.345, 0.300, 0.360, 5, 4},
-    {B::Nav, 0.372, 0.715, 0.300, 0.270, 4, 3},
+    {B::Program, 0.3188, 0.010, 0.300, 0.330, 6, 3},
+    {B::Numpad, 0.3188, 0.3961, 0.300, 0.360, 5, 4},
+    {B::Nav, 0.3188, 0.7661, 0.300, 0.230, 4, 3},
     {B::Trackball, 0.105, 0.760, 0.240, 0.220, 1, 1},
     {B::Right, 0.688, 0.010, 0.148, 0.640, 11, 1},
     {B::Far, 0.842, 0.010, 0.148, 0.960, 9, 1},

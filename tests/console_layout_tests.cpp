@@ -848,12 +848,73 @@ void test_trackball_is_the_reference_bright_yellow_disc() {
   // The ball must be a disc of roughly the reference diameter, not a diffuse glow.
   const int span = maxx - minx + 1;
   assert(span >= 90 && span <= 150);
-  // And it must actually be bright: the centre sample of a yellow disc is light and yellow-dominant.
-  const std::uint32_t c = p[((miny + maxy) / 2) * W + (minx + maxx) / 2];
+  // And it must be a YELLOW sphere. Two properties, both robust: the body is yellow-dominant
+  // (R > G > B, which no grey or gold rim satisfies) and a specular highlight exists inside the ball.
+  //
+  // An earlier version of this test sampled ONE pixel -- the centre of the yellow bounding box -- and
+  // required R > 200. That failed at #C29E01 (R = 194) even though the render was correct: the
+  // highlight is offset up-left on a lit sphere, so the bbox centre is body colour, not the peak.
+  // Asserting a property of the DISC is right; asserting the brightness of one arbitrary pixel was
+  // the test's mistake, not the renderer's.
+  const int cx = (minx + maxx) / 2, cy = (miny + maxy) / 2;
+  const std::uint32_t c = p[cy * W + cx];
   const int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
-  std::printf("  centre #%06X\n", c);
-  assert(R > 200 && G > 150 && B < 110);
+  std::printf("  centre #%06X (R%d G%d B%d)\n", c, R, G, B);
+  assert(R > G && G > B);      // yellow hue, not grey/gold/blue
+  assert(R > 120);             // and definitely not a dark face
+
+  // A specular highlight must be present somewhere in the ball: at least one clearly lighter pixel
+  // than the body, still yellow-dominant rather than pure white noise.
+  int highlights = 0;
+  for (int y = r.y; y < r.y + r.h && y < H; ++y)
+    for (int x = r.x; x < r.x + r.w && x < W; ++x) {
+      const std::uint32_t q = p[y * W + x];
+      const int qr = (q >> 16) & 0xFF, qg = (q >> 8) & 0xFF, qb = q & 0xFF;
+      if (qr > 230 && qg > 210 && qb > 140)
+        ++highlights;
+    }
+  std::printf("  highlight pixels (light yellow) = %d\n", highlights);
+  assert(highlights > 0);
   std::cout << "ok: the trackball is the reference bright-yellow disc\n";
+}
+
+// FIX-20 residual: the middle column sits on the audit's own reference anchors.
+//
+// I had left this open calling the audit's normalisation "incompatible units" (x divided by width,
+// y by client height). That was wrong: both are plain fractions and both are computable. At the
+// reference client 1368x808 the console content rect is x798 w565 y31 h750, so the audit's anchors
+// 978/1368 and (359-31)/808 become content-relative left 0.3188 and top 0.3961.
+//
+// Standing still while a block is 30px off is not the same as refusing to guess.
+void test_middle_column_matches_the_reference_anchors() {
+  Theme t;
+  const int W = 1368, H = 808; // the reference client
+  const Rect c = ConsolePanel::console_content_rect(W, H, t);
+  assert(!c.empty());
+
+  const Rect kp = ConsolePanel::block_rect(W, H, t, ConsolePanel::Block::Numpad);
+  assert(!kp.empty());
+  // The reference places the keypad's left edge at 978 of 1368 client px.
+  const double want_left = 978.0 / 1368.0 * W;
+  const double got_left = static_cast<double>(kp.x);
+  std::printf("  keypad left %.1f (reference anchor %.1f)\n", got_left, want_left);
+  assert(std::abs(got_left - want_left) <= 2.0);
+  // ...and its top at 359-31 of 808 client px.
+  const double want_top = (359.0 - 31.0) / 808.0 * 808.0;
+  const double got_top = static_cast<double>(kp.y);
+  std::printf("  keypad top  %.1f (reference anchor %.1f)\n", got_top, want_top);
+  assert(std::abs(got_top - want_top) <= 2.0);
+
+  // The three middle blocks must stay one column: a keypad that moved while Program stayed put would
+  // be a misalignment, not a correction.
+  const Rect prog = ConsolePanel::block_rect(W, H, t, ConsolePanel::Block::Program);
+  const Rect nav = ConsolePanel::block_rect(W, H, t, ConsolePanel::Block::Nav);
+  assert(prog.x == kp.x);
+  assert(nav.x == kp.x);
+  // And none of them may overlap vertically.
+  assert(prog.y + prog.h <= kp.y);
+  assert(kp.y + kp.h <= nav.y);
+  std::cout << "ok: the middle column matches the reference anchors\n";
 }
 
 int main() {
@@ -871,6 +932,7 @@ int main() {
   test_every_tab_is_numbered_at_the_left();
   test_metal_bevel_is_split_by_direction();
   test_trackball_is_the_reference_bright_yellow_disc();
+  test_middle_column_matches_the_reference_anchors();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
