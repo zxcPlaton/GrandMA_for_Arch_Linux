@@ -699,6 +699,38 @@ void test_dominant_flat_interiors_match_the_reference() {
   std::cout << "ok: the two dominant flats match the reference, and #191919 is gone\n";
 }
 
+// FIX-19 residual: the encoder discs measure 100px at the reference client width.
+//
+// Measured on evidence/host-onpc-reference-load.png by scanning the disc centreline (y=211) for the
+// gold rim: disc 0 spans x93..192, disc 1 x283..382, disc 2 x473..572, disc 3 x663..762 -- exactly
+// 100px each. The port was previously ~141px, which the audit called "40% wider".
+//
+// This pins the measured diameter AT THE REFERENCE WIDTH. It deliberately does not assert 100px at
+// every size: the discs scale with width (Theme::kRefEncoderD / kRefWidth), so 1280 gives 93 and
+// 1600 gives 116. Asserting a constant would forbid the scaling the same theme field exists to do.
+void test_encoder_discs_measure_the_reference_diameter() {
+  Theme t;
+  const int W = Theme::kRefWidth, H = 839;
+  for (std::size_t i = 0; i < Workspace::kEncoderCount; ++i) {
+    const Rect r = Workspace::encoder_rect(W, H, t, i);
+    assert(!r.empty());
+    if (r.w != 100 || r.h != 100) {
+      std::printf("  encoder %zu is %dx%d at the reference width, measured 100x100\n", i, r.w,
+                  r.h);
+      std::abort();
+    }
+    // A disc, not an ellipse: the two dimensions must agree.
+    assert(r.w == r.h);
+  }
+
+  // Wider windows scale up rather than pinning, and never collapse.
+  const Rect narrow = Workspace::encoder_rect(1280, 800, t, 0);
+  const Rect wide = Workspace::encoder_rect(1600, 950, t, 0);
+  std::printf("  discs: 1280->%dpx, reference->100px, 1600->%dpx\n", narrow.w, wide.w);
+  assert(narrow.w < 100 && 100 < wide.w);
+  std::cout << "ok: encoder discs are 100px at the reference width and scale with it\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -710,6 +742,7 @@ int main() {
   test_grand_master_track_is_a_gradient();
   test_outline_metal_matches_the_measured_reference();
   test_dominant_flat_interiors_match_the_reference();
+  test_encoder_discs_measure_the_reference_diameter();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
