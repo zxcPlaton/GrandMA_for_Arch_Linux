@@ -457,7 +457,8 @@ Rect Workspace::executor_key_rect(int width, int height, const Theme& t, std::si
 
 namespace {
 
-void draw_tab(Surface& s, const Rect& r, const Theme& t, const char* label, bool active) {
+void draw_tab(Surface& s, const Rect& r, const Theme& t, const char* label, bool active,
+              int number) {
     if (r.empty())
         return;
     const int radius = std::min(4, std::min(r.w, r.h) / 2);
@@ -467,13 +468,24 @@ void draw_tab(Surface& s, const Rect& r, const Theme& t, const char* label, bool
     s.rounded_rect(r.x, r.y, r.w, r.h, radius, active ? t.tab_selected : 0x000000);
     s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.tab_outline, 1);
 
+    // FIX-16 residual: the reference tabs are NUMBERED, and the number sits at the LEFT edge --
+    // measured on evidence/host-onpc-reference-load.png, the horizontal ink profile of every tab
+    // peaks at column offsets 22-29 of 91, i.e. a numeral near the left, not a centred word. Drawing
+    // only the centred attribute name left all eight tabs unnumbered, which is what the audit saw.
+    // The number is the tab's ORDINAL (1..8), which is structure, not invented show content.
     const std::string text = label;
     int th = std::max(9, std::min(Theme::kKeyTextH, r.h - 4));
-    while (th > 8 && stroke_text_width(text, th) > r.w - 6)
+    const int num_w = number > 0 ? stroke_text_width(std::to_string(number), th) : 0;
+    const int name_room = r.w - num_w - (number > 0 ? 10 : 6);
+    while (th > 8 && stroke_text_width(text, th) > name_room)
         --th;
-    const int tw = stroke_text_width(text, th);
-    stroke_text(s, r.x + (r.w - tw) / 2, r.y + (r.h - th) / 2, text,
-                active ? t.key_text_lit : t.text, th);
+    int x = r.x + (r.w - (stroke_text_width(text, th) + num_w + (number > 0 ? 4 : 0))) / 2;
+    if (number > 0) {
+        const std::string num = std::to_string(number);
+        stroke_text(s, x, r.y + (r.h - th) / 2, num, active ? t.key_text_lit : t.text_dim, th);
+        x += stroke_text_width(num, th) + 4;
+    }
+    stroke_text(s, x, r.y + (r.h - th) / 2, text, active ? t.key_text_lit : t.text, th);
 }
 
 void draw_bar_button(Surface& s, const Rect& r, const Theme& t, const char* label, bool active,
@@ -833,7 +845,8 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         }
     }
     for (std::size_t i = 0; i < kTabCount; ++i)
-        draw_tab(s, tab_rect(width, height, t, i), t, kTabs[i], i == active_tab);
+        draw_tab(s, tab_rect(width, height, t, i), t, kTabs[i], i == active_tab,
+                 static_cast<int>(i) + 1);
 
     // --- the attribute bar: group name, then the buttons ------------------------------
     const Rect bar = attribute_bar_rect(width, height, t);

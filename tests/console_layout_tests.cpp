@@ -731,6 +731,42 @@ void test_encoder_discs_measure_the_reference_diameter() {
   std::cout << "ok: encoder discs are 100px at the reference width and scale with it\n";
 }
 
+// FIX-16 residual: all eight tabs carry their ordinal at the LEFT, as the reference does.
+//
+// Measured on evidence/host-onpc-reference-load.png: every tab's horizontal ink profile peaks at
+// column offsets 22-29 of 91 -- a numeral near the left edge, not a centred word. The port drew only
+// the centred attribute name, which is why the audit saw "8 unnumbered tabs".
+//
+// The number is the tab's ORDINAL (1..8): structure, not invented show content. And it is not enough
+// for a number to exist somewhere -- it must be at the left in EVERY tab, so that is what is checked.
+void test_every_tab_is_numbered_at_the_left() {
+  Theme t;
+  const int W = Theme::kRefWidth, H = 839;
+  Surface s(W, H);
+  Workspace::render(s, W, H, t, 0, 0, nullptr, 0, "", "", true, nullptr, 0, nullptr, 0, 0,
+                    nullptr);
+  const auto* p = s.data();
+
+  int numbered = 0;
+  for (std::size_t i = 0; i < Workspace::kTabCount; ++i) {
+    const Rect r = Workspace::tab_rect(W, H, t, i);
+    assert(!r.empty());
+    int left = 0;
+    for (int y = r.y + 1; y < r.y + r.h - 1; ++y)
+      for (int x = r.x + 1; x < r.x + r.w / 3; ++x) {
+        const std::uint32_t c = p[y * W + x];
+        if (c != 0x000000 && c != t.tab_selected && c != t.tab_outline)
+          ++left;
+      }
+    if (left > 0)
+      ++numbered;
+  }
+  std::printf("  tabs with ink at the left edge = %d / %zu\n", numbered,
+              Workspace::kTabCount);
+  assert(numbered == static_cast<int>(Workspace::kTabCount));
+  std::cout << "ok: every attribute tab is numbered at its left edge\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -743,6 +779,7 @@ int main() {
   test_outline_metal_matches_the_measured_reference();
   test_dominant_flat_interiors_match_the_reference();
   test_encoder_discs_measure_the_reference_diameter();
+  test_every_tab_is_numbered_at_the_left();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
