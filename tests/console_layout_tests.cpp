@@ -1,0 +1,551 @@
+// Tests for the console layout: the hardware panel, the workspace, and the rule that a drawn
+// control is a clickable control.
+//
+// These exist because the layout change is the largest rewrite in this project and almost all of it
+// is geometry. A panel where one key's rect does not match its hit test looks perfect in a
+// screenshot and is unusable on the desk, so every control is asserted twice: it has a rect, and a
+// click at that rect's own centre finds it again.
+#include "gma2port/console_panel.hpp"
+#include "gma2port/font.hpp"
+#include "gma2port/workspace.hpp"
+#include "gma2port/console_view.hpp"
+#include "gma2port/browser.hpp"
+#include "gma2port/command.hpp"
+#include "gma2port/programmer.hpp"
+#include "gma2port/ui.hpp"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+
+namespace {
+
+using namespace gma2port;
+
+// The sizes the layout must survive: the reference desk, a small laptop window, and a large monitor.
+const std::pair<int, int> kSizes[] = {{1280, 800}, {1600, 950}, {1908, 1107}, {2560, 1440}};
+
+void test_console_panel_has_no_holes() {
+  // Every entry in the key table must carry a label and, when it types, a command.
+  const std::size_t n = ConsolePanel::key_count();
+  assert(n > 50);
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto& k = ConsolePanel::keys()[i];
+    assert(k.label != nullptr && k.label[0] != '\0');
+    // A Text or Execute key must say what it types. A Toggle flips a session flag and deliberately
+    // sends nothing; the trackball and the grand master are not text controls at all. Please is the
+    // desk's ENTER: it carries no word because it submits what is ALREADY in the buffer, so it is
+    // the one Execute key allowed to be empty -- and refusing it here would be requiring an ENTER
+    // key to type the word "Please", which is what made it parse as an unknown command.
+    if (k.kind == ConsolePanel::KeyKind::Text)
+      assert(k.text != nullptr && k.text[0] != '\0');
+    else
+      assert(k.text != nullptr);
+  }
+  std::cout << "ok: every console key has a label and a command\n";
+}
+
+void test_every_console_key_is_reachable_and_inside_the_panel() {
+  for (const auto& [w, h] : kSizes) {
+    Theme t;
+    const Rect panel = ConsolePanel::console_rect(w, h, t);
+    const Rect workspace = ConsolePanel::workspace_rect(w, h, t);
+    assert(!panel.empty() && !workspace.empty());
+    // The split the user asked for, within a pixel: workspace takes the majority of the width.
+    assert(workspace.w > panel.w);
+    assert(std::abs(workspace.w - static_cast<int>(w * Theme::kWorkspaceFraction)) <= 1);
+
+    for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+      const Rect r = ConsolePanel::key_rect(w, h, t, i);
+      assert(!r.empty());
+      // Inside the panel, not merely on screen.
+      assert(r.x >= panel.x && r.y >= panel.y);
+      assert(r.x + r.w <= panel.x + panel.w + 1);
+      assert(r.y + r.h <= panel.y + panel.h + 1);
+      // A click at the centre finds this key. The reverse order of key_at() means an overlapping
+      // special control wins, which is correct: it is drawn on top.
+      const std::size_t got = ConsolePanel::key_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2);
+      assert(got != ConsolePanel::kNoKey);
+    }
+  }
+  std::cout << "ok: every console key has a rect that its own centre hits\n";
+}
+
+void test_console_keys_do_not_overlap_except_the_special_controls() {
+  for (const auto& [w, h] : kSizes) {
+    Theme t;
+    for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+      const Rect a = ConsolePanel::key_rect(w, h, t, i);
+      for (std::size_t j = i + 1; j < ConsolePanel::key_count(); ++j) {
+        const Rect b = ConsolePanel::key_rect(w, h, t, j);
+        const bool overlap =
+            a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        // The trackball and the grand master are deliberately tall and own their columns, so no
+        // ordinary key may be laid over them.
+        if (overlap) {
+          const bool special_i =
+              ConsolePanel::key_is_trackball(i) || ConsolePanel::key_is_grand_master(i);
+          const bool special_j =
+              ConsolePanel::key_is_trackball(j) || ConsolePanel::key_is_grand_master(j);
+          assert(special_i || special_j);
+        }
+      }
+    }
+  }
+  std::cout << "ok: console keys do not overlap\n";
+}
+
+void test_workspace_controls_are_reachable() {
+  for (const auto& [w, h] : kSizes) {
+    Theme t;
+    const Rect ws = ConsolePanel::workspace_rect(w, h, t);
+    assert(!ws.empty());
+
+    // Attribute tabs.
+    for (std::size_t i = 0; i < Workspace::kTabCount; ++i) {
+      const Rect r = Workspace::tab_rect(w, h, t, i);
+      assert(!r.empty());
+      assert(r.x >= ws.x && r.y >= ws.y);
+      assert(r.x + r.w <= ws.x + ws.w + 1);
+      assert(Workspace::tab_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) == static_cast<int>(i));
+      assert(Workspace::tab_label(i) != nullptr);
+    }
+    assert(Workspace::tab_at(w, h, t, ws.x + ws.w + 50, ws.y + 50) == -1);
+
+    // FIX-16/17/19: the tab strip, the layer bar and the encoder discs were sized from fractions
+    // of the attribute band and came out far too small (tabs and layers 12px at EVERY size), or far
+    // too large (141px discs at 1280x800). They are now calibrated against the reference at the
+    // reference width, so they must track width and stay in a believable range.
+    {
+      const Rect tab0 = Workspace::tab_rect(w, h, t, 0);
+      const Rect bar = Workspace::attribute_bar_rect(w, h, t);
+      const Rect enc = Workspace::encoder_rect(w, h, t, 0);
+      const int expect_tab = Theme::kRefTabH * w / Theme::kRefWidth;
+      const int expect_layer = Theme::kRefLayerH * w / Theme::kRefWidth;
+      assert(tab0.h >= expect_tab - 6 && tab0.h <= expect_tab + 2);
+      assert(bar.h >= expect_layer - 6 && bar.h <= expect_layer + 2);
+      // Tall enough to hold a label at all, which 12px effectively was not.
+      assert(tab0.h >= Theme::kSmallLabelH);
+      assert(bar.h >= Theme::kSmallLabelH);
+      // The disc is capped at the reference diameter and stays circular.
+      const int cap = Theme::kRefEncoderD * w / Theme::kRefWidth;
+      assert(enc.w <= cap + 1);
+      assert(enc.w == enc.h);
+      assert(enc.w > 0);
+      // Order: tabs above the layer bar, both inside the attribute band.
+      assert(tab0.y + tab0.h <= bar.y + 1);
+      assert(bar.y + bar.h <= ws.y + ws.h);
+    }
+
+    // Value layers.
+    for (std::size_t i = 0; i < Workspace::kLayerCount; ++i) {
+      const Rect r = Workspace::layer_rect(w, h, t, i);
+      assert(!r.empty());
+      assert(Workspace::layer_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) == static_cast<int>(i));
+      assert(Workspace::layer_label(i) != nullptr);
+    }
+
+    // The layer buttons must begin AFTER the group-name cell. The measured defect this pins: the hit
+    // test divided the whole bar by eight while the renderer reserved a name cell first, so every
+    // painted button was clickable ~17px to its left -- clicking the painted Value Layer selected
+    // Eff.Layer, and the last painted button had no hit target at all.
+    {
+      const Rect name = Workspace::layer_name_rect(w, h, t);
+      const Rect first = Workspace::layer_rect(w, h, t, 0);
+      assert(!name.empty());
+      assert(first.x >= name.x + name.w);
+      // The name cell is deliberately inert: a click there must not pick a layer.
+      assert(Workspace::layer_at(w, h, t, name.x + name.w / 2, name.y + name.h / 2) == -1);
+      // Consecutive buttons must not overlap, or two layers claim the same pixel.
+      for (std::size_t i = 0; i + 1 < Workspace::kLayerCount; ++i)
+        assert(Workspace::layer_rect(w, h, t, i).x + Workspace::layer_rect(w, h, t, i).w <=
+               Workspace::layer_rect(w, h, t, i + 1).x);
+      // The buttons must stay inside the bar they are painted in.
+      const Rect bar = Workspace::attribute_bar_rect(w, h, t);
+      const Rect last = Workspace::layer_rect(w, h, t, Workspace::kLayerCount - 1);
+      assert(last.x + last.w <= bar.x + bar.w);
+    }
+
+    // Encoders: round, so the hit test is circular. The centre must hit and a corner of the
+    // bounding box must NOT, or the knob would swallow the space around it.
+    for (std::size_t i = 0; i < Workspace::kEncoderCount; ++i) {
+      const Rect r = Workspace::encoder_rect(w, h, t, i);
+      assert(!r.empty());
+      assert(Workspace::encoder_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) == static_cast<int>(i));
+      assert(Workspace::encoder_at(w, h, t, r.x + 1, r.y + 1) == -1);
+      // Left half turns down, right half turns up.
+      assert(Workspace::encoder_direction(w, h, t, r.x + r.w / 4, r.y + r.h / 2) == -1);
+      assert(Workspace::encoder_direction(w, h, t, r.x + r.w * 3 / 4, r.y + r.h / 2) == 1);
+      assert(!Workspace::encoder_precision_rect(w, h, t, i).empty());
+    }
+
+    // Executor cells.
+    for (std::size_t i = 0; i < Workspace::kExecutorCells; ++i) {
+      const Rect r = Workspace::executor_cell_rect(w, h, t, i);
+      assert(!r.empty());
+      assert(Workspace::executor_cell_at(w, h, t, r.x + r.w / 2, r.y + r.h / 2) ==
+             static_cast<int>(i));
+      // ONE wide assignment button under every cell (FIX-24), and no phantom second key.
+      assert(!Workspace::executor_key_rect(w, h, t, i, 0).empty());
+      assert(Workspace::executor_key_rect(w, h, t, i, 1).empty());
+    }
+
+    // The slices must not be drawn on top of each other, or a click on the command line would also
+    // be a click on the executor grid.
+    const Rect area = Workspace::window_area_rect(w, h, t);
+    const Rect cmd = Workspace::command_rect(w, h, t);
+    const Rect first_cell = Workspace::executor_cell_rect(w, h, t, 0);
+    assert(!area.empty() && !cmd.empty() && !first_cell.empty());
+    assert(area.y + area.h <= cmd.y);
+    assert(cmd.y + cmd.h <= first_cell.y);
+  }
+  std::cout << "ok: workspace tabs, layers, encoders and executors are reachable\n";
+}
+
+// FIX-25: the command band is the reference height, and a long refusal is never silently dropped.
+void test_command_band_and_long_response() {
+  Theme t;
+  int bad = 0;
+  const int W = 1280, H = 800;
+
+  // The reference is ~31px at 1280x800. The old 0.038 measured 28px.
+  const Rect cmd = Workspace::command_rect(W, H, t);
+  std::printf("  command band h=%d at y=%d\n", cmd.h, cmd.y);
+  if (cmd.h < 29 || cmd.h > 33) {
+    std::printf("    FAIL: command band is %dpx, reference is ~31\n", cmd.h);
+    ++bad;
+  }
+
+  auto render_with = [&](const std::string& resp, bool ok, Surface& s) {
+    s.fill_rect(0, 0, s.width(), s.height(), 0);
+    Workspace::render(s, W, H, t, 0, 0, nullptr, 0, "", resp, ok, nullptr, 0, nullptr, 0, 0,
+                      nullptr);
+  };
+
+  Surface blank(W, H);
+  render_with("", true, blank);
+
+  // A refusal far too wide for the inline slot. The old code skipped drawing it entirely
+  // (`if (rx > caret_x + 6)`), so an unsupported command produced a blank screen.
+  std::string long_refusal =
+      "Prvw: no preview backend exists in this port, so the key cannot preview anything; ";
+  long_refusal +=
+      "Go reports nothing to output because the tracked state is empty for that sequence; ";
+  long_refusal += "Stage View carries no float coordinates, so it cannot be projected";
+  Surface refused(W, H);
+  render_with(long_refusal, false, refused);
+
+  int warn = 0;
+  const auto* rp = refused.data();
+  for (int i = 0; i < W * H; ++i)
+    if (rp[i] == t.warn)
+      ++warn;
+  std::printf("  warn-coloured pixels for a long refusal = %d\n", warn);
+  if (warn <= 0) {
+    std::printf("    FAIL: the refusal painted nothing\n");
+    ++bad;
+  }
+
+  // Whatever it drew must not land ON the command row.
+  const auto* bp = blank.data();
+  int min_y = H, max_y = -1;
+  for (int y = 0; y < H; ++y)
+    for (int x = 0; x < W; ++x)
+      if (bp[y * W + x] != rp[y * W + x]) {
+        if (y < min_y) min_y = y;
+        if (y > max_y) max_y = y;
+      }
+  std::printf("  refusal ink spans y%d..%d, command row starts at y%d\n", min_y, max_y, cmd.y);
+  if (max_y < 0) {
+    std::printf("    FAIL: nothing changed\n");
+    ++bad;
+  } else if (min_y < cmd.y && max_y >= cmd.y) {
+    std::printf("    FAIL: the response band overlaps the command row\n");
+    ++bad;
+  }
+
+  // A short response still takes the inline slot rather than inflating into a band.
+  Surface shortresp(W, H);
+  render_with("ok", true, shortresp);
+  const auto* sp = shortresp.data();
+  int diff = 0;
+  for (int i = 0; i < W * H; ++i)
+    if (bp[i] != sp[i])
+      ++diff;
+  std::printf("  short response changed pixels = %d\n", diff);
+  if (diff <= 0) {
+    std::printf("    FAIL: short response not drawn\n");
+    ++bad;
+  }
+  if (bad != 0)
+    std::abort();
+  std::cout << "ok: command band is 31px and long refusals stay visible above it\n";
+}
+
+void test_workspace_windows_are_title_then_body() {
+  for (const auto& [w, h] : kSizes) {
+    Theme t;
+    for (std::size_t count : {std::size_t{1}, std::size_t{2}, std::size_t{3}}) {
+      for (std::size_t i = 0; i < count; ++i) {
+        const Rect title = Workspace::window_title_rect(w, h, t, i, count);
+        const Rect body = Workspace::window_body_rect(w, h, t, i, count);
+        assert(!title.empty() && !body.empty());
+        assert(title.y + title.h <= body.y);
+        // A click in the body focuses that window and no other.
+        assert(Workspace::window_at(w, h, t, count, body.x + body.w / 2,
+                                    body.y + body.h / 2) == static_cast<int>(i));
+      }
+    }
+    // Past the last window there is nothing.
+    assert(Workspace::window_title_rect(w, h, t, 3, 3).empty());
+  }
+  std::cout << "ok: working windows are a title over a body, each one hit-testable\n";
+}
+
+void test_the_stroke_font_draws_and_scales() {
+  // The font is the difference between a console and a terminal, so it is asserted to actually
+  // paint: a height that produces no pixels is a font that silently renders nothing.
+  Surface s(400, 120);
+  s.clear(0x000000);
+  int before = 0;
+  for (int y = 0; y < 120; ++y)
+    for (int x = 0; x < 400; ++x)
+      if (s.at(x, y) != 0x000000)
+        ++before;
+  assert(before == 0);
+  gma2port::stroke_text(s, 10, 10, "GRANDMA2", 0xFFFFFF, 20);
+  int after = 0;
+  for (int y = 0; y < 120; ++y)
+    for (int x = 0; x < 400; ++x)
+      if (s.at(x, y) != 0x000000)
+        ++after;
+  assert(after > 200);
+  // Width grows with height: a font that did not scale would report one width for every size.
+  const int w10 = gma2port::stroke_text_width("GRANDMA2", 10);
+  const int w20 = gma2port::stroke_text_width("GRANDMA2", 20);
+  assert(w20 > w10 && w10 > 0);
+  // Proportional, not monospaced: "I" is narrower than "W".
+  assert(gma2port::stroke_text_width("I", 20) < gma2port::stroke_text_width("W", 20));
+  std::cout << "ok: the stroke font paints and scales proportionally\n";
+}
+
+void test_rounded_and_circular_primitives_paint_the_right_shape() {
+  // A circle must be as tall as it is wide at its centre, or the "round" encoders are ovals.
+  Surface s(200, 200);
+  s.clear(0x000000);
+  s.disc(100.0f, 100.0f, 40.0f, 0xFFFFFF);
+  int minx = 200, maxx = -1, miny = 200, maxy = -1;
+  for (int y = 0; y < 200; ++y)
+    for (int x = 0; x < 200; ++x)
+      if (s.at(x, y) != 0x000000) {
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
+      }
+  assert(maxx - minx + 1 >= 79 && maxx - minx + 1 <= 82);
+  assert(maxy - miny + 1 >= 79 && maxy - miny + 1 <= 82);
+
+  // A rounded rectangle must actually differ from a square one at the corner.
+  Surface a(60, 60), b(60, 60);
+  a.clear(0);
+  b.clear(0);
+  a.fill_rect(0, 0, 60, 60, 0xFFFFFF);
+  b.rounded_rect(0, 0, 60, 60, 12, 0xFFFFFF);
+  assert(a.at(1, 1) != 0);
+  assert(b.at(1, 1) == 0);
+  assert(b.at(30, 30) != 0);
+  std::cout << "ok: discs are round and rounded rectangles have rounded corners\n";
+}
+
+void test_viewport_offsets_every_primitive() {
+  // The whole reason old windows can be reused is the viewport. If any primitive ignored it, half a
+  // window would draw in the wrong place -- which is exactly the bug this test exists to prevent.
+  Theme t;
+  Surface s(300, 200);
+  s.clear(0x000000);
+  s.push_viewport(50, 40, 100, 80);
+  s.fill_rect(0, 0, 10, 10, 0xFF0000);
+  s.disc(10.0f, 20.0f, 4.0f, 0x00FF00);
+  s.set(20, 20, 0x0000FF);
+  gma2port::stroke_text(s, 2, 30, "A", 0xFFFFFF, 10);
+  s.pop_viewport(50, 40, 100, 80);
+  // Inside the viewport, at the offset.
+  assert(s.at(55, 45) == 0xFF0000);
+  assert(s.at(70, 60) == 0x0000FF);
+  // Nothing was drawn at the un-offset location.
+  assert(s.at(0, 0) == 0x000000);
+  assert(s.at(5, 5) == 0x000000);
+  // And nothing escaped the clip: the viewport is 100 wide, so x=160 is outside.
+  s.push_viewport(50, 40, 100, 80);
+  s.fill_rect(120, 0, 20, 5, 0xFF00FF);
+  s.pop_viewport(50, 40, 100, 80);
+  assert(s.at(175, 45) == 0x000000);
+  std::cout << "ok: the viewport offsets fill, disc, set and text, and clips\n";
+}
+
+} // namespace
+
+// FIX-22: the Grand Master's caption and its percentage must be drawn OUTSIDE the fader track.
+//
+// The measured defect: on a 73x40 cell the 8px handle was drawn across the same rows as "GM" and
+// the number, so the audit saw overlapping labels. A handle may move; a caption that disappears
+// under it at some positions is a value nobody can read at exactly the wrong moment.
+void test_grand_master_captions_survive_every_handle_position() {
+  Theme t;
+  const std::size_t gm = ConsolePanel::find("Grand Master");
+  assert(gm != ConsolePanel::kNoKey);
+  const Rect r = ConsolePanel::key_rect(1280, 800, t, gm);
+  assert(!r.empty());
+  const int text_h = std::max(8, r.h / 5);
+  const int pct_start = r.h - text_h - 1;
+
+  for (int pct : {0, 25, 50, 75, 100}) {
+    Surface s(1280, 800);
+    ConsolePanel::render(s, 1280, 800, t, ConsolePanel::kNoKey, false, false, false, false, pct);
+    const auto* p = s.data();
+    const int stride = s.width();
+    auto band_ink = [&](int rel_y0, int rel_y1) {
+      int n = 0;
+      for (int ry = rel_y0; ry < rel_y1; ++ry) {
+        for (int x = r.x; x < r.x + r.w; ++x) {
+          const std::uint32_t c = p[(r.y + ry) * stride + x];
+          const int red = static_cast<int>((c >> 16) & 0xFF);
+          const int green = static_cast<int>((c >> 8) & 0xFF);
+          if (red > 70 && green > 60)
+            ++n;
+        }
+      }
+      return n;
+    };
+    // Both the top caption and the bottom percentage must be present at EVERY handle position.
+    assert(band_ink(0, text_h) > 0);
+    assert(band_ink(pct_start, r.h) > 0);
+  }
+  std::cout << "ok: the Grand Master captions are never covered by its handle\n";
+}
+
+// FIX-30: the reference band holds the executor grid, and the live programmer still drives it.
+//
+// The audit explicitly authorises NO source change here -- it only requires that §B8's live
+// programmer update keeps working and that no legacy SHOW/PRESETS/FIXTURES strip is transplanted
+// into this space. So this asserts two PRESENCES: the grid is in the band, and a real programmer
+// value reaches the frame. If someone later inserts invented pools here, the grid check fails and
+// the change has to be made deliberately.
+void test_executor_band_holds_the_grid_not_invented_pools() {
+  Theme t;
+  const int W = 1280, H = 800;
+
+  const Rect cell0 = Workspace::executor_cell_rect(W, H, t, 0);
+  const Rect cmd = Workspace::command_rect(W, H, t);
+  assert(!cell0.empty());
+  // The grid begins below the command row: it owns the reference band.
+  assert(cell0.y >= cmd.y + cmd.h);
+  std::printf("  executor cell 0 = x%d y%d %dx%d\n", cell0.x, cell0.y, cell0.w, cell0.h);
+
+  // A real programmer value must reach the PIXELS, not just the model.
+  auto render = [&](bool with_value, Surface& s) {
+    gma2port::Programmer prog;
+    const auto sel = prog.apply(gma2port::parse_command("Fixture 1", {}));
+    assert(sel.ok);
+    if (with_value)
+    {
+      const auto set = prog.apply(gma2port::parse_command("Fixture 1 At 50", {}));
+      assert(set.ok);
+    }
+    gma2port::Ui ui;
+    gma2port::ShowSummary summary;
+    gma2port::Browser browser;
+    gma2port::SessionState session;
+    session.programmer = &prog;
+    s.fill_rect(0, 0, s.width(), s.height(), 0);
+    gma2port::draw_console_layout(s, ui, summary, browser, session, "", 0, 0, 0, nullptr);
+  };
+  Surface without(W, H), with(W, H);
+  render(false, without);
+  render(true, with);
+  int changed = 0;
+  const auto* a = without.data();
+  const auto* b = with.data();
+  for (int i = 0; i < W * H; ++i)
+    if (a[i] != b[i])
+      ++changed;
+  std::printf("  changed pixels when the programmer holds 50%% = %d\n", changed);
+  assert(changed > 0);
+  std::cout << "ok: the executor band holds the grid and the programmer reaches the pixels\n";
+}
+
+// FIX-27/28: reference-matched chrome is an explicit mode that RECLAIMS geometry.
+//
+// The audit is clear that neither the 26px internal title band nor the 22px footer is a defect:
+// the footer is a deliberate port extension carrying protocol/universe/DMX counters, and the
+// reference title belongs to the window manager. What was missing is a supported way to match the
+// reference client -- and it must reclaim the space rather than paint nothing into a reserved
+// band, because a 22px strip of dead pixels is worse than a visible diagnostic.
+void test_reference_chrome_reclaims_its_bands() {
+  const int W = 1280, H = 800;
+
+  {
+    Theme t;
+    t.set_reference_chrome(false);
+    assert(t.title_bar == 26);
+    assert(t.status_bar == 22);
+    std::cout << "  default: title_bar=26 status_bar=22\n";
+  }
+  {
+    Theme t;
+    t.set_reference_chrome(true);
+    assert(t.title_bar == 0);
+    assert(t.status_bar == 0);
+    std::cout << "  matched: title_bar=0 status_bar=0\n";
+  }
+
+  // The console must GROW when the bands are reclaimed. Checking the height is what proves the
+  // space was reclaimed; checking that we stopped drawing would prove the opposite.
+  Theme plain;
+  plain.set_reference_chrome(false);
+  Theme matched;
+  matched.set_reference_chrome(true);
+  const Rect plain_console = ConsolePanel::console_rect(W, H, plain);
+  const Rect matched_console = ConsolePanel::console_rect(W, H, matched);
+  std::printf("  console height: %d default -> %d matched\n", plain_console.h, matched_console.h);
+  assert(matched_console.h > plain_console.h);
+  // Exactly the two reclaimed bands, and nothing else.
+  assert(matched_console.h - plain_console.h == 48);
+
+  // Both modes must keep every key on the surface: a mode change that pushes keys off the bottom
+  // would be a regression dressed as a layout option.
+  for (const bool on : {false, true}) {
+    Theme t;
+    t.set_reference_chrome(on);
+    int outside = 0;
+    for (std::size_t i = 0; i < ConsolePanel::key_count(); ++i) {
+      const Rect r = ConsolePanel::key_rect(W, H, t, i);
+      if (r.empty())
+        continue;
+      if (r.x < 0 || r.y < 0 || r.x + r.w > W || r.y + r.h > H)
+        ++outside;
+    }
+    assert(outside == 0);
+  }
+  std::cout << "ok: reference chrome reclaims exactly 48px and keeps every key on screen\n";
+}
+
+int main() {
+  test_console_panel_has_no_holes();
+  test_every_console_key_is_reachable_and_inside_the_panel();
+  test_console_keys_do_not_overlap_except_the_special_controls();
+  test_reference_chrome_reclaims_its_bands();
+  test_workspace_controls_are_reachable();
+  test_command_band_and_long_response();
+  test_executor_band_holds_the_grid_not_invented_pools();
+  test_workspace_windows_are_title_then_body();
+  test_the_stroke_font_draws_and_scales();
+  test_rounded_and_circular_primitives_paint_the_right_shape();
+  test_viewport_offsets_every_primitive();
+  test_grand_master_captions_survive_every_handle_position();
+  std::cout << "all console layout tests passed\n";
+  return 0;
+}

@@ -1,0 +1,194 @@
+#pragma once
+#include "gma2port/command.hpp"
+#include "gma2port/patch.hpp"
+
+#include <cstddef>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// One fixture's or channel's value in the programmer.
+struct ProgrammerValue {
+    int number = 0;
+    double percent = 0.0;
+    bool is_zero = false;    // meaningful for Zero vs absolute 0
+    bool is_fixture = true;  // false means this is a raw DMX channel
+    // Empty for a dimmer level, otherwise the attribute name. Without it the
+    // programmer panel showed nothing after `At Red Full`, so a colour command
+    // looked like it had done nothing even though the wire changed.
+    std::string attribute;
+};
+
+// The programmer: values staged for output.
+//
+// Scope is stated plainly because it matters: this is an **in-memory** model
+// used by the port's UI. It does not drive DMX, does not talk to MA-Net and does
+// not write to a show file. It exists so the command line behaves like the real
+// one (At, Clear, Off, selection feedback), not so the port can control rigs.
+class Programmer {
+public:
+    // Applies a parsed command and returns the console-style response line.
+    // Commands this programmer cannot perform return an explicit failure text
+    // rather than a cheerful acknowledgement.
+    struct Result {
+        bool ok = false;
+        std::string message;
+    };
+    [[nodiscard]] Result apply(const Command& cmd);
+
+    // Current selection, as the console shows it above the command line.
+    [[nodiscard]] const std::vector<int>& selection() const { return selection_; }
+
+    // Values currently in the programmer, ordered by fixture number.
+    [[nodiscard]] std::vector<ProgrammerValue> values() const;
+
+    [[nodiscard]] std::size_t value_count() const { return values_.size(); }
+    // Attributes count as content: `Fixture 1 At Red Full` stages a colour and
+    // nothing else, so a dimmer-and-channel-only test called that programmer empty and
+    // refused to store it.
+    [[nodiscard]] bool empty() const {
+        return values_.empty() && channels_.empty() && attributes_.empty();
+    }
+    [[nodiscard]] const std::string& last_message() const { return last_message_; }
+    [[nodiscard]] bool last_ok() const { return last_ok_; }
+
+    // Clears the last answer. The programmer replies "needs the console" to every
+    // verb it does not own; when the console then executes that verb successfully,
+    // the programmer's refusal is stale. Leaving it in place made a working command
+    // look failed to anything reading last_message().
+    void clear_last_message() {
+        last_message_.clear();
+        last_ok_ = true;
+    }
+
+    // Direct access used by the console when it records a cue and when the fade
+    // engine drives output. Values are percents in 0..100, keyed by fixture.
+    [[nodiscard]] const std::map<int, double>& raw_values() const { return values_; }
+
+    // Raw DMX channels, kept apart from fixtures. `Channel 10 At 50` writes here
+    // and goes straight to channel 10 of universe 1, bypassing the patch, which
+    // is what a channel layer does on the console.
+    [[nodiscard]] const std::map<int, double>& raw_channels() const { return channels_; }
+
+    // Per-attribute levels, keyed by (fixture, attribute). Kept apart from the
+    // dimmer map because setting red must not overwrite the dimmer: one map for
+    // both would make `At 50` and `At Red Full` fight over one slot.
+    [[nodiscard]] const AttributeLevels& attributes() const { return attributes_; }
+
+    // Saved fixture selections. On a real console an operator works with groups
+    // ("the back truss"), not with raw fixture numbers, so `Group 1` has to resolve
+    // to the fixtures it was stored with.
+    [[nodiscard]] const std::map<int, std::vector<int>>& groups() const { return groups_; }
+    // Stores the current selection as group `number`. Returns how many fixtures.
+    std::size_t store_group(int number);
+    // Fixtures of a group, or an empty vector when it does not exist.
+    [[nodiscard]] std::vector<int> group_fixtures(int number) const;
+    // Copies or moves group `from` to `to`. Returns 0 when the source is missing, 1 for a fresh
+    // write, 2 when source and destination are the same (a no-op, not a missing object), and 3 when
+    // an existing group was replaced. The same codes as Console::copy_cue, so a caller never has to
+    // infer the outcome from how many groups exist afterwards.
+    std::size_t copy_group(int from, int to, bool move);
+
+    // Group names. On a real console a group is called "back truss", not "3", and the
+    // operator reads that name in the pool. Names travel with Save/Load for the same
+    // reason the fixtures do: a reloaded show that forgot them is a different show
+    // to work with.
+    void label_group(int number, const std::string& label);
+    [[nodiscard]] std::string group_label(int number) const;
+    [[nodiscard]] const std::map<int, std::string>& group_labels() const {
+        return group_labels_;
+    }
+    // Replaces the names wholesale at Load time, like the other collections.
+    void set_group_labels(std::map<int, std::string> labels);
+
+    // A stored look: the levels captured from the programmer. Declared before the
+    // accessors so they can name it.
+    struct Preset {
+        std::map<int, double> values; // fixture -> percent
+        AttributeLevels attributes;   // (fixture, attribute) -> percent
+    };
+    // Saves the staged levels as preset `number`; returns the entry count.
+    std::size_t store_preset(int number);
+    // Saves as a TYPED preset address, "<type>.<slot>" -- the form goal.txt:530 uses
+    // (`Store Preset 1.2`). Kept beside the integer overload because a flat store already exists and
+    // must keep working: redefining every preset as typed would change the meaning of every show this
+    // port has already saved.
+    //
+    // Typed presets are keyed by preset_key(type, slot). The key spaces cannot collide: a flat preset
+    // N lands on key N, a typed one on a key that is always >= kTypedPresetBase.
+    std::size_t store_preset_at(int type, int slot);
+    // Applies a TYPED preset address to `targets`.
+    Result apply_preset_at(int type, int slot, const std::vector<int>& targets);
+    // The key a "<type>.<slot>" address maps to in presets(). Exposed so the pool, the command path and
+    // Save/Load share one formula instead of three copies that can drift.
+    [[nodiscard]] static int preset_key(int type, int slot);
+    // Inverse of preset_key(); false when the key is a flat preset or malformed.
+    [[nodiscard]] static bool preset_address_of(int key, int& type, int& slot);
+    // The base typed keys start at. Chosen far above any plausible flat preset number.
+    static constexpr int kTypedPresetBase = 100000;
+    // Applies preset `number` to `targets`, in stored order. Applying in order is
+    // what makes a preset reusable across rig positions instead of pinned to the
+    // fixture numbers it was recorded from.
+    Result apply_preset(int number, const std::vector<int>& targets);
+    [[nodiscard]] const std::map<int, Preset>& presets() const { return presets_; }
+
+    // Copies or moves preset `from` to `to`. Same return codes as copy_group: 0 missing source,
+    // 1 fresh write, 2 source==destination, 3 replaced an existing preset. §C5/C6 asks for Copy/Move
+    // on presets; the model already holds them, so refusing was a gap in the command path.
+    std::size_t copy_preset(int from, int to, bool move);
+    // Erases preset `number`. Returns how many presets were removed (0 or 1), so a caller cannot
+    // report "deleted" for a number that was never stored.
+    std::size_t delete_preset(int number);
+
+    // Bulk replacement, used when a saved show is loaded. Loading replaces rather
+    // than merges: a leftover group from the previous show would resolve to fixtures
+    // the new show never had.
+    void set_groups(std::map<int, std::vector<int>> groups);
+    void set_presets(std::map<int, Preset> presets);
+
+    // §A1: preset names. The preset pool is the largest pool in a real show (84 objects in
+    // theatre_demo), and `Label Preset 1.2 "red"` was refused while `Label Group` worked -- not because
+    // a preset cannot be named, but because no store existed. Kept apart from presets_ for the same
+    // reason group names are kept apart from their fixtures: an unnamed preset is simply absent here,
+    // never holding a fake empty string.
+    //
+    // Keyed by preset_key(type, slot), so a typed address and a flat number cannot collide.
+    void label_preset(int key, const std::string& label);
+    [[nodiscard]] std::string preset_label(int key) const;
+    [[nodiscard]] const std::map<int, std::string>& preset_labels() const { return preset_labels_; }
+    void set_preset_labels(std::map<int, std::string> labels);
+
+private:
+    Result select(const Command& cmd);
+    Result set_at(const Command& cmd);
+    Result clear_all();
+    Result off(const Command& cmd);
+    // The map an edit targets: fixtures or raw channels.
+    [[nodiscard]] std::map<int, double>& edit_map(ObjectKind kind);
+    [[nodiscard]] const std::map<int, double>& edit_map(ObjectKind kind) const;
+
+    std::vector<int> selection_;
+    // Keyed by fixture number so listing is stable regardless of edit order.
+    std::map<int, double> values_;
+    // Raw channel levels, a separate namespace from fixtures.
+    std::map<int, double> channels_;
+    // Attribute levels, (fixture, attribute) -> percent.
+    AttributeLevels attributes_;
+    // Group number -> fixture numbers, captured from the selection at Store time.
+    std::map<int, std::vector<int>> groups_;
+    // Group number -> operator-facing name. Kept apart from groups_ so a group can be
+    // named without its fixture list being copied around, and so an unnamed group is
+    // simply absent here instead of holding a fake empty name.
+    std::map<int, std::string> group_labels_;
+    // Preset number -> stored look.
+    std::map<int, Preset> presets_;
+    // preset_key(type, slot) -> operator-facing name. Typed keys only appear here, so a flat preset 7
+    // and a typed 1.7 are separate labels as well as separate looks.
+    std::map<int, std::string> preset_labels_;
+    std::string last_message_;
+    bool last_ok_ = true;
+};
+
+} // namespace gma2port
