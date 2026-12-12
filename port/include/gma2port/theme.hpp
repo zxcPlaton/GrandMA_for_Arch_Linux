@@ -34,7 +34,11 @@ struct Theme {
 
     // --- the console's own accent colours ---------------------------------------
     std::uint32_t accent = 0xFFFF00;      // #FFFF00  an ACTIVE label
-    std::uint32_t accent_dark = 0xB88D00; // #B88D00  the key outline
+    // FIX-26 residual: this is the field that actually paints most key/panel outlines -- the
+    // earlier pass changed `key_outline`, which only the dialog headers read, and a pixel probe then
+    // showed 11389 outline pixels still in the GUESSED colour while the measured one appeared ZERO
+    // times. #B88D00 does not occur in the reference at all (see the metal census below).
+    std::uint32_t accent_dark = 0xE8A901; // #E8A901  measured dominant reference metal
     std::uint32_t accent_dim = 0x6A5208;
     std::uint32_t gold_face = 0x2A2205;
 

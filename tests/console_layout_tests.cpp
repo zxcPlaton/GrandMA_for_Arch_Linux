@@ -616,6 +616,40 @@ void test_grand_master_track_is_a_gradient() {
   std::cout << "ok: the Grand Master track is a gradient spanning the measured greys\n";
 }
 
+// FIX-26 residual: the outline metal is the reference's measured dominant, and the guessed colour
+// is gone from the frame entirely.
+//
+// The first attempt at this changed `key_outline` -- which only the dialog headers read -- and a
+// pixel probe showed 11389 outline pixels STILL in the guessed #B88D00 while the measured #E8A901
+// appeared zero times. The field that actually paints the outlines is `accent_dark`. That is why
+// this test measures the FRAME rather than reading the theme: a value in a struct proves nothing
+// about what the renderer emits.
+void test_outline_metal_matches_the_measured_reference() {
+  Theme t;
+  assert(t.accent_dark == 0xE8A901);
+  assert(t.key_outline == 0xE8A901);
+  assert(t.accent_dark != 0xB88D00);
+
+  const int W = 1280, H = 800;
+  Surface s(W, H);
+  Workspace::render(s, W, H, t, 0, 0, nullptr, 0, "", "", true, nullptr, 0, nullptr, 0, 0,
+                    nullptr);
+  long measured = 0, guessed = 0;
+  const auto* p = s.data();
+  for (int i = 0; i < W * H; ++i) {
+    if (p[i] == 0xE8A901)
+      ++measured;
+    if (p[i] == 0xB88D00)
+      ++guessed;
+  }
+  std::printf("  #E8A901 in frame = %ld px, old #B88D00 = %ld px\n", measured, guessed);
+  assert(measured > 0);
+  // The guessed value must be entirely absent: a colour the reference does not contain should not
+  // survive anywhere on screen.
+  assert(guessed == 0);
+  std::cout << "ok: outlines use the measured metal and the guessed colour is gone\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -625,6 +659,7 @@ int main() {
   test_command_band_and_long_response();
   test_fade_layer_button_has_the_green_outline();
   test_grand_master_track_is_a_gradient();
+  test_outline_metal_matches_the_measured_reference();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
