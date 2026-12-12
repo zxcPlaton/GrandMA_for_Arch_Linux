@@ -811,6 +811,51 @@ void test_metal_bevel_is_split_by_direction() {
   std::cout << "ok: the metal bevel is split by direction (light rims, mid top, dark lip)\n";
 }
 
+// FIX-22 residual: the trackball is a bright-yellow disc of reference size.
+//
+// The earlier colour sweep returned a 250x231 blob because it caught the surrounding keys, so this
+// item was recorded as "cannot be isolated by colour". That was a method failure, not an absent
+// input: connected-component analysis over bright yellow resolves the ball cleanly. Measured on
+// evidence/host-onpc-reference-load.png the core spans 116 px and samples #F7CB00 at its centre, and
+// the theme value had been a duller #D8B22E.
+void test_trackball_is_the_reference_bright_yellow_disc() {
+  Theme t;
+  const int W = Theme::kRefWidth, H = 839;
+  Surface s(W, H);
+  s.clear(0);
+  ConsolePanel::render(s, W, H, t, 0, false, false, false, false, 100);
+  const auto* p = s.data();
+
+  const Rect r = ConsolePanel::block_rect(W, H, t, ConsolePanel::Block::Trackball);
+  assert(!r.empty());
+
+  auto yellow = [](std::uint32_t c) {
+    const int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
+    return R > 190 && G > 150 && B < 100;
+  };
+  int n = 0, minx = W, maxx = -1, miny = H, maxy = -1;
+  for (int y = r.y; y < r.y + r.h && y < H; ++y)
+    for (int x = r.x; x < r.x + r.w && x < W; ++x)
+      if (yellow(p[y * W + x])) {
+        ++n;
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
+      }
+  std::printf("  trackball yellow: %d px, span %d (reference 116)\n", n, maxx - minx + 1);
+  assert(n > 0);
+  // The ball must be a disc of roughly the reference diameter, not a diffuse glow.
+  const int span = maxx - minx + 1;
+  assert(span >= 90 && span <= 150);
+  // And it must actually be bright: the centre sample of a yellow disc is light and yellow-dominant.
+  const std::uint32_t c = p[((miny + maxy) / 2) * W + (minx + maxx) / 2];
+  const int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
+  std::printf("  centre #%06X\n", c);
+  assert(R > 200 && G > 150 && B < 110);
+  std::cout << "ok: the trackball is the reference bright-yellow disc\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -825,6 +870,7 @@ int main() {
   test_encoder_discs_measure_the_reference_diameter();
   test_every_tab_is_numbered_at_the_left();
   test_metal_bevel_is_split_by_direction();
+  test_trackball_is_the_reference_bright_yellow_disc();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();

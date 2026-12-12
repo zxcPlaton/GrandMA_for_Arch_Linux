@@ -85,7 +85,11 @@ struct Theme {
     std::uint32_t title_blue_text = 0xCFE2F5;
     std::uint32_t command_teal = 0x0E3B3B;
     std::uint32_t command_text = 0x4FE0D8;
-    std::uint32_t trackball = 0xD8B22E;
+    // FIX-22 residual: measured, not guessed. The reference trackball's core samples #F7CB00 at its
+    // centre (946,762 with the disc spanning x869..984), and its bright-yellow component resolves as a
+    // compact 50x51 disc rather than a diffuse glow. #D8B22E was noticeably duller and browner than
+    // the "bright yellow" the audit describes.
+    std::uint32_t trackball = 0xF7CB00;
 
     // --- text -------------------------------------------------------------------
     std::uint32_t text = 0xEDEDED;
