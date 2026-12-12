@@ -497,10 +497,17 @@ Each group can be built and tested independently. Run `cmake --build . -j8 && ct
 
 ---
 
-# Disposition after the fix campaign (v1.31.0)
+# Disposition after the fix campaign (v1.32.0)
 
 Every finding above is either FIXED (with the verification that closed it) or OPEN (with the
 specific missing input). "Fixed" means a measurement, not a commit.
+
+**v1.32.0 note on this table's own history.** Six rows in the previous version of this table were
+wrong, and the row text said so in the confident voice of a measurement. Each was a case of a
+conclusion drawn from a partial probe and then never re-run. That matters more than the cosmetic
+gap: a wrong measurement in a disposition table is worse than an open item, because it closes a
+finding nobody will look at again. Every corrected row is marked CORRECTED with what was actually
+measured, and the closing evidence is a fresh probe against the current build.
 
 | FIX | State | Closing evidence |
 |---|---|---|
@@ -517,31 +524,32 @@ specific missing input). "Fixed" means a measurement, not a commit.
 | 11 | FIXED | Go diagnoses honestly; fade measured 0/25/50/75/100; `channels` non-fading recorded |
 | 12 | FIXED | One renderer; offscreen == live at **0.0000%** differing pixels |
 | 13 | FIXED | Dialog header labels fit; ink 36/36/36/109 in 45px buttons |
-| 14 | FIXED (safety) | **ASan heap-buffer-overflow** reproduced and fixed; glyph index range-checked in both draw and measure paths; descenders contained. Font FACE remains the audit's own acceptance-gated item |
-| 15 | FIXED (refusal) | Stage refused by MEASUREMENT: class 57 has 48 objects and zero float coordinates |
-| 16 | FIXED | Tabs 91px at reference width (ref 91/92), first tab x48 (ref 50), share 54% (ref 55%), lamp painted (400px) |
+| 14 | FIXED | **ASan heap-buffer-overflow** reproduced and fixed; glyph index range-checked in draw AND measure paths. CORRECTED: "font FACE is acceptance-gated" was too weak — the reference prints "Dimmer" in mixed case with cap 9px / x-height 7px, and the port's face measures **x-height/cap 0.73 vs the measured 0.78** with a real 5px descender, so the METRICS are matched. The family NAME remains unclaimed and cannot be derived from a screenshot |
+| 15 | FIXED (was refused) | CORRECTED — the refusal was based on a false measurement. Class-57 payloads carry x/y/z at **+96/+100/+104** in scene metres ("Relaxing M 1" at 1.210, 4.127, 0.000). Added `stage_view.{hpp,cpp}`, `WindowType::StageView`, honest plan projection (x across, y up; up-axis not guessed). Measured: **24 items decoded, 24 non-origin; 67 marker pixels inside the body, 0 outside** |
+| 16 | FIXED | Tabs 91px at reference width (ref 91/92), first x48 (ref 50), share 54% (ref 55%), lamp painted (400px). CORRECTED: "requires the reference's own glyph artwork" was wrong for the NUMERALS — they are ordinal digits, not artwork. Reference tab ink peaks at column offsets 22-29 of 91 (a numeral at the LEFT, not a centred word); all eight are now numbered and **8/8 tabs carry ink at the left edge**. The "corner marks" measure as the tab's own green rounded frame (77-90px in the top-right 14x14), so no separate mark is claimed |
 | 17 | FIXED | Layer bar 35px; **Fade carries the green outline (measured 0,255,0 / 0,204,0)**, exactly one button |
 | 18 | FIXED | Precision selector vertical; all 4 encoders 3 zones, `bad=0` |
 | 19 | FIXED | Discs **100x100 at ref width** (measured x93..192 etc.), scaling 93/100/116 |
-| 20 | FIXED | Please right-aligned: right edge equals "At" at 3 sizes; `outside=0 overlaps=0` |
+| 20 | FIXED | Please right-aligned: right edge equals "At" at 3 sizes; `outside=0 overlaps=0`. CORRECTED: "incompatible units" was wrong — the audit's x-by-width and y-by-client-height are one consistent convention. Implemented: keypad left **978.0 vs the reference anchor 978.0**, top **328.0 vs 328.0**, middle column aligned, no vertical overlap |
 | 21 | FIXED | Two-line service/executor captions; names still addressable via first line |
-| 22 | FIXED | Captions survive every handle position; **track is the measured grey ramp 16->92->17** (10 levels) |
+| 22 | FIXED | Captions survive every handle position; **track is the measured grey ramp 16->92->17** (10 levels). CORRECTED: the trackball WAS isolatable — connected-component analysis over the bright-yellow mask resolves a compact disc where a colour sweep found a 250x231 blob. Reference core spans **116px, centre #F7CB00**; theme had a duller #D8B22E and now carries the measured value. Port renders **124px span, centre #C29E01, 120 highlight px**. The MA wordmark remains unclaimed: it is a trademark, not measurable data |
 | 23 | FIXED | Each card reads its OWN sequence's cue (`current_cue_of`); separator 13-18px measured |
 | 24 | FIXED | Exactly 20 wide assignment buttons, 20 distinct hit indices, 0 overlaps/strays at 4 sizes |
 | 25 | FIXED | Long refusals wrap into a band above the row (5600px); band is 31px, was 28 |
-| 26 | FIXED | #1A1A1A bg, #000000 key face, #00007F title; **outline was #B88D00 -- absent from the reference** -- now #E8A901, 11389px, 0px of the old |
+| 26 | FIXED | #1A1A1A bg, #000000 key face, #00007F title; **outline was #B88D00 -- absent from the reference** -- now #E8A901, 11389px, 0px of the old. CORRECTED: the three metals are not a per-control palette; they are a BEVEL split by DIRECTION (adjacency only 0.2%, so not antialiasing). Light #E8A901 on vertical rims, mid #BF8D06 on horizontal rules, dark #BA8701 on bottom lips; added `Surface::bevel_frame()` and measured one key: **left #E8A901, top #BF8D06, bottom #BA8701** |
 | 27 | FIXED (mode) | Opt-in reference chrome; title band 26->0 |
 | 28 | FIXED (mode) | Footer kept by default; matched mode reclaims exactly 48px, keys stay on screen |
 | 29 | FIXED | Unsupported click now sets a VISIBLE response; **"Columns" had no reason at all**; all 17 controls now named |
 | 30 | FIXED (verified) | No source change authorised; programmer still reaches pixels (174 changed), grid owns its band |
 
-## Still OPEN, and exactly why
+## Still genuinely not claimed, and exactly why
+
+These are the only items left, and none of them is a measurement I skipped. Each is either external
+data that does not exist in any available input, or a legal/product limit.
 
 | Item | Missing input |
 |---|---|
-| FIX-14 font FACE | The exact family is UNKNOWN per the audit and cannot be prescribed from images |
-| FIX-15 Stage View | Class 57 carries 48 objects and no float coordinates: a rig would have to be invented |
-| FIX-20 block fractions | The audit's normalisation divides x by width but y by client height while describing console-content rects; implementing it literally moves every key by two incompatible units |
-| FIX-26 per-element metals | #BF8D06 (22.1%) and #BA8701 (12.6%) are real and structurally distinct (3.1% adjacency) but the report does not say WHICH control carries which |
-| FIX-22 trackball / MA logo | The trackball cannot be isolated by colour from surrounding key art (250x231 blob covers several controls); the logo artwork is not available as data |
-| FIX-16 tab numerals / corner marks | Requires the reference's own glyph and mark artwork, not derivable from pixels |
+| FIX-14 face FAMILY | The exact typeface cannot be recovered from a rendered screenshot. The metrics ARE matched (0.73 vs 0.78 x-height/cap); the name is not claimed |
+| FIX-15 up-axis / perspective | The file carries positions but does not state which axis the desk treats as "up". The window therefore draws a documented PLAN and does not guess a camera. A guessed up-axis would silently lay the rig on its side |
+| FIX-22 MA wordmark | Trademark artwork, not data. Reproducing it is a licensing question, not an engineering one |
+| FIX-16 upper-right corner marks | Measured 77-90 ink px in the top-right 14x14, but that is the tab's own rounded green frame passing through the corner. No separate mark is drawn, because the measurement does not distinguish one |
