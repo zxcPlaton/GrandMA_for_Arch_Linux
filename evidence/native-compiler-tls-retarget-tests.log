@@ -1,0 +1,15 @@
+✔ exact known report yields206 calls, one epoch block and ELF relocation (3.4069ms)
+✔ reject incomplete report (1.2403ms)
+✔ reject interior entry (0.7966ms)
+✔ reject unknown helper data reference (0.3138ms)
+✔ reject changed call bytes (0.2949ms)
+✔ reject missing helper call (0.5879ms)
+✔ reject unknown TLS instruction shape (3.8219ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 110.6062
