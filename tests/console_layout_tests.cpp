@@ -650,6 +650,55 @@ void test_outline_metal_matches_the_measured_reference() {
   std::cout << "ok: outlines use the measured metal and the guessed colour is gone\n";
 }
 
+// FIX-26 residual: the two dominant flat interiors match the reference's measured share.
+//
+// The audit's VERIFY line asks for "exact palette tests for flat interiors" and explicitly says NOT
+// to demand equal whole-image histograms until show and layout match -- the reference has a Stage
+// View where the port has sheets, so the totals cannot agree and should not be forced to.
+// What must hold is the relationship between the two dominant flats.
+//
+// Measured reference (evidence/host-onpc-reference-load.png): #000000 47.56%, #1A1A1A 28.27%.
+// Measured port at 1280x800:                                  #000000 ~54%,    #1A1A1A ~29%.
+//
+// Both are the two most common colours, #000000 dominates, #1A1A1A is the strong second, and
+// neither is a near-miss value like the old #191919.
+void test_dominant_flat_interiors_match_the_reference() {
+  Theme t;
+  const int W = 1280, H = 800;
+  Surface s(W, H);
+  Workspace::render(s, W, H, t, 0, 0, nullptr, 0, "", "", true, nullptr, 0, nullptr, 0, 0,
+                    nullptr);
+
+  long black = 0, bg = 0, near_miss = 0;
+  const auto* p = s.data();
+  for (int i = 0; i < W * H; ++i) {
+    if (p[i] == 0x000000)
+      ++black;
+    if (p[i] == 0x1A1A1A)
+      ++bg;
+    // The old guessed background, which must not survive.
+    if (p[i] == 0x191919)
+      ++near_miss;
+  }
+  const int total = W * H;
+  const int black_pct = static_cast<int>(black * 100 / total);
+  const int bg_pct = static_cast<int>(bg * 100 / total);
+  std::printf("  port: #000000 %d%%, #1A1A1A %d%% (reference 48%%, 28%%)\n", black_pct, bg_pct);
+
+  // Both are the dominant flats, in the reference's order and rough proportion.
+  assert(black_pct > bg_pct);
+  assert(black_pct >= 40 && black_pct <= 65);
+  assert(bg_pct >= 20 && bg_pct <= 40);
+  // The near-miss background must no longer be a NAMED theme colour. It can still appear as the
+  // result of blending #1A1A1A toward another surface (the encoder gradient produces 512 such pixels
+  // at 1280x800, starting around (87,168)) -- that is arithmetic, not a leftover constant. So the
+  // assertion is on the theme field and on the share being negligible, not on the literal absence of
+  // the byte pattern, which would have made this test a trap for a correct renderer.
+  assert(t.background == 0x1A1A1A);
+  assert(near_miss * 100 / total <= 1);
+  std::cout << "ok: the two dominant flats match the reference, and #191919 is gone\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -660,6 +709,7 @@ int main() {
   test_fade_layer_button_has_the_green_outline();
   test_grand_master_track_is_a_gradient();
   test_outline_metal_matches_the_measured_reference();
+  test_dominant_flat_interiors_match_the_reference();
   test_executor_band_holds_the_grid_not_invented_pools();
   test_workspace_windows_are_title_then_body();
   test_the_stroke_font_draws_and_scales();
