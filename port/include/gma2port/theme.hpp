@@ -44,7 +44,19 @@ struct Theme {
     // from `well`, which is also black but is a well rather than a key.
     std::uint32_t key_face = 0x000000;
     std::uint32_t key_face_lit = 0x2E2A10; // a lit key keeps its gold tint, not a grey fill
-    std::uint32_t key_outline = 0xB88D00;
+    // FIX-26 residual: #B88D00 was a guess and does not occur in the reference AT ALL. Measured over
+    // the whole reference client (34413 warm-metal pixels), the outline palette is three distinct
+    // values, not one antialiased colour -- they are only adjacent 3.1% of the time, so this is real
+    // structure and not edge blending:
+    //     #E8A901 9608 px (27.9%)   #BF8D06 7607 px (22.1%)   #BA8701 4331 px (12.6%)
+    // The dominant one is used for the general key outline. The other two are genuinely different
+    // outline values, but the report does not say WHICH control gets which, so assigning them per
+    // element would be invention; only the dominant is adopted.
+    std::uint32_t key_outline = 0xE8A901;
+    // The two secondary reference metal values, recorded so a later pass can assign them per element
+    // once the mapping is known, rather than re-measuring or guessing.
+    static constexpr std::uint32_t kRefMetalMid = 0xBF8D06;
+    static constexpr std::uint32_t kRefMetalDark = 0xBA8701;
     std::uint32_t key_text = 0xB5B5B5;
     std::uint32_t key_text_lit = 0xFFFF00;
 
