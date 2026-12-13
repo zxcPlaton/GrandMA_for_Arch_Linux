@@ -750,6 +750,15 @@ Workspace::EncoderView Workspace::encoder_view(const Programmer& programmer,
             const auto it = programmer.raw_values().find(fixture);
             if (it != programmer.raw_values().end())
                 value = it->second;
+            else {
+                // A RELEASED level still prints. Measured on real grandMA2 onPC: the second Clear
+                // leaves 37.0 visible in the cell while dimming it, so dropping the number entirely
+                // would make this port look like it stepped further than the desk did. Released
+                // values never reach DMX (they are not in raw_values), so this is display only.
+                const auto rit = programmer.released_values().find(fixture);
+                if (rit != programmer.released_values().end())
+                    value = rit->second;
+            }
         }
         const auto ait = programmer.attributes().find({fixture, want});
         if (ait != programmer.attributes().end())

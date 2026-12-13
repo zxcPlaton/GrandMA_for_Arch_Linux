@@ -67,6 +67,24 @@ public:
     // engine drives output. Values are percents in 0..100, keyed by fixture.
     [[nodiscard]] const std::map<int, double>& raw_values() const { return values_; }
 
+    // Values that are VISIBLE but no longer active: the console's middle `Clear` step.
+    //
+    // Measured against real grandMA2 onPC on one identical show (evidence/ab-function-test.md,
+    // same-show recheck): after `Fixture 1 At 37` the cell reads 37.0; the first Clear drops only the
+    // selection and the cell is unchanged; the SECOND Clear leaves 37.0 still printed but dims it
+    // (its red-pixel count falls 138 -> 54); the THIRD Clear leaves it closed (0 px).
+    //
+    // So the desk's Clear is a three-step walk -- active, released, gone -- and this port collapsed it
+    // into two. These values are kept OUT of `raw_values()` on purpose: `raw_values()` feeds the DMX
+    // output and the fade engine, and a released level must not drive any light. They exist only so
+    // the fixture sheet can keep printing the number while it is fading out of the programmer.
+    [[nodiscard]] const std::map<int, double>& released_values() const { return released_; }
+
+    // Everything `Clear` still has to remove: live values plus released ones.
+    [[nodiscard]] bool has_clearable_content() const {
+        return !values_.empty() || !channels_.empty() || !attributes_.empty() || !released_.empty();
+    }
+
     // Raw DMX channels, kept apart from fixtures. `Channel 10 At 50` writes here
     // and goes straight to channel 10 of universe 1, bypassing the patch, which
     // is what a channel layer does on the console.
@@ -172,6 +190,8 @@ private:
     std::vector<int> selection_;
     // Keyed by fixture number so listing is stable regardless of edit order.
     std::map<int, double> values_;
+    // Released (visible, inactive) levels -- see released_values().
+    std::map<int, double> released_;
     // Raw channel levels, a separate namespace from fixtures.
     std::map<int, double> channels_;
     // Attribute levels, (fixture, attribute) -> percent.

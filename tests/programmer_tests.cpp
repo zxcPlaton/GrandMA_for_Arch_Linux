@@ -317,14 +317,19 @@ void test_preset_stores_and_reapplies_a_look() {
 
   // Change the look, then recall the preset: the recorded values come back.
   //
-  // TWO Clears, because that is what the desk does and this port now does too: the first drops the
-  // selection and leaves the staged values, the second clears them (A/B row 5,
-  // evidence/ab-function-test.md). Asserting emptiness after one Clear was encoding the old
-  // one-press-wipes-everything behaviour that the comparison showed to be wrong.
-  run("Clear");  // selection only
+  // THREE Clears, because that is what the desk does and this port now does too: the first drops the
+  // selection, the second RELEASES the levels (still printed in the sheet, no longer driving DMX),
+  // and only the third removes them. Measured on real onPC, one show: red pixels 138 -> 138 -> 54 -> 0
+  // with 37.0 printed until the final press.
+  run("Clear");  // selection only -- values still staged
   assert(!p.values().empty());
-  run("Clear");  // values
+  assert(!p.raw_values().empty());
+  run("Clear");  // values released
+  assert(p.raw_values().empty());
+  assert(!p.released_values().empty());
+  run("Clear");  // released removed
   assert(p.values().empty());
+  assert(p.released_values().empty());
   run("Fixture 1 At Green 50");
   assert(p.attributes().count({1, "green"}) == 1);
   run("Preset 1");
@@ -341,7 +346,9 @@ void test_preset_stores_and_reapplies_a_look() {
   run("Fixture 1 At Blue 25");
   run("Store Preset 3");
   run("Clear");
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear releases the staged values; the first only dropped the selection
+  run("Clear");
+  // Third Clear removes the released levels, or `Fixture 2` would inherit a released value.
   run("Clear");
   run("Fixture 2");
   run("Preset 3");
@@ -351,7 +358,8 @@ void test_preset_stores_and_reapplies_a_look() {
 
   // A preset recorded on fixture 1 must be usable on fixture 7: that is what makes
   // it reusable instead of a copy.
-  // Two Clears: the first drops the selection, the second clears the staged values (A/B row 5).
+  // Three Clears: selection, then released values, then removed (A/B row 5).
+  run("Clear");
   run("Clear");
   run("Clear");
   run("Fixture 7");

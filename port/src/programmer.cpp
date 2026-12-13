@@ -38,6 +38,17 @@ std::vector<ProgrammerValue> Programmer::values() const {
     v.is_fixture = true;
     out.push_back(v);
   }
+  // RELEASED levels are listed too: on the desk the second Clear leaves 37.0 printed in the sheet
+  // while the level no longer drives anything. They are appended from released_, never merged into
+  // values_, because `raw_values()` is what feeds DMX and the fade engine.
+  for (const auto& [number, percent] : released_) {
+    ProgrammerValue v;
+    v.number = number;
+    v.percent = percent;
+    v.is_zero = percent <= 0.0;
+    v.is_fixture = true;
+    out.push_back(v);
+  }
   for (const auto& [number, percent] : channels_) {
     ProgrammerValue v;
     v.number = number;
@@ -457,6 +468,7 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
 }
 
 Programmer::Result Programmer::clear_all() {
+  released_.clear();
   values_.clear();
   channels_.clear();
   // Colour/position levels are part of the programmer too. Leaving them behind
@@ -518,6 +530,17 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // of collapsing it into one step.
     if (!selection_.empty()) {
       selection_.clear();
+      r = {true, ""};
+    } else if (!values_.empty() || !channels_.empty() || !attributes_.empty()) {
+      // Second press: the levels are RELEASED, not deleted. On the desk the value stays printed in
+      // the sheet (37.0) while its highlight dims, and only the third press closes it. Keeping them
+      // in released_ reproduces that middle state, and because released_ is not part of
+      // raw_values(), none of it reaches the DMX output.
+      for (const auto& [k, v] : values_)
+        released_[k] = v;
+      values_.clear();
+      channels_.clear();
+      attributes_.clear();
       r = {true, ""};
     } else {
       r = clear_all();
