@@ -54,6 +54,8 @@ void test_channel_relative_and_clear() {
   CHECK(run(p, "Channel 1 At -20").ok);
   CHECK(p.raw_channels().at(1) == 30.0);
   CHECK(run(p, "Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
+  CHECK(run(p, "Clear").ok);
   CHECK(p.raw_channels().empty());
 }
 
@@ -119,7 +121,11 @@ void test_relative_on_unset_fixture_starts_at_zero() {
 void test_clear_empties_everything() {
   gma2port::Programmer p;
   run(p, "Fixture 1 Thru 3 At 50");
+  // Two Clears, matching the desk: the first drops the selection, the second the values (A/B row 5).
   auto r = run(p, "Clear");
+  CHECK(p.selection().empty());
+  CHECK(p.value_count() == 3);
+  r = run(p, "Clear");
   CHECK(r.ok);
   CHECK(p.value_count() == 0);
   CHECK(p.selection().empty());
@@ -310,7 +316,14 @@ void test_preset_stores_and_reapplies_a_look() {
   assert(p.presets().count(1) == 1);
 
   // Change the look, then recall the preset: the recorded values come back.
-  run("Clear");
+  //
+  // TWO Clears, because that is what the desk does and this port now does too: the first drops the
+  // selection and leaves the staged values, the second clears them (A/B row 5,
+  // evidence/ab-function-test.md). Asserting emptiness after one Clear was encoding the old
+  // one-press-wipes-everything behaviour that the comparison showed to be wrong.
+  run("Clear");  // selection only
+  assert(!p.values().empty());
+  run("Clear");  // values
   assert(p.values().empty());
   run("Fixture 1 At Green 50");
   assert(p.attributes().count({1, "green"}) == 1);
@@ -328,6 +341,8 @@ void test_preset_stores_and_reapplies_a_look() {
   run("Fixture 1 At Blue 25");
   run("Store Preset 3");
   run("Clear");
+  // Second Clear clears the staged values; the first only dropped the selection
+  run("Clear");
   run("Fixture 2");
   run("Preset 3");
   assert(p.attributes().at({2, "red"}) == 100.0);
@@ -336,6 +351,8 @@ void test_preset_stores_and_reapplies_a_look() {
 
   // A preset recorded on fixture 1 must be usable on fixture 7: that is what makes
   // it reusable instead of a copy.
+  // Two Clears: the first drops the selection, the second clears the staged values (A/B row 5).
+  run("Clear");
   run("Clear");
   run("Fixture 7");
   run("Preset 1");
@@ -345,6 +362,7 @@ void test_preset_stores_and_reapplies_a_look() {
   assert(!has_fixture(p, 1));
 
   // Recalling onto an empty selection is refused rather than silently doing nothing.
+  run("Clear");
   run("Clear");
   const auto none = p.apply(gma2port::parse_command("Preset 1"));
   assert(!none.ok);
@@ -376,6 +394,8 @@ void test_align_spreads_values_across_the_selection() {
 
   // Descending endpoints work: the high value may be lower than the low one.
   CHECK(run(p, "Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
+  CHECK(run(p, "Clear").ok);
   CHECK(run(p, "Fixture 1 Thru 3 At 80 Thru 20").ok);
   CHECK(p.raw_values().at(1) == 80.0);
   CHECK(p.raw_values().at(2) == 50.0);
@@ -383,6 +403,8 @@ void test_align_spreads_values_across_the_selection() {
 
   // One fixture has no spread to make; it takes the low value rather than an
   // invented midpoint, which would be a different command.
+  CHECK(run(p, "Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   CHECK(run(p, "Clear").ok);
   CHECK(run(p, "Fixture 7 At 30 Thru 90").ok);
   CHECK(p.raw_values().size() == 1);

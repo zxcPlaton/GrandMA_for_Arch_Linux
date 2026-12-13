@@ -506,7 +506,22 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     r = {true, ""};
     break;
   case CommandKind::Clear:
-    r = clear_all();
+    // A/B measured against real grandMA2 onPC (evidence/ab-function-test.md row 5): the FIRST Clear
+    // only drops the SELECTION and leaves the programmed values staged. On the desk, after
+    // `Fixture 1 At 37` then `Clear`, the fixture cell still reads 37.0 and keeps its 200 red pixels;
+    // only a second and third Clear walk the values down to empty. This port cleared everything on
+    // the first press, which silently discarded work the operator had just done -- a data-loss
+    // difference, not a cosmetic one.
+    //
+    // So: while anything is selected, Clear deselects; only once the selection is empty does it clear
+    // the programmer. That reproduces the desk's progression (selection -> values -> empty) instead
+    // of collapsing it into one step.
+    if (!selection_.empty()) {
+      selection_.clear();
+      r = {true, ""};
+    } else {
+      r = clear_all();
+    }
     break;
   case CommandKind::Highlight:
     // Highlight is a view of the rig, so it belongs to the console and not to the

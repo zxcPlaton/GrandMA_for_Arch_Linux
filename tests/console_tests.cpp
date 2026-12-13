@@ -337,8 +337,12 @@ void test_copy_onto_occupied_destination_reports_it() {
   h.run("Fixture 1 At 100");
   h.run("Store Cue 1");
   h.run("Clear");
+  // Second Clear clears the staged values; the first only dropped the selection
+  h.run("Clear");
   h.run("Fixture 1 At 50");
   h.run("Store Cue 2");
+  h.run("Clear");
+  // Second Clear clears the staged values; the first only dropped the selection
   h.run("Clear");
   const auto r = h.console.apply(gma2port::parse_command("Copy Cue 1 At Cue 2"), h.programmer);
   assert(r.ok);
@@ -705,6 +709,8 @@ void test_go_is_sequence_aware() {
                                  h.programmer);
   assert(s1.ok);
   h.run("Clear");
+  // Second Clear clears the staged values; the first only dropped the selection
+  h.run("Clear");
   h.run("Fixture 1 At 20");
   const auto s2 = h.console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"),
                                  h.programmer);
@@ -783,6 +789,8 @@ void test_update_merges_and_keeps_timing() {
   // Change one fixture only, and set a different pending timing that Update must
   // NOT apply: the cue keeps its own 2.5s.
   h.run("Clear");
+  // Second Clear clears the staged values; the first only dropped the selection
+  h.run("Clear");
   h.run("Fade 9");
   h.run("Fixture 1 At 60");
   const auto r = h.console.apply(gma2port::parse_command("Update Cue 1"), h.programmer);
@@ -808,7 +816,8 @@ void test_update_refuses_missing_cue() {
   Harness h2;
   h2.run("Fixture 1 At 50");
   h2.run("Store Cue 1");
-  h2.run("Clear");
+  h2.run("Clear");  // selection
+  h2.run("Clear");  // values
   const auto empty = h2.console.apply(gma2port::parse_command("Update Cue 1"), h2.programmer);
   assert(!empty.ok);
   assert(h2.console.cues()[0].values.at(1) == 50.0);
@@ -878,6 +887,8 @@ void test_two_sequences_play_at_once() {
   const auto s1 = h.console.apply(gma2port::parse_command("Store Sequence 1 Cue 1"),
                                  h.programmer);
   assert(s1.ok);
+  h.run("Clear");
+  // Second Clear clears the staged values; the first only dropped the selection
   h.run("Clear");
   h.run("Fixture 2 At 100");
   const auto s2 = h.console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"),
@@ -956,7 +967,12 @@ void test_stored_cue_keeps_colour_and_fades_it() {
   assert(cue_it->attributes.at({1, "red"}) == 100.0);
 
   // Clear the programmer: without the stored attribute the fixture goes dark.
-  run("Clear");
+  //
+  // Two Clears. The desk's first Clear only drops the selection -- the staged values survive it, which
+  // the A/B test measured directly (row 5). The port used to wipe everything on the first press; that
+  // was the difference, so the expectation moves rather than the behaviour being bent back.
+  run("Clear");  // selection
+  run("Clear");  // values
   assert(red_channel(0.0) == 0);
 
   // Go brings the colour back from the cue over two seconds.
@@ -1109,6 +1125,8 @@ void test_groups_and_presets_survive_save_and_load() {
   assert(run("Fixture 3 Thru 5").ok);
   assert(p.apply(gma2port::parse_command("Store Group 1")).ok);
   assert(run("Label Group 1 \"back truss\"").ok);
+  assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   assert(run("Clear").ok);
   assert(run("Fixture 1 At Full").ok);
   assert(run("Fixture 1 At Red Full").ok);
@@ -1305,14 +1323,18 @@ void test_cues_track_what_they_do_not_mention() {
     return console.apply(cmd, p);
   };
 
-  // Cue 1 lights fixture 1.
+  // Cue 1 lights fixture 1. Two Clears each time, because the desk's first Clear only drops the
+  // selection and leaves the staged values (A/B row 5); with one Clear, Cue 2 would record fixture
+  // 1's leftover level as part of itself and stop being the single-value "change" this test checks.
   assert(run("Fixture 1 At Full").ok);
   assert(run("Store Cue 1").ok);
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
 
   // Cue 2 only moves fixture 2's dimmer. It says nothing about fixture 1.
   assert(run("Fixture 2 At 50").ok);
   assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
 
   // Cue 2 stored exactly one value: it is a change, not a full picture.
@@ -1351,6 +1373,8 @@ void test_cues_track_what_they_do_not_mention() {
   assert(run("Fixture 3 At 25").ok);
   assert(console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"), p).ok);
   assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
+  assert(run("Clear").ok);
   assert(console.apply(gma2port::parse_command("Go Sequence 2 Cue 1"), p).ok);
   static_cast<void>(console.tick(0.4, false));
   assert(console.tracked_values(2).count(3) == 1);
@@ -1378,6 +1402,8 @@ void test_macros_store_and_replay_commands() {
 
   // Running it replays both commands through the normal path, so the programmer
   // ends up holding exactly what typing them by hand would produce.
+  assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   assert(run("Clear").ok);
   assert(run("Macro 1").ok);
   assert(p.raw_values().count(1) == 1);
@@ -1423,8 +1449,12 @@ void test_block_cue_captures_the_whole_picture() {
   assert(run("Fixture 1 At Full").ok);
   assert(run("Store Cue 1").ok);
   assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
+  assert(run("Clear").ok);
   assert(run("Fixture 2 At 50").ok);
   assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   assert(run("Clear").ok);
   assert(console.apply(gma2port::parse_command("Go Cue 1"), p).ok);
   static_cast<void>(console.tick(0.0, false));
@@ -1437,6 +1467,8 @@ void test_block_cue_captures_the_whole_picture() {
   // Cue 3 is a block: it changes only fixture 3, but must capture 1 and 2 as well.
   assert(run("Fixture 3 At 25").ok);
   assert(run("Store Cue 3 Block").ok);
+  assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   assert(run("Clear").ok);
 
   const auto& cues = console.cues();
@@ -1453,6 +1485,8 @@ void test_block_cue_captures_the_whole_picture() {
   // A normal cue remains a delta even after a block exists.
   assert(run("Fixture 4 At 75").ok);
   assert(run("Store Cue 4").ok);
+  assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   assert(run("Clear").ok);
   const auto c4 = std::find_if(cues.begin(), cues.end(),
                                [](const auto& c) { return c.number == 4; });
@@ -1546,6 +1580,8 @@ void test_highlight_shows_only_the_selection() {
   // programmer, so there is nothing on output either -- the point is that the
   // refusal adds no darkness and reports why.
   assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
+  assert(run("Clear").ok);
   static_cast<void>(console.tick(5.0, false));
   const auto before = console.output_values();
   const auto r = run("Highlight On");
@@ -1579,8 +1615,12 @@ void test_time_trigger_advances_the_sequence() {
   assert(run("Fixture 1 At Full").ok);
   assert(run("Store Cue 1").ok);
   assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
+  assert(run("Clear").ok);
   assert(run("Fixture 1 At 0").ok);
   assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   assert(run("Clear").ok);
 
   // Parsing: the interval is required for Time and Follow, and a trigger on a bare
@@ -1626,8 +1666,12 @@ void test_time_trigger_advances_the_sequence() {
   assert(mrun("Fixture 1 At Full").ok);
   assert(mrun("Store Cue 1").ok);
   assert(mrun("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
+  assert(mrun("Clear").ok);
   assert(mrun("Fixture 1 At 0").ok);
   assert(mrun("Store Cue 2").ok);
+  assert(mrun("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   assert(mrun("Clear").ok);
   assert(mrun("Go Cue 1").ok);
   static_cast<void>(manual.tick(0.0, false));
@@ -1674,8 +1718,12 @@ void test_follow_trigger_waits_for_the_fade_to_finish() {
   assert(run("Fade 2").ok);
   assert(run("Store Cue 1").ok);
   assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
+  assert(run("Clear").ok);
   assert(run("Fixture 1 At 0").ok);
   assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
+  // Second Clear clears the staged values; the first only dropped the selection
   assert(run("Clear").ok);
   assert(run("Cue 2 Trigger Follow 1").ok);
 
