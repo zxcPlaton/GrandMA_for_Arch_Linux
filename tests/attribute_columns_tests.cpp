@@ -35,6 +35,11 @@ void test_attributes_group_into_desk_features() {
     assert(gma2port::feature_of_attribute("COLORRGB1") == "Color1");
     assert(gma2port::feature_of_attribute("COLORMIXER") == "MixColor");
     assert(gma2port::feature_of_attribute("COLORHSBO") == "MixColor");
+    // DIMMER must derive NO column: the sheet already has a level column for it, and a second one could
+    // never fill, because the programmer stores the dimmer with an empty attribute name. The shipped
+    // defect: `[Dimmer][Position][Gob01][Gob02]` next to a level column already reading "50%".
+    assert(gma2port::feature_of_attribute("DIMMER").empty());
+    assert(gma2port::feature_of_attribute("DIMMER_FINE").empty());
     // A channel the desk does not show as a column derives none, so it is dropped rather than drawn.
     assert(gma2port::feature_of_attribute("SCREEN4HEIGHT").empty());
     assert(gma2port::feature_of_attribute("V_OTYPE").empty());

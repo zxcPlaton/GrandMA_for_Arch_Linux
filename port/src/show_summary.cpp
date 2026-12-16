@@ -595,16 +595,48 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
       return;
     }
     ++fixtures;
+    // The fixture's NAME is read through `read_object_name`, which knows both body layouts. A fixed
+    // length-at-+24 / bytes-at-+28 pair is right for the LEGACY layout and wrong for the modern one:
+    // measured on `for_my_deepseek`, the fixed pair returns nothing (the length word is zero there) while
+    // `read_object_name` names 82 of 83 class-45 records, and 174/174 on mean girls. With the fixed pair
+    // the Fixture Sheet printed "U1 @ 1 +11" (the DMX destination) where its Name column belongs.
+    std::string fixture_name;
+    if (const auto nm = gma2::read_object_name(container, n.record))
+      fixture_name = *nm;
+    // THE ADDRESS COMES FROM THE CHANNELS, NOT THE SUBFIXTURE. Reading it from a subfixture at +32 was
+    // wrong, and measurably so: on mean girls the subfixture payload has 177 at +32 and 177 at +36, which
+    // is the fixture NUMBER (fixture 177 is the 177th record), not a DMX address -- the real address 144
+    // sits at +28. Taking +32 as an address made 108 fixtures claim the number as their start, which is
+    // why only 66 of 174 reached the table and why the ones that did were ordered by record number.
+    //
+    // Every patched fixture, in both shapes, has class-47 channels under it (directly, or under its
+    // subfixture: 376 direct + 112 subfixture children on mean girls), and each channel carries its own
+    // 0-based DMX address at +28. The base is the LOWEST of them.
     std::uint32_t base = 0;
-    for (const auto& child : n.children) {
-      if (child.record.class_id == kSubfixtureClass) {
-        const auto raw = word_at(container.bytes, child.record.payload_offset + kSubfixtureAddress);
+    {
+      std::uint32_t lowest = 0;
+      bool found = false;
+      std::vector<const gma2::TreeNode*> open;
+      for (const auto& child : n.children)
+        open.push_back(&child);
+      while (!open.empty()) {
+        const gma2::TreeNode* m = open.back();
+        open.pop_back();
+        for (const auto& y : m->children)
+          open.push_back(&y);
+        if (m->record.class_id != kChannelClass)
+          continue;
+        const auto raw = word_at(container.bytes, m->record.payload_offset + kChannelAddress);
         // All ones means "patched nowhere", not address 65535.
-        if (raw != 0 && raw != 0xffffffffu) {
-          base = raw & 0xffffu;
-          break;
+        if (raw == 0xffffffffu)
+          continue;
+        if (!found || raw < lowest) {
+          lowest = raw;
+          found = true;
         }
       }
+      if (found)
+        base = lowest + 1; // stored 0-based, the table is 1-based
     }
 
     // Second patch shape, found later and used by every multi-channel fixture: the
@@ -613,7 +645,12 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     // 66 fixtures, and the address run is always contiguous (8..17, 18..31, ...).
     // Without this path those fixtures were reported as unpatched, which is why the
     // port could only ever drive dimmers.
-    std::size_t direct_channels = 0;
+    // The base is the LOWEST channel address in the fixture, not whichever channel the tree walk
+    // happened to visit first. The walk order is not file order, and on `for_my_deepseek` the first
+    // child of fixture 1 is address 508 while the fixture spans 502..508 -- so taking the first made a
+    // seven-channel fixture claim 508..514, overlap its neighbour, and get the whole patch rejected.
+    // Measured: 83 class-45 records but only 76 entries reached the table, and the entries that did
+    // carry one fixture's name with another's address.
     std::uint32_t direct_first = 0;
     bool direct_ok = false;
     for (const auto& child : n.children) {
@@ -622,11 +659,10 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
       const auto raw = word_at(container.bytes, child.record.payload_offset + kChannelAddress);
       if (raw == 0xffffffffu)
         continue;
-      if (direct_channels == 0) {
+      if (!direct_ok || raw < direct_first) {
         direct_first = raw;
         direct_ok = true;
       }
-      ++direct_channels;
     }
     if (base == 0 && direct_ok)
       base = direct_first + 1; // stored 0-based, the table is 1-based
@@ -669,6 +705,7 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     entry.universe = 1;
     entry.address = static_cast<std::uint16_t>(base);
     entry.footprint = static_cast<std::uint16_t>(channels > 512 ? 512 : channels);
+    entry.name = fixture_name;
     collected.push_back(entry);
   };
   for (const auto& r : roots)
@@ -679,9 +716,16 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
   // afterwards rather than the sort having to invent an order.
   std::stable_sort(collected.begin(), collected.end(),
                    [](const PatchEntry& a, const PatchEntry& b) { return a.address < b.address; });
+  // NUMBER EVERY RECORD, whether or not it fits the table. The counter used to advance only on success, so
+  // a REFUSED entry left the number unchanged and the next one took the SAME number -- and `set` replaces
+  // an entry with the same fixture, so each rejection silently overwrote a good fixture. Measured on
+  // mean girls: 174 fixtures in the file, 66 in the table, because 4 fixtures ending past channel 512
+  // rejected themselves and every later fixture reused their number. The console numbers a fixture even
+  // when it is patched somewhere this port cannot drive.
   std::size_t added = 0;
+  int number = 0;
   for (auto& entry : collected) {
-    entry.fixture = static_cast<int>(added) + 1;
+    entry.fixture = ++number;
     if (patch.set(entry))
       ++added;
   }

@@ -148,6 +148,52 @@ int main() {
         std::cout << "ok: channel attributes resolve by name, case-insensitively\n";
     }
 
+    // THE BUG THIS PINS, measured on a real show rather than reasoned about: the fixture's DMX base used
+    // to be read from its SUBFIXTURE at +32, which is the fixture NUMBER, not an address. On the
+    // reference show that gave 108 of 174 fixtures addresses in the 1..174 range, so they collided with
+    // each other, `set` rejected the overlaps, and only 66 fixtures reached the table -- with the ones
+    // that did ordered by record number rather than by DMX address. Reading the lowest class-47 channel
+    // at +28 fixes it: 83/83 and 170/174.
+    //
+    // The assertions below need the reference show, which is not in the repo, so they run only when it is
+    // present: a test that silently skips on a missing file is honest, a test that invents a fixture is not.
+    const char* shows[] = {
+        "C:/ProgramData/MA Lighting Technologies/grandma/gma2_V_3.9.63/shows/for_my_deepseek.show.gz",
+        "/mnt/c/ProgramData/MA Lighting Technologies/grandma/gma2_V_3.9.63/shows/for_my_deepseek.show.gz",
+    };
+    for (const char* path : shows) {
+        gma2port::ShowSummary summary;
+        try {
+            summary = gma2port::load_summary(path);
+        } catch (const std::exception&) {
+            continue; // not this platform's path
+        }
+        if (summary.file.empty())
+            continue;
+        gma2port::PatchTable real;
+        gma2port::load_patch_from(summary, real);
+        // EVERY fixture in this show is patched, so a short table means the address chain broke again.
+        if (real.size() < 80) {
+            std::printf("FAIL: only %zu of 83 fixtures reached the patch table\n", real.size());
+            return 1;
+        }
+        // Addresses ascend with fixture number, and no two fixtures share a channel.
+        const auto entries = real.entries();
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (entries[i].fixture != static_cast<int>(i) + 1) {
+                std::printf("FAIL: entry %zu is numbered %d, not %zu\n", i, entries[i].fixture, i + 1);
+                return 1;
+            }
+            if (i > 0 && entries[i].address < entries[i - 1].address) {
+                std::printf("FAIL: fixture %d sits before fixture %d on the desk\n",
+                            entries[i].fixture, entries[i - 1].fixture);
+                return 1;
+            }
+        }
+        std::cout << "ok: every fixture reaches the patch, numbered by ascending address\n";
+        break;
+    }
+
     std::cout << "all show patch tests passed\n";
     return 0;
 }

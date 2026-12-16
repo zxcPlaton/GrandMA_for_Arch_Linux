@@ -83,6 +83,10 @@ struct SavedShow {
     // Patch entries. Without these the patch is lost on every save, and a reloaded
     // show would light fixture N on channel N instead of its real address.
     std::vector<PatchEntry> patches;
+    // Fixture names by fixture number, collected while reading and applied to `patches` once the whole
+    // file is in. They arrive as their own `fxname` record because the `patch` line is whitespace-
+    // tokenised and a real name has spaces in it ("WALL COLOR 2 R").
+    std::map<int, std::string> patch_names;
     // Fixture types keyed by fixture. Kept parallel to `patches` rather than inside
     // PatchEntry so that struct stays a four-field aggregate; without this a saved
     // RGBW would reload as a plain dimmer and its colours would go dark.

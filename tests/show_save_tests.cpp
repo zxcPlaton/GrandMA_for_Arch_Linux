@@ -162,8 +162,8 @@ void test_console_snapshot_round_trip() {
 void test_patch_survives_save_and_load() {
   const std::string path = "/tmp/gma2port_patch.show";
   gma2port::SavedShow s;
-  s.patches.push_back(gma2port::PatchEntry{1, 2, 10, 4});
-  s.patches.push_back(gma2port::PatchEntry{7, 1, 500, 2});
+  s.patches.push_back(gma2port::PatchEntry{1, 2, 10, 4, "WALL COLOR 2 R"});
+  s.patches.push_back(gma2port::PatchEntry{7, 1, 500, 2, "WALL WHITE 1 L"});
   std::string err;
   assert(gma2port::save_show(path, s, err));
 

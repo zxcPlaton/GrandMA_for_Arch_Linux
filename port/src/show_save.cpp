@@ -103,6 +103,11 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
         f << " invtilt=1";
     }
     f << "\n";
+    // A fixture's NAME gets its own record for the same reason `clabel` does: the patch line is
+    // whitespace-tokenised, so "WALL COLOR 2 R" would parse as three junk tokens and the name would
+    // arrive empty. Written after its patch line so a reader assigns it to the row it belongs to.
+    if (!p.name.empty())
+      f << "fxname " << p.fixture << " " << p.name << "\n";
   }
   // Groups and presets. Both live in the programmer at runtime, which is why they
   // were missed: the save loop only walked the console. They are show data, and
@@ -368,6 +373,28 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       result.patches.push_back(p);
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if (kind == "fxname") {
+      // `fxname <fixture> <the rest of the line is the name>`, matching how `clabel` carries a label
+      // with spaces: the rest of the line, not a token, because fixture names really are multi-word
+      // ("WALL COLOR 2 R").
+      int fx = 0;
+      if (!(is >> fx)) {
+        error = "line " + std::to_string(line_no) + ": bad fixture name";
+        return false;
+      }
+      std::string rest;
+      std::getline(is, rest);
+      const auto first = rest.find_first_not_of(" \t\r");
+      if (first != std::string::npos) {
+        std::string name = rest.substr(first);
+        while (!name.empty() && (name.back() == '\r' || name.back() == '\n'))
+          name.pop_back();
+        // Applied to the entry STORED BY THE READER once the whole file is in, since the name record may
+        // precede or follow its patch line depending on how the file was written.
+        result.patch_names[fx] = name;
+      }
+      cur_cue = nullptr;
+      cur_effect = nullptr;
     } else if (kind == "clabel") {
       int seq = 0, number = 0;
       if (!(is >> seq >> number)) {
@@ -506,6 +533,13 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     }
   }
 
+  // Names are applied here, after every record is in, so `fxname` may appear before or after its patch
+  // line and still land on the right entry.
+  for (auto& p : result.patches) {
+    const auto it = result.patch_names.find(p.fixture);
+    if (it != result.patch_names.end())
+      p.name = it->second;
+  }
   out = std::move(result);
   return true;
 }

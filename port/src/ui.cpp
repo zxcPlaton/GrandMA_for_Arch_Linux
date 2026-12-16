@@ -2539,7 +2539,32 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     flay.attribute_offsets = gma2port::attribute_column_offsets(
         flay.level_offset, static_cast<int>(attr_cols.size()), flay.attribute_width);
-    s.stroke_text_line(x + 6, y + 3, "FIXTURE   ADDRESS", t_.text_dim, th);
+    // The heading names the columns that are actually drawn, at the SAME coordinates as their data.
+    // Before this it read "FIXTURE   ADDRESS" over rows that print the fixture NUMBER and NAME: there was
+    // no address column and no "Dimmer" heading, so the header described a different table than the one
+    // under it. The desk's own header is ID F/C | Name | Dimmer | <attributes> (OCR of the A/B frame), and
+    // every part of it that this sheet draws now has its own heading.
+    s.stroke_text_line(x + 6, y + 3, "ID", t_.text_dim, th);
+    // The Name heading sits over the name field, which starts after the number field. Both widths come
+    // from the row builder's own pads (10 for the number), measured with the font rather than guessed.
+    const int name_x = x + 6 + gma2port::stroke_text_width(std::string(10, ' '), th);
+    s.stroke_text_line(name_x, y + 3, "Name", t_.text_dim, th);
+    // Dimmer heads the level column; it is the only attribute the sheet gives a fixed column, and its
+    // heading must be there or the level column looks like part of the name.
+    s.stroke_text_line(x + 6 + flay.level_offset, y + 3, "Dimmer", t_.text_dim, th);
+    // Evidence for the header itself, not just for the columns: the defect this replaces was a heading
+    // that named columns the sheet did not draw ("ADDRESS" with no address column, no "Dimmer" over the
+    // level column), and only the drawn text can show that is gone.
+    {
+      std::string hdr = "ID|Name|Dimmer";
+      for (const auto& c : attr_cols)
+        hdr += "|" + c.heading;
+      static std::string last_hdr = "\x01";
+      if (hdr != last_hdr) {
+        std::fprintf(stderr, "fixture-sheet-header: %s\n", hdr.c_str());
+        last_hdr = hdr;
+      }
+    }
     // Column headings from the same offsets the values use, so a heading cannot drift off its column.
     for (std::size_t c = 0; c < attr_cols.size() && c < flay.attribute_offsets.size(); ++c) {
       const int cx = x + 6 + flay.attribute_offsets[c];
@@ -2648,8 +2673,24 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       while (row.size() < 10) row += ' ';
       // §A2 Namefield: the fixture's NAME is its own display switch. Off leaves the row to the
       // number and columns, which is what an operator reading a rig by number wants.
-      if (session.fixture_display.namefield)
-        row += e.name;
+      //
+      // The name comes from the PATCH TABLE, not from the pool item: a pool item's second field is the
+      // DMX destination ("U1 @ 1 +11"), which is what the Name column used to print -- an address under
+      // a "Name" heading. Falls back to the destination only when the show carried no name, so a row is
+      // still identifiable instead of blank.
+      if (session.fixture_display.namefield) {
+        std::string name_text;
+        int fno = 0;
+        for (char c : e.number) {
+          if (c < '0' || c > '9')
+            break;
+          fno = fno * 10 + (c - '0');
+        }
+        if (session.console != nullptr)
+          if (const auto* pe = session.console->patch().find(fno))
+            name_text = pe->name;
+        row += name_text.empty() ? e.name : name_text;
+      }
       // §A2: the sheet's own heading promises a LEVEL column, and until now the column was never
       // drawn -- the header said "FIXTURE ADDRESS LEVEL" over two columns of data. The level comes
       // from the programmer's real values, never from a made-up default: a fixture with nothing

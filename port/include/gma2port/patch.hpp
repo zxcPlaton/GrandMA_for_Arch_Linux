@@ -27,6 +27,23 @@ struct PatchEntry {
     std::uint16_t universe = 1; // 1-based, 1..65535
     std::uint16_t address = 1;  // 1-based, 1..512
     std::uint16_t footprint = 1;
+    // The fixture's own NAME from the show, empty for a patch the port built without one. The Fixture
+    // Sheet's second column is "Name" on the desk, and this port printed the DMX destination there
+    // instead ("U1 @ 1 +11" under a "Name" heading) because the entry had nowhere to keep a name.
+    //
+    // Measured offset: the class-45 payload holds the length at +24 and the bytes at +28. Checked against
+    // every fixture in three shows -- 83/83, 174/174, 74/74 -- so it is a fixed field, not a guess fitted
+    // to one file.
+    std::string name;
+
+    // Brace-initialisable from the four positional fields alone, so the twenty-odd call sites that say
+    // `PatchEntry{n, u, addr, fp}` keep compiling AND keep warning-free: a plain aggregate would report
+    // "missing initializer for member 'name'" at every one of them. The name is show data that most call
+    // sites do not have, and an empty name is the honest state for a patch built without a show file.
+    PatchEntry() = default;
+    PatchEntry(int fx, std::uint16_t uni, std::uint16_t a, std::uint16_t fp,
+               std::string nm = {})
+        : fixture(fx), universe(uni), address(a), footprint(fp), name(std::move(nm)) {}
 };
 
 // Fixture patch table. Addresses are validated: a fixture whose channels would

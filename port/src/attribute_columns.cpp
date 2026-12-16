@@ -67,8 +67,12 @@ std::string feature_of_attribute(const std::string& attribute) {
         return "Zoom";
     if (starts_with(a, "STROBE") || starts_with(a, "SHUTTER"))
         return "Shutter";
-    if (a == "DIMMER" || starts_with(a, "DIM")) // DIM is the virtual dimmer's channel
-        return "Dimmer";
+    // DIMMER DELIBERATELY MAPS TO NO COLUMN. The sheet already has a dedicated level column, fed by the
+    // programmer's attribute-less value, and it prints through the session's readout. Mapping DIMMER here
+    // created a second, permanently empty "Dimmer" column next to it: the programmer stores the dimmer with
+    // an EMPTY attribute (so `Fixture 1 At 50` never matches a name), meaning the duplicate column could
+    // never show anything. Measured before the fix: the header read
+    // `[Dimmer][Position][Gob01][Gob02]` over a row whose level column already held "50%".
     if (starts_with(a, "BARNDOOR") || starts_with(a, "BLADE"))
         return "Beam";
     if (starts_with(a, "ROLL") || starts_with(a, "SCROLLER") || starts_with(a, "SHAPER"))
@@ -77,11 +81,11 @@ std::string feature_of_attribute(const std::string& attribute) {
 }
 
 int feature_order(const std::string& feature) {
-    // The desk's order, left to right. Dimmer first because the level column is already drawn for it,
-    // then position, gobo, colour -- the order an operator programs in.
+    // The desk's order, left to right, starting AFTER Dimmer: Dimmer is the sheet's own level column and
+    // is not one of these. Then position, gobo, colour -- the order an operator programs in.
     static const char* const kOrder[] = {
-        "Dimmer", "Position", "Gob01", "Gob02", "Gob03", "Color1", "MixColor",
-        "Shutter", "Zoom",   "Focus",   "Beam",
+        "Position", "Gob01", "Gob02", "Gob03", "Color1", "MixColor",
+        "Shutter",  "Zoom",  "Focus", "Beam",
     };
     for (int i = 0; i < static_cast<int>(sizeof kOrder / sizeof kOrder[0]); ++i)
         if (feature == kOrder[i])
