@@ -371,8 +371,8 @@ struct SessionState {
     //
     // grandMA2 onPC does not have one fixed layout. It shows a SCREEN divided into window
     // cells, each with its own title bar and its own contents, and the operator changes what a
-    // cell shows (Setup > Screen Config). Measured on a real capture of the running onPC
-    // (evidence/wine-onpc-ui-2026-12-06.png): a title strip across the top, an inset screen
+    // cell shows (Setup > Screen Config). Measured on a real 676x400 capture of the running onPC
+    // (raw file removed with the superseded Wine route): a title strip across the top, an inset screen
     // below it, and window frames at x=405..430, 512..538, 539..564, 641..675 -- cells with
     // borders, not one panel.
     //

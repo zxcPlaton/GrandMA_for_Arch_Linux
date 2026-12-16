@@ -5,9 +5,9 @@ namespace gma2port {
 
 // The console's colours, measured rather than chosen.
 //
-// Two captures were measured. Scr/cap A (evidence/wine-onpc-ui-2026-12-06.png, 676x400) and the
-// user's own full-size capture (Screenshot_284.png, 1919x1145) agree on the dominant values, which
-// is why they are trusted:
+// Two captures were measured. A 676x400 onPC capture (its raw file was removed with the superseded
+// Wine route) and the user's own full-size capture (Screenshot_284.png, 1919x1145) agree on the
+// dominant values, which is why they are trusted:
 //
 //     rgb(0,0,0)      41.8%   window BODIES, key faces, the screen itself
 //     rgb(26,26,26)   24.7%   chrome: title bars, the frame around the screen

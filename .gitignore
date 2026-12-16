@@ -7,3 +7,13 @@ build/
 # Compiled probe binaries must never be published -- only sources.
 *.exe
 *.o
+*.pyc
+__pycache__/
+
+# Large local research data, never part of the repository.
+arch-wsl/
+downloads/
+ghidra/
+toolchain/
+vendor/
+evidence/ab-function-test/

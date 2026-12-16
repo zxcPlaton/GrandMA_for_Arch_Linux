@@ -403,7 +403,7 @@ R client starts y31. Eight attribute tabs occupy x50..808,y32..72. Lamp at x16..
 
 R2 is the same presentation at1552x928: workspace right edge≈898 (57.9%), Stage header y293..332, body335..616, command620..652, executor cards654..826, buttons837..920; encoder discs≈110px. Different size, not evidence that fixed absolute coordinates should be copied blindly.
 
-wine-onpc-window.png is1352x800, no OS title in captured area. Hardware layout is recognizable but main attributes/wheel graphics/Stage header and geometry are missing; left stage-like area x0..801,y235..529 has a gray dotted empty body, command y530..558 and executor rows y561..716. It is an incompletely painted Wine reference state, not evidence that wheels should be removed. wine-onpc-ui-2026-12-06.png is676x400, a small similar incomplete view; exact tiny labels are UNKNOWN. windows-reference-install.png is1280x800 and shows only a Windows11 installation failed dialog on #180052 background: it supplies NO grandMA2 UI layout evidence.
+The superseded Wine-route captures and their raw files were removed from the repository with the route cleanup; the hardware layout measurements above remain the reference.
 
 # Port layout
 

@@ -60,17 +60,6 @@ CompileFlags:
     - -isystem
     - C:/Users/mman9/arch-sysroot/usr/include
 ---
-# The private ABI probe is C, not C++; its version-pinned metadata is generated
-# outside the public source tree. Authoritative validation is the native GCC build.
-If:
-  PathMatch: 'experiments/native-core/.*\.c'
-CompileFlags:
-  Compiler: gcc
-  Add:
-    - -std=c11
-    - -DCONFIG_X86_64
-    - -Iexperiments/native-core
----
 # A .clangd file applies to the whole tree it sits in, including the reference
 # binaries' extracted sources, which are not ours to compile.
 If:
