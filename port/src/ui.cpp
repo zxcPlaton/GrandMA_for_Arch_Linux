@@ -178,6 +178,29 @@ std::vector<PoolItem> patch_pool_items(const SessionState& session) {
   }
   return items;
 }
+
+// Is one of the Fixture Sheet's Title Buttons switched on in the window's own options?
+//
+// This exists because the sheet had TWO stores for the same switch -- `fixture_display` (written by the
+// click handler) and `sheet_options` (written by the per-type defaults) -- and the renderer read only the
+// first. A fresh sheet therefore drew "[Fixture Sort]" from the defaults while its rows were unsorted:
+// the header said on and the picture said off. Asking the options state here means the header and the
+// rows answer from one place.
+bool title_button_on(const SessionState& session, const char* want) {
+  std::size_t n = 0;
+  const auto* tabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, n);
+  const std::size_t cell = session.sheet_options_window != SessionState::kNoWindow
+                               ? static_cast<std::size_t>(session.sheet_options_window)
+                               : 0;
+  for (std::size_t t = 0; t < n; ++t) {
+    if (std::string(tabs[t].name) != "Title Buttons")
+      continue;
+    for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+      if (std::string(tabs[t].controls[c].label) == want)
+        return session.sheet_options[cell].value(t, c) != 0;
+  }
+  return false;
+}
 } // namespace
 
 Ui::Rect Ui::patch_panel_rect(int width, int height, const ShowSummary& show,
@@ -2612,8 +2635,19 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           const std::string label = tabs[tbi].controls[idx].label;
           const int tw2 = gma2port::stroke_text_width(label, th);
           bx -= tw2 + 8;
-          if (bx < x + 90)
-            break; // out of room: drawing over the headings would be worse than hiding a button
+          // SKIP, not break. The loop walks backwards from the right edge, so `break` drops this button
+          // AND every button left of it; skipping drops only the one that does not fit.
+          //
+          // At this sheet's narrow default (238 px, measured) two of the three switches fit and one is
+          // genuinely dropped -- `[Readout][Feature Sort]` is what a 238 px window can hold, not a bug,
+          // and widening the limit to the heading edge made it worse (one button) rather than better,
+          // because the headings themselves run to x+150. `Fixture Sort` is therefore off-screen until the
+          // window is widened; it is switched on in the options and the rows ARE sorted by it (see
+          // `sort_on` above), it just has no room to show its own label.
+          if (bx < x + 90) {
+            bx += tw2 + 8;
+            continue; // out of room: dropping this one leaves the others where they are
+          }
           s.fill_rect(bx, y + 2, tw2 + 4, th + 2, t_.tab_selected);
           s.stroke_text_line(bx + 2, y + 3, label, t_.text, th);
           drawn += "[" + label + "]";
@@ -2638,7 +2672,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     std::vector<std::size_t> order(patch_items.size());
     for (std::size_t k = 0; k < order.size(); ++k)
       order[k] = k;
-    if (session.fixture_display.fixture_sort && session.programmer != nullptr) {
+    // The switch the header DRAWS and the switch this code READS must be the same one. They were not:
+    // the per-type default wrote `sheet_options`, the click handler wrote `fixture_display`, and the
+    // renderer read only the latter -- so a fresh sheet drew "[Fixture Sort]" while its rows were not
+    // sorted, and the header was telling the operator something false. Resolved here by asking the
+    // options state, which is what the checkbox in the dialog and the header both come from, and keeping
+    // `fixture_display` as the CLICK-time override for the command path.
+    const bool sort_on =
+        session.fixture_display.fixture_sort || title_button_on(session, "Fixture Sort");
+    if (sort_on && session.programmer != nullptr) {
       std::vector<int> nums;
       nums.reserve(patch_items.size());
       for (const auto& e : patch_items) {
@@ -2652,6 +2694,48 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
       order = gma2port::fixture_sort_order(patch_items.size(),
                                            session.programmer->selection(), nums);
+    }
+    // §A2 Feature Sort. Applied AFTER Fixture Sort, deliberately: the desk's Fixture Sort is about the
+    // operator's selection and Feature Sort is about what the rig can do, and a sheet that reordered the
+    // operator's selection would be the wrong answer to the wrong question. With both on, the selected
+    // fixtures still lead; within them the feature order decides.
+    const bool feature_on = session.fixture_display.feature_sort ||
+                            title_button_on(session, "Feature Sort");
+    if (feature_on && !attr_cols.empty()) {
+      // A fixture's inventory is the attributes its patched channels drive, read through the SAME accessor
+      // that built `attr_cols` two hundred lines up. Re-reading it here rather than caching is deliberate:
+      // a cache keyed by row would go stale the moment a patch change moved a channel, and the sheet would
+      // then draw its columns from one patch and order them by another.
+      std::vector<std::string> inventories(order.size());
+      if (session.console != nullptr) {
+        for (std::size_t k = 0; k < order.size(); ++k) {
+          int fno = 0;
+          for (char c : patch_items[order[k]].number) {
+            if (c < '0' || c > '9')
+              break;
+            fno = fno * 10 + (c - '0');
+          }
+          const auto* entry = session.console->patch().find(fno);
+          if (entry == nullptr)
+            continue;
+          for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
+            const auto name = session.console->patch().channel_attribute_of(fno, off);
+            if (name.empty())
+              continue;
+            if (!inventories[k].empty())
+              inventories[k] += ' ';
+            inventories[k] += name;
+          }
+        }
+      }
+      const auto sorted = gma2port::feature_sort_order(inventories, attr_cols);
+      std::vector<std::size_t> reordered;
+      reordered.reserve(sorted.size());
+      for (const std::size_t s : sorted)
+        reordered.push_back(order[s]);
+      order.swap(reordered);
+      std::fprintf(stderr, "fixture: feature-sort order applied (%zu rows, %zu columns)\n",
+                   order.size(), attr_cols.size());
     }
 
     for (int i = 0; i < flay.max_rows; ++i) {

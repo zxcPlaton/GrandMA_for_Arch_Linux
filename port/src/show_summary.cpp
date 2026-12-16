@@ -437,6 +437,11 @@ ShowSummary load_summary(const std::string& path) {
   // was wired to `nullptr`, so it was permanently empty even in a show that defines timers.
   out.timers = collect_names(297);
 
+  // §A3 Select Mask: the show's own filter objects. Read here rather than in the options dialog so the
+  // dropdown and any future mask work see the SAME list, and so a show with no filters says so instead
+  // of showing an empty list that could mean "not decoded".
+  out.filters = read_filters(container).filters;
+
   // §B4: group MEMBERSHIP. A group cell on the desk selects fixtures, so a group without its members
   // is a name that cannot do the one thing a group does. The layout was MEASURED on two real shows, not
   // guessed: inside a class-75 record the name text sits in the payload, and immediately after the name

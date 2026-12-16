@@ -276,6 +276,17 @@ struct FixtureDisplay {
     // an ordered selection vector, so selected fixtures move to the top in selection order.
     bool fixture_sort = false;
 
+    // Feature Sort: group the sheet's ATTRIBUTE COLUMNS by feature, and order fixtures by the feature
+    // they contribute most of.
+    //
+    // The A/B recheck (fixture sheet, #12) counted this button on the desk and the port drew it OFF with
+    // the reason "grouping by feature needs attribute values per fixture; this port decodes levels
+    // only". That is no longer true: `attribute_columns.cpp` derives a feature for every attribute and
+    // the Fixture Sheet draws one column per feature. What Feature Sort adds on top is ORDER -- features
+    // in the desk's programming order rather than in the order the patch happens to mention them, and
+    // fixtures sorted by their first contributing feature.
+    bool feature_sort = false;
+
     // Cue Colors (the manual: how attribute values are PRESENTED -- Off gives every value the same
     // yellow, On colours values that came from a cue). The port paints a level with the tone its
     // source implies: a value the PROGRAMMER holds is distinct from one an executor is driving.

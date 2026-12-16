@@ -2,6 +2,7 @@
 #include "gma2port/readout.hpp"
 #include "gma2port/browser.hpp"
 #include "gma2port/cell_edit.hpp"
+#include "gma2port/filters.hpp"
 #include "gma2/cue_levels.hpp"
 #include "gma2port/command_dialogs.hpp"
 #include "gma2port/channel_sheet.hpp"
@@ -90,6 +91,11 @@ struct ShowSummary {
     // (class 296 = 1) and no timers (class 297 = 0), so this pool is correctly EMPTY there -- but a
     // show that does define timers must show them, and `pool_src = nullptr` made that impossible.
     std::vector<PoolItem> timers;  // class 297
+    // §A3 Select Mask: the show's FILTER objects (class 68), read by `read_filters`. Their labels are
+    // what the desk puts in the Select Mask dropdown, so the port fills that dropdown from the file
+    // instead of from the manual's prose. The masks are carried but NOT applied: the bit order is
+    // unproven across shows, and a wrong bit order hides the wrong fixtures silently.
+    std::vector<ShowFilter> filters;
     std::size_t tree_nodes = 0;
     std::size_t tree_depth = 0;
     // The recovered sequence/cue hierarchy itself, so the interactive browser

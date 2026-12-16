@@ -91,8 +91,7 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp
-port/src/attribute_columns.cpp port/src/pool.cpp port/src/masters.cpp port/src/playback_window.cpp port/src/dmx_sheet.cpp port/src/readout.cpp port/src/channel_sheet.cpp port/src/setup_bar.cpp port/src/edit_fixture.cpp port/src/patch_layers.cpp port/src/assign_executor.cpp port/src/presets.cpp port/src/console_view.cpp port/src/stage_view.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp port/src/filters.cpp port/src/attribute_columns.cpp port/src/pool.cpp port/src/masters.cpp port/src/playback_window.cpp port/src/dmx_sheet.cpp port/src/readout.cpp port/src/channel_sheet.cpp port/src/setup_bar.cpp port/src/edit_fixture.cpp port/src/patch_layers.cpp port/src/assign_executor.cpp port/src/presets.cpp port/src/console_view.cpp port/src/stage_view.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -297,6 +296,18 @@ add_executable(attribute-columns-tests tests/attribute_columns_tests.cpp)
 target_link_libraries(attribute-columns-tests PRIVATE gma2port_ui)
 target_compile_options(attribute-columns-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME attribute-columns COMMAND attribute-columns-tests)
+
+# Filter objects (§A3 Select Mask) and Feature Sort ordering. Takes the reference show directory as an
+# optional argument; without it the measured cross-show checks are skipped and the contract checks run.
+add_executable(filters-tests tests/filters_tests.cpp)
+target_link_libraries(filters-tests PRIVATE gma2port_ui gma2_container)
+target_compile_options(filters-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME filters COMMAND filters-tests)
+# Against the vendored demo shows, the same files the other show tests use, so the measured cross-show
+# checks run wherever the repo is complete.
+if(EXISTS "${DEMO_DIR}/rpu demo show.show.gz")
+  add_test(NAME filters-vendor-demos COMMAND filters-tests "${DEMO_DIR}")
+endif()
 
 # Per-cell editing by type (§B1-B3) and the DMX overlap rule.
 add_executable(cell-edit-tests tests/cell_edit_tests.cpp)

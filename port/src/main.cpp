@@ -2191,6 +2191,14 @@ int main(int argc, char** argv) {
                     response_text = std::string("Fixture Sort: ") + (fv != 0 ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: sort -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Feature Sort") {
+                    // §A2 Title Buttons. Ordering fixtures by the earliest feature they drive, using the
+                    // same columns the sheet draws. A no-op is impossible here: the sheet reports the
+                    // resulting order, so a button that changed nothing would say so.
+                    session.fixture_display.feature_sort = fv != 0;
+                    response_text = std::string("Feature Sort: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: feature sort -> %d\n", fv != 0 ? 1 : 0);
                   } else if (flbl == "Cue Colors") {
                     // Choice: Off / On / My Exec. "My Exec" is refused below because this port does
                     // not model per-user executor assignment, so it cannot be honoured honestly.

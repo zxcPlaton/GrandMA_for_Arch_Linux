@@ -52,9 +52,12 @@ const SheetControl kFixtureTools[] = {
 // to select one of the data layers" / "one of the six predefined masks"), not buttons. The port listed
 // Select Mask as a Button, which is the wrong control for a list of six.
 //
-// None of the five is honoured yet: the mask/filter objects (DB_FILTER_POOL 66, DB_FILTER 68) are
-// decoded by neither the port nor the show reader, so every one refuses BY NAME with what is missing
-// rather than flipping a checkbox nothing paints with.
+// Select Mask still refuses, but no longer because the filters are unknown. They ARE read
+// (`gma2port::read_filters`, names and 96-bit masks from all 35 shows), which is why the reason changed
+// from "not decoded" to "read but not applied". The list itself is not drawn: a Choice with an empty
+// `choices` array cannot render a value, and the click handler indexes `choices[next]` -- so making this
+// control clickable before the show's labels are plumbed into a per-window list would dereference a null
+// array. The honest state until that plumbing exists is refused-with-the-real-reason, not a crash.
 const SheetControl kFixtureLayerMask[] = {
     {"Select Layer", ControlKind::Choice, nullptr, 0, true},
     {"Select Mask", ControlKind::Choice, nullptr, 0, true},
@@ -133,8 +136,12 @@ const SheetControl kFixtureTitleButtons[] = {
 // (Readout, Preset Readout, Symbol Output, Cue Colors), which is the Display tab's content copied into
 // a tab that in reality edits a mask. That mismatch is #45 in the A/B table.
 //
-// The rule values live in DB_FILTER (class 68) / DB_FILTER_POOL (66); the port decodes neither, so
-// every entry refuses by name and the matrix is LISTED without pretending to apply.
+// The rule values live in DB_FILTER (class 68) / DB_FILTER_POOL (66). Those ARE decoded now --
+// `filters.cpp` reads every filter's label and its 96-bit mask across 35 shows -- but the mask's BIT
+// ORDER is not established: `Minus Position` sets a bit the port cannot name, so applying it would hide
+// the wrong fixtures. Every entry therefore still refuses, and `filter_application_gap` carries the
+// reason. The matrix is LISTED without pretending to apply, which is the honest state: the data is
+// read, the mapping is not proven.
 const SheetControl kFixtureMaskLocal[] = {
     {"Fixture Mask", ControlKind::Toggle, nullptr, 0, true},
     {"Fixture Invert", ControlKind::Toggle, nullptr, 0, true},
@@ -173,6 +180,7 @@ const SheetControl kChannelTools[] = {
 };
 
 // Same five as the Fixture sheet: the manual names Channel in the option list for every one of them.
+// The filters behind Select Mask are read but not applied here either, for the same reason stated above.
 // The two tabs differ elsewhere (no Sheet Style, no horizontal scrollbar) -- they do NOT differ here,
 // and inventing a difference is how "looks tidy" becomes "is wrong".
 const SheetControl kChannelLayerMask[] = {
@@ -345,6 +353,7 @@ bool control_has_backend(const char* label) {
         "Fixture Sort",  // A2 selected first, in selection order (documented)
         "Cue Colors",    // A2 colour a value by its source
         "Symbol Output", // A2 the intensity square beside the name
+        "Feature Sort",  // A2 fixture order by the earliest attribute feature the fixture drives
         // Readout is documented for Fixture, Channel and Sequence Executor sheets. ONE model
         // (gma2port/readout.hpp) drives all three, so one entry covers them.
         "Readout"
@@ -450,24 +459,29 @@ const char* control_unsupported_reason(const char* label) {
         {"Preset Control", "the preset toolbar half is not wired to a preset-type selector"},
         {"Layer Control", "layer selection is not modelled; only the Layer Mask tab exists"},
         {"Mask Control", "mask storage is not modelled, so a mask cannot be named or recalled"},
-        {"Select Mask", "mask storage is not modelled (see Mask Control)"},
+        {"Select Mask",
+         "the show's filters ARE read (names and masks); this port does not apply one, because the "
+         "mask bit order differs between shows"},
         {"Select Layer", "sheet data layers are not modelled; the sheets draw one layer (the programmer's)"},
-        // Mask (Local): the editor's own rows. The mask values live in DB_FILTER (68) / DB_FILTER_POOL
-        // (66), which neither this port nor the show reader decodes, so the matrix is drawn and every
-        // cell says what is missing instead of storing a rule nothing applies.
-        {"Fixture Mask", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Fixture Invert", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Fixture Rule Show if", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Fixture Rule Hide if", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Attribute Mask", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Attribute Invert", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Attribute Rule Show if", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Attribute Rule Hide if", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Clear Fixture Mask", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Clear Attribute Mask", "mask rule objects (DB_FILTER, class 68) are not decoded"},
-        {"Save", "mask pool storage (DB_FILTER_POOL, class 66) is not decoded"},
-        {"Save Always", "mask pool storage (DB_FILTER_POOL, class 66) is not decoded"},
-        {"Load from", "mask pool storage (DB_FILTER_POOL, class 66) is not decoded"},
+        // Mask (Local): the editor's own rows.
+        //
+        // These reasons used to say "DB_FILTER / DB_FILTER_POOL are not decoded". They ARE decoded now
+        // (`gma2port::read_filters`): every filter's label and its 96-bit mask are read from all 35 shows
+        // in the reference set. What is missing is narrower and worth stating precisely -- the mask BITS
+        // are not mapped onto the decoded channels, so a rule cannot take effect.
+        {"Fixture Mask", "filter masks are read but their bits are not mapped onto channels"},
+        {"Fixture Invert", "filter masks are read but their bits are not mapped onto channels"},
+        {"Fixture Rule Show if", "filter masks are read but their bits are not mapped onto channels"},
+        {"Fixture Rule Hide if", "filter masks are read but their bits are not mapped onto channels"},
+        {"Attribute Mask", "filter masks are read but their bits are not mapped onto channels"},
+        {"Attribute Invert", "filter masks are read but their bits are not mapped onto channels"},
+        {"Attribute Rule Show if", "filter masks are read but their bits are not mapped onto channels"},
+        {"Attribute Rule Hide if", "filter masks are read but their bits are not mapped onto channels"},
+        {"Clear Fixture Mask", "the port does not store a mask, so there is nothing to clear"},
+        {"Clear Attribute Mask", "the port does not store a mask, so there is nothing to clear"},
+        {"Save", "filter objects are read-only here; writing one back into a show is not implemented"},
+        {"Save Always", "filter objects are read-only here; writing one back into a show is not implemented"},
+        {"Load from", "loading a filter into the programmer mask is not implemented"},
         {"Follow Selected Mask", "needs a stored mask to follow; none is modelled"},
         {"Save Mask Always", "needs somewhere to save a mask; none is modelled"},
         {"Link Faders", "fader pages are not modelled as a linkable unit here"},
@@ -478,9 +492,15 @@ const char* control_unsupported_reason(const char* label) {
         // indistinguishable from a bug -- and because the measured defect this replaces was exactly that:
         // five desk controls missing from the tab while ten fake ones (Set1..Set10 as separate buttons)
         // stood in their place.
-        {"Feature Sort", "grouping by feature needs attribute values per fixture; this port decodes levels only"},
-        {"Prog Only", "the sheets cannot mark which cell is a programmer value; only levels are decoded"},
-        {"Active Only", "needs the desk's active/inactive state per cell, which this port does not model"},
+        {"Feature Sort",
+         "the ordering is implemented, but this button is only drawn once a show supplies attribute "
+         "columns for the sheet; open the sheet on a show with movers"},
+        {"Prog Only",
+         "the programmer DOES distinguish values it holds from released ones, but the sheet does not "
+         "filter by that yet; the data is there and the filter is not"},
+        {"Active Only",
+         "needs the desk's active/inactive state per cell; the port tracks programmer values and "
+         "released values, not the desk's Active flag"},
         {"Parked", "parking is not modelled: no parked values are read or written"},
         {"Seq+", "the fixture and channel sheets have no sequence context to step"},
         {"Seq-", "the fixture and channel sheets have no sequence context to step"},
@@ -598,7 +618,10 @@ void SheetOptionsState::reset(SheetKind kind) {
             const auto& tb = tabs[tbi];
             for (std::size_t c = 0; c < tb.control_count; ++c) {
                 const std::string label = tb.controls[c].label;
-                if (label == "Fixture Sort" || label == "Readout")
+                // Feature Sort joins them: the ordering backend exists now (`feature_sort_order`), so
+                // this is a switch that changes the picture rather than a decorative tick. The comment
+                // above used to keep it off for lack of feature data; that reason is gone.
+                if (label == "Fixture Sort" || label == "Readout" || label == "Feature Sort")
                     set_value(tbi, c, 1);
             }
         }

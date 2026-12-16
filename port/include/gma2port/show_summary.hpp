@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/ui.hpp"
+#include "gma2port/filters.hpp"
 #include "gma2port/patch.hpp"
 #include "gma2/tree.hpp"
 #include <map>

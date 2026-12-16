@@ -75,6 +75,19 @@ using FormatLevel = std::string (*)(int level_8bit);
 [[nodiscard]] std::string attribute_cell(const std::vector<StagedValue>& staged, int fixture,
                                          const AttributeColumn& column, FormatLevel format);
 
+// Fixture order under Feature Sort: fixtures that contribute to an EARLIER feature come first, and
+// fixtures contributing to the same feature keep the show's own order.
+//
+// "Contributes to a feature" means the fixture has an attribute in that feature's column at all, whether
+// or not a value is currently staged -- the desk groups by what a fixture CAN do. A fixture with no
+// attribute in any feature (a dimmer-only channel, a hazer) sorts after all the movers, which is what the
+// desk does too.
+//
+// Given as a permutation of the input so the caller's arrays are never reordered behind its back, the
+// same contract as `fixture_sort_order`.
+[[nodiscard]] std::vector<std::size_t> feature_sort_order(
+    const std::vector<std::string>& fixture_attribute_lists, const std::vector<AttributeColumn>& columns);
+
 } // namespace gma2port
 
 #endif
