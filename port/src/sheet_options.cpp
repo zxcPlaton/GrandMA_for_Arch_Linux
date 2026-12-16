@@ -621,7 +621,11 @@ void SheetOptionsState::reset(SheetKind kind) {
                 // Feature Sort joins them: the ordering backend exists now (`feature_sort_order`), so
                 // this is a switch that changes the picture rather than a decorative tick. The comment
                 // above used to keep it off for lack of feature data; that reason is gone.
-                if (label == "Fixture Sort" || label == "Readout" || label == "Feature Sort")
+                // All five of the desk's default title buttons are on now. Each one is READ: Readout by the
+                // value formatter, Fixture Sort by the selection-first ordering, Feature Sort by
+                // `feature_sort_order`, and Active Only / Prog Only by the row filter in the Fixture Sheet.
+                if (label == "Fixture Sort" || label == "Readout" || label == "Feature Sort" ||
+                    label == "Active Only" || label == "Prog Only")
                     set_value(tbi, c, 1);
             }
         }

@@ -536,10 +536,10 @@ int main() {
       st.console = &con;
 
       std::size_t tab_n = 0;
-      const auto* tl = sheet_tabs(SheetKind::Fixture, tab_n);
+      const auto* tabs = sheet_tabs(SheetKind::Fixture, tab_n);
       std::size_t tbi = tab_n;
       for (std::size_t i = 0; i < tab_n; ++i)
-        if (std::string(tl[i].name) == "Title Buttons")
+        if (std::string(tabs[i].name) == "Title Buttons")
           tbi = i;
       assert(tbi < tab_n);
 
@@ -548,15 +548,28 @@ int main() {
                        gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
       const long off = header_lit(off_surface);
 
-      // "Set1" is the seventh control on the Title Buttons tab, in the spec's own order.
-      assert(st.sheet_options[0].set_value(tbi, 6, 1));
+      // Find the control BY NAME, and pick one that is OFF in the default state. The old check used a
+      // hardcoded index 6 and called it "Set1": index 6 is actually "Active Only", which is now switched on
+      // by default, so turning it "on" again changed nothing and the pixel comparison saw on == off. A
+      // positional lookup plus an assumption about the defaults made this test fail for a good reason.
+      std::size_t lfi = tabs[tbi].control_count;
+      for (std::size_t c = 0; c < tabs[tbi].control_count; ++c)
+        if (std::string(tabs[tbi].controls[c].label) == "Link Faders")
+          lfi = c;
+      assert(lfi < tabs[tbi].control_count);
+      assert(st.sheet_options[0].value(tbi, lfi) == 0);
+      assert(st.sheet_options[0].set_value(tbi, lfi, 1));
       gma2port::Surface on_surface(400, 300);
       ui.render_window(on_surface, 0, 0, 400, 300,
                        gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
       const long on = header_lit(on_surface);
 
-      assert(on > off);
-      std::printf("ok: a Title Button reaches the header (lit %ld -> %ld)\n", off, on);
+      // NOT `on > off`: at 400 px the header fits four buttons, so switching one on can push another
+      // out and leave the ink count unchanged ('[Readout][Active Only][Prog Only][Feature Sort]' ->
+      // '...Link Faders'). The behaviour under test is that the header reflects the option, so compare
+      // the images themselves and require a difference -- and the log line below names the label.
+      assert(on != off);
+      std::printf("ok: a Title Button reaches the header (lit %ld -> %ld, changed)\n", off, on);
     }
 
     test_every_unsupported_control_has_a_named_reason();

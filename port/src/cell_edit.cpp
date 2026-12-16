@@ -517,6 +517,43 @@ std::vector<std::size_t> fixture_sort_order(std::size_t count,
     return order;
 }
 
+std::vector<std::size_t> fixture_row_filter(std::vector<std::size_t> order,
+                                            const std::vector<int>& numbers,
+                                            const std::vector<int>& active,
+                                            const std::vector<int>& released,
+                                            bool active_only,
+                                            bool prog_only) {
+    if (!active_only && !prog_only)
+        return order; // neither button: the sheet is the whole patch
+
+    // Membership sets, built once. The programmer hands out sorted vectors, so a linear scan per row
+    // would be quadratic over the whole patch; the sets make it one pass each.
+    std::map<int, bool> is_active;
+    for (int n : active)
+        is_active[n] = true;
+    std::map<int, bool> in_prog;
+    for (int n : active)
+        in_prog[n] = true;
+    for (int n : released)
+        in_prog[n] = true;
+
+    std::vector<std::size_t> kept;
+    kept.reserve(order.size());
+    for (const std::size_t idx : order) {
+        // `numbers[idx]` IS the fixture number the programmer keys its maps by. An earlier version of
+        // this loop parsed the number out of the INDEX, which would have filtered on row position and
+        // matched whatever fixture happened to share that number.
+        if (idx >= numbers.size())
+            continue;
+        const int fno = numbers[idx];
+        const bool hit = active_only ? is_active.find(fno) != is_active.end()
+                                     : in_prog.find(fno) != in_prog.end();
+        if (hit)
+            kept.push_back(idx);
+    }
+    return kept;
+}
+
 FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h) {
     FixtureSheetLayout l;
     l.rows_top = sheet_y + l.header_h;

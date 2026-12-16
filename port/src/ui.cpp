@@ -2737,6 +2737,43 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       std::fprintf(stderr, "fixture: feature-sort order applied (%zu rows, %zu columns)\n",
                    order.size(), attr_cols.size());
     }
+    // §A2 Active Only / Prog Only. These are the two title buttons that change WHICH ROWS EXIST, not how
+    // they are ordered, so they run after the ordering passes and before the draw loop -- `order` is what
+    // both the drawing and the hit-test index, so a filtered-out row cannot be clicked either.
+    //
+    // The port already keeps the two sets apart for the desk's three-step Clear (`raw_values` is what
+    // drives output, `released_values` is what is still printed but no longer active), which is exactly
+    // the distinction these buttons make:
+    //   Active Only -> only fixtures holding a LIVE programmer value
+    //   Prog Only   -> fixtures anywhere in the programmer, live OR released
+    // Both off is the plain sheet. Both on is "what the programmer is doing", which is what Active Only
+    // already says, so Active Only wins when both are set -- the desk draws them as independent toggles
+    // but the intersection of the two sets IS the active one.
+    if (session.programmer != nullptr) {
+      const bool active_only = title_button_on(session, "Active Only");
+      const bool prog_only = title_button_on(session, "Prog Only");
+      if (active_only || prog_only) {
+        const auto& live = session.programmer->raw_values();
+        const auto& released = session.programmer->released_values();
+        std::vector<std::size_t> kept;
+        kept.reserve(order.size());
+        for (const std::size_t idx : order) {
+          int fno = 0;
+          for (char c : patch_items[idx].number) {
+            if (c < '0' || c > '9')
+              break;
+            fno = fno * 10 + (c - '0');
+          }
+          const bool is_active = live.find(fno) != live.end();
+          const bool is_prog = is_active || released.find(fno) != released.end();
+          if (active_only ? is_active : is_prog)
+            kept.push_back(idx);
+        }
+        std::fprintf(stderr, "fixture: %s kept %zu of %zu rows\n",
+                     active_only ? "active-only" : "prog-only", kept.size(), order.size());
+        order.swap(kept);
+      }
+    }
 
     for (int i = 0; i < flay.max_rows; ++i) {
       const std::size_t slot = scroll + static_cast<std::size_t>(i);

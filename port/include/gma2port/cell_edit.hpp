@@ -315,6 +315,22 @@ struct FixtureDisplay {
                                                           const std::vector<int>& selection,
                                                           const std::vector<int>& numbers);
 
+// §A2 Active Only / Prog Only: which fixtures the sheet shows. These two title buttons change WHICH ROWS
+// EXIST rather than their order, so they are a filter over the ordered list.
+//
+//   Active Only -> fixtures holding a LIVE programmer value (what drives output)
+//   Prog Only   -> fixtures anywhere in the programmer, live OR released (what the desk still prints)
+//
+// Active Only wins when both are set: the intersection of the two sets IS the active set. With neither
+// set the list comes back untouched, which is why this returns indices rather than a predicate -- the
+// caller keeps one code path for drawing and hit-testing.
+[[nodiscard]] std::vector<std::size_t> fixture_row_filter(std::vector<std::size_t> order,
+                                                          const std::vector<int>& numbers,
+                                                          const std::vector<int>& active,
+                                                          const std::vector<int>& released,
+                                                          bool active_only,
+                                                          bool prog_only);
+
 struct FixtureSheetLayout {
     int header_h = 14;
     int row_h = 14;
