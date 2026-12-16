@@ -13,6 +13,9 @@
 #include "gma2port/assign_executor.hpp"
 #include "gma2port/cell_edit.hpp"
 #include "gma2port/pool.hpp"
+// The Stage View top bar's geometry. Included here because the CLICK handler and the renderer must
+// lay out the same five rectangles; two copies of that layout is how a button ends up dead.
+#include "gma2port/stage_view.hpp"
 #include "gma2port/workspace.hpp"
 #include "gma2port/console_panel.hpp"
 #include "gma2port/font.hpp"
@@ -328,6 +331,15 @@ int main(int argc, char** argv) {
   gma2port::SessionState session;
   session.command = &line;
   session.programmer = &programmer;
+  // §A2: the DEFAULT windows get their documented defaults too. `Window n Type` seeds a cell when the
+  // command creates it; the six cells that exist from startup took the same path in nobody's code, so
+  // the very first Fixture Sheet an operator sees had no title buttons (A/B #12). Same function, same
+  // defaults, both paths.
+  for (std::size_t wc = 0; wc < gma2port::SessionState::kWindowCells; ++wc) {
+    gma2port::SheetKind sk_start;
+    if (gma2port::sheet_kind_of_window(static_cast<int>(session.windows[wc]), sk_start))
+      session.sheet_options[wc].reset(sk_start);
+  }
   // Per-run window geometry: each working window has a real frame, so it can be moved and resized
   // (§A2). Rebuilt whenever the visible window count changes, because the default layout is a grid.
   gma2port::WindowLayout window_frames;
@@ -959,6 +971,15 @@ int main(int argc, char** argv) {
             } else {
               session.windows[cell] = type;
               session.focus_window = cell;
+              // §A2: a NEW sheet gets its documented defaults NOW, not when someone first opens its
+              // options dialog. Until this, the values stayed zeroed and a fresh Fixture Sheet drew no
+              // title buttons at all -- A/B #12 recorded `fixture-title-buttons: (none)` against a desk
+              // that draws five in the same default state.
+              {
+                gma2port::SheetKind sk_new;
+                if (gma2port::sheet_kind_of_window(static_cast<int>(type), sk_new))
+                  session.sheet_options[cell].reset(sk_new);
+              }
               // §B4: `Window 1 Group` is a GROUP pool, not a generic pool. The window type is Pool for
               // all of them; the KIND is what gives a cell its semantics, so naming the kind selects
               // it. Without this the window would always open as whatever kind was last used.
@@ -3271,6 +3292,78 @@ int main(int argc, char** argv) {
                 session.response_ok = changed;
                 std::fprintf(stderr, "patch-bar: %s changed=%d %s\n",
                              gma2port::patch_bar_label(button), changed ? 1 : 0, why.c_str());
+                redraw();
+                break;
+              }
+            }
+          }
+          // §A1/A2: a click on a STAGE VIEW top-bar button. The rectangles come from
+          // stage_bar_rect(), the SAME function the renderer draws from, so a painted button and a
+          // clickable button cannot be different rectangles. Each button reaches real state or refuses
+          // with the reason -- five dead labels would repeat the defect A/B #24 records.
+          if (cell_idx != SessionState::kNoWindow &&
+              session.windows[cell_idx] == SessionState::WindowType::StageView) {
+            gma2port::Rect body{};
+            std::size_t slot3 = 0;
+            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty)
+                continue;
+              if (i == cell_idx) {
+                const auto f = window_frames.frame(slot3);
+                if (!f.empty())
+                  body = gma2port::Rect{f.x, f.y + 18, f.w, f.h - 18};
+                break;
+              }
+              ++slot3;
+            }
+            if (body.empty())
+              body = Workspace::window_body_rect(win.width, win.height, th,
+                                                 static_cast<std::size_t>(win_hit), shown);
+            if (!body.empty()) {
+              const auto sb = gma2port::stage_bar_at(body.x, body.y, body.w, mx, my);
+              if (sb != gma2port::StageBarButton::Count) {
+                const char* lbl = gma2port::stage_bar_label(sb);
+                switch (sb) {
+                case gma2port::StageBarButton::Follow:
+                  session.stage_follow = !session.stage_follow;
+                  response_text = std::string("Stage Follow: ") +
+                                  (session.stage_follow ? "on" : "off");
+                  session.response_ok = true;
+                  break;
+                case gma2port::StageBarButton::LinkSelected:
+                  // On the desk this makes the stage follow the SELECTED executor. The port has the
+                  // selection but the 3D items carry no executor association, so the switch is
+                  // HONOURED as state and the plan says what it can: the selected fixtures.
+                  session.stage_link_selected = !session.stage_link_selected;
+                  response_text = std::string("Stage Link Selected: ") +
+                                  (session.stage_link_selected ? "on" : "off");
+                  session.response_ok = true;
+                  break;
+                case gma2port::StageBarButton::ZoomToFit:
+                  session.stage_zoom_to_fit = !session.stage_zoom_to_fit;
+                  response_text = std::string("Stage Zoom to Fit: ") +
+                                  (session.stage_zoom_to_fit ? "on" : "off (1:1 metres)");
+                  session.response_ok = true;
+                  break;
+                case gma2port::StageBarButton::Select:
+                  // The desk's Select button selects 3D objects ON the stage. This port's stage is a
+                  // read-only plan: items are not selectable, and pretending otherwise would let a
+                  // click invent a selection the show does not have.
+                  response_text =
+                      std::string("Stage ") + lbl +
+                      ": 3D items are drawn as a read-only plan here; nothing is selectable";
+                  session.response_ok = false;
+                  break;
+                case gma2port::StageBarButton::Setup:
+                  response_text = std::string("Stage ") + lbl +
+                                  ": the 3D setup editor is not implemented in this port";
+                  session.response_ok = false;
+                  break;
+                case gma2port::StageBarButton::Count:
+                  break;
+                }
+                std::fprintf(stderr, "stage-bar: %s ok=%d\n", lbl,
+                             session.response_ok ? 1 : 0);
                 redraw();
                 break;
               }

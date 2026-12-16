@@ -42,8 +42,22 @@ const SheetControl kFixtureTools[] = {
     {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
 };
 
+// The five documented Layer mask options for the CHANNEL and FIXTURE sheets, in the manual's own
+// order. `key_of_sheet_options_layer_mask.html` (fetched, HTTP 200) names Select Layer and Select Mask
+// as options "in Channel, Fixture, Content, and Tracking sheets"; Enable Mask, Follow Selected Mask and
+// Save Mask Always carry the same four-sheet list. That is the five the A/B test (#42) counted on the
+// desk, and the port only ever had four -- Select Layer was the missing one.
+//
+// Select Layer and Select Mask are DROPDOWNS in the manual ("This is a drop down list that allows you
+// to select one of the data layers" / "one of the six predefined masks"), not buttons. The port listed
+// Select Mask as a Button, which is the wrong control for a list of six.
+//
+// None of the five is honoured yet: the mask/filter objects (DB_FILTER_POOL 66, DB_FILTER 68) are
+// decoded by neither the port nor the show reader, so every one refuses BY NAME with what is missing
+// rather than flipping a checkbox nothing paints with.
 const SheetControl kFixtureLayerMask[] = {
-    {"Select Mask", ControlKind::Button, nullptr, 0, false},
+    {"Select Layer", ControlKind::Choice, nullptr, 0, true},
+    {"Select Mask", ControlKind::Choice, nullptr, 0, true},
     {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Follow Selected Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Save Mask Always", ControlKind::Toggle, nullptr, 0, false},
@@ -70,30 +84,71 @@ const SheetControl kFixtureDisplay[] = {
     {"RDM Info", ControlKind::Toggle, nullptr, 0, true},
 };
 
+// The desk's Title Buttons tab, measured cell by cell on a 1552x928 onPC 3.9.63.11 screenshot
+// (`onpc_recheck_titlebuttons.png`): a 5x7 grid with exactly 17 filled cells.
+//
+// The 17 are TWELVE fixed buttons plus FIVE Set buttons showing the CURRENT PAGE. That is not an
+// interpretation: the executable carries the page mechanism as its own state
+// (`ViewButtonPage`, `CurrentButtonPage`, `DB_VIEW_BUTTON_PAGE`, and the label `Set%d`), and the
+// screenshot happens to show page 6-10 while page 1-5 is where a fresh show starts. The port used to
+// list Set1..Set10 as ten separate buttons -- the page collapsed into a fake ten-button row -- and was
+// missing five named controls entirely: Prog Only, Active Only, Parked, Seq+, Seq- and MixColor Readout
+// (six named, five of them absent from the old list because "Readout" was already there separately).
+//
+// Page size is five, and the list below holds the FIXED buttons plus the five slots of page 1. Paging
+// itself is not modelled here, and that loses nothing today: every Set button on this sheet is refused
+// with a reason (the fixture and channel sheets draw a fixed column list, so a set has nothing to
+// switch), so page 2 would show five buttons that say the same thing as page 1.
 const SheetControl kFixtureTitleButtons[] = {
     {"Fixture Sort", ControlKind::Toggle, nullptr, 0, false},
     {"Feature Sort", ControlKind::Toggle, nullptr, 0, false},
     {"Link Faders", ControlKind::Toggle, nullptr, 0, false},
     {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Follow Mask", ControlKind::Toggle, nullptr, 0, false},
+    // Prog Only / Active Only / Parked are FILTERS over what the sheet shows, so they only mean
+    // something if the sheet can say where a value came from -- the same question Cue Colors answers.
+    {"Prog Only", ControlKind::Toggle, nullptr, 0, false},
+    {"Active Only", ControlKind::Toggle, nullptr, 0, false},
+    {"Parked", ControlKind::Toggle, nullptr, 0, false},
+    {"Seq+", ControlKind::Button, nullptr, 0, false},
+    {"Seq-", ControlKind::Button, nullptr, 0, false},
     {"Readout", ControlKind::Toggle, nullptr, 0, false},
+    {"MixColor Readout", ControlKind::Toggle, nullptr, 0, true},
     {"Set1", ControlKind::Toggle, nullptr, 0, false},
     {"Set2", ControlKind::Toggle, nullptr, 0, false},
     {"Set3", ControlKind::Toggle, nullptr, 0, false},
     {"Set4", ControlKind::Toggle, nullptr, 0, false},
     {"Set5", ControlKind::Toggle, nullptr, 0, false},
-    {"Set6", ControlKind::Toggle, nullptr, 0, false},
-    {"Set7", ControlKind::Toggle, nullptr, 0, false},
-    {"Set8", ControlKind::Toggle, nullptr, 0, false},
-    {"Set9", ControlKind::Toggle, nullptr, 0, false},
-    {"Set10", ControlKind::Toggle, nullptr, 0, false},
 };
 
+// The desk's LOCAL MASK editor -- not four display choices.
+//
+// The list below is read off the dialog itself in onPC 3.9.63.11 (`onpc_recheck_masklocal.png`), and
+// the strings behind it are in the executable in one block: `Fixture Mask`, `Invert`, `Rule`,
+// `Attrib Mask`, `Invert`, `Rule`, then `Show if~Hide if` for the four rows, and at the bottom
+// `Clear Fixture Mask`, `Clear Attribute Mask`, `Save`, `Save|Always`, `Loaded: %s`, `Load from:`.
+//
+// So the tab is a 2x4 RULE MATRIX -- two subject columns (Fixture, Attribute) by four rows
+// (Show if / Hide if x normal / inverted) -- plus the actions. The port had four DISPLAY settings here
+// (Readout, Preset Readout, Symbol Output, Cue Colors), which is the Display tab's content copied into
+// a tab that in reality edits a mask. That mismatch is #45 in the A/B table.
+//
+// The rule values live in DB_FILTER (class 68) / DB_FILTER_POOL (66); the port decodes neither, so
+// every entry refuses by name and the matrix is LISTED without pretending to apply.
 const SheetControl kFixtureMaskLocal[] = {
-    {"Readout", ControlKind::Choice, kReadout, 7, false},
-    {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
-    {"Symbol Output", ControlKind::Choice, kSymbolOutput, 5, false},
-    {"Cue Colors", ControlKind::Choice, kCueColors, 3, false},
+    {"Fixture Mask", ControlKind::Toggle, nullptr, 0, true},
+    {"Fixture Invert", ControlKind::Toggle, nullptr, 0, true},
+    {"Fixture Rule Show if", ControlKind::Toggle, nullptr, 0, true},
+    {"Fixture Rule Hide if", ControlKind::Toggle, nullptr, 0, true},
+    {"Attribute Mask", ControlKind::Toggle, nullptr, 0, true},
+    {"Attribute Invert", ControlKind::Toggle, nullptr, 0, true},
+    {"Attribute Rule Show if", ControlKind::Toggle, nullptr, 0, true},
+    {"Attribute Rule Hide if", ControlKind::Toggle, nullptr, 0, true},
+    {"Clear Fixture Mask", ControlKind::Button, nullptr, 0, true},
+    {"Clear Attribute Mask", ControlKind::Button, nullptr, 0, true},
+    {"Save", ControlKind::Button, nullptr, 0, true},
+    {"Save Always", ControlKind::Toggle, nullptr, 0, true},
+    {"Load from", ControlKind::Choice, nullptr, 0, true},
 };
 
 const SheetTab kFixtureTabs[] = {
@@ -117,8 +172,12 @@ const SheetControl kChannelTools[] = {
     {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
 };
 
+// Same five as the Fixture sheet: the manual names Channel in the option list for every one of them.
+// The two tabs differ elsewhere (no Sheet Style, no horizontal scrollbar) -- they do NOT differ here,
+// and inventing a difference is how "looks tidy" becomes "is wrong".
 const SheetControl kChannelLayerMask[] = {
-    {"Select Mask", ControlKind::Button, nullptr, 0, false},
+    {"Select Layer", ControlKind::Choice, nullptr, 0, true},
+    {"Select Mask", ControlKind::Choice, nullptr, 0, true},
     {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Follow Selected Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Save Mask Always", ControlKind::Toggle, nullptr, 0, false},
@@ -318,6 +377,10 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         // the Fixture Sheet uses. Documented for both sheets, wired for both.
         "Readout"
     };
+    // §A4 Set1-Set5, read by the cue sheet's column filter (ui.cpp reads cue_column_in_set with
+    // session.cue_column_set). The set buttons on the FIXTURE and CHANNEL sheets are deliberately NOT
+    // here: neither renderer consults a column set, so a Set there would be a switch that lies. That
+    // asymmetry is measured, not stylistic -- see the note in kFixture above.
     static const char* const kSequenceExec[] = {
         "Hide Timing Countdown", "Autoscroll", "Auto Scroll", "Link Mode",
         "Set1", "Set2", "Set3", "Set4", "Set5"
@@ -388,11 +451,44 @@ const char* control_unsupported_reason(const char* label) {
         {"Layer Control", "layer selection is not modelled; only the Layer Mask tab exists"},
         {"Mask Control", "mask storage is not modelled, so a mask cannot be named or recalled"},
         {"Select Mask", "mask storage is not modelled (see Mask Control)"},
+        {"Select Layer", "sheet data layers are not modelled; the sheets draw one layer (the programmer's)"},
+        // Mask (Local): the editor's own rows. The mask values live in DB_FILTER (68) / DB_FILTER_POOL
+        // (66), which neither this port nor the show reader decodes, so the matrix is drawn and every
+        // cell says what is missing instead of storing a rule nothing applies.
+        {"Fixture Mask", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Fixture Invert", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Fixture Rule Show if", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Fixture Rule Hide if", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Attribute Mask", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Attribute Invert", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Attribute Rule Show if", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Attribute Rule Hide if", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Clear Fixture Mask", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Clear Attribute Mask", "mask rule objects (DB_FILTER, class 68) are not decoded"},
+        {"Save", "mask pool storage (DB_FILTER_POOL, class 66) is not decoded"},
+        {"Save Always", "mask pool storage (DB_FILTER_POOL, class 66) is not decoded"},
+        {"Load from", "mask pool storage (DB_FILTER_POOL, class 66) is not decoded"},
         {"Follow Selected Mask", "needs a stored mask to follow; none is modelled"},
         {"Save Mask Always", "needs somewhere to save a mask; none is modelled"},
         {"Link Faders", "fader pages are not modelled as a linkable unit here"},
         {"Follow Mask", "needs a stored mask to follow; none is modelled"},
         {"Link Encoders", "the encoder bank is not linkable to a sheet in this port"},
+        // §A2 Title Buttons: the desk's own 17 cells include these, and each needs a piece of model this
+        // port does not have. Named individually because "not supported" without the missing piece is
+        // indistinguishable from a bug -- and because the measured defect this replaces was exactly that:
+        // five desk controls missing from the tab while ten fake ones (Set1..Set10 as separate buttons)
+        // stood in their place.
+        {"Feature Sort", "grouping by feature needs attribute values per fixture; this port decodes levels only"},
+        {"Prog Only", "the sheets cannot mark which cell is a programmer value; only levels are decoded"},
+        {"Active Only", "needs the desk's active/inactive state per cell, which this port does not model"},
+        {"Parked", "parking is not modelled: no parked values are read or written"},
+        {"Seq+", "the fixture and channel sheets have no sequence context to step"},
+        {"Seq-", "the fixture and channel sheets have no sequence context to step"},
+        {"Set1", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
+        {"Set2", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
+        {"Set3", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
+        {"Set4", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
+        {"Set5", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
     };
     for (const auto& e : kReasons)
         if (std::strcmp(e.label, label) == 0)
@@ -411,6 +507,31 @@ const char* sheet_kind_name(SheetKind kind) {
         return "DMX Sheet";
     }
     return "";
+}
+
+bool sheet_kind_of_window(int window_type, SheetKind& out) {
+    // The window-type enum's own numbering, as Ui::window_type_name() reports it: Empty=0,
+    // FixtureSheet=1, ChannelSheet=2, CueSheet=3, Playback=4, Setup=5, Patch=6, Dmx=7, ... A switch on
+    // the ENUM values rather than on a title string, so a renamed title cannot change which kind a
+    // window gets its defaults from.
+    switch (window_type) {
+    case 1: // FixtureSheet
+        out = SheetKind::Fixture;
+        return true;
+    case 2: // ChannelSheet
+        out = SheetKind::Channel;
+        return true;
+    case 3: // CueSheet
+        out = SheetKind::SequenceExec;
+        return true;
+    case 7: // Dmx
+        out = SheetKind::Dmx;
+        return true;
+    default:
+        // Setup, Patch, Playback, Pool, Stage View and the empty cell are NOT sheets: no options
+        // dialog, and therefore no defaults to seed.
+        return false;
+    }
 }
 
 bool sheet_kind_from_title(const std::string& title, SheetKind& out) {
@@ -455,6 +576,32 @@ void SheetOptionsState::reset(SheetKind kind) {
     if (kind == SheetKind::SequenceExec) {
         // Link Mode is the FIRST control of tab index 1 (Layer Mask).
         set_value(1, 0, 0); // Link Selected
+    }
+    // §A2: a fresh Fixture Sheet on the desk shows FIVE title buttons in its header -- measured on
+    // the same screenshot, in the same default state, that A/B #12 compared against: Readout Natural,
+    // Active Only, Prog Only, Feature Sort, Fixture Sort. The port showed NONE, which is why the
+    // recheck recorded `fixture-title-buttons: (none)` against a desk that draws five.
+    //
+    // Only the two whose values this port READS are switched on: Fixture Sort (the fixture list puts
+    // selects first, in selection order) and Readout (the value formatter). Active Only, Prog Only and
+    // Feature Sort need per-cell provenance/feature data the decoder does not carry, so they stay
+    // listed and OFF rather than drawn as headers that change nothing -- turning them on to match a
+    // count would be exactly the decorative-control defect this project keeps finding.
+    if (kind == SheetKind::Fixture) {
+        std::size_t n = 0;
+        const auto* tabs = sheet_tabs(kind, n);
+        std::size_t tbi = n;
+        for (std::size_t i = 0; i < n; ++i)
+            if (std::string(tabs[i].name) == "Title Buttons")
+                tbi = i;
+        if (tbi < n) {
+            const auto& tb = tabs[tbi];
+            for (std::size_t c = 0; c < tb.control_count; ++c) {
+                const std::string label = tb.controls[c].label;
+                if (label == "Fixture Sort" || label == "Readout")
+                    set_value(tbi, c, 1);
+            }
+        }
     }
 }
 

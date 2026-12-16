@@ -1,6 +1,7 @@
 #pragma once
 #include "gma2port/ui.hpp"
 #include "gma2port/patch.hpp"
+#include "gma2/tree.hpp"
 #include <map>
 #include <string>
 #include <utility>
@@ -38,6 +39,24 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch);
 // channel belongs to.
 std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable& patch,
                                     std::map<std::pair<int, int>, std::string>& out);
+
+// The desk's EFFECT POOL, read from its own object chain: DB_EFFECT_POOL_COLLECT (79) ->
+// DB_EFFECT_POOL (80) -> DB_EFFECT (81).
+//
+// The chain is read here rather than taken from the generic tree because the tree's rule ("the largest
+// child block that ends exactly at the parent's end") collapses the 80 level for this class: the pool
+// record's payload opens with its own child count, so the flat interpretation starts four bytes later
+// and still lands on the parent's endpoint. Both readings are structurally valid; only the nested one
+// gives the desk's slot numbers.
+//
+// Slot numbers are the pool array's 1-based positions, and an empty slot KEEPS its number. Measured
+// against the desk on one show: slots 1 and 15 empty, 4 = "Dimmer Sin", 12 = "RGB Chase",
+// 27 = "P/T Circle".
+//
+// Returns an empty list when the show carries no class-79 record or its shape is not the measured one,
+// so a pool that cannot be numbered says nothing rather than inventing numbers.
+[[nodiscard]] std::vector<PoolItem> decode_effect_pool(const gma2::Container& container,
+                                                       const std::vector<gma2::TreeNode>& roots);
 
 // §B4: decodes a GROUP record's fixture list from its raw payload.
 //

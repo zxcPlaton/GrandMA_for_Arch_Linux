@@ -11,6 +11,7 @@
 #include <cassert>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -26,7 +27,7 @@ void test_missing_file_is_not_a_claim_about_geometry() {
 void test_bounds_ignore_the_axis_that_is_not_plotted() {
     gma2port::StageGeometry g;
     g.walked = true;
-    g.items = {{1.0f, 2.0f, 9.0f, "a"}, {-3.0f, 5.0f, -9.0f, "b"}};
+    g.items = {{1.0f, 2.0f, 9.0f, 1.0f, "a"}, {-3.0f, 5.0f, -9.0f, 1.0f, "b"}};
     const auto b = gma2port::stage_bounds(g);
     assert(!b.empty);
     assert(b.min_x == -3.0f && b.max_x == 1.0f);
@@ -48,12 +49,86 @@ void test_stage_view_name_round_trips_and_is_not_refused() {
     std::printf("ok: Stage View is a reachable, non-refused window type\n");
 }
 
+// A/B #24 counted FIVE controls on the desk's Stage View bar (Select, Follow, Setup, Link Selected,
+// Zoom to Fit) and ZERO in the port. These tests pin the bar's two structural properties: every button
+// gets its own rectangle, and the rectangle the renderer draws from is the one the click resolves
+// through -- a bar drawn from one layout and clicked through another is how a button ends up half-dead.
+void test_stage_bar_has_five_distinct_rects() {
+    const int bx = 100, by = 50, bw = 600;
+    std::vector<gma2port::StageBarRect> rects;
+    for (int i = 0; i < static_cast<int>(gma2port::StageBarButton::Count); ++i) {
+        const auto r = gma2port::stage_bar_rect(
+            bx, by, bw, static_cast<gma2port::StageBarButton>(i));
+        assert(!r.empty);
+        assert(r.w > 0 && r.h > 0);
+        assert(r.x >= bx && r.x + r.w <= bx + bw);
+        assert(r.y >= by);
+        rects.push_back(r);
+    }
+    assert(rects.size() == 5);
+    for (std::size_t i = 1; i < rects.size(); ++i)
+        assert(rects[i].x >= rects[i - 1].x + rects[i - 1].w); // no overlap
+    std::printf("ok: the stage bar lays out five non-overlapping buttons inside the window body\n");
+}
+
+void test_stage_bar_click_lands_on_the_painted_button() {
+    const int bx = 10, by = 20, bw = 500;
+    for (int i = 0; i < static_cast<int>(gma2port::StageBarButton::Count); ++i) {
+        const auto which = static_cast<gma2port::StageBarButton>(i);
+        const auto r = gma2port::stage_bar_rect(bx, by, bw, which);
+        // The centre of the rectangle must resolve back to the SAME button.
+        const int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+        assert(gma2port::stage_bar_at(bx, by, bw, cx, cy) == which);
+    }
+    // The plot area below the bar is not a button: clicking a fixture there must not open Setup.
+    const int below = by + gma2port::stage_bar_height() + 4;
+    assert(gma2port::stage_bar_at(bx, by, bw, bx + 5, below) ==
+           gma2port::StageBarButton::Count);
+    std::printf("ok: a stage-bar click resolves through the same rect that was painted\n");
+}
+
+void test_stage_bar_refuses_to_squash() {
+    // Five buttons do not fit in a body narrower than five pixels plus gaps. The honest answer is NO
+    // buttons -- a squashed bar would paint labels over each other and put clicks between them.
+    const auto r = gma2port::stage_bar_rect(0, 0, 4, gma2port::StageBarButton::Select);
+    assert(r.empty);
+    assert(gma2port::stage_bar_at(0, 0, 4, 1, 1) == gma2port::StageBarButton::Count);
+    std::printf("ok: a body too narrow for five buttons draws none rather than overlapping them\n");
+}
+
+void test_stage_bar_labels_are_the_desk_five() {
+    assert(std::string(gma2port::stage_bar_label(gma2port::StageBarButton::Select)) == "Select");
+    assert(std::string(gma2port::stage_bar_label(gma2port::StageBarButton::Follow)) == "Follow");
+    assert(std::string(gma2port::stage_bar_label(gma2port::StageBarButton::Setup)) == "Setup");
+    assert(std::string(gma2port::stage_bar_label(gma2port::StageBarButton::LinkSelected)) ==
+           "Link Selected");
+    assert(std::string(gma2port::stage_bar_label(gma2port::StageBarButton::ZoomToFit)) ==
+           "Zoom to Fit");
+    std::printf("ok: the stage bar names the five controls the desk's own bar shows\n");
+}
+
+void test_wireframe_refusal_names_the_measured_reason() {
+    // The refusal must not be a shrug. A/B #24 claims the desk draws wireframes; the port cannot, and the
+    // difference is stated with the actual record facts: items carry position and scale only, and the
+    // show's 3D models are not linked to them.
+    const std::string why = gma2port::stage_wireframe_unavailable_reason();
+    assert(!why.empty());
+    assert(why.find("DB_3D_MODEL") != std::string::npos);
+    assert(why.find("position") != std::string::npos);
+    std::printf("ok: the wireframe gap is refused with the measured record facts, not a shrug\n");
+}
+
 } // namespace
 
 int main() {
     test_missing_file_is_not_a_claim_about_geometry();
     test_bounds_ignore_the_axis_that_is_not_plotted();
     test_stage_view_name_round_trips_and_is_not_refused();
+    test_stage_bar_has_five_distinct_rects();
+    test_stage_bar_click_lands_on_the_painted_button();
+    test_stage_bar_refuses_to_squash();
+    test_stage_bar_labels_are_the_desk_five();
+    test_wireframe_refusal_names_the_measured_reason();
     std::printf("stage view tests passed\n");
     return 0;
 }

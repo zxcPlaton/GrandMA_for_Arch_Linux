@@ -527,6 +527,38 @@ FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h) {
     return l;
 }
 
+int attribute_fit_cell_width(int level_offset, int available_width, int column_count,
+                             int preferred_width, int minimum_width) {
+    if (column_count <= 0 || available_width <= 0)
+        return 0;
+    // Room left after the level column: the attribute columns live to its right and inside the window.
+    const int room = available_width - level_offset - 6;
+    if (room <= 0)
+        return 0;
+    const int fit = room / column_count;
+    if (fit >= preferred_width)
+        return preferred_width; // plenty of space: keep the readable width rather than stretching
+    if (fit < minimum_width)
+        return 0; // not even one legible column fits
+    return fit;
+}
+
+std::vector<int> attribute_column_offsets(int level_offset, int column_count, int cell_width) {
+    std::vector<int> out;
+    if (column_count <= 0 || cell_width <= 0)
+        return out;
+    out.reserve(static_cast<std::size_t>(column_count));
+    // The level column needs room for its own widest readout ("100.0%" is six characters, but Hex and
+    // Decimal readouts are wider), so the first attribute starts one full cell to its right rather than
+    // sharing its space.
+    int x = level_offset + cell_width;
+    for (int i = 0; i < column_count; ++i) {
+        out.push_back(x);
+        x += cell_width;
+    }
+    return out;
+}
+
 int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, int py) {
     const int top = layout.rows_top;
     if (py < top || layout.row_h <= 0)

@@ -36,6 +36,143 @@ std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t pos) {
 
 } // namespace
 
+// DB_EFFECT_POOL_COLLECT (79) -> DB_EFFECT_POOL (80) -> DB_EFFECT (81), the chain the desk's own
+// effect pool is built from.
+//
+// This exists because the generic tree walk cannot answer this question. `decode_children` accepts a
+// candidate child block only when it ends exactly at the parent's end, and among survivors it prefers
+// the LARGEST known-id block. For class 79 BOTH the true block (one class-80 pool) and a collapsed one
+// (every class-81 record, pool included) satisfy that test: the pool record's payload opens with its
+// child count, so the flat interpretation starts four bytes later and still lands on the same
+// endpoint. The tree is right to accept it under its own rule; the effect pool needs the NESTED
+// answer, so the chain is read here instead of inferred from a walk.
+//
+// Measured on five shows (for_my_deepseek, surpriz, surpriz (summer school), theatre al 22-10-2025,
+// difficult memories): the chain is always 79 -> exactly one 80 -> N slots. The slot numbers are then
+// the desk's: 1-based positions in that array, which is why slots 1 and 15 land empty and slots
+// 4/12/27 carry the names the desk shows (Dimmer Sin / RGB Chase / P/T Circle) -- the three points the
+// same-show A/B test measured. Reading class-81 records from the whole show put those names at
+// 1/26/12, the discrepancy this replaces.
+namespace {
+
+struct EffectChild {
+  std::uint32_t class_id = 0;
+  std::size_t header_offset = 0;
+  std::size_t payload_offset = 0;
+  std::size_t end_offset = 0;
+};
+
+// Endpoint width follows the CONTAINER's version, not a constant: 3.9.x stores 8-byte endpoints and
+// the older format stores 4. Reading a legacy show with the wide reader finds no child block at all
+// (mean girls answered "effects=0" until this was passed through), which is the honest failure of a
+// wrong width rather than a wrong pool.
+bool endpoint_is_wide(const gma2::Container& container) {
+  const auto v = gma2::parse_header(container.bytes);
+  const std::uint32_t packed = (static_cast<std::uint32_t>(v.major) << 24U) |
+                               (static_cast<std::uint32_t>(v.minor) << 16U) |
+                               (static_cast<std::uint32_t>(v.patch) << 8U) | v.build;
+  return packed >= 0x02075300U;
+}
+
+// Parses a child block that must consume `end` exactly. Mirrors the reader in gma2/tree.cpp; kept
+// separate because the effect pool needs the EARLIEST correct block, not the largest one.
+bool parse_effect_child_block(const std::vector<std::byte>& bytes, std::size_t start,
+                              std::size_t end, bool wide, std::vector<EffectChild>& out) {
+  out.clear();
+  if (start + 4 > end || end > bytes.size())
+    return false;
+  const std::uint32_t count = word_at(bytes, start);
+  if (count == 0 || count > 4096)
+    return false;
+  const std::size_t header = wide ? 12U : 8U;
+  if (static_cast<std::size_t>(count) * 8 > end - start)
+    return false;
+  std::size_t pos = start + 4;
+  std::size_t last_end = 0;
+  for (std::uint32_t i = 0; i < count; ++i) {
+    if (pos + 4 > end)
+      return false;
+    const std::uint32_t id = word_at(bytes, pos);
+    if (id == 0) {
+      // A null slot occupies four bytes and has no endpoint.
+      out.push_back(EffectChild{0, pos, pos + 4, pos + 4});
+      pos += 4;
+      continue;
+    }
+    if (pos + header > end)
+      return false;
+    const std::uint64_t endpoint =
+        wide ? (static_cast<std::uint64_t>(word_at(bytes, pos + 4)) |
+                (static_cast<std::uint64_t>(word_at(bytes, pos + 8)) << 32))
+             : static_cast<std::uint64_t>(word_at(bytes, pos + 4));
+    const std::size_t payload = pos + header;
+    if (endpoint < payload || endpoint > end || endpoint < last_end)
+      return false;
+    out.push_back(EffectChild{id, pos, payload, static_cast<std::size_t>(endpoint)});
+    last_end = static_cast<std::size_t>(endpoint);
+    pos = last_end;
+  }
+  return pos == end;
+}
+
+// The nested reading of one parent: the FIRST start whose block ends exactly at the parent's end.
+// Checked over a whole show: of 917 parents with children, this rule and the largest-block rule
+// disagree on 43, and every disagreement is a parent whose payload embeds a nested pool/collect
+// record (classes 78, 62, 196, 87, 27, 320, 18 and 79). For class 79 the earliest block is the true
+// 80 record; the largest one is the collapsed flat list.
+bool decode_effect_children(const std::vector<std::byte>& bytes, const EffectChild& parent,
+                            bool wide, std::vector<EffectChild>& out) {
+  for (std::size_t start = parent.payload_offset; start + 4 <= parent.end_offset; ++start)
+    if (parse_effect_child_block(bytes, start, parent.end_offset, wide, out))
+      return true;
+  return false;
+}
+
+} // namespace
+
+std::vector<PoolItem> decode_effect_pool(const gma2::Container& container,
+                                         const std::vector<gma2::TreeNode>& roots) {
+  std::vector<PoolItem> items;
+  for (const auto& root : roots) {
+    if (root.record.class_id != 79)
+      continue;
+    const EffectChild collect{79, root.record.header_offset, root.record.payload_offset,
+                              root.record.end_offset};
+    const bool wide = endpoint_is_wide(container);
+    std::vector<EffectChild> pool_level;
+    if (!decode_effect_children(container.bytes, collect, wide, pool_level))
+      return items;
+    // Exactly one class-80 record, the pool itself. A show whose 79 carries another shape is left
+    // undecoded rather than approximated: an unknown shape must not invent slot numbers.
+    const EffectChild* pool = nullptr;
+    for (const auto& c : pool_level)
+      if (c.class_id == 80)
+        pool = &c;
+    if (pool == nullptr)
+      return items;
+    std::vector<EffectChild> slots;
+    if (!decode_effect_children(container.bytes, *pool, wide, slots))
+      return items;
+    items.reserve(slots.size());
+    for (std::size_t i = 0; i < slots.size(); ++i) {
+      const auto& slot = slots[i];
+      // An EMPTY slot keeps its number. Dropping it would renumber every effect after it and point
+      // the operator at the wrong object -- which is exactly why the desk shows 1 and 15 blank and
+      // still calls the next one 16.
+      std::string name;
+      if (slot.class_id == 81) {
+        const gma2::RootRecord rr{slot.class_id, slot.header_offset, slot.payload_offset,
+                                 slot.end_offset};
+        if (const auto nm = gma2::read_object_name(container, rr))
+          name = *nm;
+      }
+      items.push_back(PoolItem{std::to_string(i + 1), name, false});
+    }
+    return items;
+  }
+  return items;
+}
+
 std::vector<int> decode_group_members(const std::vector<std::byte>& bytes,
                                       std::size_t payload_offset, std::size_t end_offset,
                                       const std::string& name) {
@@ -279,7 +416,22 @@ ShowSummary load_summary(const std::string& path) {
   // tree and reading the names each class carries (see ui.hpp); a class whose names are not readable
   // yields an empty list, so the pool says it is empty instead of drawing invented cells.
   out.groups = collect_names(75);
-  out.effects = collect_names(78);
+  // CORRECTED TWICE, and the second correction is the one that fixed the pool.
+  //
+  // First correction: DB_EFFECT is class 81, not 78. Class 78 is the effect FORM library (Sin, Cos,
+  // Ramp, Phase 1..3, Random) -- waveforms, not pool objects. evidence/show-registry.tsv names the
+  // real classes: DB_EFFECT_POOL_COLLECT 79, DB_EFFECT_POOL 80, DB_EFFECT 81.
+  //
+  // That alone still listed the wrong objects at the wrong numbers: a walk over every class-81 record
+  // in the show deduplicated 63 records to 31 names and put "Dimmer Sin" first, where the desk has it
+  // fourth. The reason is structural, not cosmetic: the pool is a NESTED chain 79 -> 80 -> 81, and the
+  // show also carries per-cue copies, so "every class-81 anywhere" is neither the pool's contents nor
+  // its order.
+  //
+  // decode_effect_pool() reads the chain the way the file states it and numbers slots by position.
+  // Measured against the desk on the same show: slots 1 and 15 empty, 4 = "Dimmer Sin", 12 = "RGB
+  // Chase", 27 = "P/T Circle" -- the three points the A/B test asked about, now equal.
+  out.effects = decode_effect_pool(container, roots);
   out.macros = collect_names(93);
   // §B4: DB_TIMER is class 297 (DB_TIMER_POOL is 296), per evidence/show-registry.tsv. The Timer pool
   // was wired to `nullptr`, so it was permanently empty even in a show that defines timers.

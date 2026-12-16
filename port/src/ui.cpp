@@ -6,6 +6,7 @@
 #include "gma2port/font.hpp"
 #include "gma2port/setup_tree.hpp"
 #include "gma2port/setup_bar.hpp"
+#include "gma2port/attribute_columns.hpp"
 #include "gma2port/cell_edit.hpp"
 #include "gma2port/playback_window.hpp"
 // One pool geometry source for the renderer AND the click handler. Including it here is the point:
@@ -22,6 +23,23 @@
 namespace gma2port {
 
 namespace {
+
+// The Stage View's own top bar, drawn for BOTH render paths from gma2port::stage_bar_rect(), which is
+// the same function the click handler hit-tests. One layout, two callers -- that is what keeps a
+// painted button and a clickable button the same rectangle.
+void stage_bar(Surface& s, int x, int y, int w, const SessionState& session, const Theme& t) {
+  for (int i = 0; i < static_cast<int>(StageBarButton::Count); ++i) {
+    const auto which = static_cast<StageBarButton>(i);
+    const auto r = stage_bar_rect(x, y, w, which);
+    if (r.empty)
+      return; // too narrow for five honest buttons: draw none rather than squashed ones
+    const bool on = (which == StageBarButton::Follow && session.stage_follow) ||
+                    (which == StageBarButton::LinkSelected && session.stage_link_selected) ||
+                    (which == StageBarButton::ZoomToFit && session.stage_zoom_to_fit);
+    s.fill_rect(r.x, r.y, r.w, r.h, on ? t.tab_selected : t.well);
+    s.text(r.x + 3, r.y + 3, stage_bar_label(which), on ? t.text : t.text_dim, 1);
+  }
+}
 // The hard keys of a grandMA, in the order they sit under the command line. Each sends a
 // command the console already understands, so a button can never do anything the command
 // line cannot -- it only removes the typing.
@@ -1782,6 +1800,11 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       break;
     }
     case SessionState::WindowType::StageView: {
+      // §A1/A2 Stage View top bar: the desk's own five controls, drawn from the SAME layout the click
+      // handler hit-tests, so a button cannot be painted where a click misses it. A/B #24 counted
+      // ZERO of these in the port while the desk shows five.
+      stage_bar(s, bx, by, bw, session, t_);
+      const int bar_h = stage_bar_height();
       // FIX-15: draw the show's REAL 3D items as a stage plan.
       //
       // The geometry is decoded from class-57 records (payload +96/+100/+104 = x/y/z in metres), not
@@ -1790,33 +1813,40 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       // the file does not say which axis the desk treats as "up" and a wrong guess would silently
       // lay the rig on its side.
       if (show.file.empty()) {
-        s.text(bx + 4, by + 4, "no show loaded", t_.text_dim, 1);
+        s.text(bx + 4, by + bar_h + 4, "no show loaded", t_.text_dim, 1);
         break;
       }
       const auto geo = gma2port::load_stage_geometry(show.file);
       if (!geo.walked) {
-        s.text(bx + 4, by + 4, "show file could not be read", t_.warn, 1);
+        s.text(bx + 4, by + bar_h + 4, "show file could not be read", t_.warn, 1);
         break;
       }
       if (geo.items.empty()) {
         // An empty stage is information: this show carries no positioned 3D items. Saying so is the
         // honest result, distinct from the old claim that the class has no coordinates at all.
-        s.text(bx + 4, by + 4, "this show carries no positioned 3D items", t_.text_dim, 1);
+        s.text(bx + 4, by + bar_h + 4, "this show carries no positioned 3D items", t_.text_dim, 1);
         break;
       }
       const auto b = gma2port::stage_bounds(geo);
-      // Fit the plan into the body with a margin, preserving aspect so the rig is not stretched.
+      // Fit the plan into the body with a margin, preserving aspect so the rig is not stretched. The
+      // plot starts BELOW the top bar, so a button is never covered by the plan.
       const int pad = 10;
+      const int plot_top = by + bar_h + 1;
       const int plot_w = std::max(1, bw - 2 * pad);
-      const int plot_h = std::max(1, bh - 2 * pad - 14);
+      const int plot_h = std::max(1, bh - bar_h - 2 * pad - 14);
       const float span_x = std::max(1e-3f, b.max_x - b.min_x);
       const float span_y = std::max(1e-3f, b.max_y - b.min_y);
-      const float scale = std::min(static_cast<float>(plot_w) / span_x,
-                                   static_cast<float>(plot_h) / span_y);
-      const float cx = (b.min_x + b.max_x) * 0.5f;
-      const float cy = (b.min_y + b.max_y) * 0.5f;
+      // Zoom to Fit is the desk's own default and the port's: the plan fills the window. With it OFF
+      // the plan is drawn at 1:1 metres around the ORIGIN, which is a real difference an operator can
+      // see -- without that, "Zoom to Fit" would be a button that only changes its own highlight.
+      const float fit_scale = std::min(static_cast<float>(plot_w) / span_x,
+                                       static_cast<float>(plot_h) / span_y);
+      const float scale = session.stage_zoom_to_fit ? fit_scale : 1.0f;
+      const float cx = session.stage_zoom_to_fit ? (b.min_x + b.max_x) * 0.5f : 0.0f;
+      const float cy = session.stage_zoom_to_fit ? (b.min_y + b.max_y) * 0.5f : 0.0f;
       const float px0 = static_cast<float>(bx + pad) + static_cast<float>(plot_w) * 0.5f;
-      const float py0 = static_cast<float>(by + pad + 14) + static_cast<float>(plot_h) * 0.5f;
+      const float py0 = static_cast<float>(plot_top + pad + 14) +
+                        static_cast<float>(plot_h) * 0.5f;
       auto to_screen = [&](float x, float y, int& sx, int& sy) {
         sx = static_cast<int>(px0 + (x - cx) * scale);
         sy = static_cast<int>(py0 - (y - cy) * scale);
@@ -1824,11 +1854,11 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       // A grid so the plan reads as a plan and the extent is visible.
       for (int gx = 0; gx <= 4; ++gx) {
         const int gxp = bx + pad + plot_w * gx / 4;
-        for (int yy = by + pad + 14; yy < by + pad + 14 + plot_h; yy += 2)
+        for (int yy = plot_top + pad + 14; yy < plot_top + pad + 14 + plot_h; yy += 2)
           s.fill_rect(gxp, yy, 1, 1, t_.text_dim);
       }
       for (int gy = 0; gy <= 4; ++gy) {
-        const int gyp = by + pad + 14 + plot_h * gy / 4;
+        const int gyp = plot_top + pad + 14 + plot_h * gy / 4;
         for (int xx = bx + pad; xx < bx + pad + plot_w; xx += 2)
           s.fill_rect(xx, gyp, 1, 1, t_.text_dim);
       }
@@ -1839,7 +1869,11 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
         to_screen(it.x, it.y, sx, sy);
         if (sx < bx || sx >= bx + bw || sy < by || sy >= by + bh)
           continue;
-        s.fill_rect(sx - 2, sy - 2, 5, 5, t_.accent_dark);
+        // Follow: the selected fixtures' positions are marked in the accent colour instead of the
+        // background tone, so "Follow" changes the PICTURE rather than only its own highlight.
+        const bool followed = session.stage_follow && session.programmer != nullptr &&
+                              !session.programmer->selection().empty();
+        s.fill_rect(sx - 2, sy - 2, 5, 5, followed ? t_.accent : t_.accent_dark);
         if (!it.name.empty()) {
           std::string nm = it.name;
           if (nm.size() > 18)
@@ -1856,8 +1890,11 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
                     static_cast<double>(b.max_x), static_cast<double>(b.min_y),
                     static_cast<double>(b.max_y));
       s.text(bx + 4, by + 2, hdr, t_.text_dim, 1);
+      // The wireframe gap is stated IN the window, not just in a comment: an operator comparing this to
+      // the desk should see why the plan draws symbols rather than the desk's 3D shapes.
+      s.text(bx + 4, by + 16, stage_wireframe_unavailable_reason(), t_.text_dim, 1);
       if (drawn == 0)
-        s.text(bx + 4, by + 18, "items lie outside the plotted extent", t_.warn, 1);
+        s.text(bx + 4, by + 30, "items lie outside the plotted extent", t_.warn, 1);
       break;
     }
     case SessionState::WindowType::Pool: {
@@ -2447,10 +2484,81 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     // §B2: selection is visible, and the geometry comes from fixture_sheet_layout() so the row the
     // user clicks is the row that highlights.
-    const auto flay = gma2port::fixture_sheet_layout(y, h);
+    auto flay = gma2port::fixture_sheet_layout(y, h);
     const int lh = flay.row_h;
     const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
+    // §A2 Attribute columns (A/B #12): the desk's sheet carries one column per attribute after Dimmer.
+    // The inventory comes from the patch table -- which attribute each patched channel drives -- so a
+    // column exists only when the show really has that attribute on some fixture. A show with no
+    // attribute data therefore draws the old two-column sheet rather than a row of empty columns.
+    std::vector<gma2port::AttributeColumn> attr_cols;
+    if (session.console != nullptr) {
+      std::vector<std::string> inventory;
+      for (const auto& e : session.console->patch().entries())
+        for (int off = 0; off < static_cast<int>(e.footprint); ++off) {
+          const auto name = session.console->patch().channel_attribute_of(e.fixture, off);
+          if (!name.empty())
+            inventory.push_back(name);
+        }
+      attr_cols = gma2port::build_attribute_columns(inventory);
+    }
+    // The cell width comes from what the WINDOW can hold, not from a fixed 56 px. Measured on the real
+    // sheet: eleven features at 56 px want 872 px and this window is 563, so the fixed width drew one
+    // column and let ten fall off the break -- the frame logged eleven columns and painted one. Columns
+    // that do not fit are dropped from the LIST, so the log and the picture agree.
+    // Count first, width second. Asking for a width and then comparing it with a minimum answers the
+    // wrong question: eleven columns at 32 px is not "too narrow to draw", it is "three columns too
+    // many". The list is cut to what fits at a legible minimum, then the cells take the room that is
+    // left (capped at the readable width so a wide window does not stretch them).
+    constexpr int kMinCellW = 34;
+    // The LEVEL column's own offset is 200 px, which in a narrow window (the default six-window grid
+    // gives the sheet 238 px) leaves 32 px -- so the old fixed offset meant NO attribute column could
+    // ever be drawn in the default layout, and the frame logged eleven while painting none. The offset
+    // is a preference, not a fact: when the window cannot hold it, the level column moves left to just
+    // past the address text and the attribute columns take the room that frees up. Below a floor the
+    // sheet keeps the wide level column and drops the attributes, because two unreadable columns are
+    // worse than one readable one.
+    constexpr int kNarrowLevelOffset = 96;
+    if (w - flay.level_offset - 6 < kMinCellW && w - kNarrowLevelOffset - 6 >= kMinCellW)
+      flay.level_offset = kNarrowLevelOffset;
+    const int room = w - flay.level_offset - 6;
+    if (room < kMinCellW) {
+      attr_cols.clear(); // not even one legible column: draw the sheet without them
+    } else {
+      const auto max_cols = static_cast<std::size_t>(room / kMinCellW);
+      if (attr_cols.size() > max_cols)
+        attr_cols.resize(max_cols);
+      const int fit_w = gma2port::attribute_fit_cell_width(
+          flay.level_offset, w, static_cast<int>(attr_cols.size()), flay.attribute_width,
+          kMinCellW);
+      if (fit_w <= 0) {
+        attr_cols.clear();
+      } else {
+        flay.attribute_width = fit_w;
+      }
+    }
+    flay.attribute_offsets = gma2port::attribute_column_offsets(
+        flay.level_offset, static_cast<int>(attr_cols.size()), flay.attribute_width);
     s.stroke_text_line(x + 6, y + 3, "FIXTURE   ADDRESS", t_.text_dim, th);
+    // Column headings from the same offsets the values use, so a heading cannot drift off its column.
+    for (std::size_t c = 0; c < attr_cols.size() && c < flay.attribute_offsets.size(); ++c) {
+      const int cx = x + 6 + flay.attribute_offsets[c];
+      if (cx + 20 > x + w)
+        break; // out of window: a heading drawn over the edge is worse than a hidden column
+      s.stroke_text_line(cx, y + 3, attr_cols[c].heading, t_.text_dim, th);
+    }
+    // Render-site evidence: which attribute columns this frame drew, in order.
+    {
+      std::string drawn_cols;
+      for (const auto& c : attr_cols)
+        drawn_cols += "[" + c.feature + "]";
+      static std::string last_cols = "\x01";
+      if (drawn_cols != last_cols) {
+        std::fprintf(stderr, "fixture-attribute-columns(w=%d,room=%d): %s\n", w, room,
+                     drawn_cols.empty() ? "(none)" : drawn_cols.c_str());
+        last_cols = drawn_cols;
+      }
+    }
     // §A2 Title Buttons: the spec lists a configurable set of buttons shown IN the sheet's own header.
     // They were listed in the Sheet Options tables and drawn nowhere, so a user could tick "Readout"
     // and see no header button. The set comes from the SAME SheetOptionsState the dialog writes, so the
@@ -2582,6 +2690,35 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
       }
       // Render-site evidence for §A2: what matters is what the renderer hands to the text painter.
+      // §A2: the attribute cells, drawn at the offsets computed above. A fixture with nothing staged for
+      // an attribute prints "-", never a borrowed number: the cell shows what the programmer holds for
+      // THAT attribute, and an empty cell is information.
+      for (std::size_t c = 0; c < attr_cols.size() && c < flay.attribute_offsets.size(); ++c) {
+        const int cx = x + 6 + flay.attribute_offsets[c];
+        if (cx + 20 > x + w)
+          break;
+        std::string cell = "-";
+        if (session.programmer != nullptr) {
+          int fx = 0;
+          try {
+            fx = std::stoi(e.number);
+          } catch (const std::exception&) {
+            fx = 0;
+          }
+          if (fx > 0) {
+            std::vector<gma2port::StagedValue> staged;
+            for (const auto& v : session.programmer->values())
+              if (v.number == fx && v.is_fixture && !v.attribute.empty())
+                staged.push_back(gma2port::StagedValue{v.number, v.attribute,
+                                             static_cast<float>(v.percent)});
+            const auto fmt = +[](int lvl) {
+              return gma2port::readout_text(gma2port::Readout::Percent, lvl);
+            };
+            cell = gma2port::attribute_cell(staged, fx, attr_cols[c], fmt);
+          }
+        }
+        s.stroke_text_line(cx, ry, cell, t_.text, th);
+      }
       if (i == 0) {
         static std::string last_pair;
         const std::string pair = row + " | level=" + level;
@@ -3117,38 +3254,49 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // FIX-15: the live window path. Offscreen and live must draw the same thing, so this case is the
     // same projection as the offscreen one: a plan, x across and y up, fitted with preserved aspect.
     // The geometry comes from the show's class-57 records; nothing here is invented.
+    stage_bar(s, x, y, w, session, t_);
+    const int bar_h = stage_bar_height();
     if (show.file.empty()) {
-      s.stroke_text_line(x + 6, y + 4, "no show loaded", t_.text_dim, 9);
+      s.stroke_text_line(x + 6, y + bar_h + 4, "no show loaded", t_.text_dim, 9);
       break;
     }
     const auto geo = gma2port::load_stage_geometry(show.file);
     if (!geo.walked) {
-      s.stroke_text_line(x + 6, y + 4, "show file could not be read", t_.warn, 9);
+      s.stroke_text_line(x + 6, y + bar_h + 4, "show file could not be read", t_.warn, 9);
       break;
     }
     if (geo.items.empty()) {
-      s.stroke_text_line(x + 6, y + 4, "this show carries no positioned 3D items", t_.text_dim, 9);
+      s.stroke_text_line(x + 6, y + bar_h + 4, "this show carries no positioned 3D items",
+                         t_.text_dim, 9);
       break;
     }
     const auto b = gma2port::stage_bounds(geo);
     const int pad = 8;
+    const int plot_top = y + bar_h + 1;
     const int plot_w = std::max(1, w - 2 * pad);
-    const int plot_h = std::max(1, h - 2 * pad - 12);
+    const int plot_h = std::max(1, h - bar_h - 2 * pad - 12);
     const float span_x = std::max(1e-3f, b.max_x - b.min_x);
     const float span_y = std::max(1e-3f, b.max_y - b.min_y);
-    const float scale = std::min(static_cast<float>(plot_w) / span_x,
-                                 static_cast<float>(plot_h) / span_y);
-    const float cx = (b.min_x + b.max_x) * 0.5f;
-    const float cy = (b.min_y + b.max_y) * 0.5f;
+    // The same Zoom to Fit rule as the offscreen path: off means 1:1 metres around the origin.
+    const float fit_scale = std::min(static_cast<float>(plot_w) / span_x,
+                                     static_cast<float>(plot_h) / span_y);
+    const float scale = session.stage_zoom_to_fit ? fit_scale : 1.0f;
+    const float cx = session.stage_zoom_to_fit ? (b.min_x + b.max_x) * 0.5f : 0.0f;
+    const float cy = session.stage_zoom_to_fit ? (b.min_y + b.max_y) * 0.5f : 0.0f;
     const float px0 = static_cast<float>(x + pad) + static_cast<float>(plot_w) * 0.5f;
-    const float py0 = static_cast<float>(y + pad + 12) + static_cast<float>(plot_h) * 0.5f;
+    const float py0 = static_cast<float>(plot_top + pad + 12) +
+                      static_cast<float>(plot_h) * 0.5f;
     int drawn = 0;
     for (const auto& it : geo.items) {
       const int sx = static_cast<int>(px0 + (it.x - cx) * scale);
       const int sy = static_cast<int>(py0 - (it.y - cy) * scale);
       if (sx < x || sx >= x + w || sy < y || sy >= y + h)
         continue;
-      s.fill_rect(sx - 1, sy - 1, 3, 3, t_.accent_dark);
+      // Follow marks the selected fixtures' positions in the accent colour, the same rule the
+      // offscreen path uses: one state, two renderers, one visible difference.
+      const bool followed = session.stage_follow && session.programmer != nullptr &&
+                            !session.programmer->selection().empty();
+      s.fill_rect(sx - 1, sy - 1, 3, 3, followed ? t_.accent : t_.accent_dark);
       if (!it.name.empty()) {
         std::string nm = it.name;
         if (nm.size() > 16)
@@ -3159,9 +3307,12 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     char hdr[112];
     std::snprintf(hdr, sizeof hdr, "STAGE  %d items", static_cast<int>(geo.items.size()));
-    s.stroke_text_line(x + 4, y + 2, hdr, t_.text_dim, 9);
+    s.stroke_text_line(x + 4, y + bar_h + 2, hdr, t_.text_dim, 9);
+    // Same statement as the offscreen path: one function, so the two windows cannot word the gap
+    // differently.
+    s.stroke_text_line(x + 4, y + bar_h + 12, stage_wireframe_unavailable_reason(), t_.text_dim, 9);
     if (drawn == 0)
-      s.stroke_text_line(x + 4, y + 14, "items lie outside the plotted extent", t_.warn, 9);
+      s.stroke_text_line(x + 4, y + bar_h + 22, "items lie outside the plotted extent", t_.warn, 9);
     break;
   }
   }

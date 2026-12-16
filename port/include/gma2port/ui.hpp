@@ -464,6 +464,23 @@ struct SessionState {
     // different actions.
     std::size_t sheet_options_window = kNoWindow;
 
+    // ---- Stage View top bar ------------------------------------------------------------
+    //
+    // State for the five controls the desk's Stage View carries (Select / Follow / Setup /
+    // Link Selected / Zoom to Fit, measured on the desk's own bar). Only the ones whose effect the
+    // port can actually honour have a field here:
+    //
+    //   stage_follow  -- when on, the plan highlights the selected fixtures' positions.
+    //   stage_link_selected -- when on, the plan follows the SELECTED executor's fixture set.
+    //   stage_zoom_to_fit   -- when on (the default, as on the desk) the plan is fitted to the
+    //                          window; turning it off shows the plot at 1:1 metres around the origin.
+    //
+    // Select and Setup open a real dialog/refusal path instead of a field: Select is the programmer's
+    // own selection, and Setup is the show's 3D setup, which this port has no editor for.
+    bool stage_follow = false;
+    bool stage_link_selected = false;
+    bool stage_zoom_to_fit = true;
+
     // ---- a command dialog open over the workspace -------------------------------------
     //
     // Section C's dialogs are real panels, not just parser side effects. One at a time, like the

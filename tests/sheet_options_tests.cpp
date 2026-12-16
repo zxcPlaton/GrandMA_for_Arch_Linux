@@ -118,11 +118,54 @@ int main() {
     {
         assert(has_control(SheetKind::Fixture, "Tools", "Preset Control"));
         assert(has_control(SheetKind::Fixture, "Tools", "ScrollBar horizontal"));
+        // §A2 Layer mask: FIVE options for the Fixture and Channel sheets, per
+        // key_of_sheet_options_layer_mask.html -- Select Layer, Select Mask, Enable Mask, Follow
+        // Selected Mask, Save Mask Always. A/B #42 counted five on the desk; the port had four, and
+        // Select Layer was the absent one. Select Layer and Select Mask are dropdowns, not buttons.
+        assert(has_control(SheetKind::Fixture, "Layer Mask", "Select Layer"));
+        assert(has_control(SheetKind::Fixture, "Layer Mask", "Select Mask"));
+        assert(has_control(SheetKind::Fixture, "Layer Mask", "Enable Mask"));
         assert(has_control(SheetKind::Fixture, "Layer Mask", "Follow Selected Mask"));
+        assert(has_control(SheetKind::Fixture, "Layer Mask", "Save Mask Always"));
+        assert(has_control(SheetKind::Channel, "Layer Mask", "Select Layer"));
+        assert(find_control(SheetKind::Fixture, "Layer Mask", "Select Layer")->kind ==
+               ControlKind::Choice);
+        assert(find_control(SheetKind::Fixture, "Layer Mask", "Select Mask")->kind ==
+               ControlKind::Choice);
+        {
+            std::size_t n = 0;
+            const auto* tabs = sheet_tabs(SheetKind::Fixture, n);
+            std::size_t cells = 0;
+            for (std::size_t i = 0; i < n; ++i)
+                if (std::string(tabs[i].name) == "Layer Mask")
+                    cells = tabs[i].control_count;
+            assert(cells == 5);
+        }
         assert(has_control(SheetKind::Fixture, "Display", "Sheet Style"));
         assert(has_control(SheetKind::Fixture, "Display", "Merge Same Values"));
         assert(has_control(SheetKind::Fixture, "Display", "MixColor Readout"));
-        assert(has_control(SheetKind::Fixture, "Title Buttons", "Set10"));
+        // §A2 Title Buttons: the desk's own 5x7 grid holds 17 cells -- twelve fixed buttons plus the
+        // five Set buttons of the CURRENT PAGE (onPC 3.9.63.11 carries the page as its own state:
+        // ViewButtonPage / CurrentButtonPage / Set%d). The screenshot shows page 6-10; page 1 holds
+        // Set1..Set5. The set is pinned to the page's first five so the tab matches what the dialog can
+        // actually draw, and Set10 is NOT a separate cell any more -- the old ten-button row was the
+        // page mechanism collapsed into ten fake controls.
+        {
+            std::size_t n = 0;
+            const auto* tabs = sheet_tabs(SheetKind::Fixture, n);
+            std::size_t cells = 0;
+            for (std::size_t i = 0; i < n; ++i)
+                if (std::string(tabs[i].name) == "Title Buttons")
+                    cells = tabs[i].control_count;
+            assert(cells == 17);
+        }
+        assert(has_control(SheetKind::Fixture, "Title Buttons", "Prog Only"));
+        assert(has_control(SheetKind::Fixture, "Title Buttons", "Active Only"));
+        assert(has_control(SheetKind::Fixture, "Title Buttons", "Parked"));
+        assert(has_control(SheetKind::Fixture, "Title Buttons", "Seq+"));
+        assert(has_control(SheetKind::Fixture, "Title Buttons", "Seq-"));
+        assert(has_control(SheetKind::Fixture, "Title Buttons", "MixColor Readout"));
+        assert(!has_control(SheetKind::Fixture, "Title Buttons", "Set10"));
         const auto* style = find_control(SheetKind::Fixture, "Display", "Sheet Style");
         assert(style->kind == ControlKind::Choice && style->choice_count == 2);
         assert(std::string(style->choices[0]) == "Horizontal");
@@ -139,6 +182,25 @@ int main() {
         assert(pre->choice_count == 3 && std::string(pre->choices[2]) == "Numbers & Names");
         const auto* sym = find_control(SheetKind::Fixture, "Display", "Symbol Output");
         assert(sym->choice_count == 5 && std::string(sym->choices[4]) == "DMX Layer");
+        // §A2 Mask (Local): the tab is the desk's LOCAL MASK EDITOR, not four display choices.
+        // Read off onpc_recheck_masklocal.png and matched against the executable's string block
+        // (Fixture Mask / Invert / Rule, Attrib Mask / Invert / Rule, Show if~Hide if, Clear Fixture
+        // Mask, Clear Attribute Mask, Save, Save|Always, Load from). A/B #45 is this mismatch.
+        {
+            std::size_t n = 0;
+            const auto* tabs = sheet_tabs(SheetKind::Fixture, n);
+            std::size_t cells = 0;
+            for (std::size_t i = 0; i < n; ++i)
+                if (std::string(tabs[i].name) == "Mask (Local)")
+                    cells = tabs[i].control_count;
+            assert(cells == 13);
+        }
+        assert(has_control(SheetKind::Fixture, "Mask (Local)", "Fixture Mask"));
+        assert(has_control(SheetKind::Fixture, "Mask (Local)", "Attribute Mask"));
+        assert(has_control(SheetKind::Fixture, "Mask (Local)", "Clear Fixture Mask"));
+        assert(has_control(SheetKind::Fixture, "Mask (Local)", "Clear Attribute Mask"));
+        // The four display choices that used to sit here belong to Display, and they are still there.
+        assert(!has_control(SheetKind::Fixture, "Mask (Local)", "Symbol Output"));
         std::printf("ok: Fixture Sheet lists every documented control with the documented choices\n");
     }
 

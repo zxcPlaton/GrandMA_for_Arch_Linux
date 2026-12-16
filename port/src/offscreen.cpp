@@ -263,6 +263,14 @@ int main(int argc, char** argv) {
   // Declared before the replay so `Window` can set it: the screen is session state and the
   // command must reach the same object the renderer reads.
   gma2port::SessionState session;
+  // §A2: the same per-window defaults main.cpp seeds, from the same function. Without this an offscreen
+  // frame showed a Fixture Sheet with no title buttons while the app drew them -- a difference created
+  // by the harness, not the renderer, and exactly what FIX-12 is about.
+  for (std::size_t wc = 0; wc < gma2port::SessionState::kWindowCells; ++wc) {
+    gma2port::SheetKind sk_off;
+    if (gma2port::sheet_kind_of_window(static_cast<int>(session.windows[wc]), sk_off))
+      session.sheet_options[wc].reset(sk_off);
+  }
   {
     // Replay through the console so the rendered frame and the console agree.
     gma2port::Programmer replay;

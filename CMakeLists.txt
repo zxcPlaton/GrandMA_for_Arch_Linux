@@ -91,7 +91,8 @@ endif()
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
 # Own Xlib window + own software renderer. Links only X11, zlib and libc.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp port/src/pool.cpp port/src/masters.cpp port/src/playback_window.cpp port/src/dmx_sheet.cpp port/src/readout.cpp port/src/channel_sheet.cpp port/src/setup_bar.cpp port/src/edit_fixture.cpp port/src/patch_layers.cpp port/src/assign_executor.cpp port/src/presets.cpp port/src/console_view.cpp port/src/stage_view.cpp)
+add_library(gma2port_ui port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp
+port/src/attribute_columns.cpp port/src/pool.cpp port/src/masters.cpp port/src/playback_window.cpp port/src/dmx_sheet.cpp port/src/readout.cpp port/src/channel_sheet.cpp port/src/setup_bar.cpp port/src/edit_fixture.cpp port/src/patch_layers.cpp port/src/assign_executor.cpp port/src/presets.cpp port/src/console_view.cpp port/src/stage_view.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -290,6 +291,12 @@ add_executable(stage-view-tests tests/stage_view_tests.cpp)
 target_link_libraries(stage-view-tests PRIVATE gma2port_ui)
 target_compile_options(stage-view-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME stage-view COMMAND stage-view-tests)
+
+# Fixture Sheet attribute columns (A/B #12): show attributes group into the desk's feature columns.
+add_executable(attribute-columns-tests tests/attribute_columns_tests.cpp)
+target_link_libraries(attribute-columns-tests PRIVATE gma2port_ui)
+target_compile_options(attribute-columns-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME attribute-columns COMMAND attribute-columns-tests)
 
 # Per-cell editing by type (§B1-B3) and the DMX overlap rule.
 add_executable(cell-edit-tests tests/cell_edit_tests.cpp)

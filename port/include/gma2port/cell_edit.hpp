@@ -314,8 +314,36 @@ struct FixtureSheetLayout {
     // ("U1 @ 1" vs "U1 @ 1 +7") and appending the level produced "U1 @ 1 +7100%" -- measured, so a
     // column needs its own coordinate rather than whatever x the previous column happened to end at.
     int level_offset = 200;
+    // §A2 Attribute columns (A/B #12): the desk's Fixture Sheet carries one column per attribute
+    // (Position, Gob01, Gob02, Color1, MixColor), not just a Dimmer level. The x of each column lives
+    // here for the same reason level_offset does: a column whose position is computed by appending to
+    // the previous column's text is not a column.
+    //
+    // `attribute_offsets[i]` belongs to `attribute_columns[i]`; both are filled together, so they can
+    // never disagree in length.
+    std::vector<int> attribute_offsets;
+    // Width reserved per attribute cell. Fixed, not measured from the text: every row prints through
+    // the same readout, so the widest value is known and a text-measured column would jitter by row.
+    int attribute_width = 56;
 };
 FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h);
+
+// Lays out the attribute columns to the RIGHT of the level column, one fixed-width cell each, and
+// returns the offsets. Split from fixture_sheet_layout because the column COUNT depends on the show --
+// the layout cannot know it, and a layout function that silently varied with show data could not be
+// tested without a show file.
+[[nodiscard]] std::vector<int> attribute_column_offsets(int level_offset, int column_count,
+                                                        int cell_width);
+
+// How wide each attribute cell can be in a window of `available_width`, or 0 when not even one legible
+// column fits.
+//
+// Measured on the real sheet: eleven features at the preferred 56 px want 872 px and the Fixture Sheet's
+// own window is 563 px, so the old fixed width silently drew ONE column and let the rest fall off the
+// `break`. A column that cannot be drawn must not be counted as drawn -- and the honest response to a
+// narrow window is fewer columns at a readable width, never eleven at four pixels each.
+[[nodiscard]] int attribute_fit_cell_width(int level_offset, int available_width, int column_count,
+                                           int preferred_width, int minimum_width);
 
 // Row index at `py`, or -1 when the point is in the header, above the first row, past the last
 // drawn row, or outside the sheet. The horizontal axis is not constrained: a fixture row is one

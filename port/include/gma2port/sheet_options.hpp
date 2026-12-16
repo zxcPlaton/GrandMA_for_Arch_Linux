@@ -119,6 +119,12 @@ const char* sheet_kind_name(SheetKind kind);
 // must not get a generic options dialog.
 bool sheet_kind_from_title(const std::string& title, SheetKind& out);
 
+// The sheet KIND a window type is, or false for a window that is not a sheet (Setup, Patch,
+// Playback, Pool, Stage View...). This exists so a window can seed its OWN options the moment it is
+// created: the values used to be zeroed until the user opened the options dialog, which meant a fresh
+// Fixture Sheet drew no title buttons at all while the desk draws five -- A/B #12's `(none)`.
+[[nodiscard]] bool sheet_kind_of_window(int window_type, SheetKind& out);
+
 // Per-window option values: the control values of one window INSTANCE. Two Fixture Sheets can hold
 // different settings, which is why this is keyed per instance rather than per type.
 class SheetOptionsState {
