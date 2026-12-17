@@ -452,6 +452,9 @@ struct SessionState {
     // that tab have to read one value, or the port has a tab that looks active and is not.
     std::size_t active_attribute_tab = 0;
     std::size_t active_value_layer = 0;
+    // §A2 Layer Control: On shows the attribute/layer strip under the tabs; Off hides that row
+    // (the desk's own measured On->Off removing the lower row). Set from Sheet Options Tools.
+    bool layer_control = true;
     // Encoder precision: 0 Normal, 1 Fine, 2 Ultra. Multiplies the step a turn applies, so a
     // precision switch that changes the drawn word but not the step would be a lie.
     int encoder_precision = 0;

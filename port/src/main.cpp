@@ -526,7 +526,7 @@ int main(int argc, char** argv) {
     }
     draw_console_layout(surface, ui, summary, browser, session, line.text(),
                         session.focus_window, session.active_attribute_tab,
-                        session.active_value_layer, &window_frames);
+                        session.active_value_layer, &window_frames, session.layer_control);
     present(win, surface);
     // State trace on stderr: navigation and command effects can be checked from
     // outside the process instead of inferred from pixels.
@@ -1632,7 +1632,9 @@ int main(int argc, char** argv) {
           break;
         }
         // Value layers.
-        const int lyr = Workspace::layer_at(win.width, win.height, th, mx, my);
+        const int lyr = session.layer_control
+                            ? Workspace::layer_at(win.width, win.height, th, mx, my)
+                            : -1;
         if (lyr >= 0) {
           session.active_value_layer = static_cast<std::size_t>(lyr);
           std::fprintf(stderr, "workspace: layer %d (%s)\n", lyr,
@@ -2185,6 +2187,11 @@ int main(int argc, char** argv) {
                     // spec does not describe, so they refuse by name instead of pretending.
                     session.channel_display.enable_mask = cv != 0;
                     std::fprintf(stderr, "channel: enable mask -> %d\n", cv != 0 ? 1 : 0);
+                  } else if (clbl == "Layer Control") {
+                    session.layer_control = cv != 0;
+                    response_text = std::string("Layer Control: ") + (cv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "sheet: Layer Control -> %s\n", cv != 0 ? "On" : "Off");
                   } else if (clbl == "Channel Sort") {
                     // §A3 lists Channel Sort in both Display and Title Buttons. It was drawn as a
                     // control and reached NO model: pressing it changed a bit nobody painted with, and
@@ -2249,6 +2256,11 @@ int main(int argc, char** argv) {
                     response_text = std::string("Fixture Sort: ") + (fv != 0 ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: sort -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Layer Control") {
+                    session.layer_control = fv != 0;
+                    response_text = std::string("Layer Control: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "sheet: Layer Control -> %s\n", fv != 0 ? "On" : "Off");
                   } else if (flbl == "Feature Sort") {
                     // §A2 Title Buttons. Ordering fixtures by the earliest feature they drive, using the
                     // same columns the sheet draws. A no-op is impossible here: the sheet reports the

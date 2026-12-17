@@ -830,7 +830,7 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
                        const std::string& response, bool response_ok,
                        const ExecutorView* executors, std::size_t exec_count,
                        const char* const* window_titles, std::size_t window_count,
-                       std::size_t focused_window, const Rect* window_frames) {
+                       std::size_t focused_window, const Rect* window_frames, bool show_layers) {
     // A window draws at its own frame when one was supplied, so a window the user dragged stays
     // where it was put. With no frames the even grid is used, which keeps every existing offscreen
     // screenshot byte-identical.
@@ -865,8 +865,10 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
                  static_cast<int>(i) + 1);
 
     // --- the attribute bar: group name, then the buttons ------------------------------
+    // Layer Control Off removes this row entirely (measured on the desk: On->Off drops the lower
+    // row and the table gains the space).
     const Rect bar = attribute_bar_rect(width, height, t);
-    if (!bar.empty()) {
+    if (show_layers && !bar.empty()) {
         // The group name takes a fixed share on the left, then the eight buttons divide the rest --
         // now taken from layer_name_rect()/layer_rect() rather than recomputed here, so the painted
         // button and the clickable button are the same rectangle by construction.

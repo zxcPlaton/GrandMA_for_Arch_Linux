@@ -52,7 +52,7 @@ void draw_console_layout(Surface& s, Ui& ui,
                          const SessionState& session, const std::string& command_text,
                          std::size_t focused_window, std::size_t active_tab,
                          std::size_t active_layer,
-                         const WindowLayout* window_frames) {
+                         const WindowLayout* window_frames, bool show_layers) {
   const Theme t = ui.theme();
   const int w = s.width();
   const int h = s.height();
@@ -181,7 +181,8 @@ void draw_console_layout(Surface& s, Ui& ui,
   }
   Workspace::render(s, w, h, t, active_tab, active_layer, enc, 4, command_text, resp,
                               session.response_ok, execs, per, titles, shown,
-                              focused_window < shown ? focused_window : 0, frames_ptr);
+                              focused_window < shown ? focused_window : 0, frames_ptr,
+                              show_layers);
 
   // The view switcher must CHANGE THE SCREEN, or it is a key that reports a state nobody sees.
   // Masters, Extern and the numbered screens replace the working area with their own content; the

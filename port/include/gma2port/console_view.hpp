@@ -48,7 +48,7 @@ void draw_console_layout(Surface& s, Ui& ui, const ShowSummary& summary, const B
                          const SessionState& session, const std::string& command_text,
                          std::size_t focused_window, std::size_t active_tab,
                          std::size_t active_layer,
-                         const WindowLayout* window_frames = nullptr);
+                         const WindowLayout* window_frames = nullptr, bool show_layers = true);
 
 // FIX-27/28: reference-matched chrome is opt-in, and it must be applied by ONE function so the
 // live window and the offscreen probe agree about which bands exist. A vendor-neutral environment

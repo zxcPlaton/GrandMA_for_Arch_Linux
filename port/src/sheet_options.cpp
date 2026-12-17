@@ -381,10 +381,11 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
-        "Clear Fixture Mask", "Clear Attribute Mask"
+        "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control"
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Channel Sort",
+        "Layer Control",
         // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
         // the Fixture Sheet uses. Documented for both sheets, wired for both.
         "Readout"
@@ -460,7 +461,6 @@ const char* control_unsupported_reason(const char* label) {
         {"Multi Control", "needs several simultaneously open sheet contexts; the port shows one"},
         // --- gaps in THIS PORT's feature coverage ---
         {"Preset Control", "the preset toolbar half is not wired to a preset-type selector"},
-        {"Layer Control", "layer selection is not modelled; only the Layer Mask tab exists"},
         {"Mask Control", "mask storage is not modelled, so a mask cannot be named or recalled"},
         {"Select Layer", "sheet data layers are not modelled; the sheets draw one layer (the programmer's)"},
 // Mask (Local) rows are implemented in memory: LocalMaskRules is read by both sheets and applied

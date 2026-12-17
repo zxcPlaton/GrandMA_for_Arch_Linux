@@ -156,7 +156,9 @@ public:
                        // Optional per-window frames from WindowLayout. When null the even grid is
                        // used, which keeps every existing offscreen screenshot unchanged; when
                        // present a window draws where the user actually dragged it.
-                       const Rect* window_frames = nullptr);
+                       const Rect* window_frames = nullptr,
+                       // Layer Control: false hides the attribute/layer strip row.
+                       bool show_layers = true);
 };
 
 } // namespace gma2port
