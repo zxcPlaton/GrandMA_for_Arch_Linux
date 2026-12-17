@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -19,30 +20,44 @@ namespace gma2port {
 // What this module does NOT claim: which axis is "up", and how the desk orients the stage. Those are
 // not derivable from the file alone, so the projection picks a documented convention and draws the
 // plan (x horizontal, y vertical on screen) which is how a stage plan reads.
+// A triangle mesh decoded from DB_3D_MODEL (class 55): the vertex array is xyz triples followed by
+// a normal triple and uv pair per vertex (32 bytes); triangles are u16 indices. The link from an item
+// to a model is the item's `model_id` at payload+24, which equals the model record's id at
+// 28+name_len. Verified across 7 shows; `0xffffffff` means the item has no model.
+struct StageMesh {
+    std::vector<float> vertices;   // x, y, z per vertex
+    std::vector<std::uint16_t> indices; // triangle list
+    bool empty() const { return vertices.empty() || indices.empty(); }
+};
+
 struct StageItem {
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
     // Uniform scale, read from the field right after the position. Measured on all thirteen items of
     // `for_my_deepseek`: it is 1.000 for every one of them and the three fields after it are 0.000, which
-    // is a scale factor followed by a null rotation. The port does not YET multiply a symbol by it,
-    // because it has no symbol -- see `stage_wireframe_unavailable_reason` -- but the value is read rather than assumed
-    // so a show that scales its objects cannot be drawn as if it had not.
+    // is a scale factor followed by a null rotation.
     float scale = 1.0f;
     std::string name; // the record's own object name, for the label; empty if not recovered
+    // DB_3D_MODEL link and geometry, when the item names a readable model.
+    std::uint32_t model_id = 0xffffffffu;
+    StageMesh mesh;
 };
 
-// False, with the reason, when a WIREFRAME cannot be drawn from the show file.
+// NULL when the show's models ARE linked to its items and can be drawn as a wireframe. Non-null is
+// the honest refusal for a show whose items name `0xffffffff` (no model) or whose model records carry
+// no decodable triangle mesh; the message says which. Fixture symbols (class 59/186/277 linkage) are
+// still not decoded and are not part of this wireframe.
 //
 // A/B #24 listed the desk's wireframe/3D symbols against the port's dots. The record layout was measured
 // to find out whether that gap is closable:
-//   * a class-57 item carries POSITION, a uniform SCALE (always 1.0 here) and a zero rotation. It carries
-//     no reference to a 3D model and no extents -- its payload is 131/132 bytes with no vertex array.
-//   * the show DOES carry 48-53 class-55 DB_3D_MODEL records with `Vertices`/`Faces` properties in the
-//     schema, and their payloads hold candidate vertex blocks -- but no item points at one, and the
-//     model-to-item link is not decoded.
-// So a wireframe here would be a symbol this port invented and placed at coordinates the show does have.
-// The honest statement is the reason, returned to the caller instead of silently drawing boxes.
+//   * a class-57 item carries POSITION at 32+name_len+52, a uniform SCALE right after it, and at
+//     payload+24 a u32 `model_id` -- the DB_3D_MODEL link that an earlier pass missed.
+//   * DB_3D_MODEL (class 55) carries its own id at 28+name_len and a triangle mesh: marker byte 0x23,
+//     u32 nverts, nverts * 32-byte vertices (pos3, normal3, uv2), u32 nidx, nidx u16 indices.
+// Measured: every non-0xffffffff item reference resolves in 7 shows; Stage Plane 1 -> 1220 verts /
+// 3000 indices, Curtain 2 -> 8 verts / 12 indices. Scenery is drawn as a wireframe; fixture symbols
+// (class 59/186/277 link) remain refused in their own place.
 [[nodiscard]] const char* stage_wireframe_unavailable_reason();
 
 // Reads every class-57 (DB_3D_ITEM) record that carries a plausible position triple.
@@ -53,6 +68,8 @@ struct StageItem {
 struct StageGeometry {
     std::vector<StageItem> items;
     bool walked = false;
+    // True when at least one item resolves to a non-empty stage mesh.
+    bool has_wireframe = false;
 };
 
 [[nodiscard]] StageGeometry load_stage_geometry(const std::string& show_path);
@@ -64,6 +81,16 @@ struct StageBounds {
     bool empty = true;
 };
 [[nodiscard]] StageBounds stage_bounds(const StageGeometry& g);
+
+// Projects a world point to the stage window. x horizontal, y plan depth, z height: vertical
+// screen position is (y + z), which keeps floor planes (z=0) on the plan and shows upright models
+// (curtain x/z, stairs x/y/z) as wireframes. `px0/py0` is the centre of the plot.
+struct StagePoint {
+    float sx = 0.0f;
+    float sy = 0.0f;
+};
+[[nodiscard]] StagePoint stage_project(float world_x, float world_y, float world_z, float scale,
+                                       float cx, float cy, float px0, float py0);
 
 // ---- The Stage View's own top bar --------------------------------------------------------------
 //

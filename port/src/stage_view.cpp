@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <stack>
 
 namespace gma2port {
@@ -48,6 +49,77 @@ constexpr std::size_t kPosSpan = 12;
 
 } // namespace
 
+namespace {
+
+std::uint32_t u32_at(const std::vector<std::byte>& bytes, std::size_t at) {
+    std::uint32_t v = 0;
+    if (at + 4 <= bytes.size())
+        std::memcpy(&v, bytes.data() + at, sizeof(v));
+    return v;
+}
+
+std::uint16_t u16_at(const std::vector<std::byte>& bytes, std::size_t at) {
+    return static_cast<std::uint16_t>(
+        static_cast<unsigned>(bytes.at(at)) | (static_cast<unsigned>(bytes.at(at + 1)) << 8));
+}
+
+// Decodes the DB_3D_MODEL (class 55) payload: id at 28+name_len, then a mesh whose marker byte is
+// 0x23 followed by u32 nverts, nverts * 32-byte vertices (pos3 normal3 uv2), u32 nidx and nidx u16
+// indices. The scan validates every index and requires the whole index array to fit in the record;
+// a record with no such mesh yields an empty StageMesh and is not drawn.
+StageMesh read_model_mesh(const std::vector<std::byte>& bytes, std::size_t payload_offset,
+                          std::size_t record_end) {
+    StageMesh mesh;
+    const std::size_t beg = payload_offset;
+    const std::size_t end = std::min<std::size_t>(record_end, bytes.size());
+    if (end <= beg + 28)
+        return mesh;
+    const std::uint32_t name_len = u32_at(bytes, beg + 24);
+    const std::size_t after_name = beg + 28 + name_len;
+    if (name_len > 256 || after_name + 4 > end)
+        return mesh;
+    for (std::size_t q = after_name + 4; q + 13 < end; ++q) {
+        if (static_cast<unsigned char>(bytes[q]) != 0x23u)
+            continue;
+        const std::uint32_t nverts = u32_at(bytes, q + 4);
+        if (nverts == 0 || nverts > 200000)
+            continue;
+        const std::size_t vbytes = static_cast<std::size_t>(nverts) * 32u;
+        if (q + 8 + vbytes + 4 > end)
+            continue;
+        const std::uint32_t nidx = u32_at(bytes, q + 8 + vbytes);
+        if (nidx == 0 || nidx > 4000000u || nidx % 3u != 0)
+            continue;
+        const std::size_t ibytes = static_cast<std::size_t>(nidx) * 2u;
+        if (q + 12 + vbytes + ibytes > end)
+            continue;
+        const std::size_t ibase = q + 12 + vbytes;
+        bool ok = true;
+        for (std::uint32_t k = 0; k < nidx; ++k) {
+            if (u16_at(bytes, ibase + static_cast<std::size_t>(k) * 2u) >= nverts) {
+                ok = false;
+                break;
+            }
+        }
+        if (!ok)
+            continue;
+        mesh.vertices.reserve(static_cast<std::size_t>(nverts) * 3u);
+        for (std::uint32_t v = 0; v < nverts; ++v) {
+            const std::size_t vo = q + 8 + static_cast<std::size_t>(v) * 32u;
+            mesh.vertices.push_back(read_float(bytes, vo));
+            mesh.vertices.push_back(read_float(bytes, vo + 4));
+            mesh.vertices.push_back(read_float(bytes, vo + 8));
+        }
+        mesh.indices.resize(nidx);
+        for (std::uint32_t k = 0; k < nidx; ++k)
+            mesh.indices[k] = u16_at(bytes, ibase + static_cast<std::size_t>(k) * 2u);
+        return mesh;
+    }
+    return mesh;
+}
+
+} // namespace
+
 StageGeometry load_stage_geometry(const std::string& show_path) {
     StageGeometry out;
     if (show_path.empty())
@@ -66,6 +138,34 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
     out.walked = true;
 
     const auto& bytes = container.bytes;
+    // First pass: class 55 model id -> decoded mesh.
+    std::map<std::uint32_t, StageMesh> models;
+    {
+        std::stack<const gma2::TreeNode*> model_stack;
+        for (const auto& r : roots)
+            model_stack.push(&r);
+        while (!model_stack.empty()) {
+            const auto* node = model_stack.top();
+            model_stack.pop();
+            const auto& rec = node->record;
+            if (rec.class_id == 55) {
+                const std::size_t beg = rec.payload_offset;
+                const std::size_t end = std::min<std::size_t>(rec.end_offset, bytes.size());
+                if (end > beg + 28) {
+                    const std::uint32_t nl = u32_at(bytes, beg + 24);
+                    if (nl <= 256 && beg + 28 + nl + 4 <= end) {
+                        const std::uint32_t id = u32_at(bytes, beg + 28 + nl);
+                        StageMesh m = read_model_mesh(bytes, beg, end);
+                        if (!m.empty())
+                            models.emplace(id, std::move(m));
+                    }
+                }
+            }
+            for (const auto& ch : node->children)
+                model_stack.push(&ch);
+        }
+    }
+
     std::stack<const gma2::TreeNode*> stack;
     for (const auto& r : roots)
         stack.push(&r);
@@ -105,6 +205,16 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
                     const auto nm = gma2::read_object_name(container, rec);
                     if (nm)
                         item.name = *nm;
+                    // The model reference sits at payload + 24 (before the name length). A
+                    // `0xffffffff` means the item carries no DB_3D_MODEL and stays a bare marker.
+                    item.model_id = u32_at(bytes, beg + 24);
+                    if (item.model_id != 0xffffffffu) {
+                        const auto mit = models.find(item.model_id);
+                        if (mit != models.end()) {
+                            item.mesh = mit->second;
+                            out.has_wireframe = true;
+                        }
+                    }
                     out.items.push_back(std::move(item));
                 }
             }
@@ -119,11 +229,20 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
 }
 
 const char* stage_wireframe_unavailable_reason() {
-    // Stated once, here, so the window and the tests quote the same sentence. Measured, not assumed:
-    // a 131-byte class-57 payload with no vertex array and no model reference, next to 53 class-55 models
-    // whose link to an item is not decoded.
-    return "no model geometry: 3D items carry a position and scale but no shape, and the show's "
-           "DB_3D_MODEL records are not linked to them";
+    // Stated once, here, so the window and the tests quote the same sentence. Scenery wireframe IS
+    // drawn when a class-57 item's model_id resolves to a class-55 mesh; this sentence is for a show
+    // whose items name 0xffffffff or whose models carry no decodable triangle mesh.
+    return "no linked model geometry: these 3D items name no DB_3D_MODEL triangle mesh";
+}
+
+StagePoint stage_project(float world_x, float world_y, float world_z, float scale, float cx,
+                         float cy, float px0, float py0) {
+    // Documented convention (axes are not established in the file): x horizontal, y depth on the
+    // plan, z height upward. So the vertical screen axis combines plan depth and height.
+    StagePoint p;
+    p.sx = px0 + (world_x - cx) * scale;
+    p.sy = py0 - (world_y - cy) * scale - world_z * scale;
+    return p;
 }
 
 StageBounds stage_bounds(const StageGeometry& g) {

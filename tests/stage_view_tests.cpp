@@ -27,7 +27,11 @@ void test_missing_file_is_not_a_claim_about_geometry() {
 void test_bounds_ignore_the_axis_that_is_not_plotted() {
     gma2port::StageGeometry g;
     g.walked = true;
-    g.items = {{1.0f, 2.0f, 9.0f, 1.0f, "a"}, {-3.0f, 5.0f, -9.0f, 1.0f, "b"}};
+    gma2port::StageItem a;
+    a.x = 1.0f; a.y = 2.0f; a.z = 9.0f; a.scale = 1.0f; a.name = "a";
+    gma2port::StageItem it_b;
+    it_b.x = -3.0f; it_b.y = 5.0f; it_b.z = -9.0f; it_b.scale = 1.0f; it_b.name = "b";
+    g.items = {a, it_b};
     const auto b = gma2port::stage_bounds(g);
     assert(!b.empty);
     assert(b.min_x == -3.0f && b.max_x == 1.0f);
@@ -108,14 +112,22 @@ void test_stage_bar_labels_are_the_desk_five() {
 }
 
 void test_wireframe_refusal_names_the_measured_reason() {
-    // The refusal must not be a shrug. A/B #24 claims the desk draws wireframes; the port cannot, and the
-    // difference is stated with the actual record facts: items carry position and scale only, and the
-    // show's 3D models are not linked to them.
+    // The no-mesh fallback must not be a shrug: it names the missing DB_3D_MODEL link. Scenery
+    // wireframes ARE drawn when an item's model_id resolves to a class-55 triangle mesh.
     const std::string why = gma2port::stage_wireframe_unavailable_reason();
     assert(!why.empty());
     assert(why.find("DB_3D_MODEL") != std::string::npos);
-    assert(why.find("position") != std::string::npos);
-    std::printf("ok: the wireframe gap is refused with the measured record facts, not a shrug\n");
+    std::printf("ok: the no-mesh fallback names the missing DB_3D_MODEL link\n");
+}
+
+void test_stage_project_maps_plan_and_height() {
+    // x horizontal, y plan depth, z height: z lifts the point up the screen, x/y shift it.
+    const auto a = gma2port::stage_project(0.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f, 100.0f, 100.0f);
+    assert(a.sx == 100.0f && a.sy == 100.0f);
+    const auto b = gma2port::stage_project(2.0f, 3.0f, 1.0f, 10.0f, 0.0f, 0.0f, 100.0f, 100.0f);
+    assert(b.sx == 120.0f);
+    assert(b.sy == 100.0f - 30.0f - 10.0f);
+    std::printf("ok: stage_project places x/y on the plan and z as height\n");
 }
 
 } // namespace
@@ -129,6 +141,7 @@ int main() {
     test_stage_bar_refuses_to_squash();
     test_stage_bar_labels_are_the_desk_five();
     test_wireframe_refusal_names_the_measured_reason();
+    test_stage_project_maps_plan_and_height();
     std::printf("stage view tests passed\n");
     return 0;
 }

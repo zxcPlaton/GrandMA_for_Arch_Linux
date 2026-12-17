@@ -1885,9 +1885,46 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
         for (int xx = bx + pad; xx < bx + pad + plot_w; xx += 2)
           s.fill_rect(xx, gyp, 1, 1, t_.text_dim);
       }
-      // Items: a filled marker plus a label for the ones that have a recovered name.
+      // Items: a decoded DB_3D_MODEL triangle mesh drawn as a wireframe at the item's position and
+      // scale, with the marker+label kept for items that carry no model. Edge dedup keeps the plan
+      // legible: a 3000-index stairs mesh draws 2600+ unique edges, not 9000 overdraws.
       int drawn = 0;
+      int wire_items = 0;
       for (const auto& it : geo.items) {
+        if (!it.mesh.empty()) {
+          std::vector<std::pair<int, int>> edges;
+          edges.reserve(it.mesh.indices.size() / 3);
+          const std::size_t nv = it.mesh.vertices.size() / 3;
+          for (std::size_t t = 0; t + 2 < it.mesh.indices.size(); t += 3) {
+            for (int e = 0; e < 3; ++e) {
+              int a = static_cast<int>(it.mesh.indices[t + e]);
+              int b2 = static_cast<int>(it.mesh.indices[t + (e + 1) % 3]);
+              if (a >= static_cast<int>(nv) || b2 >= static_cast<int>(nv) || a == b2)
+                continue;
+              if (a > b2)
+                std::swap(a, b2);
+              edges.emplace_back(a, b2);
+            }
+          }
+          std::sort(edges.begin(), edges.end());
+          edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+          std::vector<int> sxv(nv), syv(nv);
+          for (std::size_t v = 0; v < nv; ++v) {
+            const float wx = it.x + it.mesh.vertices[v * 3] * it.scale;
+            const float wy = it.y + it.mesh.vertices[v * 3 + 1] * it.scale;
+            const float wz = it.z + it.mesh.vertices[v * 3 + 2] * it.scale;
+            const auto p = gma2port::stage_project(wx, wy, wz, scale, cx, cy, px0, py0);
+            sxv[v] = static_cast<int>(p.sx);
+            syv[v] = static_cast<int>(p.sy);
+          }
+          for (const auto& [a, b2] : edges)
+            s.thick_line(static_cast<float>(sxv[a]), static_cast<float>(syv[a]),
+                         static_cast<float>(sxv[b2]), static_cast<float>(syv[b2]), 1.0f,
+                         t_.accent_dark);
+          ++wire_items;
+          ++drawn;
+          continue;
+        }
         int sx = 0, sy = 0;
         to_screen(it.x, it.y, sx, sy);
         if (sx < bx || sx >= bx + bw || sy < by || sy >= by + bh)
@@ -1913,9 +1950,16 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
                     static_cast<double>(b.max_x), static_cast<double>(b.min_y),
                     static_cast<double>(b.max_y));
       s.text(bx + 4, by + 2, hdr, t_.text_dim, 1);
-      // The wireframe gap is stated IN the window, not just in a comment: an operator comparing this to
-      // the desk should see why the plan draws symbols rather than the desk's 3D shapes.
-      s.text(bx + 4, by + 16, stage_wireframe_unavailable_reason(), t_.text_dim, 1);
+      // Scenery wireframe provenance is stated IN the window: how many items resolved to a
+      // DB_3D_MODEL mesh and which link is still refused (fixture symbols, class 59/186/277).
+      if (geo.has_wireframe) {
+        char wmsg[128];
+        std::snprintf(wmsg, sizeof wmsg, "wireframe: %d items drawn from DB_3D_MODEL (%d meshed)",
+                      wire_items, static_cast<int>(geo.items.size()));
+        s.text(bx + 4, by + 16, wmsg, t_.text_dim, 1);
+      } else {
+        s.text(bx + 4, by + 16, stage_wireframe_unavailable_reason(), t_.text_dim, 1);
+      }
       if (drawn == 0)
         s.text(bx + 4, by + 30, "items lie outside the plotted extent", t_.warn, 1);
       break;
@@ -3509,7 +3553,42 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     const float py0 = static_cast<float>(plot_top + pad + 12) +
                       static_cast<float>(plot_h) * 0.5f;
     int drawn = 0;
+    int wire_items = 0;
     for (const auto& it : geo.items) {
+      if (!it.mesh.empty()) {
+        std::vector<std::pair<int, int>> edges;
+        edges.reserve(it.mesh.indices.size() / 3);
+        const std::size_t nv = it.mesh.vertices.size() / 3;
+        for (std::size_t t = 0; t + 2 < it.mesh.indices.size(); t += 3) {
+          for (int e = 0; e < 3; ++e) {
+            int a = static_cast<int>(it.mesh.indices[t + e]);
+            int b2 = static_cast<int>(it.mesh.indices[t + (e + 1) % 3]);
+            if (a >= static_cast<int>(nv) || b2 >= static_cast<int>(nv) || a == b2)
+              continue;
+            if (a > b2)
+              std::swap(a, b2);
+            edges.emplace_back(a, b2);
+          }
+        }
+        std::sort(edges.begin(), edges.end());
+        edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+        std::vector<int> sxv(nv), syv(nv);
+        for (std::size_t v = 0; v < nv; ++v) {
+          const float wx = it.x + it.mesh.vertices[v * 3] * it.scale;
+          const float wy = it.y + it.mesh.vertices[v * 3 + 1] * it.scale;
+          const float wz = it.z + it.mesh.vertices[v * 3 + 2] * it.scale;
+          const auto p = gma2port::stage_project(wx, wy, wz, scale, cx, cy, px0, py0);
+          sxv[v] = static_cast<int>(p.sx);
+          syv[v] = static_cast<int>(p.sy);
+        }
+        for (const auto& [a, b2] : edges)
+          s.thick_line(static_cast<float>(sxv[a]), static_cast<float>(syv[a]),
+                       static_cast<float>(sxv[b2]), static_cast<float>(syv[b2]), 1.0f,
+                       t_.accent_dark);
+        ++wire_items;
+        ++drawn;
+        continue;
+      }
       const int sx = static_cast<int>(px0 + (it.x - cx) * scale);
       const int sy = static_cast<int>(py0 - (it.y - cy) * scale);
       if (sx < x || sx >= x + w || sy < y || sy >= y + h)
@@ -3532,7 +3611,14 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     s.stroke_text_line(x + 4, y + bar_h + 2, hdr, t_.text_dim, 9);
     // Same statement as the offscreen path: one function, so the two windows cannot word the gap
     // differently.
-    s.stroke_text_line(x + 4, y + bar_h + 12, stage_wireframe_unavailable_reason(), t_.text_dim, 9);
+    if (geo.has_wireframe) {
+      char wmsg[96];
+      std::snprintf(wmsg, sizeof wmsg, "wireframe: %d meshed from DB_3D_MODEL", wire_items);
+      s.stroke_text_line(x + 4, y + bar_h + 12, wmsg, t_.text_dim, 9);
+    } else {
+      s.stroke_text_line(x + 4, y + bar_h + 12, stage_wireframe_unavailable_reason(), t_.text_dim,
+                         9);
+    }
     if (drawn == 0)
       s.stroke_text_line(x + 4, y + bar_h + 22, "items lie outside the plotted extent", t_.warn, 9);
     break;
