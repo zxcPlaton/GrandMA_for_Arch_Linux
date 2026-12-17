@@ -633,9 +633,14 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
   (class 57 `model_id` → class 55 меш), но символы приборов (связь class
   59/186/277) не декодированы; для шоу без разрешимых мешей окно печатает
   `stage_wireframe_unavailable_reason()`.
-- **Mask (Local) / Select Layer не реализованы** — `Select Mask` + `Enable Mask`
-  применяют `DB_FILTER`; правила show-if/hide-if/invert, слои и сохранение масок
-  (`Select Layer`, `Save Mask Always`, `Fixture Mask`…) отказывают по имени.
+- **Mask (Local) / Select Layer** — `Select Mask` + `Enable Mask` применяют
+  `DB_FILTER`; правила show-if/hide-if/invert работают in-memory и применены к
+  строкам Fixture/Channel Sheet; запись маски в шоу (`Save Mask Always`,
+  `Load from`) и выбор слоя отказывают по имени (формат записи `DB_FILTER` не
+  декодирован).
+- **Слои энкодеров** — Value Layer/Value посылают `At`; Fade/Delay отказывают
+  по имени (нет измеренного шага секунд; есть `Fade s`/`Delay s`);
+  Eff.Layer/Align Off/MAtricks/Special — именованные отказы.
 
 **Не проверено:** 37 из 60 функций A/B; реальное оборудование.
 

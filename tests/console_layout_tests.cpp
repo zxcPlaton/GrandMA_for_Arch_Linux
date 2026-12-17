@@ -917,6 +917,35 @@ void test_middle_column_matches_the_reference_anchors() {
   std::cout << "ok: the middle column matches the reference anchors\n";
 }
 
+// §A2 #27: the value layer decides what an encoder turn does. Value Layer/Value write an attribute
+// level; every layer without a backend refuses by NAME instead of silently issuing `At`.
+void test_layer_encoder_commands() {
+  std::string reason;
+  std::string cmd = gma2port::Workspace::layer_encoder_command(0, +1, 5, "Dimmer", reason);
+  assert(cmd == "At +5 Dimmer");
+  assert(reason.empty());
+  cmd = gma2port::Workspace::layer_encoder_command(2, -1, 1, "Pan", reason);
+  assert(cmd == "At -1 Pan");
+  assert(reason.empty());
+
+  // Fade/Delay are separate layers with their own names, not silently an At.
+  cmd = gma2port::Workspace::layer_encoder_command(3, +1, 5, "Dimmer", reason);
+  assert(cmd.empty());
+  assert(reason.find("Fade layer") != std::string::npos);
+  cmd = gma2port::Workspace::layer_encoder_command(4, +1, 5, "Dimmer", reason);
+  assert(cmd.empty());
+  assert(reason.find("Delay layer") != std::string::npos);
+  // And the layers with no encoder backend at all each have a distinct named reason.
+  const char* names[] = {"Eff.Layer", "Align Off", "MAtricks", "Special"};
+  for (std::size_t k = 0; k < 4; ++k) {
+    const std::size_t layer = (k == 0) ? 1 : (k == 1 ? 5 : (k == 2 ? 6 : 7));
+    cmd = gma2port::Workspace::layer_encoder_command(layer, +1, 5, "Dimmer", reason);
+    assert(cmd.empty());
+    assert(reason.find(names[k]) != std::string::npos);
+  }
+  std::cout << "ok: encoder turns obey the selected value layer with named refusals\n";
+}
+
 int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
@@ -939,6 +968,7 @@ int main() {
   test_rounded_and_circular_primitives_paint_the_right_shape();
   test_viewport_offsets_every_primitive();
   test_grand_master_captions_survive_every_handle_position();
+  test_layer_encoder_commands();
   std::cout << "all console layout tests passed\n";
   return 0;
 }

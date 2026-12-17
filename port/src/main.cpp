@@ -1673,8 +1673,21 @@ int main(int argc, char** argv) {
           const int step = session.encoder_precision == 0 ? 5
                            : session.encoder_precision == 1 ? 1
                                                             : 0;
-          const std::string cmd = std::string("At ") + (dir < 0 ? "-" : "+") +
-                                  std::to_string(step == 0 ? 1 : step) + " " + attr;
+          const int eff_step = step == 0 ? 1 : step;
+          std::string layer_reason;
+          const std::string cmd = gma2port::Workspace::layer_encoder_command(
+              session.active_value_layer, dir, eff_step, attr, layer_reason);
+          if (cmd.empty()) {
+            // §A2 #27: the selected value layer changes what a turn means. A layer without an
+            // encoder backend says so by name instead of silently sending `At` on the attribute.
+            response_text = layer_reason;
+            session.set_response(response_text);
+            session.response_ok = false;
+            std::fprintf(stderr, "workspace: encoder %s %s layer=%zu -> ok=0 (%s)\n", attr,
+                         dir < 0 ? "-" : "+", session.active_value_layer, layer_reason.c_str());
+            redraw();
+            break;
+          }
           const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
           auto applied = programmer.apply(parsed);
           const auto console_result = console.apply(parsed, programmer);

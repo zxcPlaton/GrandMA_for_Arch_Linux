@@ -41,6 +41,14 @@ public:
     // a layer, so the hit test has to be able to recognise it as deliberately inert.
     static Rect layer_name_rect(int width, int height, const Theme& t);
     static int layer_at(int width, int height, const Theme& t, int px, int py);
+    // §A2 #27: what an encoder turn means depends on the selected value layer. Value Layer (0) and
+    // Value (2) write an attribute level via `At`. Fade (3) and Delay (4) would edit cue timing, but
+    // this port has no measured encoder increment for seconds, so they refuse by NAME instead of
+    // guessing a step. Eff.Layer (1), Align Off (5), MAtricks (6) and Special (7) have no encoder
+    // backend at all. Returns the command line to parse, or "" with `reason` set.
+    [[nodiscard]] static std::string layer_encoder_command(std::size_t layer, int direction,
+                                                            int step, const char* attr,
+                                                            std::string& reason);
 
     // --- encoders ------------------------------------------------------------------
     static constexpr std::size_t kEncoderCount = 4;

@@ -191,6 +191,40 @@ int Workspace::layer_at(int width, int height, const Theme& t, int px, int py) {
     return -1;
 }
 
+std::string Workspace::layer_encoder_command(std::size_t layer, int direction, int step,
+                                             const char* attr, std::string& reason) {
+    reason.clear();
+    // Indices follow kLayers: 0 Value Layer, 1 Eff.Layer, 2 Value, 3 Fade, 4 Delay, 5 Align Off,
+    // 6 MAtricks, 7 Special.
+    if (layer == 0 || layer == 2)
+        return std::string("At ") + (direction < 0 ? "-" : "+") + std::to_string(step) + " " +
+               attr;
+    switch (layer) {
+    case 1:
+        reason = "Eff.Layer: effect layer encoders are not modelled in this port";
+        break;
+    case 3:
+        reason = "Fade layer: no measured encoder increment for seconds (use `Fade s`)";
+        break;
+    case 4:
+        reason = "Delay layer: no measured encoder increment for seconds (use `Delay s`)";
+        break;
+    case 5:
+        reason = "Align Off: alignment encoders have no backend in this port";
+        break;
+    case 6:
+        reason = "MAtricks: matrices have no backend in this port";
+        break;
+    case 7:
+        reason = "Special: special dialog encoders have no backend in this port";
+        break;
+    default:
+        reason = "unknown layer: no encoder backend";
+        break;
+    }
+    return {};
+}
+
 // ---------------------------------------------------------------------------------------------
 // encoders
 // ---------------------------------------------------------------------------------------------
