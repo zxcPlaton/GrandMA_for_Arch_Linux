@@ -324,6 +324,11 @@ int main(int argc, char** argv) {
         continue;
       }
       session.preview_on = console.preview_edit();
+      // Highlt / Highlight and B.O. / Black change the CONSOLE, which is what the panel draws.
+      // Without this copy an offscreen `Highlight` or `Black` left the key and the grand-master
+      // number at their old values, so the frame disagreed with the console the command ran on.
+      session.highlight_on = console.highlight_on();
+      session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
       std::printf("console=%s ok=%d msg=%s\n", c.c_str(), cr.ok ? 1 : 0,
                   cr.message.c_str());
     }
@@ -432,6 +437,8 @@ int main(int argc, char** argv) {
     window_frames.reset(area.x, area.y, area.w, area.h, shown_now);
   }
   session.preview_on = console.preview_edit();
+  session.highlight_on = console.highlight_on();
+  session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
   gma2port::draw_console_layout(surface, ui, summary, browser, session, line.text(),
                                 session.focus_window, session.active_attribute_tab,
                                 session.active_value_layer, &window_frames, session.layer_control);
