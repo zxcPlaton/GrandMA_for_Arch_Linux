@@ -99,6 +99,31 @@ struct ShowFilters {
                                                const std::vector<std::uint32_t>& attribute_indices,
                                                const std::vector<std::string>& attributes_on_row);
 
+// Mask (Local): the four rule rows of the desk's editor for the currently selected filter.
+// `*_mask` enables the subject (Fixture or Attribute rules), `*_invert` flips the predicate,
+// `*_show_if` keeps rows whose attributes pass the mask, `*_hide_if` hides them. Show-if and
+// hide-if are mutually exclusive per subject; either unset means no rule. This model is in-memory:
+// the show's stored mask is read-only (Save/Load refuse by name).
+struct LocalMaskRules {
+    bool fixture_mask = false;
+    bool fixture_invert = false;
+    bool fixture_show_if = false;
+    bool fixture_hide_if = false;
+    bool attribute_mask = false;
+    bool attribute_invert = false;
+    bool attribute_show_if = false;
+    bool attribute_hide_if = false;
+};
+
+// Applies the local-mask rules to rows given their attribute lists and the selected filter.
+// Returns the input order unchanged when no rule applies (subject disabled or no show/hide rule).
+[[nodiscard]] std::vector<std::size_t> local_mask_kept_rows(
+    const LocalMaskRules& rules, const ShowFilter& filter,
+    const std::vector<std::string>& attribute_names,
+    const std::vector<std::uint32_t>& attribute_indices,
+    const std::vector<std::vector<std::string>>& row_attributes,
+    const std::vector<std::size_t>& order);
+
 // Keeps the entries of `order` whose `row_attributes[i]` passes `filter`, preserving order.
 [[nodiscard]] std::vector<std::size_t> filter_kept_rows(
     const ShowFilter& filter, const std::vector<std::string>& attribute_names,

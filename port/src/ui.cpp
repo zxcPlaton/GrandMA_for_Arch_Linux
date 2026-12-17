@@ -2819,6 +2819,41 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
     }
 
+    // §A2 Mask (Local): the rule matrix applies to the same rows when its subject is enabled and
+    // a show-if/hide-if rule is set, using the selected mask filter. No filter selected leaves rows.
+    if (!session.mask_filter_name.empty() &&
+        (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
+      const gma2port::ShowFilter* chosen = nullptr;
+      for (const auto& f : show.filters)
+        if (f.name == session.mask_filter_name) {
+          chosen = &f;
+          break;
+        }
+      if (chosen != nullptr && chosen->applicable() && session.console != nullptr) {
+        std::vector<std::vector<std::string>> row_attrs(patch_items.size());
+        for (const std::size_t idx : order) {
+          if (idx >= patch_items.size())
+            continue;
+          int fno = 0;
+          for (char c : patch_items[idx].number) {
+            if (c < '0' || c > '9')
+              break;
+            fno = fno * 10 + (c - '0');
+          }
+          const auto* entry = session.console->patch().find(fno);
+          if (entry == nullptr)
+            continue;
+          for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
+            auto name = session.console->patch().channel_attribute_of(fno, off);
+            if (!name.empty())
+              row_attrs[idx].push_back(std::move(name));
+          }
+        }
+        order = gma2port::local_mask_kept_rows(session.local_mask, *chosen, show.attribute_names,
+                                               show.attribute_indices, row_attrs, order);
+        std::fprintf(stderr, "fixture: local mask kept %zu rows\n", order.size());
+      }
+    }
     // §A2 Layer Mask: Enable Mask + the DB_FILTER picked in Select Mask restrict WHICH rows exist,
     // by attribute_index (the same bit order DB_FILTER uses). Runs after Active/Prog Only so the
     // filter composes with the title buttons; built-ins pass all; an unproven/no-filter state
@@ -3027,6 +3062,24 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     auto visible_rows = gma2port::channel_visible_indices(
         session.channel_display, session.channel_rows,
         session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{});
+    if (!session.mask_filter_name.empty() &&
+        (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
+      const gma2port::ShowFilter* chosen = nullptr;
+      for (const auto& f : show.filters)
+        if (f.name == session.mask_filter_name) {
+          chosen = &f;
+          break;
+        }
+      if (chosen != nullptr && chosen->applicable()) {
+        std::vector<std::vector<std::string>> row_attrs(session.channel_rows.size());
+        for (std::size_t ri = 0; ri < session.channel_rows.size(); ++ri)
+          if (!session.channel_rows[ri].attribute.empty())
+            row_attrs[ri].push_back(session.channel_rows[ri].attribute);
+        visible_rows = gma2port::local_mask_kept_rows(
+            session.local_mask, *chosen, show.attribute_names, show.attribute_indices, row_attrs,
+            visible_rows);
+      }
+    }
     if (session.channel_display.enable_mask && !session.mask_filter_name.empty()) {
       const gma2port::ShowFilter* chosen = nullptr;
       for (const auto& f : show.filters)

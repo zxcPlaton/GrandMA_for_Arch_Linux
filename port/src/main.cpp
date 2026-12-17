@@ -2062,7 +2062,26 @@ int main(int argc, char** argv) {
                   // logged "is an action, not a value" -- a key that exists, is clickable, and does
                   // nothing. On the DMX sheet it releases the programmer, which is what the desk's
                   // own Release All does.
-                  if (sk == gma2port::SheetKind::Dmx && std::string(ctl.label) == "Release All") {
+                  if (sk == gma2port::SheetKind::Fixture &&
+                      (std::string(ctl.label) == "Clear Fixture Mask" ||
+                       std::string(ctl.label) == "Clear Attribute Mask")) {
+                    const bool fixture = std::string(ctl.label) == "Clear Fixture Mask";
+                    if (fixture) {
+                      session.local_mask.fixture_mask = false;
+                      session.local_mask.fixture_invert = false;
+                      session.local_mask.fixture_show_if = false;
+                      session.local_mask.fixture_hide_if = false;
+                    } else {
+                      session.local_mask.attribute_mask = false;
+                      session.local_mask.attribute_invert = false;
+                      session.local_mask.attribute_show_if = false;
+                      session.local_mask.attribute_hide_if = false;
+                    }
+                    response_text = std::string(ctl.label) + ": cleared";
+                    session.set_response(response_text);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: %s cleared\n", ctl.label);
+                  } else if (sk == gma2port::SheetKind::Dmx && std::string(ctl.label) == "Release All") {
                     // §A5: "Release All снимает воздействие DMX Tester, а не выключает всё шоу."
                     //
                     // This used to send `Clear`, which pushes the PROGRAMMER to the wire -- the exact
@@ -2277,6 +2296,54 @@ int main(int argc, char** argv) {
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: enable mask -> %d filter='%s'\n", fv != 0 ? 1 : 0,
                                  session.mask_filter_name.c_str());
+                  } else if (flbl == "Fixture Mask") {
+                    session.local_mask.fixture_mask = fv != 0;
+                    response_text = std::string("Fixture Mask: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: fixture mask -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Fixture Invert") {
+                    session.local_mask.fixture_invert = fv != 0;
+                    response_text = std::string("Fixture Invert: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: fixture invert -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Fixture Rule Show if") {
+                    session.local_mask.fixture_show_if = fv != 0;
+                    if (fv != 0)
+                      session.local_mask.fixture_hide_if = false;
+                    response_text = std::string("Fixture Rule Show if: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: fixture show-if -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Fixture Rule Hide if") {
+                    session.local_mask.fixture_hide_if = fv != 0;
+                    if (fv != 0)
+                      session.local_mask.fixture_show_if = false;
+                    response_text = std::string("Fixture Rule Hide if: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: fixture hide-if -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Attribute Mask") {
+                    session.local_mask.attribute_mask = fv != 0;
+                    response_text = std::string("Attribute Mask: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: attribute mask -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Attribute Invert") {
+                    session.local_mask.attribute_invert = fv != 0;
+                    response_text = std::string("Attribute Invert: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: attribute invert -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Attribute Rule Show if") {
+                    session.local_mask.attribute_show_if = fv != 0;
+                    if (fv != 0)
+                      session.local_mask.attribute_hide_if = false;
+                    response_text = std::string("Attribute Rule Show if: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: attribute show-if -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Attribute Rule Hide if") {
+                    session.local_mask.attribute_hide_if = fv != 0;
+                    if (fv != 0)
+                      session.local_mask.attribute_show_if = false;
+                    response_text = std::string("Attribute Rule Hide if: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "mask-local: attribute hide-if -> %d\n", fv != 0 ? 1 : 0);
                   } else if (flbl == "Channel ID") {
                     // DELIBERATELY NOT WIRED. A probe rendered the sheet with this on and measured
                     // diff=0 pixels: the renderer has no channel-id column to draw, because a

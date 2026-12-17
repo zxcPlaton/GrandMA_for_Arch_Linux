@@ -143,16 +143,16 @@ const SheetControl kFixtureTitleButtons[] = {
 // reason. The matrix is LISTED without pretending to apply, which is the honest state: the data is
 // read, the mapping is not proven.
 const SheetControl kFixtureMaskLocal[] = {
-    {"Fixture Mask", ControlKind::Toggle, nullptr, 0, true},
-    {"Fixture Invert", ControlKind::Toggle, nullptr, 0, true},
-    {"Fixture Rule Show if", ControlKind::Toggle, nullptr, 0, true},
-    {"Fixture Rule Hide if", ControlKind::Toggle, nullptr, 0, true},
-    {"Attribute Mask", ControlKind::Toggle, nullptr, 0, true},
-    {"Attribute Invert", ControlKind::Toggle, nullptr, 0, true},
-    {"Attribute Rule Show if", ControlKind::Toggle, nullptr, 0, true},
-    {"Attribute Rule Hide if", ControlKind::Toggle, nullptr, 0, true},
-    {"Clear Fixture Mask", ControlKind::Button, nullptr, 0, true},
-    {"Clear Attribute Mask", ControlKind::Button, nullptr, 0, true},
+    {"Fixture Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Fixture Invert", ControlKind::Toggle, nullptr, 0, false},
+    {"Fixture Rule Show if", ControlKind::Toggle, nullptr, 0, false},
+    {"Fixture Rule Hide if", ControlKind::Toggle, nullptr, 0, false},
+    {"Attribute Mask", ControlKind::Toggle, nullptr, 0, false},
+    {"Attribute Invert", ControlKind::Toggle, nullptr, 0, false},
+    {"Attribute Rule Show if", ControlKind::Toggle, nullptr, 0, false},
+    {"Attribute Rule Hide if", ControlKind::Toggle, nullptr, 0, false},
+    {"Clear Fixture Mask", ControlKind::Button, nullptr, 0, false},
+    {"Clear Attribute Mask", ControlKind::Button, nullptr, 0, false},
     {"Save", ControlKind::Button, nullptr, 0, true},
     {"Save Always", ControlKind::Toggle, nullptr, 0, true},
     {"Load from", ControlKind::Choice, nullptr, 0, true},
@@ -378,7 +378,10 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         return false;
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
-        "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask"
+        "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask",
+        "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
+        "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
+        "Clear Fixture Mask", "Clear Attribute Mask"
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Channel Sort",
@@ -460,22 +463,9 @@ const char* control_unsupported_reason(const char* label) {
         {"Layer Control", "layer selection is not modelled; only the Layer Mask tab exists"},
         {"Mask Control", "mask storage is not modelled, so a mask cannot be named or recalled"},
         {"Select Layer", "sheet data layers are not modelled; the sheets draw one layer (the programmer's)"},
-        // Mask (Local): the editor's own rows.
-        //
-        // These reasons used to say "DB_FILTER / DB_FILTER_POOL are not decoded". They ARE decoded now
-        // (`gma2port::read_filters`): every filter's label and its 96-bit mask are read from all 35 shows
-        // in the reference set. What is missing is narrower and worth stating precisely -- the mask BITS
-        // are not mapped onto the decoded channels, so a rule cannot take effect.
-        {"Fixture Mask", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
-        {"Fixture Invert", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
-        {"Fixture Rule Show if", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
-        {"Fixture Rule Hide if", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
-        {"Attribute Mask", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
-        {"Attribute Invert", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
-        {"Attribute Rule Show if", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
-        {"Attribute Rule Hide if", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
-        {"Clear Fixture Mask", "the port does not store a mask, so there is nothing to clear"},
-        {"Clear Attribute Mask", "the port does not store a mask, so there is nothing to clear"},
+// Mask (Local) rows are implemented in memory: LocalMaskRules is read by both sheets and applied
+// with the Select Mask filter; the rule values are NOT written back into the show (Save/Load
+// below refuse by name because DB_FILTER write layout is not decoded).
         {"Save", "filter objects are read-only here; writing one back into a show is not implemented"},
         {"Save Always", "filter objects are read-only here; writing one back into a show is not implemented"},
         {"Load from", "loading a filter into the programmer mask is not implemented"},

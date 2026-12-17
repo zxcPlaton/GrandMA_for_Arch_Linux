@@ -104,6 +104,39 @@ void test_filter_applies_by_attribute_index() {
     bad.name = "Bad";
     assert(gma2port::filter_kept_rows(bad, names, indices, rows, {0, 1, 2, 3}).empty());
 }
+void test_local_mask_rules_apply_show_hide_invert() {
+    ShowFilter f;
+    f.name = "Dimmer";
+    f.attribute_count = 49;
+    f.mask_words = {0x00000001u, 0u}; // DIM only
+    f.attr_mask_proven = true;
+    const std::vector<std::string> names = {"DIM", "PAN", "COLORRGB1"};
+    const std::vector<std::uint32_t> indices = {0, 4, 32};
+    const std::vector<std::vector<std::string>> rows = {
+        {"DIM"}, {"PAN"}, {"DIM", "PAN"}, {"COLORRGB1"}};
+    const std::vector<std::size_t> order = {0, 1, 2, 3};
+    gma2port::LocalMaskRules r;
+    // No rule set -> unchanged.
+    assert(gma2port::local_mask_kept_rows(r, f, names, indices, rows, order) == order);
+    // Fixture Show-if keeps rows matching the mask.
+    r.fixture_mask = true;
+    r.fixture_show_if = true;
+    auto kept = gma2port::local_mask_kept_rows(r, f, names, indices, rows, order);
+    assert(kept.size() == 2 && kept[0] == 0 && kept[1] == 2);
+    // Invert flips the predicate -> PAN and COLORRGB1 rows.
+    r.fixture_invert = true;
+    kept = gma2port::local_mask_kept_rows(r, f, names, indices, rows, order);
+    assert(kept.size() == 2 && kept[0] == 1 && kept[1] == 3);
+    // Hide-if hides matching rows.
+    r.fixture_invert = false;
+    r.fixture_show_if = false;
+    r.fixture_hide_if = true;
+    kept = gma2port::local_mask_kept_rows(r, f, names, indices, rows, order);
+    assert(kept.size() == 2 && kept[0] == 1 && kept[1] == 3);
+    // Disabled subject means no rule even with show-if set.
+    r.fixture_mask = false;
+    assert(gma2port::local_mask_kept_rows(r, f, names, indices, rows, order) == order);
+}
 void test_feature_sort_orders_by_earliest_feature() {
     // Columns in desk order: Position, Gob01, Color1.
     std::vector<gma2port::AttributeColumn> cols;
@@ -225,6 +258,7 @@ int main(int argc, char** argv) {
     test_application_gap_is_always_stated();
     test_find_is_case_insensitive_and_exact();
     test_filter_applies_by_attribute_index();
+    test_local_mask_rules_apply_show_hide_invert();
     test_feature_sort_orders_by_earliest_feature();
     test_feature_sort_with_no_columns_is_identity();
     test_feature_sort_empty_input();

@@ -231,6 +231,61 @@ bool filter_passes_any_attribute(const ShowFilter& filter,
     return false;
 }
 
+namespace {
+// One row's predicate under a filter: true when any of the row's attributes is in the mask.
+bool row_matches_filter(const ShowFilter& filter, const std::vector<std::string>& attribute_names,
+                        const std::vector<std::uint32_t>& attribute_indices,
+                        const std::vector<std::string>& row_attributes) {
+    for (const auto& attr : row_attributes)
+        if (filter_passes_attribute_name(filter, attribute_names, attribute_indices, attr))
+            return true;
+    return false;
+}
+
+std::vector<std::size_t> apply_rule(bool subject_enabled, bool subject_invert, bool show_if,
+                                    bool hide_if,
+                                    const ShowFilter& filter,
+                                    const std::vector<std::string>& attribute_names,
+                                    const std::vector<std::uint32_t>& attribute_indices,
+                                    const std::vector<std::vector<std::string>>& row_attributes,
+                                    const std::vector<std::size_t>& order) {
+    if (!subject_enabled || (!show_if && !hide_if))
+        return order;
+    std::vector<std::size_t> kept;
+    kept.reserve(order.size());
+    for (const std::size_t i : order) {
+        if (i >= row_attributes.size())
+            continue;
+        bool match = row_matches_filter(filter, attribute_names, attribute_indices, row_attributes[i]);
+        if (subject_invert)
+            match = !match;
+        // Hide-if: keep rows that do NOT match; Show-if: keep rows that DO match.
+        if ((hide_if && !match) || (show_if && match))
+            kept.push_back(i);
+    }
+    return kept;
+}
+} // namespace
+
+std::vector<std::size_t> local_mask_kept_rows(
+    const LocalMaskRules& rules, const ShowFilter& filter,
+    const std::vector<std::string>& attribute_names,
+    const std::vector<std::uint32_t>& attribute_indices,
+    const std::vector<std::vector<std::string>>& row_attributes,
+    const std::vector<std::size_t>& order) {
+    if (!filter.applicable())
+        return order;
+    // Attribute rules first (per-attribute mask), then Fixture rules (row-level) on the survivors.
+    // Both use the row's attribute list: on the Fixture Sheet a row is a fixture carrying all its
+    // attributes, on the Channel Sheet a row is one channel attribute.
+    auto after_attr = apply_rule(rules.attribute_mask, rules.attribute_invert,
+                                 rules.attribute_show_if, rules.attribute_hide_if, filter,
+                                 attribute_names, attribute_indices, row_attributes, order);
+    return apply_rule(rules.fixture_mask, rules.fixture_invert, rules.fixture_show_if,
+                      rules.fixture_hide_if, filter, attribute_names, attribute_indices,
+                      row_attributes, after_attr);
+}
+
 std::vector<std::size_t> filter_kept_rows(
     const ShowFilter& filter, const std::vector<std::string>& attribute_names,
     const std::vector<std::uint32_t>& attribute_indices,

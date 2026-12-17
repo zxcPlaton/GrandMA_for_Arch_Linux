@@ -203,6 +203,9 @@ struct SessionState {
     // §A2/A3 Layer Mask: the DB_FILTER label picked with Select Mask. Empty means no filter chosen;
     // Enable Mask then leaves the sheet unchanged (and says so) instead of failing open or closed.
     std::string mask_filter_name;
+    // §A2 Mask (Local): in-memory rule matrix applied by Fixture/Channel sheets when the subject
+    // is enabled and a rule (show-if/hide-if) is set; Save/Load remain named refusals.
+    LocalMaskRules local_mask;
     //
     // A vector of rows rather than (address -> id) pairs, because the sheet needs the fixture each
     // channel is patched to and that is a lookup the patch table can only answer once it is filled.

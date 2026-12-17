@@ -374,8 +374,14 @@ Attribute × Show if / Hide if × invert) плюс действия. В exe эт
 
 Порт показывал здесь четыре **display**-настройки (Readout, Preset Readout,
 Symbol Output, Cue Colors) — содержимое вкладки Display, скопированное в
-вкладку, которая на самом деле редактирует маску. Теперь 13 ячеек редактора;
-они перечислены и отказывают, потому что правила лежат в `DB_FILTER`.
+вкладку, которая на самом деле редактирует маску. Теперь 13 ячеек редактора.
+`Fixture Mask` / `Invert` / `Show if` / `Hide if`, `Attribute Mask` / `Invert` /
+`Show if` / `Hide if` и `Clear …` — рабочая in-memory матрица
+(`LocalMaskRules`): обе таблицы (Fixture/Channel) применяют её к строкам через
+выбранный в `Select Mask` `DB_FILTER` (`filter_kept_rows` /
+`local_mask_kept_rows`), Show-if и Hide-if взаимоисключающие. `Save`,
+`Save Always`, `Load from` отказывают по имени: запись `DB_FILTER` обратно в шоу
+не реализована (формат записи не декодирован).
 
 ### Fixture Sheet и Stage View
 
