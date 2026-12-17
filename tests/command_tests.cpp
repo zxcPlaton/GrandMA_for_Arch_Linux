@@ -311,6 +311,23 @@ int main() {
   test_raw_is_preserved();
   test_decimal_timing_accepted();
   test_show_vocabulary_is_used_and_scoped();
+  // §A2 #7: `Please` is the desk's ENTER. As the last word of a line it terminates the command it
+  // follows; it must not be parsed as a trailing object, and it must not change the result.
+  {
+    const auto with = gma2port::parse_command("Fixture 1 At 50 Please");
+    const auto without = gma2port::parse_command("Fixture 1 At 50");
+    CHECK(with.kind == gma2port::CommandKind::SetAt);
+    CHECK(with.kind == without.kind);
+    CHECK(with.at.percent == without.at.percent);
+    CHECK(with.error.empty());
+    CHECK(gma2port::parse_command("Store Cue 1 Please").kind == gma2port::CommandKind::Store);
+    // A `Please` in the middle is not a terminator: it stops the verb waiting for its object number
+    // instead of silently becoming a Select, and never turns into a set-at.
+    CHECK(gma2port::parse_command("Fixture Please 1 At 50").kind != gma2port::CommandKind::SetAt);
+    CHECK(!gma2port::parse_command("Fixture Please 1 At 50").error.empty());
+    // A bare `Please` has nothing to terminate and is not a command.
+    CHECK(gma2port::parse_command("Please").kind == gma2port::CommandKind::Invalid);
+  }
 
   if (failures == 0)
     std::printf("command tests: all checks passed\n");

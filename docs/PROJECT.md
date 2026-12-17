@@ -638,6 +638,10 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
   строкам Fixture/Channel Sheet; запись маски в шоу (`Save Mask Always`,
   `Load from`) и выбор слоя отказывают по имени (формат записи `DB_FILTER` не
   декодирован).
+- **Please как терминатор** — кнопка `Please` это ENTER (submit буфера);
+  набранное слово `Please` в конце строки снимается перед разбором
+  (`Fixture 1 At 50 Please` = `Fixture 1 At 50`), в середине/отдельно остаётся
+  ошибкой.
 - **Слои энкодеров** — Value Layer/Value посылают `At`; Fade/Delay отказывают
   по имени (нет измеренного шага секунд; есть `Fade s`/`Delay s`);
   Eff.Layer/Align Off/MAtricks/Special — именованные отказы.

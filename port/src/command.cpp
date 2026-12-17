@@ -326,7 +326,32 @@ const char* object_kind_name(ObjectKind kind) {
 }
 
 Command parse_command(const std::string& line) {
-  Command cmd = parse_command_inner(line);
+  // §A2 #7: on the desk `Please` is the ENTER key and may also be typed as the final word of a
+  // command line ("Fixture 1 At 50 Please"). It is a terminator, not an object: stripping a single
+  // trailing word `Please` (case-insensitively, after spaces) before parsing makes the typed form
+  // agree with pressing the key, which submits the buffer unchanged. A `Please` in the middle or
+  // alone is NOT stripped -- `Please` alone has no command to submit and stays an error, as on the
+  // desk where ENTER on an empty line does nothing.
+  std::string stripped = line;
+  {
+    std::string trimmed = stripped;
+    while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\t'))
+      trimmed.pop_back();
+    std::string lower = trimmed;
+    for (char& ch : lower)
+      if (ch >= 'A' && ch <= 'Z')
+        ch = static_cast<char>(ch - 'A' + 'a');
+    const std::string suffix = " please";
+    if (lower.size() > suffix.size() &&
+        lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      stripped = trimmed.substr(0, trimmed.size() - suffix.size());
+      while (!stripped.empty() && (stripped.back() == ' ' || stripped.back() == '\t'))
+        stripped.pop_back();
+    }
+  }
+  Command cmd = parse_command_inner(stripped);
+  // Keep the raw text as the operator typed it (including the terminator) on the flattened command.
+  cmd.raw = line;
   // §C8: "Store /?" and "Assign /?" ask for the OPTIONS of that command. The console takes
   // the trailing "?" as a help request on the named verb, not as an object called "/?".
   // Without this the parser answered "Store: unknown object type /?" -- it treated the help
