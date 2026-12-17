@@ -328,6 +328,40 @@ int main() {
     // A bare `Please` has nothing to terminate and is not a command.
     CHECK(gma2port::parse_command("Please").kind == gma2port::CommandKind::Invalid);
   }
+  // Preview: `Preview [Cue n|Executor n]` loads a cue into the Preview editor; `Prvw Prvw`
+  // (PreviewEdit) toggles the editor; `Off Prvw` closes it. The desk's options are named refusals.
+  {
+    const auto cue = gma2port::parse_command("Preview Cue 5");
+    CHECK(cue.kind == gma2port::CommandKind::Preview);
+    CHECK(cue.target.kind == gma2port::ObjectKind::Cue);
+    CHECK(cue.target.ranges.size() == 1 && cue.target.ranges[0].from == 5);
+    const auto bare_num = gma2port::parse_command("Preview 5");
+    CHECK(bare_num.kind == gma2port::CommandKind::Preview);
+    CHECK(bare_num.target.kind == gma2port::ObjectKind::Cue);
+    const auto exec = gma2port::parse_command("Preview Executor 3");
+    CHECK(exec.kind == gma2port::CommandKind::Preview);
+    CHECK(exec.target.kind == gma2port::ObjectKind::Executor);
+    CHECK(exec.target.ranges[0].from == 3);
+    const auto bare = gma2port::parse_command("Preview");
+    CHECK(bare.kind == gma2port::CommandKind::Preview);
+    CHECK(bare.target.empty());
+    const auto toggle = gma2port::parse_command("Prvw Prvw");
+    CHECK(toggle.kind == gma2port::CommandKind::PreviewEdit);
+    CHECK(toggle.preview_edit_on);
+    const auto explicit_off = gma2port::parse_command("PreviewEdit Off");
+    CHECK(explicit_off.kind == gma2port::CommandKind::PreviewEdit);
+    CHECK(explicit_off.preview_edit_explicit);
+    CHECK(!explicit_off.preview_edit_on);
+    const auto close = gma2port::parse_command("Off Prvw");
+    CHECK(close.kind == gma2port::CommandKind::Off);
+    CHECK(close.target.kind == gma2port::ObjectKind::Preview);
+    // A cue option the port does not implement is refused by name, not silently dropped.
+    const auto opt = gma2port::parse_command("Preview add");
+    CHECK(opt.kind == gma2port::CommandKind::Invalid);
+    CHECK(opt.error.find("add") != std::string::npos);
+    CHECK(gma2port::parse_command("Preview Cue").kind == gma2port::CommandKind::Invalid);
+    CHECK(gma2port::parse_command("PreviewEdit Maybe").kind == gma2port::CommandKind::Invalid);
+  }
 
   if (failures == 0)
     std::printf("command tests: all checks passed\n");

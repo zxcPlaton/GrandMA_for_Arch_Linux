@@ -94,7 +94,7 @@ public:
     // that lies, and here the lie was inside the drawing code.
     static void render(Surface& s, int width, int height, const Theme& t, std::size_t pressed,
                        bool shift_layer, bool blind, bool freeze, bool highlight,
-                       int grand_master = 100);
+                       int grand_master = 100, bool preview = false);
 };
 
 } // namespace gma2port

@@ -461,6 +461,9 @@ struct SessionState {
     bool blind = false;
     bool freeze = false;
     bool highlight_on = false;
+    // Console::preview_edit(): the Prvw key lights only when the Preview editor is active. Kept
+    // separate from `freeze`, which is a different desk function.
+    bool preview_on = false;
     // Level the grand master fader holds, 0..100. The desk's panic control, and the same value
     // `Black` drives, so the key and the fader cannot disagree.
     int grand_master = 100;

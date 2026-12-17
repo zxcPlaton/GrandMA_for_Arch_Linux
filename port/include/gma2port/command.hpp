@@ -21,7 +21,18 @@ struct NumberRange {
 
 // What kind of object a selector addresses. Only kinds the port can actually act
 // on are listed: adding names here without behaviour would be a lie.
-enum class ObjectKind { None, Fixture, Channel, Cue, Sequence, Executor, Group, Preset, Macro };
+enum class ObjectKind {
+    None,
+    Fixture,
+    Channel,
+    Cue,
+    Sequence,
+    Executor,
+    Group,
+    Preset,
+    Macro,
+    Preview
+};
 
 struct Selector {
     ObjectKind kind = ObjectKind::None;
@@ -134,6 +145,12 @@ enum class CommandKind {
     // independently. A real keyword on the desk, and NOT a synonym for an executor number: the page
     // advances the show while the executor numbers stay put.
     Page,
+    // Preview: `Preview [Cue n|Executor n]` loads a cue into the Preview editor without touching
+    // DMX output. A preview is a view, like Highlight, so it lives in its own kind instead of
+    // borrowing Freeze, which is a different desk function.
+    Preview,
+    // PreviewEdit: the `Prvw Prvw` toggle that turns the Preview editor on/off once a cue is loaded.
+    PreviewEdit,
 };
 
 struct Command {
@@ -230,11 +247,17 @@ struct Command {
     // things and a command cannot be both a single level and a range.
     bool align = false;
     double align_to = 100.0;
+    // Preview. No extra fields beyond the selector (target kind Cue or Executor) and the
+    // PreviewEdit flags above: the selector carries what to load.
     // Highlight. `highlight_on` is the target state; `highlight_explicit` says whether
     // the user asked for it (`Highlight On`/`Off`) or just pressed the key (`Highlight`),
     // which toggles. Without the flag a bare Highlight could only ever turn on.
     bool highlight_on = true;
     bool highlight_explicit = false;
+    // PreviewEdit: target state when explicit (`PreviewEdit On`/`Off`), and whether explicit.
+    // A bare `PreviewEdit` toggles, exactly like Highlight.
+    bool preview_edit_on = true;
+    bool preview_edit_explicit = false;
     // Invert: which axis, for the fixtures named in target. `invert_pan` and
     // `invert_tilt` are separate because a fixture can be mounted so only one of them
     // is backwards -- physically common, and forcing both to change would break the

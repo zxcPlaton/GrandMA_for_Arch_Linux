@@ -493,6 +493,9 @@ Programmer::Result Programmer::off(const Command& cmd) {
   // `Off` with no target clears the whole programmer, as on the console.
   if (cmd.target.empty())
     return clear_all();
+  if (cmd.target.kind == ObjectKind::Preview)
+    // Preview is a view owned by the console; the programmer has nothing to release.
+    return {true, ""};
   if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel)
     return {false, "Off is only implemented for Fixture/Channel"};
 
@@ -560,6 +563,12 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // Highlight is a view of the rig, so it belongs to the console and not to the
     // programmer. Accepting it here as a no-op keeps the programmer from reporting a
     // failure for a command the console handles correctly.
+    r = {true, ""};
+    break;
+  case CommandKind::Preview:
+  case CommandKind::PreviewEdit:
+    // Preview is a view of the cue data, not a programmer edit: the console owns the loaded cue
+    // and its editor flag, so the programmer accepts the verb and changes nothing.
     r = {true, ""};
     break;
   case CommandKind::Fix:

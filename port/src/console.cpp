@@ -1160,6 +1160,93 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     }
     return {true, last_message_};
   }
+  case CommandKind::Preview:
+  case CommandKind::PreviewEdit: {
+    // Preview is a VIEW of the cue data: it loads the accumulated picture at a cue into its own
+    // fields and never touches seats_, playheads_, tracked_ or anything else tick() reads, so
+    // the output frame is unchanged by a preview (measured in console_tests).
+    if (cmd.kind == CommandKind::PreviewEdit) {
+      const bool target = cmd.preview_edit_explicit ? cmd.preview_edit_on : !preview_edit_;
+      if (target && !preview_loaded_)
+        return {false, "PreviewEdit: no cue loaded in Preview"};
+      preview_edit_ = target;
+      last_message_ = std::string("PreviewEdit ") + (target ? "on" : "off");
+      return {true, last_message_};
+    }
+    int sequence = selected_sequence();
+    int cue_number = 0;
+    if (cmd.target.kind == ObjectKind::Cue && !cmd.target.ranges.empty()) {
+      cue_number = cmd.target.ranges.front().from;
+      sequence = 1;
+    } else if (cmd.target.kind == ObjectKind::Executor && !cmd.target.ranges.empty()) {
+      const int executor_number = cmd.target.ranges.front().from;
+      if (executors_ == nullptr)
+        return {false, "Preview Executor: no executor bank in this session"};
+      const std::size_t index = executor_number >= 201
+                                    ? static_cast<std::size_t>(executor_number - 201)
+                                    : static_cast<std::size_t>(executor_number - 1);
+      if (index >= executors_->size())
+        return {false, "Preview Executor " + std::to_string(executor_number) +
+                           ": no such executor"};
+      const int assigned = executors_->sequence_of(index);
+      if (assigned <= 0)
+        return {false, "Preview Executor " + std::to_string(executor_number) +
+                           ": no sequence assigned"};
+      sequence = assigned;
+      cue_number = current_cue_of(sequence);
+      if (cue_number <= 0) {
+        // No playhead on that executor yet: the first cue of its sequence is what the desk
+        // previews when the executor has not been started.
+        for (const auto& c : cues_) {
+          if (c.sequence == sequence && (cue_number == 0 || c.number < cue_number))
+            cue_number = c.number;
+        }
+      }
+    } else {
+      // Bare `Preview`: the current cue of the selected executor's sequence.
+      cue_number = current_cue_of(sequence);
+      if (cue_number <= 0) {
+        for (const auto& c : cues_) {
+          if (c.sequence == sequence && (cue_number == 0 || c.number < cue_number))
+            cue_number = c.number;
+        }
+      }
+    }
+    if (cue_number <= 0)
+      return {false, "Preview: no cue to load"};
+    if (find_cue(sequence, cue_number) == nullptr)
+      return {false, "Preview: cue " + std::to_string(cue_number) + " in sequence " +
+                         std::to_string(sequence) + " does not exist"};
+    // Accumulate the tracked picture up to the cue: a cue holds what it changes, so the picture
+    // at cue N is every earlier cue in the same sequence with N's deltas applied.
+    std::vector<const StoredCue*> chain;
+    for (const auto& c : cues_)
+      if (c.sequence == sequence && c.number <= cue_number)
+        chain.push_back(&c);
+    std::sort(chain.begin(), chain.end(), [](const StoredCue* a, const StoredCue* b) {
+      return a->number < b->number;
+    });
+    preview_values_.clear();
+    preview_channels_.clear();
+    preview_attributes_.clear();
+    for (const StoredCue* c : chain) {
+      for (const auto& [fixture, percent] : c->values)
+        preview_values_[fixture] = percent;
+      for (const auto& [address, percent] : c->channels)
+        preview_channels_[address] = percent;
+      for (const auto& [key, percent] : c->attributes)
+        preview_attributes_[key] = percent;
+    }
+    preview_sequence_ = sequence;
+    preview_cue_ = cue_number;
+    preview_loaded_ = true;
+    preview_edit_ = true;
+    last_message_ = "Preview cue " + std::to_string(cue_number) + " in sequence " +
+                    std::to_string(sequence) + " (" +
+                    std::to_string(preview_values_.size() + preview_channels_.size()) +
+                    " level(s))";
+    return {true, last_message_};
+  }
   case CommandKind::Highlight: {
     // A bare `Highlight` toggles, a qualified one sets. The selection is captured
     // now, because that is what the operator was looking at when they pressed it.
@@ -1441,6 +1528,20 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Off: {
+    // `Off Preview` / `Off Prvw` closes the preview and leaves the live show alone. It is a
+    // single state (the loaded cue), not a pool entry, so it needs no object number.
+    if (cmd.target.kind == ObjectKind::Preview) {
+      const bool was = preview_loaded_;
+      preview_loaded_ = false;
+      preview_edit_ = false;
+      preview_sequence_ = 0;
+      preview_cue_ = 0;
+      preview_values_.clear();
+      preview_channels_.clear();
+      preview_attributes_.clear();
+      last_message_ = was ? "Preview closed" : "Preview: not active";
+      return {true, last_message_};
+    }
     // `Off Executor N` releases that executor's sequence and nothing else. It used to fall
     // into the programmer branch below and do exactly what a Select does, so every Off key
     // on the desk reported success while the rig kept playing -- the no-op that a reply of

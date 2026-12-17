@@ -501,7 +501,7 @@ void draw_grand_master(Surface& s, const Rect& r, const Theme& t, int percent) {
 
 void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std::size_t pressed,
                           bool shift_layer, bool blind, bool freeze, bool highlight,
-                          int grand_master) {
+                          int grand_master, bool preview) {
     const Rect console = console_rect(width, height, t);
     s.fill_rect(console.x, console.y, console.w, console.h, t.background);
     // A frame line, so the desk reads as a separate surface from the screen.
@@ -525,8 +525,10 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
         const std::string_view label = k.label;
         if (label == "Blind")
             lit = blind;
-        else if (label == "Freeze" || label == "Prvw")
+        else if (label == "Freeze")
             lit = freeze;
+        else if (label == "Prvw")
+            lit = preview;
         else if (label == "Highlt")
             lit = highlight;
         const bool is_pressed = (i == pressed);
@@ -543,6 +545,8 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
     state += blind ? "ON" : "OFF";
     state += "   HL ";
     state += highlight ? "ON" : "OFF";
+    state += "   PRVW ";
+    state += preview ? "ON" : "OFF";
     stroke_text(s, console.x + 8, sy + 3, state, t.text_dim, 10);
 }
 

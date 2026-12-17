@@ -1528,6 +1528,100 @@ void test_block_cue_captures_the_whole_picture() {
   std::cout << "ok: a block cue captures the whole picture\n";
 }
 
+// Preview is a VIEW of a cue: loading one must leave the live output byte-for-byte unchanged,
+// accumulate the cue's tracking as a picture, and close on Off Prvw without touching playheads.
+void test_preview_loads_a_cue_without_changing_output() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  gma2port::StoredCue c1;
+  c1.sequence = 1;
+  c1.number = 1;
+  c1.values[1] = 100.0;
+  c1.channels[11] = 50.0;
+  console.put_cue(c1);
+  gma2port::StoredCue c2;
+  c2.sequence = 1;
+  c2.number = 2;
+  c2.values[2] = 40.0;
+  c2.attributes[{2, "red"}] = 80.0;
+  console.put_cue(c2);
+
+  // Play cue 1 live so the output is non-empty and there is a real frame to protect.
+  assert(run("Go Cue 1").ok);
+  static_cast<void>(console.tick(0.0, false));
+  const auto before = console.output_values();
+  const auto before_frame = console.dmx_frame(1);
+  const int before_playhead = console.current_cue();
+
+  // Preview Cue 2 shows the tracked picture: fixture 1 from cue 1 plus fixture 2 from cue 2.
+  const auto pv = run("Preview Cue 2");
+  assert(pv.ok);
+  assert(pv.message.find("Preview cue 2") != std::string::npos);
+  assert(console.preview_loaded());
+  assert(console.preview_edit());
+  assert(console.preview_sequence() == 1);
+  assert(console.preview_cue() == 2);
+  assert(console.preview_values().at(1) == 100.0);
+  assert(console.preview_values().at(2) == 40.0);
+  assert(console.preview_channels().at(11) == 50.0);
+  assert(console.preview_attributes().at({2, "red"}) == 80.0);
+
+  // Nothing on the wire or playhead moved: preview is a view, not a Go.
+  static_cast<void>(console.tick(0.5, false));
+  assert(console.output_values() == before);
+  assert(console.dmx_frame(1) == before_frame);
+  assert(console.current_cue() == before_playhead);
+
+  // PreviewEdit toggles the editor off and on; the loaded cue stays.
+  assert(run("Prvw Prvw").ok);
+  assert(!console.preview_edit());
+  assert(console.preview_loaded());
+  assert(run("PreviewEdit On").ok);
+  assert(console.preview_edit());
+
+  // Off Prvw closes the preview and still changes no output.
+  assert(run("Off Prvw").ok);
+  assert(!console.preview_loaded());
+  assert(!console.preview_edit());
+  assert(console.preview_values().empty());
+  static_cast<void>(console.tick(1.0, false));
+  assert(console.output_values() == before);
+  // Off on an already closed preview reports that, it is not an error.
+  const auto again = run("Off Prvw");
+  assert(again.ok);
+  assert(again.message.find("not active") != std::string::npos);
+
+  // PreviewEdit without a loaded cue refuses by name.
+  const auto no_cue = run("PreviewEdit");
+  assert(!no_cue.ok);
+  assert(no_cue.message.find("no cue loaded") != std::string::npos);
+
+  // A named cue that does not exist is refused, and a bare Preview with nothing loaded refuses.
+  const auto missing = run("Preview Cue 99");
+  assert(!missing.ok);
+  assert(missing.message.find("does not exist") != std::string::npos);
+  assert(!console.preview_loaded());
+
+  // Executor preview resolves the assigned sequence and the first cue when nothing is playing.
+  gma2port::ExecutorBank bank;
+  bank.assign_sequences({"MAIN"});
+  console.set_executors(&bank);
+  const auto by_exec = run("Preview Executor 1");
+  assert(by_exec.ok);
+  assert(console.preview_sequence() == 1);
+  assert(console.preview_cue() == 1);
+  assert(console.preview_values().at(1) == 100.0);
+  assert(console.output_values() == before);
+  assert(run("Off Prvw").ok);
+  std::cout << "ok: preview loads a cue without changing output\n";
+}
+
 // Highlight is a view, not an edit: the selection goes to full, everything else to
 // zero, and no stored value changes. Turning it off must restore the previous
 // picture exactly -- that is the property that makes it safe to press.
@@ -2360,6 +2454,7 @@ int main() {
   test_cues_track_what_they_do_not_mention();
   test_macros_store_and_replay_commands();
   test_block_cue_captures_the_whole_picture();
+  test_preview_loads_a_cue_without_changing_output();
   test_highlight_shows_only_the_selection();
   test_time_trigger_advances_the_sequence();
   test_follow_trigger_waits_for_the_fade_to_finish();

@@ -131,6 +131,18 @@ public:
     [[nodiscard]] double effect_clock() const { return effect_clock_; }
     [[nodiscard]] double master() const { return master_; }
     [[nodiscard]] bool highlight_on() const { return highlight_on_; }
+    // Preview is a view of a cue, not a playback: loading one must leave every seat, playhead,
+    // tracked state and therefore the DMX frame untouched. The desk's Preview editor shows the
+    // accumulated (tracked) picture at the chosen cue while live output keeps running.
+    [[nodiscard]] bool preview_loaded() const { return preview_loaded_; }
+    [[nodiscard]] bool preview_edit() const { return preview_edit_; }
+    [[nodiscard]] int preview_sequence() const { return preview_sequence_; }
+    [[nodiscard]] int preview_cue() const { return preview_cue_; }
+    [[nodiscard]] const std::map<int, double>& preview_values() const { return preview_values_; }
+    [[nodiscard]] const std::map<int, double>& preview_channels() const {
+        return preview_channels_;
+    }
+    [[nodiscard]] const CueAttributes& preview_attributes() const { return preview_attributes_; }
     [[nodiscard]] bool fade_running() const {
         for (const auto& [seq, f] : seats_) {
             static_cast<void>(seq);
@@ -367,6 +379,15 @@ private:
     // make the highlighted set wander as the operator edits.
     bool highlight_on_ = false;
     std::vector<int> highlight_selection_;
+    // Preview: a loaded cue and its editor latch, kept in their own fields so nothing in tick()
+    // reads them. A preview that touched the live trackers would be a playback, not a view.
+    bool preview_loaded_ = false;
+    bool preview_edit_ = false;
+    int preview_sequence_ = 0;
+    int preview_cue_ = 0;
+    std::map<int, double> preview_values_;
+    std::map<int, double> preview_channels_;
+    CueAttributes preview_attributes_;
     // When each sequence's current cue started and finished fading, for the Time and
     // Follow triggers. Without these a trigger would be a stored setting nothing acts
     // on -- the cue list would claim a cue follows and the desk would sit there.

@@ -507,6 +507,23 @@ DB_3D_MODEL`. Проекция: `x` горизонтально, `y` глубин
 нет разрешимых мешей, окно печатает `stage_wireframe_unavailable_reason()`
 (отказ остаётся для fixture-символов: связь class 59/186/277 не декодирована).
 
+### Preview (`Prvw`) — view, не playback
+
+Официальная справка: `Preview [Cue n|Executor n]` загружает cue в редактор Preview и включает
+PreviewEdit, не меняя выход DMX; `Prvw Prvw` — переключатель PreviewEdit; `Esc` / `Off Prvw`
+закрывает. Команды: `Preview`, `Preview Cue n`, `Preview n`, `Preview Executor n`,
+`Preview Edit [On|Off]`, `PreviewEdit [On|Off]`, `Off Prvw`. Реализация в
+`Console` (`preview_loaded_`, `preview_edit_`, `preview_sequence_`, `preview_cue_`,
+`preview_values_/channels_/attributes_`) накапливает tracked-картину всех cue последовательности
+до выбранной; ни `tick()`, ни `seats_`, ни playhead не читают эти поля. Проверено unit-тестом
+`test_preview_loads_a_cue_without_changing_output`: `output_values()` и `dmx_frame(1)` до/после
+`Preview Cue 2`, `PreviewEdit`, `Off Prvw` совпадают; на `theatre_demo_show` cue 2 даёт 7 уровней.
+Кнопка `Prvw` (`main.cpp`) вызывает тот же путь через парсер (`Preview` → `PreviewEdit`), `Esc`
+закрывает preview до `Clear`; `ConsolePanel::render` зажигает `Prvw` по `preview_on` (не по
+`freeze`) и добавляет `PRVW ON/OFF` в ops-строку. Offscreen: `Preview Cue 2` меняет кадр на 4050 px
+(подсветка `Prvw` и ops-строка), `Off Prvw` возвращает кадр к базовому (diff 0).
+Нереализованные опции `add/autoupdate/keepselection/keepprogrammer` отказаны по имени.
+
 ---
 
 ## 8. Аудит UI — закрыт

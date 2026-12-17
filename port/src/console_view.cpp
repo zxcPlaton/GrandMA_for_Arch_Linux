@@ -308,7 +308,7 @@ void draw_console_layout(Surface& s, Ui& ui,
   // The physical console.
   ConsolePanel::render(s, w, h, t, session.pressed_console_key, session.shift_layer,
                                  session.blind, session.freeze, session.highlight_on,
-                                 session.grand_master);
+                                 session.grand_master, session.preview_on);
 
   // ---- Sheet Options dialog, drawn ON TOP of everything ----------------------------------
   //

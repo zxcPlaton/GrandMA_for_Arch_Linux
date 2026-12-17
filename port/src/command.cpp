@@ -99,6 +99,8 @@ ObjectKind kind_from_word(const std::string& w) {
     return ObjectKind::Group;
   if (w == "preset" || w == "presets")
     return ObjectKind::Preset;
+  if (w == "preview" || w == "prvw")
+    return ObjectKind::Preview;
   return ObjectKind::None;
 }
 
@@ -319,6 +321,8 @@ const char* object_kind_name(ObjectKind kind) {
     return "Preset";
   case ObjectKind::Macro:
     return "Macro";
+  case ObjectKind::Preview:
+    return "Preview";
   case ObjectKind::None:
     break;
   }
@@ -803,6 +807,97 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  if (head == "preview" || head == "prvw" || head == "previewedit") {
+    // `Preview [Cue n|Executor n]` loads a cue into the Preview editor and enables it without
+    // touching DMX output (official Preview help: Preview Cue 5 / Preview Executor 3; no cue means
+    // the current cue of the selected executor). `PreviewEdit` (the `Prvw Prvw` toggle) turns the
+    // editor on/off. Options the desk offers (add/autoupdate/keepselection/keepprogrammer) are named
+    // and refused rather than silently ignored.
+    cmd.kind = CommandKind::Preview;
+    ++i;
+    if (head == "previewedit") {
+      cmd.kind = CommandKind::PreviewEdit;
+      cmd.preview_edit_on = true;
+      if (i < toks.size()) {
+        const std::string w = lower(toks[i].text);
+        if (w == "on") {
+          cmd.preview_edit_on = true;
+          cmd.preview_edit_explicit = true;
+        } else if (w == "off") {
+          cmd.preview_edit_on = false;
+          cmd.preview_edit_explicit = true;
+        } else {
+          cmd.error = "PreviewEdit takes On or Off, not " + toks[i].text;
+          return cmd;
+        }
+        ++i;
+      }
+      if (i < toks.size()) {
+        cmd.error = "unexpected trailing " + toks[i].text;
+        return cmd;
+      }
+      return cmd;
+    }
+    if (i < toks.size() && (lower(toks[i].text) == "edit" || lower(toks[i].text) == "prvw" ||
+                            lower(toks[i].text) == "preview" || lower(toks[i].text) == "previewedit")) {
+      // `Prvw Prvw` is the desk's second press of the Prvw key: the PreviewEdit toggle.
+      // `Preview Edit` is its long spelling.
+      ++i;
+      cmd.kind = CommandKind::PreviewEdit;
+      cmd.preview_edit_on = true;
+      if (i < toks.size()) {
+        const std::string w = lower(toks[i].text);
+        if (w == "on") {
+          cmd.preview_edit_on = true;
+          cmd.preview_edit_explicit = true;
+        } else if (w == "off") {
+          cmd.preview_edit_on = false;
+          cmd.preview_edit_explicit = true;
+        } else {
+          cmd.error = "Preview Edit takes On or Off, not " + toks[i].text;
+          return cmd;
+        }
+        ++i;
+      }
+      if (i < toks.size()) {
+        cmd.error = "unexpected trailing " + toks[i].text;
+        return cmd;
+      }
+      return cmd;
+    }
+    if (i < toks.size()) {
+      const std::string arg = lower(toks[i].text);
+      if (arg == "add" || arg == "autoupdate" || arg == "keepselection" ||
+          arg == "keepprogrammer") {
+        cmd.error = "Preview: the " + toks[i].text + " option is not implemented in this port";
+        return cmd;
+      }
+      const ObjectKind k = kind_from_word(arg);
+      if (k == ObjectKind::Cue || k == ObjectKind::Executor) {
+        cmd.target.kind = k;
+        ++i;
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
+          return cmd;
+        if (cmd.target.ranges.empty()) {
+          cmd.error = std::string("Preview ") + object_kind_name(k) + " needs a number";
+          return cmd;
+        }
+      } else if (toks[i].is_number) {
+        // `Preview 5` means Cue 5, as `Goto 5` does.
+        cmd.target.kind = ObjectKind::Cue;
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
+          return cmd;
+      } else {
+        cmd.error = "Preview: unknown target " + toks[i].text;
+        return cmd;
+      }
+      if (i < toks.size()) {
+        cmd.error = "unexpected trailing " + toks[i].text;
+        return cmd;
+      }
+    }
+    return cmd;
+  }
   if (head == "cmd") {
     // §E CMD (Scr) switches to the main Command Screen. This port has ONE screen row and the command
     // line is always present, so there is no second command screen to switch to. Name that instead of
@@ -879,6 +974,15 @@ Command parse_command_inner(const std::string& line) {
       }
       cmd.target.kind = k;
       ++i;
+      // `Off Preview` / `Off Prvw` closes the preview and needs no object number: it is a single
+      // state on the desk, not a pool entry.
+      if (k == ObjectKind::Preview) {
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        return cmd;
+      }
       if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
         return cmd;
       if (cmd.target.ranges.empty()) {

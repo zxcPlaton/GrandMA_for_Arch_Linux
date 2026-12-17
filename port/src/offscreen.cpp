@@ -253,6 +253,11 @@ int main(int argc, char** argv) {
     const std::size_t preset_count =
         gma2port::load_presets_into(programmer, summary, console.patch());
     std::printf("presets-loaded: %zu\n", preset_count);
+    // Cues go in before commands replay, exactly as the live window loads them before any
+    // command runs: without them `Preview Cue 1` (and `Go`) answered "cue 1 does not exist" in
+    // the offscreen harness while the window had the show.
+    const std::size_t cue_count = gma2port::load_cues_into(console, summary);
+    std::printf("cues-loaded: %zu\n", cue_count);
   }
   // Commands replay AFTER the patch and preset pools are loaded, so an offscreen command like
   // `Preset 4.1` recalls real show values rather than failing on an unloaded pool.
@@ -318,6 +323,7 @@ int main(int argc, char** argv) {
                     pr.message.c_str());
         continue;
       }
+      session.preview_on = console.preview_edit();
       std::printf("console=%s ok=%d msg=%s\n", c.c_str(), cr.ok ? 1 : 0,
                   cr.message.c_str());
     }
@@ -425,6 +431,7 @@ int main(int argc, char** argv) {
     const std::size_t shown_now = gma2port::visible_window_count(session);
     window_frames.reset(area.x, area.y, area.w, area.h, shown_now);
   }
+  session.preview_on = console.preview_edit();
   gma2port::draw_console_layout(surface, ui, summary, browser, session, line.text(),
                                 session.focus_window, session.active_attribute_tab,
                                 session.active_value_layer, &window_frames, session.layer_control);

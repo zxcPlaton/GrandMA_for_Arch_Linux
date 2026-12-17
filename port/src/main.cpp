@@ -720,6 +720,19 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
+        // An active Preview editor is closed before Escape falls through to Clear: on the desk
+        // `Esc` closes the preview, and clearing the programmer instead would destroy staged
+        // values while the preview stayed up.
+        if (console.preview_loaded()) {
+          const auto pv_off = gma2port::parse_command("Off Prvw", summary.attribute_names);
+          const auto pv_res = console.apply(pv_off, programmer);
+          session.preview_on = console.preview_edit();
+          response_text = pv_res.message.empty() ? "Preview closed" : pv_res.message;
+          session.set_response(response_text, pv_res.ok);
+          std::fprintf(stderr, "preview: closed with escape\n");
+          redraw();
+          break;
+        }
         // An OPEN CELL EDITOR takes Escape next: closing the editor is what Escape means there, and
         // pressing it should not also clear the programmer. That is the difference between dismissing
         // a dialog and destroying the operator's staged values.
@@ -1042,6 +1055,9 @@ int main(int argc, char** argv) {
         // like a failed one. Dropped by accident when the trace moved below the view handler,
         // and the compiler caught it as an unused variable -- which is why the warning stays
         // fatal.
+        // The Prvw key's light and the Esc close both read the console, so a typed
+        // `Preview Cue n` / `Off Prvw` has to reach the session field too.
+        session.preview_on = console.preview_edit();
         if (!console_result.message.empty() && console_result.ok && programmer_refused)
           programmer.clear_last_message();
         // A command still waiting for its argument opens its own dialog. This is the same rule as
@@ -1402,15 +1418,28 @@ int main(int argc, char** argv) {
               session.blind = !session.blind;
             else if (label == "Freeze")
               session.freeze = !session.freeze;
-            else if (label == "Prvw")
-              // Prvw is NOT Freeze. The old branch flipped `session.freeze`, which is a different
-              // desk function with a different visible effect -- an audit measured the second click
-              // changing 0 pixels after logging "Prvw toggled". This port has no preview backend at
-              // all (grep finds no preview state anywhere), so the honest answer is a refusal that
-              // says what is missing. Aliasing Preview to Freeze was the worst outcome: it claimed
-              // success while doing someone else's job.
-              session.set_response("Prvw: no preview backend in this port (not aliased to Freeze)",
-                                   false);
+            else if (label == "Prvw") {
+              // Prvw is NOT Freeze. On the desk a first press loads the preview (current cue of the
+              // selected executor) and `Prvw` again toggles the Preview editor on/off; `Esc` or
+              // `Off Prvw` closes it. Both go through the same parser/Console path as the typed
+              // command, so the key and the command line cannot disagree.
+              const std::string cmd_text =
+                  console.preview_loaded() ? "PreviewEdit" : "Preview";
+              const auto pv = gma2port::parse_command(cmd_text, summary.attribute_names);
+              const auto pv_prog = programmer.apply(pv);
+              const auto pv_res = console.apply(pv, programmer);
+              session.preview_on = console.preview_edit();
+              if (!pv_res.message.empty()) {
+                session.set_response(pv_res.message, pv_res.ok);
+                std::fprintf(stderr, "console: Prvw (%s) -> %s (preview_edit=%d)\n",
+                             cmd_text.c_str(), pv_res.message.c_str(),
+                             session.preview_on ? 1 : 0);
+              } else {
+                session.set_response(pv_prog.message, pv_prog.ok);
+                std::fprintf(stderr, "console: Prvw (%s) -> preview_edit=%d\n",
+                             cmd_text.c_str(), session.preview_on ? 1 : 0);
+              }
+            }
             else if (label == "Highlt")
               // Highlt is a TOGGLE in the key table, so it never reaches the Execute branch where a
               // `label == "Highlt"` check was first added by mistake. The log said "toggled" while
