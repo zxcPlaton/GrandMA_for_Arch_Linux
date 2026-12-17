@@ -517,6 +517,14 @@ Timer 1 «Stopwatch», Preset 84, Fixture 70; diff к базе 2351–4570 px, �
 Timer-пул переведён с `pool_items = nullptr` на `show.timers` (class 297); команда `Timer …` —
 именованный отказ, потому что исполнение таймеров не смоделировано.
 
+Macro-пул: `out.macros` раньше заполнялся `collect_names(93)`, но class 93 — `DB_SEQUENCE`
+(`evidence/show-registry.tsv`), поэтому пул показывал имена последовательностей. Теперь
+`decode_macro_pool` читает цепочку 87 (`DB_MACRO_POOL_COLLECT`) → 89 (`DB_MACRO`), сохраняя
+пустые слоты (class 0): `rpu demo show` — 19 слотов (1 Setup … 9 Save Show, 7–8 пусты),
+`theatre_demo_show` — 70, `vpu new show` — 4, `for_my_deepseek` — 2, `mean girls` — 0 (пустой
+class 88). Effect-пул уже совпадал с эталоном на `for_my_deepseek` (4 Dimmer Sin, 12 RGB Chase,
+27 P/T Circle; 127 слотов).
+
 ### Preview (`Prvw`) — view, не playback
 
 Официальная справка: `Preview [Cue n|Executor n]` загружает cue в редактор Preview и включает
