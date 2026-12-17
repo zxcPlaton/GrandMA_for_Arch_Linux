@@ -538,7 +538,6 @@ Timer-пул переведён с `pool_items = nullptr` на `show.timers` (cl
 px (preset+mask 8 603). `control_has_backend` для всех трёх true (label, Fixture, Channel).
 
 ### Store / Go / Off и окна
-### Store / Go / Off и окна
 
 Unit-тест `test_store_go_off_delete_round_trip` (`console_tests`): пустой программер → Store
 отказ; `At 37` + `Store Cue 999` + `Go Cue 999` → playhead 999, output 37.0; `Go Cue 5` → отказ

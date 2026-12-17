@@ -292,7 +292,6 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   Тест `test_sheet_control_bars`, `control_has_backend` для всех трёх = true (label, Fixture,
   Channel), причины отказа убраны.
 - **Store / Go / Off / Delete (строки 8–9 и 10)**: `test_store_go_off_delete_round_trip` в
-- **Store / Go / Off / Delete (строки 8–9 и 10)**: `test_store_go_off_delete_round_trip` в
   `console_tests`: пустой программер → Store отказ; `At 37` → `Store Cue 999` → `Go Cue 999` →
   playhead 999, output 37.0; `Go Cue 5` — отказ, playhead 999; bare `Off` — программер и выход
   пусты, playhead 999 (официальная справка `Off Key`: `Off` без объекта открывает Off Menu;
