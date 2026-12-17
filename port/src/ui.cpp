@@ -2551,13 +2551,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     // §B2: selection is visible, and the geometry comes from fixture_sheet_layout() so the row the
     // user clicks is the row that highlights.
-    auto flay = gma2port::fixture_sheet_layout(y, h);
-    const int lh = flay.row_h;
-    const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
-    // §A2 Attribute columns (A/B #12): the desk's sheet carries one column per attribute after Dimmer.
-    // The inventory comes from the patch table -- which attribute each patched channel drives -- so a
-    // column exists only when the show really has that attribute on some fixture. A show with no
-    // attribute data therefore draws the old two-column sheet rather than a row of empty columns.
+    // §A2 Attribute columns (A/B #12): one column per attribute after Dimmer, built before either
+    // style branch so the Vertical transpose shows the same attribute rows as the Horizontal columns.
     std::vector<gma2port::AttributeColumn> attr_cols;
     if (session.console != nullptr) {
       std::vector<std::string> inventory;
@@ -2569,6 +2564,97 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
       attr_cols = gma2port::build_attribute_columns(inventory);
     }
+    // §A2 Sheet Style: Vertical is "fixtures as columns and Attributes as rows". Drawn as its own
+    // transpose layout so a click resolves a column, not a row; the horizontal path below is untouched.
+    if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Vertical) {
+      const auto v = gma2port::fixture_vertical_layout(x, y, w, h);
+      const int vth = std::max(7, std::min(Theme::kLabelH, v.row_h - 2));
+      if (v.max_cols <= 0 || v.max_rows <= 0) {
+        s.stroke_text_line(x + 6, y + 3, "no room for fixture columns", t_.text_dim, vth);
+        break;
+      }
+      // Build the same ordered fixture list as the horizontal sheet, so the two styles show the same
+      // fixtures in the same order.
+      std::vector<std::size_t> vorder(patch_items.size());
+      for (std::size_t k = 0; k < vorder.size(); ++k)
+        vorder[k] = k;
+      const bool vsort = session.fixture_display.fixture_sort ||
+                         title_button_on(session, "Fixture Sort");
+      if (vsort && session.programmer != nullptr) {
+        std::vector<int> nums;
+        nums.reserve(patch_items.size());
+        for (const auto& e : patch_items) {
+          int fno = 0;
+          for (char c : e.number) {
+            if (c < '0' || c > '9')
+              break;
+            fno = fno * 10 + (c - '0');
+          }
+          nums.push_back(fno);
+        }
+        vorder = gma2port::fixture_sort_order(patch_items.size(),
+                                              session.programmer->selection(), nums);
+      }
+      const std::size_t vscroll = scroll;
+      // Fixture id strip: one heading per visible fixture column.
+      for (int c = 0; c < v.max_cols; ++c) {
+        const std::size_t slot = vscroll + static_cast<std::size_t>(c);
+        if (slot >= vorder.size())
+          break;
+        const int cx = gma2port::fixture_vertical_column_x(v, x, c);
+        s.stroke_text_line(cx + 2, y + 3, patch_items[vorder[slot]].number, t_.text, vth);
+      }
+      // Value rows: Dimmer, then each attribute column of the horizontal sheet as a row.
+      std::vector<std::string> row_labels;
+      row_labels.push_back("Dimmer");
+      for (const auto& col : attr_cols)
+        row_labels.push_back(col.heading);
+      for (int r = 0; r < v.max_rows && static_cast<std::size_t>(r) < row_labels.size(); ++r) {
+        const int ry = v.rows_top + r * v.row_h;
+        s.stroke_text_line(x + 4, ry + 1, row_labels[static_cast<std::size_t>(r)], t_.text_dim,
+                           vth);
+        for (int c = 0; c < v.max_cols; ++c) {
+          const std::size_t slot = vscroll + static_cast<std::size_t>(c);
+          if (slot >= vorder.size())
+            break;
+          const std::size_t idx = vorder[slot];
+          if (idx >= patch_items.size())
+            break;
+          const int cx = gma2port::fixture_vertical_column_x(v, x, c);
+          if (cx + 8 > x + w)
+            break;
+          const int fx = std::atoi(patch_items[idx].number.c_str());
+          std::string cell = "-";
+          if (session.programmer != nullptr && fx > 0) {
+            for (const auto& val : session.programmer->values()) {
+              if (val.number != fx || !val.is_fixture)
+                continue;
+              if (r == 0 && val.attribute.empty()) {
+                const int lvl = static_cast<int>(val.percent * 255.0 / 100.0 + 0.5);
+                cell = gma2port::readout_text(session.readout, lvl);
+                break;
+              }
+              if (r > 0 && val.attribute == attr_cols[static_cast<std::size_t>(r - 1)].attributes[0]) {
+                cell = gma2port::readout_text(gma2port::Readout::Percent,
+                                              static_cast<int>(val.percent * 255.0 / 100.0 + 0.5));
+                break;
+              }
+            }
+          }
+          s.stroke_text_line(cx + 2, ry + 1, cell, t_.text, vth);
+        }
+      }
+      static bool logged_vertical = false;
+      if (!logged_vertical) {
+        std::fprintf(stderr, "fixture: vertical style (%d columns, %d rows)\n", v.max_cols,
+                     v.max_rows);
+        logged_vertical = true;
+      }
+      break;
+    }
+    auto flay = gma2port::fixture_sheet_layout(y, h);
+    const int lh = flay.row_h;
+    const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
     // The cell width comes from what the WINDOW can hold, not from a fixed 56 px. Measured on the real
     // sheet: eleven features at 56 px want 872 px and this window is 563, so the fixed width drew one
     // column and let ten fall off the break -- the frame logged eleven columns and painted one. Columns

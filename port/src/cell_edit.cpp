@@ -608,4 +608,36 @@ int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, 
     return (py - top) / layout.row_h;
 }
 
+FixtureVerticalLayout fixture_vertical_layout(int sheet_x, int sheet_y, int sheet_w,
+                                              int sheet_h) {
+    FixtureVerticalLayout l;
+    l.rows_top = sheet_y + l.header_h;
+    const int room_w = sheet_w - l.label_w;
+    l.max_cols = (room_w <= 0 || l.col_w <= 0) ? 0 : room_w / l.col_w;
+    const int below = sheet_y + sheet_h - l.rows_top;
+    l.max_rows = (below <= 0 || l.row_h <= 0) ? 0 : below / l.row_h;
+    static_cast<void>(sheet_x);
+    return l;
+}
+
+int fixture_vertical_column_x(const FixtureVerticalLayout& layout, int sheet_x, int col) {
+    return sheet_x + layout.label_w + col * layout.col_w;
+}
+
+int fixture_column_at_point(const FixtureVerticalLayout& layout, int sheet_x, int sheet_y,
+                            int sheet_w, int sheet_h, int px, int py, int fixture_count) {
+    if (layout.col_w <= 0 || layout.max_cols <= 0)
+        return -1;
+    // The whole fixture column (id strip and value rows) selects that fixture, mirroring the
+    // horizontal sheet where a fixture row is one target across its width.
+    if (px < sheet_x + layout.label_w || px >= sheet_x + sheet_w)
+        return -1;
+    if (py < sheet_y || py >= sheet_y + sheet_h)
+        return -1;
+    const int col = (px - (sheet_x + layout.label_w)) / layout.col_w;
+    if (col < 0 || col >= layout.max_cols || col >= fixture_count)
+        return -1;
+    return col;
+}
+
 } // namespace gma2port

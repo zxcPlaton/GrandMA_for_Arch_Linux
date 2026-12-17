@@ -381,4 +381,30 @@ FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h);
 // target across its width (fixture id, address and level all select the fixture).
 int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, int py);
 
+// ---- Fixture Sheet, Vertical style (§A2 "Display: Sheet Style") -----------------------------
+//
+// The manual defines Vertical as "fixtures as columns and Attributes as rows" -- the transpose of
+// Horizontal. Geometry lives here, like the horizontal layout, so the renderer and the click
+// handler cannot disagree about which fixture column a point lands in.
+struct FixtureVerticalLayout {
+    int label_w = 80;  // width of the attribute-label column on the left
+    int col_w = 56;    // width of one fixture column
+    int header_h = 14; // fixture-id header strip at the top
+    int row_h = 14;
+    int rows_top = 0;  // y of the first attribute row (below the id strip)
+    int max_cols = 0;  // fixture columns that fit
+    int max_rows = 0;  // attribute rows that fit
+};
+[[nodiscard]] FixtureVerticalLayout fixture_vertical_layout(int sheet_x, int sheet_y, int sheet_w,
+                                                             int sheet_h);
+// x of fixture column `col` (0-based, after the label column).
+[[nodiscard]] int fixture_vertical_column_x(const FixtureVerticalLayout& layout, int sheet_x,
+                                            int col);
+// Fixture column under (px, py), or -1 in the label column, header outside columns, or past the
+// last column. The whole column (id strip + value rows) selects the fixture, as a whole horizontal
+// row does.
+[[nodiscard]] int fixture_column_at_point(const FixtureVerticalLayout& layout, int sheet_x,
+                                          int sheet_y, int sheet_w, int sheet_h, int px, int py,
+                                          int fixture_count);
+
 } // namespace gma2port

@@ -271,6 +271,34 @@ int main() {
         std::printf("ok: Fixture Sheet rows hit-test from the same layout the renderer draws\n");
     }
 
+    // --- Fixture Sheet, Vertical style (§A2 row 54) ------------------------------------------
+    {
+        const auto v = fixture_vertical_layout(100, 300, 300, 200);
+        assert(v.rows_top == 300 + v.header_h);
+        assert(v.max_cols == (300 - v.label_w) / v.col_w);
+        assert(v.max_rows > 0);
+        // Column geometry: first fixture column starts right of the label column.
+        assert(fixture_vertical_column_x(v, 100, 0) == 100 + v.label_w);
+        assert(fixture_vertical_column_x(v, 100, 1) == 100 + v.label_w + v.col_w);
+        // Clicking the first fixture column selects fixture 0, the second selects fixture 1.
+        const int x0 = fixture_vertical_column_x(v, 100, 0) + 2;
+        const int x1 = fixture_vertical_column_x(v, 100, 1) + 2;
+        const int mid_y = v.rows_top + v.row_h;
+        assert(fixture_column_at_point(v, 100, 300, 300, 200, x0, 300 + 2, 5) == 0);
+        assert(fixture_column_at_point(v, 100, 300, 300, 200, x1, mid_y, 5) == 1);
+        // Label column, outside the window, and a column beyond the fixture count are refused.
+        assert(fixture_column_at_point(v, 100, 300, 300, 200, 110, mid_y, 5) == -1);
+        assert(fixture_column_at_point(v, 100, 300, 300, 200, x0, 299, 5) == -1);
+        assert(fixture_column_at_point(v, 100, 300, 300, 200, x0, 500, 5) == -1);
+        const int far = fixture_vertical_column_x(v, 100, v.max_cols - 1) + 2;
+        assert(fixture_column_at_point(v, 100, 300, 300, 200, far, mid_y, 1) == -1);
+        // A window too narrow for one column reports none rather than a phantom column.
+        const auto narrow = fixture_vertical_layout(100, 300, 60, 200);
+        assert(narrow.max_cols == 0);
+        assert(fixture_column_at_point(narrow, 100, 300, 60, 200, 100 + 80 + 2, mid_y, 5) == -1);
+        std::printf("ok: Vertical Fixture Sheet layout maps fixture columns to hit tests\n");
+    }
+
     // --- Hide Timing Countdown (§A4) ----------------------------------------------------------
     {
         // Timing columns are Fade / Out Fade / Delay / Out Delay / Trig Time; the identifiers are not.

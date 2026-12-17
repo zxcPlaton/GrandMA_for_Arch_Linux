@@ -277,6 +277,12 @@ int main(int argc, char** argv) {
     if (gma2port::sheet_kind_of_window(static_cast<int>(session.windows[wc]), sk_off))
       session.sheet_options[wc].reset(sk_off);
   }
+  // Sheet Style for the offscreen harness: same value a Display-tab click sets, so a Vertical frame
+  // can be rendered and compared without a display.
+  if (const char* style_arg = std::getenv("GMA2_OFFSCREEN_STYLE")) {
+    if (std::strcmp(style_arg, "vertical") == 0)
+      session.fixture_display.style = gma2port::FixtureDisplay::Style::Vertical;
+  }
   {
     // Replay through the console so the rendered frame and the console agree.
     gma2port::Programmer replay;

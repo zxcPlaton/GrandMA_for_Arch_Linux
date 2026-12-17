@@ -3544,16 +3544,29 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
-              const auto flay = gma2port::fixture_sheet_layout(body.y, body.h);
-              // fixture_row_at_point() answers the VISIBLE row. The list may be scrolled, so the absolute
-              // entry is the visible row plus the offset -- the same rule the pool click needed. Without
-              // this, clicking the first visible row after scrolling selected whatever fixture happened to
-              // be at index 0 of the patch, not the one under the pointer.
-              const int visible_row = gma2port::fixture_row_at_point(flay, body.y, mx, my);
-              const int frow = visible_row < 0
-                                   ? -1
-                                   : visible_row + std::max(0, session.fixture_scroll);
               const auto fitems = console.patch().entries();
+              // §A2 Sheet Style: the click resolves the same layout the renderer drew. Vertical
+              // arranges fixtures as COLUMNS (attributes as rows), so the fixture under the pointer
+              // is a column index; Horizontal keeps the row mapping below untouched.
+              int frow = -1;
+              if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Vertical) {
+                const auto vlay = gma2port::fixture_vertical_layout(body.x, body.y, body.w, body.h);
+                const int col = gma2port::fixture_column_at_point(
+                    vlay, body.x, body.y, body.w, body.h, mx, my,
+                    static_cast<int>(fitems.size()));
+                if (col >= 0)
+                  frow = col + std::max(0, session.fixture_scroll);
+              } else {
+                const auto flay = gma2port::fixture_sheet_layout(body.y, body.h);
+                // fixture_row_at_point() answers the VISIBLE row. The list may be scrolled, so the absolute
+                // entry is the visible row plus the offset -- the same rule the pool click needed. Without
+                // this, clicking the first visible row after scrolling selected whatever fixture happened to
+                // be at index 0 of the patch, not the one under the pointer.
+                const int visible_row = gma2port::fixture_row_at_point(flay, body.y, mx, my);
+                frow = visible_row < 0
+                           ? -1
+                           : visible_row + std::max(0, session.fixture_scroll);
+              }
               if (frow >= 0 && static_cast<std::size_t>(frow) < fitems.size()) {
                 // The renderer lists patch entries in console order, so the row index is the entry
                 // index. Using the entry's OWN fixture id (not the row number) is what makes a

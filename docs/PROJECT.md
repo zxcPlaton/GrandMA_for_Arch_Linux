@@ -370,6 +370,17 @@ Mask`, `Save Mask Always` по-прежнему отказывают по име
 попадают в слой (`layer_at` отключён). Проверено: `Layer Control -> Off` в логе
 клика, кадр offscreen с `show_layers=false` без полосы.
 
+### Sheet Style: Horizontal / Vertical
+
+`Display → Sheet Style` из двух документированных значений. Horizontal — Fixture
+Sheet как раньше (приборы — строки). Vertical — транспонированная раскладка
+(`fixture_vertical_layout` в `cell_edit`): приборы становятся столбцами (шапка —
+номер прибора), строки — Dimmer и атрибутные колонки; тот же `fixture_sort_order`
+и тот же `readout_text`. Клик резолвится `fixture_column_at_point` (та же
+геометрия, что рисует рендерер). Проверено: `GMA2_OFFSCREEN_STYLE=vertical`
+печатает `fixture: vertical style (2 columns, 13 rows)`, кадр отличается от
+Horizontal на 3223 px; unit-тест на геометрию колонок.
+
 ### Mask (Local) — не те четыре настройки
 
 Вкладка на консоли — **редактор локальной маски**: матрица 2×4 (Fixture /
