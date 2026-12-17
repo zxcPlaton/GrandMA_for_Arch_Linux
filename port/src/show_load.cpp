@@ -1,6 +1,13 @@
 #include "gma2port/show_load.hpp"
 
+#include "gma2/container.hpp"
+#include "gma2/tree.hpp"
+#include "gma2port/presets.hpp"
+
 #include <cmath>
+#include <cstring>
+#include <functional>
+#include <map>
 
 namespace gma2port {
 
@@ -101,6 +108,165 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
             console.put_cue(stored);
             ++installed;
         }
+    }
+    return installed;
+}
+
+namespace {
+constexpr std::uint32_t kFixtureClass = 45;
+constexpr std::uint32_t kSubfixtureClass = 46;
+constexpr std::uint32_t kChannelClass = 47;
+constexpr std::uint32_t kChannelAttributeIndex = 36;
+constexpr std::uint32_t kSubfixtureAddress = 32;
+constexpr std::uint32_t kChannelAddress = 28;
+
+std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t at) {
+    std::uint32_t v = 0;
+    if (at + 4 <= bytes.size())
+        std::memcpy(&v, bytes.data() + at, 4);
+    return v;
+}
+
+bool is_dimmer_attribute(const std::string& name) {
+    return name == "DIM" || name == "DIM2" || name == "DIMMER" || name == "INTENSITY";
+}
+} // namespace
+
+std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary,
+                              const PatchTable& patch) {
+    if (summary.file.empty() || summary.file == "demo show")
+        return 0;
+    const auto container = gma2::read_container(summary.file);
+    if (container.bytes.empty())
+        return 0;
+    const auto tree = gma2::build_tree(container);
+
+    // Channel id -> (fixture number, attribute name). Same DFS ordering as the cue level decoder:
+    // each class-47 channel in the tree walk is one id. Fixture number comes from the patch entry
+    // sharing the fixture's start address, exactly like load_channel_attributes.
+    std::map<std::uint32_t, std::pair<int, std::string>> channel_map;
+    std::uint32_t next_channel_id = 0;
+    std::function<void(const gma2::TreeNode&)> index_fixture = [&](const gma2::TreeNode& n) {
+        if (n.record.class_id == kFixtureClass) {
+            std::uint32_t base = 0;
+            for (const auto& child : n.children) {
+                if (child.record.class_id == kSubfixtureClass) {
+                    const auto raw = word_at(container.bytes, child.record.payload_offset + kSubfixtureAddress);
+                    if (raw != 0 && raw != 0xffffffffu) {
+                        base = raw & 0xffffu;
+                        break;
+                    }
+                }
+            }
+            if (base == 0) {
+                for (const auto& child : n.children) {
+                    if (child.record.class_id != kChannelClass)
+                        continue;
+                    const auto raw = word_at(container.bytes, child.record.payload_offset + kChannelAddress);
+                    if (raw != 0xffffffffu) {
+                        base = raw + 1;
+                        break;
+                    }
+                }
+            }
+            int fixture = 0;
+            for (const auto& e : patch.entries()) {
+                if (e.address == static_cast<std::uint16_t>(base)) {
+                    fixture = e.fixture;
+                    break;
+                }
+            }
+            std::function<void(const gma2::TreeNode&, int&)> count_channels =
+                [&](const gma2::TreeNode& m, int& offset) {
+                    if (m.record.class_id == kChannelClass) {
+                        const auto idx =
+                            word_at(container.bytes, m.record.payload_offset + kChannelAttributeIndex);
+                        const std::string attr =
+                            idx < summary.attribute_names.size() ? summary.attribute_names[idx]
+                                                                : std::string();
+                        if (fixture > 0)
+                            channel_map.emplace(next_channel_id, std::make_pair(fixture, attr));
+                        ++next_channel_id;
+                        ++offset;
+                        return;
+                    }
+                    for (const auto& y : m.children)
+                        count_channels(y, offset);
+                };
+            int offset = 0;
+            for (const auto& child : n.children)
+                count_channels(child, offset);
+            return;
+        }
+        for (const auto& child : n.children)
+            index_fixture(child);
+    };
+    for (const auto& r : tree)
+        index_fixture(r);
+
+    std::map<int, Programmer::Preset> presets;
+    std::map<int, std::string> labels;
+    std::size_t installed = 0;
+    std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
+        if (n.record.class_id == 62) {
+            std::uint32_t type = 0;
+            for (const auto& type_node : n.children) {
+                if (type_node.record.class_id != 64)
+                    continue;
+                ++type;
+                std::uint32_t slot = 0;
+                for (const auto& p : type_node.children) {
+                    if (p.record.class_id != 65)
+                        continue;
+                    ++slot;
+                    const auto values = read_preset_values(
+                        container.bytes.data(), container.bytes.size(),
+                        static_cast<std::size_t>(p.record.payload_offset),
+                        static_cast<std::size_t>(p.record.end_offset), type);
+                    if (values.empty())
+                        continue;
+                    Programmer::Preset preset;
+                    for (const auto& v : values) {
+                        if (v.target_channel == 0) {
+                            // Selection-relative dimmer preset: key 0 applies to every target.
+                            preset.values[0] = v.percent;
+                            continue;
+                        }
+                        const auto it = channel_map.find(v.target_channel);
+                        if (it == channel_map.end())
+                            continue; // unpatched channel: no fixture to land on, do not guess
+                        const int fixture = it->second.first;
+                        const std::string& attr = it->second.second;
+                        if (attr.empty() || is_dimmer_attribute(attr))
+                            preset.values[fixture] = v.percent;
+                        else
+                            preset.attributes[{fixture, attr}] = v.percent;
+                    }
+                    // A targeted preset whose channels were all unpatched is not installed.
+                    if (preset.values.empty() && preset.attributes.empty())
+                        continue;
+                    const int key = Programmer::preset_key(static_cast<int>(type),
+                                                           static_cast<int>(slot));
+                    presets[key] = std::move(preset);
+                    const auto label = read_preset_label(
+                        container.bytes.data(), container.bytes.size(),
+                        static_cast<std::size_t>(p.record.payload_offset),
+                        static_cast<std::size_t>(p.record.end_offset));
+                    if (!label.empty())
+                        labels[key] = label;
+                    ++installed;
+                }
+            }
+            return;
+        }
+        for (const auto& child : n.children)
+            walk(child);
+    };
+    for (const auto& r : tree)
+        walk(r);
+    if (!presets.empty()) {
+        programmer.set_presets(std::move(presets));
+        programmer.set_preset_labels(std::move(labels));
     }
     return installed;
 }

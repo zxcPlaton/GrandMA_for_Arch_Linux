@@ -78,7 +78,7 @@ OCR сохранён как вспомогательный материал, н�
 | 29 | B.O. | Кнопка видна; действие не выполнялось | Blackout: ok=1, master=0, ненулевой output исчезает | НЕ ПРОВЕРЕНО (нет эталонного переключения) |
 | 30 | Highlt | Кнопка видна; действие не выполнялось | `Highlight` распознан, programmer ok=1; Console.highlight_on остаётся 0 в низкоуровневой пробе | НЕ ПРОВЕРЕНО (не воспроизведён UI-диспетчер мастера) |
 | 31 | Prvw | Кнопка видна; действие не выполнялось | Текст Preview не распознан; не доказательство поведения UI-кнопки Prvw | НЕ ПРОВЕРЕНО (нет парного UI-теста) |
-| 32 | Preset pool / recall | Эталонный Preset pool не открыт | same-show summary.presets=57; Store Preset в этой пробе после очистки пуст | НЕ ПРОВЕРЕНО (нет эталонной сетки/recall, пустой Store не тест функции) |
+| 32 | Preset pool / recall | Эталонный Preset pool не открыт | same-show summary.presets=57; значения class-65 декодированы и загружены в Programmer (`load_presets_into`): `Preset 4.1` на `theatre_demo_show` — `Applied preset 4.1 to 1 fixture(s), 1 value(s)`; `Preset 2.2` (25%) на `for_my_deepseek` — 1 value; `5.1 red` — 18 attribute-записей | РАСШИРЕНО (recall значений реализован и проверен; эталонной сетки onPC по-прежнему нет) |
 | 33 | Group pool: состав/имена | Pool не открыт; отдельно проверены Store/recall строк 3–4 | summary.groups=30 до временного Group9999 | НЕ ПРОВЕРЕНО (нет эталонного списка) |
 | 34 | Sequence pool | Не открыт | summary.sequences=243 | НЕ ПРОВЕРЕНО (нет эталонного списка) |
 | 35 | Macro pool / исполнение | Не открыт и не исполнялся | summary.macros=97; Macro999 отказ «does not exist» | НЕ ПРОВЕРЕНО (отсутствующий номер не проверяет реальный Macro) |

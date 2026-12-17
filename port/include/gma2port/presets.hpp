@@ -82,4 +82,33 @@ struct PresetPoolInput {
 [[nodiscard]] std::vector<PresetEntry> build_preset_entries(const PresetPoolInput& input,
                                                             const std::vector<PresetType>& types);
 
+// One stored level inside a preset body.
+//
+// Measured layouts (see evidence/ab-function-test.md, "Presets: stored levels"):
+//   - Simple selection-relative dimmer (tail 52 bytes): f32 percent at tail+0x10, structured
+//     sentinel `0x????fffe` at tail+0x1c (`25%` -> 25.0, `75%` -> 75.0, `100%` -> 99.75/100.0).
+//   - Simple targeted (`theatre_demo_show` 4.1 `G1 OPEN`, tail 52): u32 channel id at tail+0x1c,
+//     f32 percent at tail+0x20 (id 29 -> 2.0625).
+//   - Multi-entry (`for_my_deepseek` 5.1 `red`, `theatre_demo_show` 3.1 `Centre`): 16-byte records
+//     `[u32 channel_id][u32 sentinel][f32 percent][u32 0]` starting at a 4-aligned offset in
+//     0x10..0x30 after the tail start (measured tail+0x1c, +0x20, +0x18, +0x20).
+//
+// Targets are channel ids into the class-47 DFS ordering (the same id space `cue_levels` uses).
+// The `0x????fffe` sentinel is NEVER exposed as a value or fade time: every record is gated on
+// low 16 bits `0xfffe` and a finite percent in 0..100.
+struct PresetValue {
+    // Channel id the level targets, or 0 for a selection-relative simple dimmer preset.
+    std::uint32_t target_channel = 0;
+    // Level in percent (the show stores 0..100 directly).
+    double percent = 0.0;
+};
+
+// Decodes the stored level values from one class-65 preset body. Empty when the body has no
+// recognizable values (never invents one). `expected_type` is accepted for callers that know the
+// preset type; the decoded layouts are currently type-independent.
+[[nodiscard]] std::vector<PresetValue> read_preset_values(const std::byte* data, std::size_t size,
+                                                          std::size_t body_offset,
+                                                          std::size_t body_end,
+                                                          std::uint32_t expected_type = 0);
+
 } // namespace gma2port

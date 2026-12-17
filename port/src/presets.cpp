@@ -1,5 +1,6 @@
 #include "gma2port/presets.hpp"
 
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -76,6 +77,91 @@ std::string read_preset_label(const std::byte* data, std::size_t size, std::size
     if (data == nullptr || body_end <= body_offset + 0x34)
         return {};
     return read_len_string(data, size, body_offset + 0x30);
+}
+
+namespace {
+
+// IEEE-754 f32 at `at`. A non-finite result is rejected by the caller: the sentinel words
+// (`0x3fe3fffe`, `0x5fe5fffe`, `0x7ff7fffe`) reinterpret as NaN or tiny floats and must never
+// become a percentage.
+float float_at(const std::byte* data, std::size_t size, std::size_t at) {
+    const std::uint32_t w = word_at(data, size, at);
+    float f = 0.0f;
+    std::memcpy(&f, &w, sizeof(f));
+    return f;
+}
+
+// The structured "unset/default" tag shared by every preset show: the low 16 bits are 0xfffe.
+bool is_sentinel(std::uint32_t w) { return (w & 0xffffu) == 0xfffeu; }
+
+bool usable_percent(float f) {
+    return f >= 0.0f && f <= 100.0f; // NaN compares false, so NaN is rejected here
+}
+
+// Location of the tail after the length-prefixed label at body+0x30.
+bool tail_range(const std::byte* data, std::size_t size, std::size_t body_offset,
+                std::size_t body_end, std::size_t& tail, std::size_t& tail_len) {
+    if (data == nullptr || body_end <= body_offset + 0x34 || body_end > size)
+        return false;
+    const std::uint32_t label_len = word_at(data, size, body_offset + 0x30);
+    if (label_len > 64 || body_offset + 0x34 + label_len > body_end)
+        return false;
+    tail = body_offset + 0x34 + label_len;
+    tail_len = body_end - tail;
+    return tail_len >= 20;
+}
+
+} // namespace
+
+std::vector<PresetValue> read_preset_values(const std::byte* data, std::size_t size,
+                                            std::size_t body_offset, std::size_t body_end,
+                                            std::uint32_t expected_type) {
+    static_cast<void>(expected_type);
+    std::vector<PresetValue> out;
+    std::size_t tail = 0;
+    std::size_t tail_len = 0;
+    if (!tail_range(data, size, body_offset, body_end, tail, tail_len))
+        return out;
+
+    // Simple 52-byte shapes.
+    if (tail_len == 52) {
+        const std::uint32_t at1c = word_at(data, size, tail + 0x1c);
+        if (is_sentinel(at1c)) {
+            // Selection-relative dimmer preset: 25%/75%/100% carry f32 percent at tail+16.
+            const float f = float_at(data, size, tail + 0x10);
+            if (usable_percent(f))
+                out.push_back({0, static_cast<double>(f)});
+            return out;
+        }
+        // Targeted simple preset (`G1 OPEN`): channel id at tail+0x1c, f32 percent at tail+0x20.
+        const std::uint32_t id = at1c;
+        const float f = float_at(data, size, tail + 0x20);
+        if (id != 0 && id <= 100000u && usable_percent(f))
+            out.push_back({id, static_cast<double>(f)});
+        return out;
+    }
+
+    // Multi-entry layout: 16-byte records `[id][sentinel][f32 value][0]`. Find the grid start
+    // where at least a second record follows; a lone zero-valued record is not proof of a grid.
+    for (std::size_t start = 16; start <= 48 && start + 16 <= tail_len; start += 4) {
+        std::size_t count = 0;
+        std::vector<PresetValue> found;
+        for (std::size_t o = start; o + 16 <= tail_len; o += 16) {
+            const std::uint32_t id = word_at(data, size, tail + o);
+            const std::uint32_t tag = word_at(data, size, tail + o + 4);
+            const float f = float_at(data, size, tail + o + 8);
+            const std::uint32_t last = word_at(data, size, tail + o + 12);
+            if (!is_sentinel(tag) || last != 0 || id == 0 || id > 100000u || !usable_percent(f))
+                break;
+            found.push_back({id, static_cast<double>(f)});
+            ++count;
+        }
+        if (count >= 2) {
+            out = std::move(found);
+            break;
+        }
+    }
+    return out;
 }
 
 std::vector<PresetEntry> build_preset_entries(const PresetPoolInput& input,

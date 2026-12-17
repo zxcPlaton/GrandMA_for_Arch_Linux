@@ -9,6 +9,7 @@
 #include "gma2port/browser.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
+#include "gma2port/show_load.hpp"
 #include "gma2port/show_summary.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/ui.hpp"
@@ -230,16 +231,6 @@ int main(int argc, char** argv) {
       continue;
     commands.emplace_back(argv[a]);
   }
-  for (const auto& c : commands) {
-    for (char ch : c)
-      line.insert(ch);
-    // CommandLine::submit() clears its text, so the command is captured before it.
-    const std::string submitted = line.text();
-    line.submit(submitted);
-    const auto applied = programmer.apply(gma2port::parse_command(submitted, summary.attribute_names));
-    std::printf("command=%s ok=%d msg=%s\n", submitted.c_str(), applied.ok ? 1 : 0,
-                applied.message.c_str());
-  }
   // The console exists so the frame can show setup state (the patch panel) that
   // only lives in the console. Without it, offscreen frames could never prove the
   // panel draws, which would leave the panel unverified.
@@ -259,6 +250,21 @@ int main(int argc, char** argv) {
     for (const auto& [key, name] : chan_attrs)
       console.patch().set_channel_attribute(key.first, key.second, name);
     std::printf("channel-attributes: %zu linked\n", linked);
+    const std::size_t preset_count =
+        gma2port::load_presets_into(programmer, summary, console.patch());
+    std::printf("presets-loaded: %zu\n", preset_count);
+  }
+  // Commands replay AFTER the patch and preset pools are loaded, so an offscreen command like
+  // `Preset 4.1` recalls real show values rather than failing on an unloaded pool.
+  for (const auto& c : commands) {
+    for (char ch : c)
+      line.insert(ch);
+    // CommandLine::submit() clears its text, so the command is captured before it.
+    const std::string submitted = line.text();
+    line.submit(submitted);
+    const auto applied = programmer.apply(gma2port::parse_command(submitted, summary.attribute_names));
+    std::printf("command=%s ok=%d msg=%s\n", submitted.c_str(), applied.ok ? 1 : 0,
+                applied.message.c_str());
   }
   // Declared before the replay so `Window` can set it: the screen is session state and the
   // command must reach the same object the renderer reads.

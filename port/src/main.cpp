@@ -395,6 +395,12 @@ int main(int argc, char** argv) {
       console.patch().set_channel_attribute(key.first, key.second, name);
     if (linked > 0)
       std::fprintf(stderr, "channel-attributes: %zu linked\n", linked);
+    // Preset values (class 65 tails) recalled into the programmer. Needs the patch for the
+    // channel-id -> fixture mapping, so it runs after the patch and attribute table are loaded.
+    const std::size_t preset_count =
+        gma2port::load_presets_into(programmer, summary, console.patch());
+    if (preset_count > 0)
+      std::fprintf(stderr, "presets-loaded: %zu\n", preset_count);
   }
   // §A3: the Channel Sheet lists CHANNELS the show has an id for, read from the cue level records
   // (those records address channels by id, so the id is real show data and not a renumbering of the

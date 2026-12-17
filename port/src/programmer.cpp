@@ -183,7 +183,17 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
   }
 
   std::size_t applied = 0;
+  // A source key 0 is a selection-relative preset (a simple dimmer preset whose tail has no
+  // target channel): its level applies to EVERY selected target rather than the first one.
+  if (const auto it0 = p.values.find(0); it0 != p.values.end()) {
+    for (const int target : targets) {
+      values_[target] = it0->second;
+      ++applied;
+    }
+  }
   for (const auto& [src, percent] : p.values) {
+    if (src == 0)
+      continue;
     const auto t = source_to_target.find(src);
     if (t == source_to_target.end())
       continue;

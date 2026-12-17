@@ -12,4 +12,12 @@ namespace gma2port {
 //
 // Returns the number of cues installed. Never invents levels.
 std::size_t load_cues_into(Console& console, const ShowSummary& summary);
+
+// Copies the show's stored preset values into the programmer so a pool click or `Preset t.s`
+// recalls real levels. Uses `read_preset_values` (simple 52-byte tails, targeted simple presets and
+// 16-byte multi-entry records) and maps preset target channel ids to (fixture, attribute) through
+// the loaded patch and the show's class-33 attribute table. Presets whose body yields no readable
+// values are not stored (never invented). Returns the number of presets installed.
+std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary,
+                              const PatchTable& patch);
 }
