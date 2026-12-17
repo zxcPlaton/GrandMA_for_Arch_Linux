@@ -10,6 +10,9 @@
 #include <cassert>
 #include <limits>
 #include <iostream>
+#ifndef GMA2_DEMO_DIR
+#define GMA2_DEMO_DIR "vendor/gma2/demoshows"
+#endif
 
 namespace {
 
@@ -381,8 +384,29 @@ void test_a_nan_level_is_refused() {
     std::cout << "ok: a NaN level is refused and its neighbour survives\n";
 }
 
+// The Macro pool was populated with collect_names(93), but class 93 is DB_SEQUENCE: the pool
+// showed sequence names while the show's own macros (class 87 -> 89) were never listed. This pins
+// the real data on the vendored demo show and the slot numbering that keeps empty slots.
+void test_macro_pool_reads_class_89_not_sequences() {
+    const std::string demo = std::string(GMA2_DEMO_DIR) + "/rpu demo show.show.gz";
+    const gma2port::ShowSummary summary = gma2port::load_summary(demo);
+    assert(summary.macros.size() == 19);
+    assert(summary.macros.at(0).number == "1");
+    assert(summary.macros.at(0).name == "Setup");
+    assert(summary.macros.at(8).number == "9");
+    assert(summary.macros.at(8).name == "Save Show");
+    // Slots 7 and 8 are empty class-0 records: they keep their numbers so "Save Show" is slot 9.
+    assert(summary.macros.at(6).name.empty());
+    assert(summary.macros.at(7).name.empty());
+    // The sequence (class 93) is a different object and must not leak into the macro pool.
+    for (const auto& item : summary.macros)
+        assert(item.name.find("SEQUENCE") == std::string::npos);
+    std::cout << "ok: macro pool lists class-89 macros by slot, not sequences\n";
+}
+
 int main() {
     test_cues_reach_the_console();
+    test_macro_pool_reads_class_89_not_sequences();
     test_a_loaded_cue_can_be_go_ne();
     test_timing_travels_with_the_cue();
     test_unrecovered_timing_is_not_invented();

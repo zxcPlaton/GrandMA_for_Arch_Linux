@@ -173,6 +173,45 @@ std::vector<PoolItem> decode_effect_pool(const gma2::Container& container,
   return items;
 }
 
+std::vector<PoolItem> decode_macro_pool(const gma2::Container& container,
+                                        const std::vector<gma2::TreeNode>& roots) {
+  std::vector<PoolItem> items;
+  for (const auto& root : roots) {
+    if (root.record.class_id != 87)
+      continue;
+    // Direct class-89 children are the macro slots; a class-0 child is a genuinely empty slot and
+    // keeps its number. A class-88 pool (mean girls) carries its own children in a different shape,
+    // and that shape has not been measured: when the only children are class-88, return the pool's
+    // direct children read by position only if they are class 89, otherwise leave the list empty
+    // so the pool says it could not be numbered instead of inventing numbers.
+    std::vector<const gma2::TreeNode*> slots;
+    std::function<void(const gma2::TreeNode&)> gather = [&](const gma2::TreeNode& n) {
+      if (n.record.class_id == 88) {
+        for (const auto& c : n.children)
+          slots.push_back(&c);
+        return;
+      }
+      slots.push_back(&n);
+    };
+    for (const auto& child : root.children)
+      gather(child);
+    if (slots.empty())
+      return items;
+    items.reserve(slots.size());
+    for (std::size_t i = 0; i < slots.size(); ++i) {
+      const auto* slot = slots[i];
+      std::string name;
+      if (slot->record.class_id == 89) {
+        if (const auto nm = gma2::read_object_name(container, slot->record))
+          name = *nm;
+      }
+      items.push_back(PoolItem{std::to_string(i + 1), name, false});
+    }
+    return items;
+  }
+  return items;
+}
+
 std::vector<int> decode_group_members(const std::vector<std::byte>& bytes,
                                       std::size_t payload_offset, std::size_t end_offset,
                                       const std::string& name) {
@@ -432,7 +471,8 @@ ShowSummary load_summary(const std::string& path) {
   // Measured against the desk on the same show: slots 1 and 15 empty, 4 = "Dimmer Sin", 12 = "RGB
   // Chase", 27 = "P/T Circle" -- the three points the A/B test asked about, now equal.
   out.effects = decode_effect_pool(container, roots);
-  out.macros = collect_names(93);
+  // Macro pool is 87 -> 89 (DB_MACRO), NOT class 93 (which is DB_SEQUENCE): see decode_macro_pool.
+  out.macros = decode_macro_pool(container, roots);
   // §B4: DB_TIMER is class 297 (DB_TIMER_POOL is 296), per evidence/show-registry.tsv. The Timer pool
   // was wired to `nullptr`, so it was permanently empty even in a show that defines timers.
   out.timers = collect_names(297);

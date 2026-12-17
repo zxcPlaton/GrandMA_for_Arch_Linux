@@ -225,6 +225,7 @@ add_test(NAME show-save-unit COMMAND show-save-tests)
 
 add_executable(show-load-tests tests/show_load_tests.cpp)
 target_link_libraries(show-load-tests PRIVATE gma2port_ui)
+target_compile_definitions(show-load-tests PRIVATE GMA2_DEMO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vendor/gma2/demoshows")
 target_compile_options(show-load-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME show-load-unit COMMAND show-load-tests)
 

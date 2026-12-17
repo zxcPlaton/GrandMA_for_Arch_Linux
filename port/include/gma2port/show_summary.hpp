@@ -59,6 +59,15 @@ std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable
 [[nodiscard]] std::vector<PoolItem> decode_effect_pool(const gma2::Container& container,
                                                        const std::vector<gma2::TreeNode>& roots);
 
+// The Macro pool: show-registry says DB_MACRO_POOL_COLLECT = 87, DB_MACRO_POOL = 88, DB_MACRO = 89,
+// DB_MACRO_LINE_OBJECT = 90. In practice every show stores the macros as direct class-89 children
+// of the class-87 collect (with class-0 empty slots), and `mean girls` stores an empty class-88
+// pool instead. Reading the pool by POSITION keeps empty slots so slot numbers match the desk.
+// `collect_names(93)` used to populate `out.macros` -- class 93 is DB_SEQUENCE, so the Macro pool
+// was showing sequence names ("SEQUENCE 1") while the show's real macros were never listed.
+[[nodiscard]] std::vector<PoolItem> decode_macro_pool(const gma2::Container& container,
+                                                      const std::vector<gma2::TreeNode>& roots);
+
 // §B4: decodes a GROUP record's fixture list from its raw payload.
 //
 // Measured, not guessed: the name text sits inside the payload and immediately after it (no padding)
