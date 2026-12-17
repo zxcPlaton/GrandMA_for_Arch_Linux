@@ -12,6 +12,7 @@
 // One pool geometry source for the renderer AND the click handler. Including it here is the point:
 // the earlier handler used Ui::render's private rectangle, which the live layout never painted.
 #include "gma2port/pool.hpp"
+#include "gma2port/sheet_bars.hpp"
 #include "gma2port/stage_view.hpp"
 #include <cstdio>
 #include <cstring>
@@ -2366,6 +2367,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   if (w <= 4 || h <= 4)
     return;
 
+  // §A2/A3 Tools: the Fixture/Channel sheet bottom bars (Preset Control, Mask Control, Multi
+  // Control) take the last rows of the body. Shrinking `h` handed to the contents keeps the table
+  // from painting under them; the bars are painted after the switch below.
+  const int window_type_int = static_cast<int>(type);
+  const int full_h = h;
+  const int bar_h = sheet_bars_height(session, window_type_int);
+  if (bar_h > 0 && h > bar_h)
+    h -= bar_h;
+
   const std::vector<PoolItem> patch_items = patch_pool_items(session);
 
   switch (type) {
@@ -3761,6 +3771,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   }
   }
   static_cast<void>(browser);
+  // Bars last: they sit over the bottom rows of the sheet body.
+  if (bar_h > 0)
+    draw_sheet_bars(s, t_, session, show, window_type_int, x, y, w, full_h);
 }
 
 

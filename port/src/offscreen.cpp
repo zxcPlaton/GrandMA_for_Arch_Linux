@@ -289,6 +289,17 @@ int main(int argc, char** argv) {
     if (std::strcmp(style_arg, "vertical") == 0)
       session.fixture_display.style = gma2port::FixtureDisplay::Style::Vertical;
   }
+  // Sheet Options → Tools bars (Preset Control / Mask Control / Multi Control): the same state a
+  // Tools click sets, so the bottom bar can be pixel-diffed without a display.
+  if (const char* bars = std::getenv("GMA2_OFFSCREEN_BARS")) {
+    if (std::strstr(bars, "preset")) session.preset_control = true;
+    if (std::strstr(bars, "mask")) session.mask_control = true;
+    if (std::strstr(bars, "multi")) {
+      session.multi_control = true;
+      session.preset_control = false;
+      session.mask_control = false;
+    }
+  }
   {
     // Replay through the console so the rendered frame and the console agree.
     gma2port::Programmer replay;

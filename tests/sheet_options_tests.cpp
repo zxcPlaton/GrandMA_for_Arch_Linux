@@ -9,8 +9,10 @@
 //   - the Sequence Executor Sheet is called that, not "Cue Sheet"
 //   - a window that is not a sheet (Setup, Patch, Playback, Network) gets NO options at all
 #include "gma2port/sheet_options.hpp"
+#include "gma2port/sheet_bars.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/ui.hpp"
+#include "gma2port/workspace.hpp"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -77,7 +79,102 @@ static void test_every_unsupported_control_has_a_named_reason() {
 }
 
 
+// §A2/A3 Tools: the three bottom bars. Geometry, hit-test and state change are one contract:
+// the cell a click resolves to must be the cell the renderer paints, and the state it writes
+// must be the one the rest of the port reads.
+void test_sheet_control_bars() {
+    SessionState session;
+    ShowSummary show;
+    show.preset_type_names = {"All", "Dimmer", "Position", "Gobo", "Color"};
+    ShowFilter full;
+    full.name = "Full";
+    full.builtin = true;
+    ShowFilter dim;
+    dim.name = "OnlyDim";
+    dim.attr_mask_proven = true;
+    dim.attribute_count = 1;
+    dim.mask_words = {0x1u};
+    show.filters = {full, dim};
+
+    const int fx = static_cast<int>(SessionState::WindowType::FixtureSheet);
+    const int ch = static_cast<int>(SessionState::WindowType::ChannelSheet);
+
+    // Off by default: no bars, no height, no hits.
+    assert(sheet_bars_height(session, fx) == 0);
+    assert(sheet_bar_at(session, show, fx, 10, 100, 400, 300, 50, 380).kind ==
+           SheetBarKind::NoCell);
+    // Non-sheet windows never get bars even with the controls on.
+    session.preset_control = true;
+    assert(sheet_bars_height(session, static_cast<int>(SessionState::WindowType::Dmx)) == 0);
+    assert(sheet_bars_height(session, fx) == kSheetBarRowH);
+
+    // Preset Control bar: 5 cells across 400 px, last cell is "Color" (index 4).
+    SheetBarHit hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10 + 399, 399);
+    assert(hit.kind == SheetBarKind::PresetType);
+    assert(hit.index == 4);
+    // Clicking "Color" (index 4 -> tab 3) changes the preset type AND the attribute tab.
+    std::string msg;
+    assert(apply_sheet_bar_hit(session, show, fx, hit, msg));
+    assert(session.active_preset_type == 4);
+    assert(session.active_attribute_tab == 3);
+    assert(msg == "Preset type: Color");
+    // "All" selects every type and leaves the tab alone.
+    hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10, 399);
+    assert(hit.index == 0);
+    assert(apply_sheet_bar_hit(session, show, fx, hit, msg));
+    assert(session.active_preset_type == 0);
+    assert(session.active_attribute_tab == 3);
+
+    // Mask Control adds a second row below the preset row (6 px each? no: one row each).
+    session.mask_control = true;
+    assert(sheet_bars_height(session, fx) == 2 * kSheetBarRowH);
+    // The bottom row is the mask bar: 2 cells, second is "OnlyDim".
+    hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10 + 399, 100 + 300 - 1);
+    assert(hit.kind == SheetBarKind::Mask);
+    assert(hit.index == 1);
+    assert(apply_sheet_bar_hit(session, show, fx, hit, msg));
+    assert(session.mask_filter_name == "OnlyDim");
+    assert(msg == "Mask: OnlyDim");
+    // The preset row is above the mask row, not overlapped by it.
+    hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10, 100 + 300 - kSheetBarRowH - 1);
+    assert(hit.kind == SheetBarKind::PresetType);
+
+    // Multi Control replaces both separate bars with one header + one expanding section.
+    session.multi_control = true;
+    session.preset_control = false;
+    session.mask_control = false;
+    assert(sheet_bars_height(session, fx) == 2 * kSheetBarRowH);
+    // Header row has 3 cells: Layer, Preset, Mask.
+    hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10 + 300, 100 + 300 - kSheetBarRowH - 1);
+    assert(hit.kind == SheetBarKind::MultiSection);
+    assert(hit.index == 2);
+    assert(apply_sheet_bar_hit(session, show, fx, hit, msg));
+    assert(session.multi_control_section == 2);
+    // Section 2 = Mask row: clicking "OnlyDim" still selects the mask.
+    hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10 + 399, 100 + 300 - 1);
+    assert(hit.kind == SheetBarKind::Mask);
+    assert(apply_sheet_bar_hit(session, show, fx, hit, msg));
+    // Section 0 = Layer row: picks the value layer the encoder obeys.
+    session.multi_control_section = 0;
+    hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10 + 399, 100 + 300 - 1);
+    assert(hit.kind == SheetBarKind::Layer);
+    assert(apply_sheet_bar_hit(session, show, fx, hit, msg));
+    assert(session.active_value_layer + 1 == Workspace::kLayerCount);
+
+    // Channel sheet gets the same bars; a click above them is not a bar.
+    session.multi_control = false;
+    session.preset_control = true;
+    assert(sheet_bars_height(session, ch) == kSheetBarRowH);
+    assert(sheet_bar_at(session, show, ch, 10, 100, 400, 300, 50, 150).kind ==
+           SheetBarKind::NoCell);
+    // A body no taller than the bars yields nothing rather than a negative content area.
+    assert(sheet_bar_at(session, show, ch, 10, 100, 400, kSheetBarRowH, 50, 110).kind ==
+           SheetBarKind::NoCell);
+    std::printf("ok: sheet control bars hit-test, state and Multi Control expansion\n");
+}
+
 int main() {
+    test_sheet_control_bars();
     // --- the spec's own names ---------------------------------------------------------------
     assert(std::string(sheet_kind_name(SheetKind::Fixture)) == "Fixture Sheet");
     assert(std::string(sheet_kind_name(SheetKind::Channel)) == "Channel Sheet");

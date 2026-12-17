@@ -15,6 +15,7 @@
 #include "gma2port/pool.hpp"
 // The Stage View top bar's geometry. Included here because the CLICK handler and the renderer must
 // lay out the same five rectangles; two copies of that layout is how a button ends up dead.
+#include "gma2port/sheet_bars.hpp"
 #include "gma2port/stage_view.hpp"
 #include "gma2port/workspace.hpp"
 #include "gma2port/console_panel.hpp"
@@ -2180,6 +2181,19 @@ int main(int argc, char** argv) {
                     response_text = std::string("Layer Control: ") + (cv != 0 ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "sheet: Layer Control -> %s\n", cv != 0 ? "On" : "Off");
+                  } else if (clbl == "Preset Control" || clbl == "Mask Control" ||
+                             clbl == "Multi Control") {
+                    // §A2/A3 Tools: Preset/Mask/Multi Control draw the three bottom bars of the
+                    // Fixture/Channel sheets (sheet_bars.cpp). Multi Control replaces the separate
+                    // Preset and Mask bars with one expanding bar (manual: key_of_sheet_options_tools).
+                    const bool on = cv != 0;
+                    if (clbl == "Preset Control") session.preset_control = on;
+                    else if (clbl == "Mask Control") session.mask_control = on;
+                    else session.multi_control = on;
+                    if (on && clbl != "Multi Control") session.multi_control = false;
+                    response_text = std::string(clbl) + ": " + (on ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "sheet: %s -> %s\n", clbl.c_str(), on ? "On" : "Off");
                   } else if (clbl == "Channel Sort") {
                     // §A3 lists Channel Sort in both Display and Title Buttons. It was drawn as a
                     // control and reached NO model: pressing it changed a bit nobody painted with, and
@@ -2249,6 +2263,16 @@ int main(int argc, char** argv) {
                     response_text = std::string("Layer Control: ") + (fv != 0 ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "sheet: Layer Control -> %s\n", fv != 0 ? "On" : "Off");
+                  } else if (flbl == "Preset Control" || flbl == "Mask Control" ||
+                             flbl == "Multi Control") {
+                    const bool on = fv != 0;
+                    if (flbl == "Preset Control") session.preset_control = on;
+                    else if (flbl == "Mask Control") session.mask_control = on;
+                    else session.multi_control = on;
+                    if (on && flbl != "Multi Control") session.multi_control = false;
+                    response_text = std::string(flbl) + ": " + (on ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "sheet: %s -> %s\n", flbl.c_str(), on ? "On" : "Off");
                   } else if (flbl == "Feature Sort") {
                     // §A2 Title Buttons. Ordering fixtures by the earliest feature they drive, using the
                     // same columns the sheet draws. A no-op is impossible here: the sheet reports the
@@ -2807,6 +2831,22 @@ int main(int argc, char** argv) {
                 }
               }
               if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {
+                // §A2/A3 Tools bottom bars sit over the last rows of the body; test them before
+                // the row mapping so a bar cell is never read as a channel row.
+                const auto bar_hit = gma2port::sheet_bar_at(
+                    session, summary, static_cast<int>(SessionState::WindowType::ChannelSheet),
+                    body.x, body.y, body.w, body.h, mx, my);
+                if (bar_hit.kind != gma2port::SheetBarKind::NoCell) {
+                  std::string bmsg;
+                  const bool okb = gma2port::apply_sheet_bar_hit(
+                      session, summary, static_cast<int>(SessionState::WindowType::ChannelSheet),
+                      bar_hit, bmsg);
+                  response_text = bmsg;
+                  session.set_response(bmsg, okb);
+                  std::fprintf(stderr, "sheet bar: %s (ok=%d)\n", bmsg.c_str(), okb ? 1 : 0);
+                  redraw();
+                  break;
+                }
                 const int visual = ui.channel_row_at(body.h, mx - body.x, my - body.y);
                 if (visual >= 0) {
                   // The SAME visible-row list the renderer walked, so the n-th painted row is the n-th
@@ -3532,6 +3572,22 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
+              // §A2/A3 Tools bottom bars (Fixture sheet): same hit-test the Channel sheet uses.
+              {
+                const auto bar_hit = gma2port::sheet_bar_at(
+                    session, summary, static_cast<int>(SessionState::WindowType::FixtureSheet),
+                    body.x, body.y, body.w, body.h, mx, my);
+                if (bar_hit.kind != gma2port::SheetBarKind::NoCell) {
+                  std::string bmsg;
+                  const bool okb = gma2port::apply_sheet_bar_hit(
+                      session, summary, static_cast<int>(SessionState::WindowType::FixtureSheet),
+                      bar_hit, bmsg);
+                  session.set_response(bmsg, okb);
+                  std::fprintf(stderr, "sheet bar: %s (ok=%d)\n", bmsg.c_str(), okb ? 1 : 0);
+                  redraw();
+                  break;
+                }
+              }
               const auto fitems = console.patch().entries();
               // §A2 Sheet Style: the click resolves the same layout the renderer drew. Vertical
               // arranges fixtures as COLUMNS (attributes as rows), so the fixture under the pointer

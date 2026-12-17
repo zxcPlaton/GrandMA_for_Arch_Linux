@@ -517,6 +517,27 @@ Timer 1 «Stopwatch», Preset 84, Fixture 70; diff к базе 2351–4570 px, �
 Timer-пул переведён с `pool_items = nullptr` на `show.timers` (class 297); команда `Timer …` —
 именованный отказ, потому что исполнение таймеров не смоделировано.
 
+### Sheet Options → Tools: полосы Preset / Mask / Multi Control
+
+`sheet_bars.hpp/.cpp`: `sheet_bars_height`, `sheet_bar_at`, `apply_sheet_bar_hit`,
+`draw_sheet_bars`. Геометрия и hit-test общие для `ui.cpp::render_window` (рисует полосы внизу
+тела Fixture/Channel Sheet и уменьшает высоту таблицы), `main.cpp` (клики в обоих окнах) и
+`tests/sheet_options_tests.cpp` (`test_sheet_control_bars`).
+
+- **Preset Control** — ячейки из `ShowSummary::preset_type_names` (class 31 шоу). Клик по типу
+  1..8 выставляет `active_preset_type` и `active_attribute_tab`; тип 0 «All» снимает выбор;
+  тип 9+ без атрибутной группы — именованный отказ.
+- **Mask Control** — ячейки из `ShowSummary::filters` (class 66/67, те же, что Select Mask).
+  Клик ставит `mask_filter_name`; неприменимая маска отказывает по `filter_application_gap()`.
+- **Multi Control** — при On скрывает отдельные полосы и рисует заголовок Layer/Preset/Mask и
+  одну раскрывающуюся секцию (Layer, Preset или Mask); клик по заголовку меняет секцию.
+
+Тумблеры в Sheet Options Tools (`main.cpp`, Fixture и Channel) пишут `preset_control` /
+`mask_control` / `multi_control` в `SessionState`. Offscreen-хук `GMA2_OFFSCREEN_BARS`
+(`preset`, `mask`, `multi`) даёт замеренные диффы на `theatre_demo_show`: 12 657 / 11 695 / 9 528
+px (preset+mask 8 603). `control_has_backend` для всех трёх true (label, Fixture, Channel).
+
+### Store / Go / Off и окна
 ### Store / Go / Off и окна
 
 Unit-тест `test_store_go_off_delete_round_trip` (`console_tests`): пустой программер → Store

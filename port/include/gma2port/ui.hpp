@@ -455,6 +455,19 @@ struct SessionState {
     // §A2 Layer Control: On shows the attribute/layer strip under the tabs; Off hides that row
     // (the desk's own measured On->Off removing the lower row). Set from Sheet Options Tools.
     bool layer_control = true;
+    // §A2/A3 Tools: the three bottom bars of Fixture/Channel sheets. Preset Control shows the
+    // show's preset types (selecting one switches the active attribute group / encoder toolbar);
+    // Mask Control shows the show's DB_FILTER masks (selecting one sets mask_filter_name, the same
+    // value Select Mask uses); Multi Control replaces both plus Layer Control with one bar with
+    // three expanding buttons (manual key_of_sheet_options_tools.html). While Multi Control is On
+    // the three separate bars are hidden.
+    bool preset_control = false;
+    bool mask_control = false;
+    bool multi_control = false;
+    // Multi Control expanding section: 0 Layer, 1 Preset, 2 Mask.
+    int multi_control_section = 0;
+    // Index into ShowSummary::preset_type_names of the preset type chosen in the Preset Control bar.
+    int active_preset_type = 0;
     // Encoder precision: 0 Normal, 1 Fine, 2 Ultra. Multiplies the step a turn applies, so a
     // precision switch that changes the drawn word but not the step would be a lie.
     int encoder_precision = 0;

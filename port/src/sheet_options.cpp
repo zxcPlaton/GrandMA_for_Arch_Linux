@@ -37,7 +37,7 @@ const SheetControl kFixtureTools[] = {
     {"Preset Control", ControlKind::Toggle, nullptr, 0, false},
     {"Layer Control", ControlKind::Toggle, nullptr, 0, false},
     {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
-    {"Multi Control", ControlKind::Toggle, nullptr, 0, true},
+    {"Multi Control", ControlKind::Toggle, nullptr, 0, false},
     {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, true},
     {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
 };
@@ -175,7 +175,7 @@ const SheetControl kChannelTools[] = {
     {"Preset Control", ControlKind::Toggle, nullptr, 0, false},
     {"Layer Control", ControlKind::Toggle, nullptr, 0, false},
     {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
-    {"Multi Control", ControlKind::Toggle, nullptr, 0, true},
+    {"Multi Control", ControlKind::Toggle, nullptr, 0, false},
     {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
 };
 
@@ -357,6 +357,9 @@ bool control_has_backend(const char* label) {
         "Cue Colors",    // A2 colour a value by its source
         "Symbol Output", // A2 the intensity square beside the name
         "Feature Sort",  // A2 fixture order by the earliest attribute feature the fixture drives
+        // §A2/A3 Tools: the three sheet bottom bars, drawn by sheet_bars.cpp and clicked through
+        // apply_sheet_bar_hit -- a real backend, not a decorative toggle.
+        "Preset Control", "Mask Control", "Multi Control",
         // Readout is documented for Fixture, Channel and Sequence Executor sheets. ONE model
         // (gma2port/readout.hpp) drives all three, so one entry covers them.
         "Readout"
@@ -384,11 +387,12 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
-        "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control"
+        "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
+        "Preset Control", "Mask Control", "Multi Control"
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Channel Sort",
-        "Layer Control",
+        "Layer Control", "Preset Control", "Mask Control", "Multi Control",
         // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
         // the Fixture Sheet uses. Documented for both sheets, wired for both.
         "Readout"
@@ -470,10 +474,9 @@ const char* control_unsupported_reason(const char* label) {
         {"ScrollBar vertical",
          "the sheets scroll with the mouse wheel; no vertical scrollbar widget is drawn"},
         {"Font", "this port uses one built-in bitmap font; it has no font set to choose from"},
-        {"Multi Control", "needs several simultaneously open sheet contexts; the port shows one"},
-        // --- gaps in THIS PORT's feature coverage ---
-        {"Preset Control", "the preset toolbar half is not wired to a preset-type selector"},
-        {"Mask Control", "mask storage is not modelled, so a mask cannot be named or recalled"},
+        // Preset Control, Mask Control and Multi Control now have a real backend (sheet_bars.cpp):
+        // their reasons were removed, because an honoured control with a refusal reason would make
+        // the dialog contradict itself.
         {"Select Layer", "sheet data layers are not modelled; the sheets draw one layer (the programmer's)"},
 // Mask (Local) rows are implemented in memory: LocalMaskRules is read by both sheets and applied
 // with the Select Mask filter; the rule values are NOT written back into the show (Save/Load
