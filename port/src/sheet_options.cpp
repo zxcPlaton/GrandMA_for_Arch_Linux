@@ -330,7 +330,10 @@ bool control_has_backend(const char* label) {
     // shipping a switch that lies. "Live on AT LEAST ONE sheet" is what this form answers; the
     // per-sheet question is control_has_backend(SheetKind, label) below.
     static const char* const kHonoured[] = {
-        "Columns",               // A5 DMX: channel column count
+        // "Columns" was listed here as "A5 DMX: channel column count" while kDmx (per-sheet) never
+        // contained it and the DMX renderer draws a fixed 16-column grid. That made the label
+        // answer "honoured" on every sheet while the per-sheet answer refused every time. The
+        // per-sheet truth wins: the sheets draw a fixed column count, so Columns is a named refusal.
         "Release All",           // A5 DMX: releases the programmer
         "Show Additional",       // A5 DMX readout variant
         "DMX Readout Absolute",  // A5 DMX
@@ -445,7 +448,12 @@ const char* control_unsupported_reason(const char* label) {
     };
     static const Entry kReasons[] = {
         // --- gaps in the SHOW DATA, which would stay gaps in onPC too ---
-        {"RDM Info", "the show carries no RDM strings (class 320 has 0 strings in both demo shows)"},
+        // Measured on the real shows as well as the two demo shows: class 320 exists on the four real
+        // shows as ONE 12,420-byte record with no printable run of 4+ bytes (so no RDM strings to
+        // decode), and the demo shows carry no class-320 record at all. The absence is measured, not
+        // assumed for the demo files only.
+        {"RDM Info",
+         "class 320 carries no decodable RDM strings (one 12420-byte record, 0 printable strings, on the real shows checked); no RDM Info backend"},
         {"Symbol Feature", "needs fixture-profile feature data that this port does not decode"},
         {"MixColor Readout", "needs a colour-mixing attribute model that this port does not decode"},
         {"Merge Same Values", "needs attribute values per cell; the sheets draw level only"},

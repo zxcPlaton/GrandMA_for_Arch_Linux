@@ -2,6 +2,7 @@
 #include "gma2port/artnet.hpp"
 #include "gma2port/native_save.hpp"
 #include "gma2port/show_save.hpp"
+#include "gma2port/show_load.hpp"
 #include "gma2port/fixture_profile.hpp"
 #include "gma2port/discovery.hpp"
 
@@ -1449,6 +1450,43 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (!save_show(cmd.path, saved, error))
         return {false, "Save: " + error};
       last_message_ = "Saved " + std::to_string(saved.cues.size()) + " cue(s) to " + cmd.path;
+      return {true, last_message_};
+    }
+    // A `.show.gz` is grandMA2's own format: it is read with the same show decoder the window
+    // uses (summary -> console cues/patch/presets), not with the port's text reader. Before
+    // this, `Save x.show.gz` wrote a native file and `Load x.show.gz` answered "not a gma2port
+    // show", so the round-trip the A/B table asks for could never be performed.
+    constexpr std::string_view kNativeSuffix = ".show.gz";
+    const bool is_native =
+        cmd.path.size() > kNativeSuffix.size() &&
+        cmd.path.compare(cmd.path.size() - kNativeSuffix.size(), kNativeSuffix.size(),
+                         kNativeSuffix) == 0;
+    if (is_native) {
+      const ShowSummary summary = load_summary(cmd.path);
+      if (summary.hierarchy.empty())
+        return {false, "Load: " + cmd.path + " carries no readable sequence hierarchy"};
+      cues_.clear();
+      effects_.clear();
+      const std::size_t installed = load_cues_into(*this, summary);
+      if (installed == 0)
+        return {false, "Load: " + cmd.path + " has a hierarchy but no cues were installed"};
+      patch_.clear();
+      std::size_t patched = load_patch_from(summary, patch_);
+      // Presets live in the programmer; replace its pool with the show's, never merge.
+      {
+        std::map<int, Programmer::Preset> empty;
+        programmer.set_presets(empty);
+      }
+      const std::size_t presets = load_presets_into(programmer, summary, patch_);
+      source_show_ = cmd.path;
+      tracked_.clear();
+      tracked_attrs_.clear();
+      seats_.clear();
+      attr_seats_.clear();
+      dirty_ = true;
+      last_message_ = "Loaded " + std::to_string(installed) + " cue(s) from " + cmd.path +
+                      " (native show, " + std::to_string(patched) + " patch entr(y/ies), " +
+                      std::to_string(presets) + " preset(s))";
       return {true, last_message_};
     }
     if (!load_show(cmd.path, saved, error))

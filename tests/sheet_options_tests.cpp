@@ -394,8 +394,7 @@ int main() {
     // list could name a control that was renamed or removed, and the UI would dim a control that works.
     {
       // 1. Each honoured label exists somewhere in the tables.
-      const char* honoured[] = {"Columns",
-                                "Release All",
+      const char* honoured[] = {"Release All",
                                 "Show Additional",
                                 "DMX Readout Absolute",
                                 "Show Only Selected",
@@ -435,6 +434,13 @@ int main() {
       // 2. A control the tables actually carry but that is NOT honoured must be refused -- so no
       //    switch can silently flip. "Font" is such a control on the Fixture Sheet.
       assert(!gma2port::control_has_backend("Font"));
+      // Columns was once in the label-only honoured list while every per-sheet answer refused it:
+      // the sheets draw a fixed column count, so the label-only form must refuse too.
+      assert(!gma2port::control_has_backend("Columns"));
+      for (const auto kind : {gma2port::SheetKind::Fixture, gma2port::SheetKind::Channel,
+                              gma2port::SheetKind::SequenceExec, gma2port::SheetKind::Dmx})
+        assert(!gma2port::control_has_backend(kind, "Columns"));
+      assert(gma2port::control_unsupported_reason("Columns") != nullptr);
       assert(!gma2port::control_has_backend("Merge Same Values"));
       assert(!gma2port::control_has_backend(nullptr));
       // 3. These WERE in the refused list until they were actually wired. Now the renderer and the

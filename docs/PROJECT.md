@@ -520,8 +520,11 @@ PreviewEdit, не меняя выход DMX; `Prvw Prvw` — переключа�
 `Preview Cue 2`, `PreviewEdit`, `Off Prvw` совпадают; на `theatre_demo_show` cue 2 даёт 7 уровней.
 Кнопка `Prvw` (`main.cpp`) вызывает тот же путь через парсер (`Preview` → `PreviewEdit`), `Esc`
 закрывает preview до `Clear`; `ConsolePanel::render` зажигает `Prvw` по `preview_on` (не по
-`freeze`) и добавляет `PRVW ON/OFF` в ops-строку. Offscreen: `Preview Cue 2` меняет кадр на 4050 px
-(подсветка `Prvw` и ops-строка), `Off Prvw` возвращает кадр к базовому (diff 0).
+`freeze`) и добавляет `PRVW ON/OFF` в ops-строку. Offscreen на `theatre_demo_show`: `Preview Cue 1`
+меняет кадр на 1350 px относительно базового (подсветка `Prvw` и ops-строка `PRVW ON`), `Off Prvw`
+возвращает diff 0; `Preview Cue 2` даёт 7 уровней в `Console::preview_values()` (diff кадра между
+`Preview Cue 1` и `Preview Cue 2` = 0: картинка preview в окнах пока не рисуется, состояние и
+подсветка — да).
 Нереализованные опции `add/autoupdate/keepselection/keepprogrammer` отказаны по имени.
 
 ---

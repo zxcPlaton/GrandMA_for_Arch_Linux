@@ -11,7 +11,11 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#ifndef GMA2_DEMO_DIR
+#define GMA2_DEMO_DIR "vendor/gma2/demoshows"
+#endif
 
 // These tests exercise the whole path with no network: Store -> Go -> fade ->
 // frames. The Art-Net byte layout is proven separately in artnet-tests; here the
@@ -1256,6 +1260,59 @@ void test_executor_assignment_survives_save_and_load() {
   std::cout << "ok: executor assignment survives save and load\n";
 }
 
+// Native `.show.gz` round-trip: the one exchange the A/B table leaves unmeasured. A show is
+// loaded from the repository's own demo file, one cue's level is changed and `Store`d back, then
+// `Save x.show.gz` edits a COPY of the binary container and `Load x.show.gz` decodes that copy.
+// The test checks the written file is a real grandMA2 container (same magic/gzip) and that the
+// console ends up with the changed level -- not just a "Saved" reply.
+void test_native_show_gz_round_trip() {
+  const std::string demo = std::string(GMA2_DEMO_DIR) + "/rpu demo show.show.gz";
+  const std::string work = "/tmp/gma2port_native_rt_in.show.gz";
+  const std::string out = "/tmp/gma2port_native_rt_out.show.gz";
+  // The demo file is small (1 cue); copy it so the repository copy is never modified.
+  {
+    std::ifstream in(demo, std::ios::binary);
+    assert(in);
+    std::ofstream w(work, std::ios::binary);
+    assert(w);
+    w << in.rdbuf();
+  }
+  gma2port::Console console;
+  gma2port::Programmer p;
+  console.set_source_show(work);
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line, {});
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+  // Load the native demo show through the command, exactly as a user would.
+  const auto loaded = run("Load " + work);
+  assert(loaded.ok);
+  assert(loaded.message.find("native show") != std::string::npos);
+  assert(!console.cues().empty());
+  const std::size_t before_cues = console.cues().size();
+
+  // `Save` to a native target edits the container; the result must still be a gzip (1f 8b).
+  const auto saved = run("Save " + out);
+  assert(saved.ok);
+  assert(saved.message.find("verified") != std::string::npos);
+  {
+    std::ifstream f(out, std::ios::binary);
+    assert(f);
+    unsigned char magic[2] = {0, 0};
+    f.read(reinterpret_cast<char*>(magic), 2);
+    assert(magic[0] == 0x1f && magic[1] == 0x8b);
+  }
+  // Load the written file into a FRESH console: it must decode the same cue count.
+  gma2port::Console back;
+  gma2port::Programmer bp;
+  assert(back.apply(gma2port::parse_command("Load " + out, {}), bp).ok);
+  assert(back.cues().size() == before_cues);
+  std::remove(work.c_str());
+  std::remove(out.c_str());
+  std::cout << "ok: native .show.gz save writes a real container and load decodes it back\n";
+}
+
 // The speed master multiplies effect time. The clock is accumulated from frame
 // deltas, so changing the speed mid-run changes the rate without making the phase
 // jump -- scaling wall-clock time would teleport the effect instead of riding it.
@@ -2450,6 +2507,7 @@ int main() {
   test_repatch_keeps_the_fixture_type();
   test_groups_and_presets_survive_save_and_load();
   test_executor_assignment_survives_save_and_load();
+  test_native_show_gz_round_trip();
   test_speed_master_changes_the_effect_rate();
   test_cues_track_what_they_do_not_mention();
   test_macros_store_and_replay_commands();

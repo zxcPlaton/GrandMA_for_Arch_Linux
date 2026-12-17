@@ -148,6 +148,7 @@ add_test(NAME artnet-unit COMMAND artnet-tests)
 
 add_executable(console-tests tests/console_tests.cpp)
 target_link_libraries(console-tests PRIVATE gma2port_ui)
+target_compile_definitions(console-tests PRIVATE GMA2_DEMO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vendor/gma2/demoshows")
 target_compile_options(console-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME console-unit COMMAND console-tests)
 
