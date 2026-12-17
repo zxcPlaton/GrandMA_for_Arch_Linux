@@ -518,7 +518,6 @@ Timer-пул переведён с `pool_items = nullptr` на `show.timers` (cl
 именованный отказ, потому что исполнение таймеров не смоделировано.
 
 ### Preview (`Prvw`) — view, не playback
-### Preview (`Prvw`) — view, не playback
 
 Официальная справка: `Preview [Cue n|Executor n]` загружает cue в редактор Preview и включает
 PreviewEdit, не меняя выход DMX; `Prvw Prvw` — переключатель PreviewEdit; `Esc` / `Off Prvw`
