@@ -38,8 +38,8 @@ const SheetControl kFixtureTools[] = {
     {"Layer Control", ControlKind::Toggle, nullptr, 0, false},
     {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
     {"Multi Control", ControlKind::Toggle, nullptr, 0, true},
-    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, false},
-    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
+    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, true},
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
 };
 
 // The five documented Layer mask options for the CHANNEL and FIXTURE sheets, in the manual's own
@@ -176,7 +176,7 @@ const SheetControl kChannelTools[] = {
     {"Layer Control", ControlKind::Toggle, nullptr, 0, false},
     {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
     {"Multi Control", ControlKind::Toggle, nullptr, 0, true},
-    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
 };
 
 // Same five as the Fixture sheet: the manual names Channel in the option list for every one of them.
@@ -232,8 +232,8 @@ const SheetTab kChannelTabs[] = {
 const char* const kLinkMode[] = {"Link Selected", "Not Linked", "Link Last Go"};
 
 const SheetControl kSeqTools[] = {
-    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, false},
-    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
+    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, true},
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
 };
 
 const SheetControl kSeqLayerMask[] = {
@@ -271,7 +271,7 @@ const char* const kShowAdditional[] = {"Show only Values", "Show IDs", "Show Att
                                        "Show Address"};
 
 const SheetControl kDmxTools[] = {
-    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
     {"Link Encoders", ControlKind::Toggle, nullptr, 0, false},
     {"DMX Readout Absolute", ControlKind::Toggle, nullptr, 0, false},
 };
@@ -457,6 +457,10 @@ const char* control_unsupported_reason(const char* label) {
         // The specific fact: the sheets draw a fixed column count; no renderer reads a Columns value.
         {"Columns",
          "the sheets draw a fixed column count; no renderer reads a Columns value in this port"},
+        {"ScrollBar horizontal",
+         "the sheets scroll with the mouse wheel; no horizontal scrollbar widget is drawn"},
+        {"ScrollBar vertical",
+         "the sheets scroll with the mouse wheel; no vertical scrollbar widget is drawn"},
         {"Font", "this port uses one built-in bitmap font; it has no font set to choose from"},
         {"Multi Control", "needs several simultaneously open sheet contexts; the port shows one"},
         // --- gaps in THIS PORT's feature coverage ---

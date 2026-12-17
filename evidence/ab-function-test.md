@@ -90,9 +90,9 @@ OCR сохранён как вспомогательный материал, н�
 | 41 | Sheet Options → Tools: состав | 6 полей; `onpc_ab_sheetoptions.png` | 6 labels в C++: Preset/Layer/Mask/Multi Control, ScrollBar horizontal/vertical | СОВПАДАЕТ |
 | 42 | Sheet Options → LayerMask: состав | Повтор: 5 полей, включая Select Layer; `onpc_recheck_layermask.png` | Повтор: 5 полей (Fixture Mask/Invert/Rule Show if/Rule Hide if + Clear), правила применяются in-memory через Select Mask (`local_mask_kept_rows`); `Save/Load` — именованный отказ | **ИСПРАВЛЕНО** (Mask (Local) правила применяются; Select Layer в LayerMask остаётся отказом) |
 | 43 | Sheet Options → Display: состав | 18 полей; `onpc_ab_display.png` | 18 соответствующих labels в C++; совпадение состава, не раскладки/работы | СОВПАДАЕТ |
-| 44 | Sheet Options → Title Buttons: состав | Повтор: 17 кнопок, включая Prog Only, Active Only, Parked, Seq+, Seq-, MixColor Readout; `onpc_recheck_titlebuttons.png` | Повтор: 16 labels, Set1..Set5 вместо первых 5 именованных controls, нет MixColor Readout; `ab-options-recheck.log`, `recheck-port-tab3.png` | РАСХОЖДЕНИЕ (ПОДТВЕРЖДЕНО на одном шоу) |
-| 45 | Sheet Options → Mask(Local): назначение и структура | Повтор: 2×4 правила Fixture/Attribute Mask и 6 действий; `onpc_recheck_masklocal.png` | Повтор: 4 controls Readout/Preset Readout/Symbol Output/Cue Colors; `ab-options-recheck.log`, `recheck-port-tab4.png` | РАСХОЖДЕНИЕ (ПОДТВЕРЖДЕНО на одном шоу) |
-| 46 | Layer Control: скрытие панели слоёв | On→Off действительно убирает нижний ряд; ROI yellow3912→1993, таблица +2 строки | backend=1 (`SessionState::layer_control` → `Workspace::render(..., show_layers)`): Off убирает ряд атрибутов, клики по нему отключены; `sheet: Layer Control -> Off` в логе клика | **ИСПРАВЛЕНО** | ПОРТ ОТКАЗЫВАЕТ (нет backend Layer Control) |
+| 44 | Sheet Options → Title Buttons: состав | Повтор: 17 кнопок, включая Prog Only, Active Only, Parked, Seq+, Seq-, MixColor Readout; `onpc_recheck_titlebuttons.png` | 17 labels: 12 фиксированных (Fixture Sort, Feature Sort, Link Faders, Enable Mask, Follow Mask, Prog Only, Active Only, Parked, Seq+, Seq-, Readout, MixColor Readout) + Set1..Set5 | **ИСПРАВЛЕНО** (состав совпадает; MixColor Readout/Seq±/Set отказывают по имени) |
+| 45 | Sheet Options → Mask(Local): назначение и структура | Повтор: 2×4 правила Fixture/Attribute Mask и 6 действий; `onpc_recheck_masklocal.png` | 2×4 правила (Fixture/Attribute Mask, Invert, Rule Show if/Hide if) + Clear/Save/Save Always/Load from; правила применяются in-memory через Select Mask (`local_mask_kept_rows`), Save/Load — именованный отказ | **ИСПРАВЛЕНО частично** (правила работают; запись DB_FILTER не реализована) |
+| 46 | Layer Control: скрытие панели слоёв | On→Off действительно убирает нижний ряд; ROI yellow3912→1993, таблица +2 строки | backend=1 (`SessionState::layer_control` → `Workspace::render(..., show_layers)`): Off убирает ряд атрибутов, клики по нему отключены; `sheet: Layer Control -> Off` в логе клика | **ИСПРАВЛЕНО** |
 | 47 | Font в Sheet Options | Display: выпадающее поле Font, текущее Dejavu12 | backend=0, unsupported=1: один встроенный bitmap font | ПОРТ ОТКАЗЫВАЕТ (нет набора шрифтов) |
 | 48 | Columns в Sheet Options | Display: отдельное числовое поле, видно 20 | backend=0, unsupported=1: fixed column count, no renderer reads Columns | ПОРТ ОТКАЗЫВАЕТ (фиксированное число столбцов) |
 | 49 | Multi Control | Tools: отдельное Off/On поле; действие не измерено | backend=0, unsupported=1: needs several simultaneously open sheet contexts | ПОРТ ОТКАЗЫВАЕТ (нет backend нескольких sheet contexts) |
@@ -103,9 +103,9 @@ OCR сохранён как вспомогательный материал, н�
 | 54 | Sheet Style | Display: Horizontal/Vertical, текущее Horizontal | backend=1 по C++; смена значения/структуры не измерена | НЕ ПРОВЕРЕНО (наличие backend не доказывает эквивалентность) |
 | 55 | Readout | Display: Natural; переключение не выполнялось | backend=1; фактическое форматирование в таком же состоянии не проверено | НЕ ПРОВЕРЕНО (нет парной смены формата) |
 | 56 | Effect Layers | Нижняя панель листа существует; переключение не выполнялось | Смена активного effect layer не проверена | НЕ ПРОВЕРЕНО (нет одинакового сценария) |
-| 57 | ScrollBar horizontal/vertical | Tools: оба On; scrollbars видны, прокрутка не измерена | backend=0 для обоих, reason пусто; не проведён тест реального скролла | НЕ ПРОВЕРЕНО (не отделена работа scrollbar от отказа option) |
+| 57 | ScrollBar horizontal/vertical | Tools: оба On; scrollbars видны, прокрутка не измерена | unsupported=1 с именованными причинами (`the sheets scroll with the mouse wheel; no … scrollbar widget is drawn`); прокрутка листов колесом работает (`fixture-wheel: scroll=N`) | ПОРТ ОТКАЗЫВАЕТ по имени (виджета scrollbar нет; прокрутка колесом есть) |
 | 58 | RDM Info | Display: отдельное выпадающее поле Warning & Alert | backend=0, unsupported=1; reason ссылается на отсутствие decoded RDM strings в demo shows, не доказано для текущего файла | ПОРТ ОТКАЗЫВАЕТ (нет backend RDM Info; объяснение про текущий файл не подтверждено) |
-| 59 | Feature Sort | Title Buttons и Display имеют соответствующее поле | backend=0 по C++, unsupported=0, reason пусто | ПОРТ ОТКАЗЫВАЕТ (нет backend Feature Sort) |
+| 59 | Feature Sort | Title Buttons и Display имеют соответствующее поле | backend=1: `feature_sort_order` в `attribute_columns`; `control_has_backend(Fixture, "Feature Sort")`, применяется в `ui.cpp` после Fixture Sort; unit-тест `test_feature_sort_orders_by_earliest_feature` | **ИСПРАВЛЕНО** |
 | 60 | Save to Default / Load from Default | Две отдельные header-кнопки видны; не нажимались | API существует; persistence/применение в GUI не проверены | НЕ ПРОВЕРЕНО (нет парного теста defaults) |
 
 ## Перепроверка на одном шоу
@@ -237,3 +237,24 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
 ни ссылки на модель. `DB_3D_MODEL` (класс 55) в шоу есть, связь «модель →
 объект» в декодере отсутствует. Окно печатает причину
 (`stage_wireframe_unavailable_reason()`), а не рисует выдуманные коробки.
+
+## Перепроверка: окна и Sheet Options (offscreen, 17.12.2026)
+
+Оффскрин-прогон `build/gma2-port-offscreen` на `for_my_deepseek.show.gz` через `Window 1 <тип>`:
+каждый из 13 типов (`Fixture Sheet`, `Channel Sheet`, `Cue Sheet`, `Playback`, `Setup`, `Patch`, `DMX`,
+`Network`, `Playback Big`, `Playback Small`, `Action Buttons`, `Stage View`, `Pool`) открывается
+(`ok=1`), и каждый (кроме совпадающего с базовым экраном Fixture Sheet) меняет кадр: diff 2860–16098 px
+из 1280×800. Это закрывает строки 11, 13–23 как «окно открывается и рисует своё содержимое», но не как
+посимвольное сравнение с onPC (эталона нет).
+
+- **Fit / Stage View / Layer Control / Mask (Local)**: `Layer Control` Off убирает ряд атрибутов
+  (`SessionState::layer_control` → `Workspace::render(..., show_layers)`); правила `Mask (Local)`
+  применяются in-memory через `Select Mask` и `local_mask_kept_rows`; `ScrollBar` имеет именованные
+  причины; `Feature Sort` имеет backend (`feature_sort_order`).
+- **Save / Load to Default** (`SheetOptionsState`): round-trip между двумя экземплярами одного типа
+  проверен unit-тестом `tests/sheet_options_tests.cpp` (Save → fresh instance value 0 → Load → value
+  равен сохранённому; Load без сохранённого отказывает).
+- **X закрывает диалог**: `SheetAction::Close` в `main.cpp` выставляет `sheet_options_window =
+  kNoWindow` и оставляет окно в ячейке — обработчик существует; GUI-клик X остаётся не измеренным
+  в этой среде без X-сервера.
+
