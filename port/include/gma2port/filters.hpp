@@ -28,24 +28,16 @@ namespace gma2port {
 struct ShowFilter {
     std::string name;
 
-    // The 96-bit attribute mask, as stored: three words after the name. Bit N set means "this filter
-    // passes attribute N". MEASURED, not named per bit: see attr_mask_proven.
-    std::uint32_t mask_words[3] = {0, 0, 0};
+    // The attribute mask, as stored after the length-prefixed name: u32 N (attribute slot count)
+    // followed by ceil(N/32) little-endian u32 words. Bit i of word i/32 corresponds to
+    // DB_ATTRIBUTE.attribute_index == i. Measured on vpu new show (N=135, 5 words),
+    // theatre_demo_show (N=42, 2 words) and for_my_deepseek (N=49, 2 words).
+    std::vector<std::uint32_t> mask_words;
 
-    // Whether the mask above is proven to carry attribute bits.
-    //
-    // This is the honest part. Three shows give three different shapes:
-    //   - `vpu new show`: 14 named filters whose first word after the name differs per filter
-    //     (`Dimmer`=0x00000001, `Color`=0x00003f7e, `Position`=0, `w/o control`=0xfff43f7f), which is
-    //     the attribute mask, and whose remaining words are 0 or all-ones (a value/timing enable).
-    //   - `theatre_demo_show`: `All`=0x00000000 but `Minus Position`=0x0101ff89 and `Minus Dimmer`=
-    //     0x0001ffb0 -- an INVERSION bit above bit 24 plus the cleared block. The meaning of those high
-    //     bits is not established here.
-    //   - `All`/`Full` in every show: all three words zero, and `Full` is documented as "everything".
-    //
-    // So: a filter whose mask is all-zero is NOT "passes nothing"; it is the built-in full pass. And a
-    // nonzero mask is passed through to the caller as data, never interpreted as a fixture/attribute
-    // decision, because the bit numbering differs between those two shows.
+    // The slot count N stored before the mask words. Zero for a built-in `Full` with no bit table.
+    std::uint32_t attribute_count = 0;
+
+    // True when the mask was read from the measured layout and bit i means attribute_index i.
     bool attr_mask_proven = false;
 
     // The value / timing / effect enables. Kept as raw words for the same reason as the mask: the
@@ -62,7 +54,11 @@ struct ShowFilter {
     std::size_t body_offset = 0;
 
     // Empty when the filter is usable; otherwise the measured reason it cannot be applied.
-    [[nodiscard]] bool applicable() const { return !name.empty(); }
+    [[nodiscard]] bool applicable() const { return !name.empty() && (builtin || attr_mask_proven); }
+
+    // Whether attribute_index `idx` is selected by this filter. A built-in `All`/`Full` selects
+    // everything; an unproven filter selects nothing (caller must check applicable()).
+    [[nodiscard]] bool covers_attribute(std::uint32_t idx) const;
 };
 
 // One pool: DB_FILTER_POOL (66) owns the user filters, and the two built-ins hang off their own
@@ -83,11 +79,32 @@ struct ShowFilters {
                                       ShowFilter& out);
 
 // Why a filter cannot be APPLIED to the sheet even though it is readable. Empty when it can.
-//
-// This is separate from readability on purpose: reading a filter's label and its mask is one thing,
-// deciding which of the 469 decoded channels each mask bit covers is another, and only the first is
-// established. The string is what the Mask (Local) tab and the LayerMask tab print.
 [[nodiscard]] std::string filter_application_gap(const ShowFilter& filter);
+
+// Whether an attribute NAME (as resolved from the show's attribute table) lies inside the filter's
+// mask. `attribute_names` is the show's class-33 table in payload order and `attribute_indices` its
+// parallel `attribute_index` values (0xffffffff = unassigned). Returns false when the name is absent
+// or the filter is not applicable, so an unresolved channel never silently survives a filter.
+[[nodiscard]] bool filter_passes_attribute_name(const ShowFilter& filter,
+                                                const std::vector<std::string>& attribute_names,
+                                                const std::vector<std::uint32_t>& attribute_indices,
+                                                const std::string& attribute_name);
+
+// True when ANY of `attribute_names_on_row` lies inside the filter's mask. Used for Fixture Sheet
+// rows, which carry several attributes: a fixture survives when at least one of its channels is
+// selected by the filter. A built-in pass-all always survives; an empty attribute list survives only
+// for a pass-all, so a filter never silently keeps rows it could not resolve.
+[[nodiscard]] bool filter_passes_any_attribute(const ShowFilter& filter,
+                                               const std::vector<std::string>& attribute_names,
+                                               const std::vector<std::uint32_t>& attribute_indices,
+                                               const std::vector<std::string>& attributes_on_row);
+
+// Keeps the entries of `order` whose `row_attributes[i]` passes `filter`, preserving order.
+[[nodiscard]] std::vector<std::size_t> filter_kept_rows(
+    const ShowFilter& filter, const std::vector<std::string>& attribute_names,
+    const std::vector<std::uint32_t>& attribute_indices,
+    const std::vector<std::vector<std::string>>& row_attributes,
+    const std::vector<std::size_t>& order);
 
 } // namespace gma2port
 

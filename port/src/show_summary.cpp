@@ -532,7 +532,12 @@ ShowSummary load_summary(const std::string& path) {
     // names are collected with their payload offset and sorted by it afterwards: the
     // console's numbering is its storage order, and a reordered list would silently
     // attach the wrong name to a channel index.
-    std::vector<std::pair<std::size_t, std::string>> found;
+    struct AttrRow {
+      std::size_t offset;
+      std::string name;
+      std::uint32_t index;
+    };
+    std::vector<AttrRow> found;
     while (!stack.empty()) {
       const auto* n = stack.back();
       stack.pop_back();
@@ -547,18 +552,31 @@ ShowSummary load_summary(const std::string& path) {
               break;
             name.push_back(static_cast<char>(ch));
           }
-          if (!name.empty())
-            found.emplace_back(p, name);
+          if (!name.empty()) {
+            // Body starts after the length-prefixed name and pretty name: u32 0x18, then
+            // attribute_index at body+4. Measured on theatre/vpu/deepseek. When the magic is not
+            // 0x18 the index stays unassigned so a filter never matches the wrong attribute.
+            const std::size_t after = p + 28 + len;
+            std::uint32_t index = 0xffffffffu;
+            if (after + 4 <= container.bytes.size()) {
+              const std::uint32_t pretty_len = word_at(container.bytes, after);
+              const std::size_t body = after + 4 + pretty_len;
+              if (body + 8 <= container.bytes.size() &&
+                  word_at(container.bytes, body) == 0x18u)
+                index = word_at(container.bytes, body + 4);
+            }
+            found.push_back({p, name, index});
+          }
         }
       }
       for (const auto& ch : n->children)
         stack.push_back(&ch);
     }
     std::sort(found.begin(), found.end(),
-              [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (const auto& [offset, name] : found) {
-      static_cast<void>(offset);
-      out.attribute_names.push_back(name);
+              [](const auto& a, const auto& b) { return a.offset < b.offset; });
+    for (const auto& row : found) {
+      out.attribute_names.push_back(row.name);
+      out.attribute_indices.push_back(row.index);
     }
   }
 

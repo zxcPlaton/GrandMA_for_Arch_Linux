@@ -117,6 +117,10 @@ struct ShowSummary {
     // surpriz -- each show different, which is why they are read rather than written
     // into the source.
     std::vector<std::string> attribute_names;
+    // Parallel to attribute_names: the DB_ATTRIBUTE.attribute_index each class-33 record carries in
+    // its body (+4). 0xffffffff marks a table entry with no assigned index. Needed to apply a
+    // DB_FILTER mask, whose bit i is attribute_index i.
+    std::vector<std::uint32_t> attribute_indices;
     // Channel number inside its fixture (0-based) -> the attribute that channel drives,
     // as a name taken from attribute_names.
     //
@@ -196,6 +200,9 @@ struct SessionState {
     // §A2: the Fixture Sheet's own switches. Same rule as the channel sheet -- ONE model, read by the
     // renderer, because measured before this ALL 48 Fixture-sheet controls had no handler at all.
     FixtureDisplay fixture_display;
+    // §A2/A3 Layer Mask: the DB_FILTER label picked with Select Mask. Empty means no filter chosen;
+    // Enable Mask then leaves the sheet unchanged (and says so) instead of failing open or closed.
+    std::string mask_filter_name;
     //
     // A vector of rows rather than (address -> id) pairs, because the sheet needs the fixture each
     // channel is patched to and that is a lookup the patch table can only answer once it is filled.

@@ -31,10 +31,6 @@ constexpr std::size_t kBuiltinNameAt = 36;
 // positions miss. Tried last, because +24 is also inside the two larger headers and must not win there.
 constexpr std::size_t kCompactNameAt = 24;
 
-// The three words the filter is made of, taken from the END of the name so a longer label cannot slide
-// them. 3 words = 12 bytes.
-constexpr std::size_t kMaskWords = 3;
-
 [[nodiscard]] std::uint32_t word_at(const gma2::Container& c, std::size_t at) {
     std::uint32_t v = 0;
     if (at + sizeof(v) <= c.bytes.size())
@@ -42,34 +38,29 @@ constexpr std::size_t kMaskWords = 3;
     return v;
 }
 
-// The name is RAW BYTES at `at`, not length-prefixed. Measured: the body of `Video` has 56 69 64 65 6f
-// ("Video") at +52 with no count in front of it, and the first non-printable byte after it is the 0x87
-// that starts the filter's own flag word. A length-prefixed read therefore found no name at all --- the
-// first four characters were consumed as a count and the printable check then failed on the flags.
-//
-// `flag_word_at` reports where the text ended, because every field after the name is addressed from
-// there: bodies differ in length only because names do.
-[[nodiscard]] bool name_at(const gma2::Container& c, std::size_t at, std::size_t end,
-                           std::string& out, std::size_t& flag_word_at) {
-    if (at >= end || at >= c.bytes.size())
+// Length-prefixed name at `len_at`: u32 name length, then that many printable bytes. Measured shapes:
+//   pooled  : len at +48, name at +52
+//   builtin : len at +32, name at +36
+//   compact : len at +20, name at +24 (arch_reference `Full`)
+// `name_end` receives the byte just past the name, where the u32 N starts.
+[[nodiscard]] bool name_at(const gma2::Container& c, std::size_t len_at, std::size_t end,
+                           std::string& out, std::size_t& name_end) {
+    if (len_at + 4 > end || len_at + 4 > c.bytes.size())
         return false;
-    constexpr std::size_t kMaxName = 64;
-    std::size_t n = 0;
-    while (at + n < end && n < kMaxName) {
-        const auto ch = static_cast<unsigned char>(c.bytes[at + n]);
+    const std::uint32_t n = word_at(c, len_at);
+    constexpr std::uint32_t kMaxName = 64;
+    if (n == 0 || n > kMaxName || len_at + 4 + n > end)
+        return false;
+    std::string s;
+    s.reserve(n);
+    for (std::uint32_t i = 0; i < n; ++i) {
+        const auto ch = static_cast<unsigned char>(c.bytes[len_at + 4 + i]);
         if (ch < 32 || ch >= 127)
-            break;
-        ++n;
+            return false;
+        s.push_back(static_cast<char>(ch));
     }
-    if (n == 0)
-        return false;
-    // The byte that stopped us must be the start of the flag word (0x87 in every filter seen, and 0x2a in
-    // the theatre show's pooled filters). Requiring a terminator rather than accepting end-of-body is what
-    // makes a wrong offset fail instead of yielding a truncated label like "Vi".
-    if (at + n >= end)
-        return false;
-    out.assign(reinterpret_cast<const char*>(c.bytes.data() + at), n);
-    flag_word_at = at + n;
+    out = std::move(s);
+    name_end = len_at + 4 + n;
     return true;
 }
 
@@ -83,53 +74,43 @@ bool read_filter_record(const gma2::Container& container, const gma2::RootRecord
     if (record.payload_offset >= end || end > container.bytes.size())
         return false;
 
-    // Name first, from whichever of the two measured positions yields a terminated label. Trying both is
-    // not a search for a fitting answer: the two shapes have different header sizes (52 vs 36) and only
-    // one of them lands on printable bytes followed by a flag word on every record seen.
+    // Try the three measured name positions: pooled len at +48, builtin len at +32, compact len at +20.
+    const std::size_t len_candidates[3] = {record.payload_offset + kPoolNameAt - 4,
+                                           record.payload_offset + kBuiltinNameAt - 4,
+                                           record.payload_offset + kCompactNameAt - 4};
     std::string name;
     std::size_t after = 0;
-    if (!name_at(container, record.payload_offset + kPoolNameAt, end, name, after)) {
-        if (!name_at(container, record.payload_offset + kBuiltinNameAt, end, name, after)) {
-            if (!name_at(container, record.payload_offset + kCompactNameAt, end, name, after)) {
-                return false;
-            }
+    bool found = false;
+    for (const std::size_t at : len_candidates) {
+        if (name_at(container, at, end, name, after)) {
+            found = true;
+            break;
         }
     }
-
-    // `builtin` says WHICH FILTER THIS IS, not which of the three offsets read it. The first version set it
-    // from the branch taken, so any record that needed a fallback offset was reported as a built-in: a show
-    // with NO filters then produced a built-in with no name, and `filters-vendor-demos` caught it against
-    // `rpu demo show`. The desk's built-ins are the two whose labels say so.
-    out.builtin = (name == "All" || name == "Full");
-
-    // The body: a constant tag word, then the 96-bit mask. The tag is 0x87 in every filter of `vpu new
-    // show` and 0x2a in every pooled filter of `theatre_demo_show`, so it is a shape marker rather than
-    // filter data, and the mask starts one word past it.
-    if (after + 4 + kMaskWords * 4 > end)
+    if (!found)
         return false;
 
+    out.builtin = (name == "All" || name == "Full");
     out.name = name;
-    for (std::size_t i = 0; i < kMaskWords; ++i)
-        out.mask_words[i] = word_at(container, after + 4 + i * 4);
+    out.mask_words.clear();
+    out.attribute_count = 0;
 
-    // A built-in has an all-zero body: `All`/`Full` are "no filter", not "filter out everything". The
-    // distinction matters because a zero mask read literally would hide every fixture.
-    if (out.builtin) {
-        out.attr_mask_proven = false;
+    // After the name: u32 N (attribute-slot count), then ceil(N/32) little-endian u32 mask words.
+    if (after + 4 > end)
+        return false;
+    const std::uint32_t n = word_at(container, after);
+    const std::size_t words = (static_cast<std::size_t>(n) + 31u) / 32u;
+    if (words > 32 || after + 4 + words * 4 > end) {
+        // A built-in may carry no bit table (arch_reference `Full` has N=0 and no words): pass-all by name.
+        out.attr_mask_proven = out.builtin;
         out.value_enable_proven = false;
-        return true;
+        return out.builtin;
     }
-
-    // The mask is DATA, never interpreted. The three shows that contain filters with differing masks
-    // disagree about what a bit means, and two observations contradict the obvious reading:
-    //   - `vpu new show` gives `Dimmer`=0x00000001, `Color`=0x00003f7e, `Video`=0xe0000000, which reads
-    //     like an attribute mask (bit 0 = dimmer) -- but `Position`, `Gobo` and `Focus` are ALL ZERO
-    //     there, and those filters demonstrably filter something.
-    //   - `All`/`Full` are all-zero in all 35 shows while `Full` is documented as "pass everything", so a
-    //     zero mask means PASS, not "pass nothing": the polarity is inverted from the intuitive reading.
-    // Because a wrong bit order hides the wrong fixtures silently, the mask is carried and shown but the
-    // tab refuses to apply it. `filter_application_gap` says exactly that.
-    out.attr_mask_proven = false;
+    out.attribute_count = n;
+    out.mask_words.reserve(words);
+    for (std::size_t i = 0; i < words; ++i)
+        out.mask_words.push_back(word_at(container, after + 4 + i * 4));
+    out.attr_mask_proven = n > 0;
     out.value_enable_proven = false;
     return true;
 }
@@ -193,16 +174,80 @@ const ShowFilter* ShowFilters::find(const std::string& name) const {
     return nullptr;
 }
 
+bool ShowFilter::covers_attribute(std::uint32_t idx) const {
+    if (builtin)
+        return true;
+    if (!attr_mask_proven)
+        return false;
+    const std::size_t w = static_cast<std::size_t>(idx) / 32u;
+    if (w >= mask_words.size())
+        return false;
+    return (mask_words[w] & (1u << (idx % 32u))) != 0;
+}
+
 std::string filter_application_gap(const ShowFilter& filter) {
     if (filter.name.empty())
         return "filter object has no readable name";
-    // The label and the mask are read; mapping mask bits onto the 469 decoded channels is not
-    // established, because the two shows that contain differing masks number their bits differently
-    // (`theatre_demo_show` sets a high bit above bit 24 that `vpu new show` never sets). Applying a mask
-    // whose bit order is unknown would hide the wrong fixtures silently, which is worse than saying so.
-    if (!filter.attr_mask_proven || filter.builtin)
-        return "filter mask bits are not mapped onto channels yet";
+    if (filter.builtin)
+        return {};
+    if (!filter.attr_mask_proven)
+        return "filter mask was not readable from this record (unknown N/mask shape)";
     return {};
+}
+
+bool filter_passes_attribute_name(const ShowFilter& filter,
+                                  const std::vector<std::string>& attribute_names,
+                                  const std::vector<std::uint32_t>& attribute_indices,
+                                  const std::string& attribute_name) {
+    if (!filter.applicable())
+        return false;
+    if (attribute_name.empty())
+        return filter.builtin; // built-in pass-all keeps even unresolved channels
+    for (std::size_t i = 0; i < attribute_names.size(); ++i) {
+        if (attribute_names[i] != attribute_name)
+            continue;
+        if (i >= attribute_indices.size())
+            return false;
+        const std::uint32_t idx = attribute_indices[i];
+        if (idx == 0xffffffffu)
+            return false;
+        return filter.covers_attribute(idx);
+    }
+    return false;
+}
+
+bool filter_passes_any_attribute(const ShowFilter& filter,
+                                 const std::vector<std::string>& attribute_names,
+                                 const std::vector<std::uint32_t>& attribute_indices,
+                                 const std::vector<std::string>& attributes_on_row) {
+    if (!filter.applicable())
+        return false;
+    if (filter.builtin)
+        return true;
+    for (const auto& attr : attributes_on_row) {
+        if (filter_passes_attribute_name(filter, attribute_names, attribute_indices, attr))
+            return true;
+    }
+    return false;
+}
+
+std::vector<std::size_t> filter_kept_rows(
+    const ShowFilter& filter, const std::vector<std::string>& attribute_names,
+    const std::vector<std::uint32_t>& attribute_indices,
+    const std::vector<std::vector<std::string>>& row_attributes,
+    const std::vector<std::size_t>& order) {
+    std::vector<std::size_t> kept;
+    if (!filter.applicable())
+        return kept;
+    kept.reserve(order.size());
+    for (const std::size_t i : order) {
+        if (i >= row_attributes.size())
+            continue;
+        if (filter_passes_any_attribute(filter, attribute_names, attribute_indices,
+                                        row_attributes[i]))
+            kept.push_back(i);
+    }
+    return kept;
 }
 
 } // namespace gma2port

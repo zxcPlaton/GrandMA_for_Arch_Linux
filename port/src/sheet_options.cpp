@@ -60,7 +60,7 @@ const SheetControl kFixtureTools[] = {
 // array. The honest state until that plumbing exists is refused-with-the-real-reason, not a crash.
 const SheetControl kFixtureLayerMask[] = {
     {"Select Layer", ControlKind::Choice, nullptr, 0, true},
-    {"Select Mask", ControlKind::Choice, nullptr, 0, true},
+    {"Select Mask", ControlKind::Choice, nullptr, 0, false},
     {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Follow Selected Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Save Mask Always", ControlKind::Toggle, nullptr, 0, false},
@@ -185,7 +185,7 @@ const SheetControl kChannelTools[] = {
 // and inventing a difference is how "looks tidy" becomes "is wrong".
 const SheetControl kChannelLayerMask[] = {
     {"Select Layer", ControlKind::Choice, nullptr, 0, true},
-    {"Select Mask", ControlKind::Choice, nullptr, 0, true},
+    {"Select Mask", ControlKind::Choice, nullptr, 0, false},
     {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Follow Selected Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Save Mask Always", ControlKind::Toggle, nullptr, 0, false},
@@ -378,10 +378,10 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         return false;
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
-        "Readout", "Hide Empty Cells"
+        "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask"
     };
     static const char* const kChannel[] = {
-        "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Channel Sort",
+        "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Channel Sort",
         // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
         // the Fixture Sheet uses. Documented for both sheets, wired for both.
         "Readout"
@@ -459,9 +459,6 @@ const char* control_unsupported_reason(const char* label) {
         {"Preset Control", "the preset toolbar half is not wired to a preset-type selector"},
         {"Layer Control", "layer selection is not modelled; only the Layer Mask tab exists"},
         {"Mask Control", "mask storage is not modelled, so a mask cannot be named or recalled"},
-        {"Select Mask",
-         "the show's filters ARE read (names and masks); this port does not apply one, because the "
-         "mask bit order differs between shows"},
         {"Select Layer", "sheet data layers are not modelled; the sheets draw one layer (the programmer's)"},
         // Mask (Local): the editor's own rows.
         //
@@ -469,14 +466,14 @@ const char* control_unsupported_reason(const char* label) {
         // (`gma2port::read_filters`): every filter's label and its 96-bit mask are read from all 35 shows
         // in the reference set. What is missing is narrower and worth stating precisely -- the mask BITS
         // are not mapped onto the decoded channels, so a rule cannot take effect.
-        {"Fixture Mask", "filter masks are read but their bits are not mapped onto channels"},
-        {"Fixture Invert", "filter masks are read but their bits are not mapped onto channels"},
-        {"Fixture Rule Show if", "filter masks are read but their bits are not mapped onto channels"},
-        {"Fixture Rule Hide if", "filter masks are read but their bits are not mapped onto channels"},
-        {"Attribute Mask", "filter masks are read but their bits are not mapped onto channels"},
-        {"Attribute Invert", "filter masks are read but their bits are not mapped onto channels"},
-        {"Attribute Rule Show if", "filter masks are read but their bits are not mapped onto channels"},
-        {"Attribute Rule Hide if", "filter masks are read but their bits are not mapped onto channels"},
+        {"Fixture Mask", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
+        {"Fixture Invert", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
+        {"Fixture Rule Show if", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
+        {"Fixture Rule Hide if", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
+        {"Attribute Mask", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
+        {"Attribute Invert", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
+        {"Attribute Rule Show if", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
+        {"Attribute Rule Hide if", "mask rules (show-if/hide-if/invert) are not stored; only Select Mask + Enable Mask applies a show filter"},
         {"Clear Fixture Mask", "the port does not store a mask, so there is nothing to clear"},
         {"Clear Attribute Mask", "the port does not store a mask, so there is nothing to clear"},
         {"Save", "filter objects are read-only here; writing one back into a show is not implemented"},

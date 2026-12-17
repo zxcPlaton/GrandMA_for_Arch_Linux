@@ -1995,6 +1995,39 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "sheet: '%s' -> %d\n", ctl.label, cur ? 0 : 1);
                   }
                 } else if (ctl.kind == gma2port::ControlKind::Choice) {
+                  // §A2/A3 Select Mask: the show's DB_FILTER labels ARE the dropdown. Cycling
+                  // `mask_filter_name` through the show's filters makes Select Mask + Enable Mask a
+                  // real filter over the Fixture and Channel sheets (see `filter_kept_rows` and
+                  // `channel_row_in_mask`). No hardcoded presets: the list comes from the file.
+                  if (std::string(ctl.label) == "Select Mask" &&
+                      (sk == gma2port::SheetKind::Fixture ||
+                       sk == gma2port::SheetKind::Channel)) {
+                    const std::size_t n = summary.filters.size();
+                    if (n == 0) {
+                      response_text = "Select Mask: this show carries no filter objects";
+                      session.set_response(response_text);
+                      session.response_ok = false;
+                    } else {
+                      std::size_t cur = n;
+                      for (std::size_t fi = 0; fi < n; ++fi)
+                        if (summary.filters[fi].name == session.mask_filter_name)
+                          cur = fi;
+                      const std::size_t next = (cur + 1) % n;
+                      session.mask_filter_name = summary.filters[next].name;
+                      (void)st.set_value(st.active_tab, static_cast<std::size_t>(row),
+                                         static_cast<int>(next));
+                      const auto& f = summary.filters[next];
+                      const auto gap = gma2port::filter_application_gap(f);
+                      response_text = "Select Mask: " + f.name +
+                                      (gap.empty() ? "" : " (" + gap + ")");
+                      session.set_response(response_text);
+                      session.response_ok = gap.empty();
+                      std::fprintf(stderr, "sheet: Select Mask -> '%s' applicable=%d\n",
+                                   f.name.c_str(), gap.empty() ? 1 : 0);
+                    }
+                    redraw();
+                    break;
+                  }
                   // A Choice is held to the SAME rule as a Toggle. Cycling Readout through
                   // Natural/Percent/Decimal while no renderer reads it is the same lie as a checkbox
                   // that says On: the value looks applied and nothing on screen changes.
@@ -2228,6 +2261,16 @@ int main(int argc, char** argv) {
                                     gma2port::symbol_output_name(session.fixture_display.symbol_output);
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: symbol output -> %d\n", clamped);
+                  } else if (flbl == "Enable Mask") {
+                    session.fixture_display.enable_mask = fv != 0;
+                    response_text = std::string("Fixture Sheet: enable mask ") +
+                                    (fv != 0 ? "On" : "Off") +
+                                    (session.mask_filter_name.empty()
+                                         ? " (no filter selected)"
+                                         : " (" + session.mask_filter_name + ")");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: enable mask -> %d filter='%s'\n", fv != 0 ? 1 : 0,
+                                 session.mask_filter_name.c_str());
                   } else if (flbl == "Channel ID") {
                     // DELIBERATELY NOT WIRED. A probe rendered the sheet with this on and measured
                     // diff=0 pixels: the renderer has no channel-id column to draw, because a
@@ -2695,8 +2738,25 @@ int main(int argc, char** argv) {
                 if (visual >= 0) {
                   // The SAME visible-row list the renderer walked, so the n-th painted row is the n-th
                   // clickable row even with a mask on or Hide Empty Cells set.
-                  const auto visible_rows = gma2port::channel_visible_indices(
+                  auto visible_rows = gma2port::channel_visible_indices(
                       session.channel_display, session.channel_rows, programmer.selection());
+                  if (session.channel_display.enable_mask && !session.mask_filter_name.empty()) {
+                    const gma2port::ShowFilter* chosen = nullptr;
+                    for (const auto& f : summary.filters)
+                      if (f.name == session.mask_filter_name) {
+                        chosen = &f;
+                        break;
+                      }
+                    if (chosen != nullptr && chosen->applicable()) {
+                      std::vector<std::size_t> kept;
+                      for (const std::size_t vi2 : visible_rows)
+                        if (gma2port::filter_passes_attribute_name(
+                                *chosen, summary.attribute_names, summary.attribute_indices,
+                                session.channel_rows[vi2].attribute))
+                          kept.push_back(vi2);
+                      visible_rows.swap(kept);
+                    }
+                  }
                   const std::size_t vpos =
                       static_cast<std::size_t>(visual) + static_cast<std::size_t>(session.pool_scroll);
                   const std::size_t idx =

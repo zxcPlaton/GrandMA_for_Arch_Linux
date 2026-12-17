@@ -299,6 +299,10 @@ struct FixtureDisplay {
     // from intensity ONLY and its colour axis stays flat. "None" hides it.
     enum class SymbolOutput { None, Auto, ValueLayer, OutputLayer, DmxLayer };
     SymbolOutput symbol_output = SymbolOutput::None;
+
+    // §A2 Layer Mask Enable Mask: restrict rows to the filter selected in the Layer Mask tab
+    // (SessionState::mask_filter_name). Off leaves the sheet unfiltered.
+    bool enable_mask = false;
 };
 
 // The documented names of the Symbol Output choices, in the manual's order. A name function rather

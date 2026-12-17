@@ -124,6 +124,10 @@ int main() {
         // Select Layer was the absent one. Select Layer and Select Mask are dropdowns, not buttons.
         assert(has_control(SheetKind::Fixture, "Layer Mask", "Select Layer"));
         assert(has_control(SheetKind::Fixture, "Layer Mask", "Select Mask"));
+        assert(gma2port::control_has_backend(SheetKind::Fixture, "Select Mask"));
+        assert(gma2port::control_has_backend(SheetKind::Channel, "Select Mask"));
+        assert(gma2port::control_has_backend(SheetKind::Fixture, "Enable Mask"));
+        assert(gma2port::control_unsupported_reason("Select Mask") == nullptr);
         assert(has_control(SheetKind::Fixture, "Layer Mask", "Enable Mask"));
         assert(has_control(SheetKind::Fixture, "Layer Mask", "Follow Selected Mask"));
         assert(has_control(SheetKind::Fixture, "Layer Mask", "Save Mask Always"));

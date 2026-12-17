@@ -1,9 +1,9 @@
 // Filter objects (class 68) and Feature Sort.
 //
-// The filter reader's constants were measured, not fitted, so these tests pin the MEASUREMENTS rather
-// than a happy path: every reference show must yield at least the two built-ins, the built-ins must
-// never be mistaken for filters with an attribute mask, and a show containing filters with differing
-// masks must still be reported as "not applied" rather than silently applied.
+// The filter reader's layout was measured, not fitted: the mask is a little-endian bitset of
+// ceil(N/32) words after the length-prefixed name where bit i maps to DB_ATTRIBUTE.attribute_index i.
+// These tests pin that: built-ins pass all, a readable mask is applicable and answers bit queries,
+// and an unproven filter keeps a named reason instead of hiding fixtures.
 #include "gma2port/attribute_columns.hpp"
 #include "gma2/container.hpp"
 #include "gma2port/filters.hpp"
@@ -18,24 +18,39 @@ namespace {
 using gma2port::ShowFilter;
 
 void test_application_gap_is_always_stated() {
-    // The single most important property of this reader: a filter whose bits are not mapped must SAY so.
-    // A silently applied mask hides the wrong fixtures, which is worse than an empty column.
+    // A filter whose bits are not mapped must SAY so. A silently applied mask hides the wrong fixtures.
     ShowFilter f;
     f.name = "Position";
     f.attr_mask_proven = false;
     assert(!gma2port::filter_application_gap(f).empty());
 
-    // A built-in (`All`/`Full`) is "no filter" and cannot be applied either, and it must not be reported
-    // as applying successfully.
+    // A built-in (`All`/`Full`) is the pass-all: applicable, and selects every attribute.
     ShowFilter builtin;
     builtin.name = "All";
     builtin.builtin = true;
     builtin.attr_mask_proven = false;
-    assert(!gma2port::filter_application_gap(builtin).empty());
+    assert(gma2port::filter_application_gap(builtin).empty());
+    assert(builtin.applicable());
+    assert(builtin.covers_attribute(0));
+    assert(builtin.covers_attribute(999));
 
     // An unnamed object is not silently skipped: it has its own reason.
     ShowFilter unnamed;
     assert(!gma2port::filter_application_gap(unnamed).empty());
+    assert(!unnamed.applicable());
+
+    // A readable mask is applicable and answers bit queries from its words.
+    ShowFilter dim;
+    dim.name = "Dimmer";
+    dim.attribute_count = 40;
+    dim.mask_words = {0x00000001u, 0x00000002u};
+    dim.attr_mask_proven = true;
+    assert(gma2port::filter_application_gap(dim).empty());
+    assert(dim.applicable());
+    assert(dim.covers_attribute(0));
+    assert(dim.covers_attribute(33));
+    assert(!dim.covers_attribute(1));
+    assert(!dim.covers_attribute(64)); // beyond the stored words
 }
 
 void test_find_is_case_insensitive_and_exact() {
@@ -58,6 +73,37 @@ void test_find_is_case_insensitive_and_exact() {
     assert(filters.find("") == nullptr);
 }
 
+void test_filter_applies_by_attribute_index() {
+    // A mask over N=49 (`for_my_deepseek` Full) with bit 0 (DIM) and bit 32 (COLORRGB1).
+    ShowFilter f;
+    f.name = "Dimmer and Color";
+    f.attribute_count = 49;
+    f.mask_words = {0x00000001u, 0x00000001u};
+    f.attr_mask_proven = true;
+    const std::vector<std::string> names = {"DIM", "PAN", "COLORRGB1", "UNINDEXED"};
+    const std::vector<std::uint32_t> indices = {0, 4, 32, 0xffffffffu};
+    assert(gma2port::filter_passes_attribute_name(f, names, indices, "DIM"));
+    assert(gma2port::filter_passes_attribute_name(f, names, indices, "COLORRGB1"));
+    assert(!gma2port::filter_passes_attribute_name(f, names, indices, "PAN"));
+    assert(!gma2port::filter_passes_attribute_name(f, names, indices, "UNINDEXED"));
+    assert(!gma2port::filter_passes_attribute_name(f, names, indices, "ABSENT"));
+    assert(gma2port::filter_passes_any_attribute(f, names, indices, {"PAN", "DIM"}));
+    assert(!gma2port::filter_passes_any_attribute(f, names, indices, {"PAN"}));
+    const std::vector<std::vector<std::string>> rows = {
+        {"DIM"}, {"PAN"}, {"DIM", "COLORRGB1"}, {"UNINDEXED"}};
+    const auto kept = gma2port::filter_kept_rows(f, names, indices, rows, {0, 1, 2, 3});
+    assert(kept.size() == 2 && kept[0] == 0 && kept[1] == 2);
+
+    // A built-in pass-all keeps every row; an unproven filter keeps none (never fails open).
+    ShowFilter all;
+    all.name = "All";
+    all.builtin = true;
+    const auto all_kept = gma2port::filter_kept_rows(all, names, indices, rows, {0, 1, 2, 3});
+    assert(all_kept.size() == 4);
+    ShowFilter bad;
+    bad.name = "Bad";
+    assert(gma2port::filter_kept_rows(bad, names, indices, rows, {0, 1, 2, 3}).empty());
+}
 void test_feature_sort_orders_by_earliest_feature() {
     // Columns in desk order: Position, Gob01, Color1.
     std::vector<gma2port::AttributeColumn> cols;
@@ -148,9 +194,28 @@ void test_reference_shows(const char* dir) {
                          builtin ? 1 : 0, e.has_builtin ? 1 : 0);
             assert(false);
         }
-        // No filter may claim its mask is applied: the bit order is unproven everywhere.
-        for (const auto& f : filters.filters)
-            assert(!f.attr_mask_proven);
+        // Every readable filter must carry its measured slot count and mask width; built-ins are
+        // pass-all without needing words. `gma2_start_show` has N=1 (1 word) on every filter.
+        for (const auto& f : filters.filters) {
+            if (f.builtin) {
+                assert(gma2port::filter_application_gap(f).empty());
+                continue;
+            }
+            assert(f.attribute_count > 0);
+            assert(f.mask_words.size() == (f.attribute_count + 31u) / 32u);
+            assert(f.attr_mask_proven);
+            assert(gma2port::filter_application_gap(f).empty());
+        }
+        if (std::string(e.file) == "/gma2_start_show.show.gz") {
+            const auto* dim = filters.find("Dimmer");
+            assert(dim != nullptr);
+            assert(dim->attribute_count == 1);
+            assert(dim->mask_words.size() == 1 && dim->mask_words[0] == 1);
+            assert(dim->covers_attribute(0));
+            const auto* pos = filters.find("Position");
+            assert(pos != nullptr);
+            assert(pos->mask_words.size() == 1 && pos->mask_words[0] == 0);
+        }
     }
 }
 
@@ -159,6 +224,7 @@ void test_reference_shows(const char* dir) {
 int main(int argc, char** argv) {
     test_application_gap_is_always_stated();
     test_find_is_case_insensitive_and_exact();
+    test_filter_applies_by_attribute_index();
     test_feature_sort_orders_by_earliest_feature();
     test_feature_sort_with_no_columns_is_identity();
     test_feature_sort_empty_input();

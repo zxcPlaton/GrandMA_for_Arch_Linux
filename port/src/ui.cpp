@@ -2775,6 +2775,45 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
     }
 
+    // §A2 Layer Mask: Enable Mask + the DB_FILTER picked in Select Mask restrict WHICH rows exist,
+    // by attribute_index (the same bit order DB_FILTER uses). Runs after Active/Prog Only so the
+    // filter composes with the title buttons; built-ins pass all; an unproven/no-filter state
+    // leaves rows and says so on stderr rather than silently hiding the sheet.
+    if (session.fixture_display.enable_mask && !session.mask_filter_name.empty()) {
+      const gma2port::ShowFilter* chosen = nullptr;
+      for (const auto& f : show.filters)
+        if (f.name == session.mask_filter_name) {
+          chosen = &f;
+          break;
+        }
+      if (chosen != nullptr && chosen->applicable() && session.console != nullptr) {
+        std::vector<std::vector<std::string>> row_attrs(patch_items.size());
+        for (const std::size_t idx : order) {
+          if (idx >= patch_items.size())
+            continue;
+          int fno = 0;
+          for (char c : patch_items[idx].number) {
+            if (c < '0' || c > '9')
+              break;
+            fno = fno * 10 + (c - '0');
+          }
+          const auto* entry = session.console->patch().find(fno);
+          if (entry == nullptr)
+            continue;
+          for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
+            auto name = session.console->patch().channel_attribute_of(fno, off);
+            if (!name.empty())
+              row_attrs[idx].push_back(std::move(name));
+          }
+        }
+        const auto kept = gma2port::filter_kept_rows(
+            *chosen, show.attribute_names, show.attribute_indices, row_attrs, order);
+        std::fprintf(stderr, "fixture: mask '%s' kept %zu of %zu rows\n",
+                     chosen->name.c_str(), kept.size(), order.size());
+        order = kept;
+      }
+    }
+
     for (int i = 0; i < flay.max_rows; ++i) {
       const std::size_t slot = scroll + static_cast<std::size_t>(i);
       if (slot >= order.size())
@@ -2941,9 +2980,30 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     int line = 0;
     // §A3: ONE visible-row list, the same one the click handler indexes. Skipping rows inline here
     // while the handler counted them always was how a masked sheet clicked the wrong channel.
-    const auto visible_rows = gma2port::channel_visible_indices(
+    auto visible_rows = gma2port::channel_visible_indices(
         session.channel_display, session.channel_rows,
         session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{});
+    if (session.channel_display.enable_mask && !session.mask_filter_name.empty()) {
+      const gma2port::ShowFilter* chosen = nullptr;
+      for (const auto& f : show.filters)
+        if (f.name == session.mask_filter_name) {
+          chosen = &f;
+          break;
+        }
+      if (chosen != nullptr && chosen->applicable()) {
+        std::vector<std::size_t> kept;
+        kept.reserve(visible_rows.size());
+        for (const std::size_t idx : visible_rows) {
+          if (gma2port::filter_passes_attribute_name(*chosen, show.attribute_names,
+                                                     show.attribute_indices,
+                                                     session.channel_rows[idx].attribute))
+            kept.push_back(idx);
+        }
+        std::fprintf(stderr, "channel: mask '%s' kept %zu of %zu rows\n",
+                     chosen->name.c_str(), kept.size(), visible_rows.size());
+        visible_rows.swap(kept);
+      }
+    }
     {
       // Direct evidence that the filter reached the PICTURE, not just the model: the same numbers the
       // loop below will walk. A screenshot cannot show this while the options dialog covers the sheet.
