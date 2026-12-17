@@ -83,7 +83,7 @@ OCR сохранён как вспомогательный материал, н�
 | 34 | Sequence pool | Не открыт | summary.sequences=243 | НЕ ПРОВЕРЕНО (нет эталонного списка) |
 | 35 | Macro pool / исполнение | Не открыт и не исполнялся | summary.macros=97; Macro999 отказ «does not exist» | НЕ ПРОВЕРЕНО (отсутствующий номер не проверяет реальный Macro) |
 | 36 | Effect pool: идентичность объектов | После контролируемого Load: 4=Dimmer Sin, 12=RGB Chase, 27=P/T Circle; `onpc_recheck_optionsclosed.png` | Повторный рендер Effect Pool: 4=Bump, 12=Sin; полный лог содержит 19 объектов (1..19), 27 отсутствует; `recheck-clear-recheck.log`, `recheck-port-effect.png` | РАСХОЖДЕНИЕ (ПОДТВЕРЖДЕНО на одном шоу; не списывать на разные шоу) |
-| 37 | Timer pool / таймер | Не открыт | summary.timers=1; текст Timer999 не распознан | НЕ ПРОВЕРЕНО (нет эталона и теста реального таймера) |
+| 37 | Timer pool / таймер | Не открыт | `Window 1 Timer` читает `summary.timers` (class 297): `theatre_demo_show` — 1 «Stopwatch»; `Timer …` — именованный отказ «timer execution is not implemented in this port (the pool lists timer names only)» (`command_tests`); исполнение таймера не модельный backend | **ПУЛ РЕАЛИЗОВАН, ИСПОЛНЕНИЕ — ИМЕНОВАННЫЙ ОТКАЗ** (эталона onPC нет) |
 | 38 | Patch: адреса | Эталонная адресная таблица не открыта | 76 записей; например fixture1 U1 address1 footprint11 в `ab-port-base.log` | НЕ ПРОВЕРЕНО (числа в файле не заменяют измерение onPC) |
 | 39 | Fixture Types: состав | Эталонный список не открыт | 18 строк имён в C++ логе, включая дубли LED RGB 180 V2 / Cyan6000XE | НЕ ПРОВЕРЕНО (дубли не объявлены ошибкой без эталона) |
 | 40 | Fixture Sheet Options: вкладки | 5: Tools/LayerMask/Display/Title Buttons/Mask(Local) | sheet_tabs(Fixture) count=5, тот же порядок | СОВПАДАЕТ |
@@ -270,6 +270,16 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   `mean girls`, `vpu new show`): class 320 — ровно одна запись 12 420 байт, печатаемых серий ≥4
   байт нет; в demo shows (`gma2_start_show`, `rpu demo show`) class 320 отсутствует. Причина отказа
   переформулирована по этому измерению, backend RDM Info не существует.
+- **Pool kinds** (`Window 1 <kind>`): `pool_kind_from_name` теперь общий для окна и offscreen; раньше
+  offscreen-реплей не менял `pool_kind`, и `Window 1 Group`/`Macro`/`Effect`/`Timer`/`Preset` давали
+  одинаковый кадр (0 px между Group и Macro). После исправления на `theatre_demo_show`:
+  Group (1, «Moving Lights», 2457 px), Sequence (2, «SEQUENCE 1», 2554), Macro (1, «HAZE», 2351),
+  Effect (34, «Dimmer Sin», 4570), Timer (1, «Stopwatch», 2436), Preset (84, «DS Line», 4108),
+  FixturePool (70, «Hazer», 3315); попарные diff: Group↔Macro 450 px, Group↔Preset 2169,
+  Effect↔Preset 2734, Timer↔Group 837. Timer pool переведён с `nullptr` на `show.timers` (class 297)
+  — раньше пул был вечно пуст и говорил «no objects»; команда `Timer …` теперь именованный отказ
+  «timer execution is not implemented in this port (the pool lists timer names only)» вместо
+  «unknown command».
 - **Grand Master / B.O. / Highlt / Prvw**: фейдер и ключи идут через реальные `Console::set_master`,
   `Console::apply(Black)`, `Console::highlight_on_`, `Console::preview_*`; offscreen-diff после
   `Fixture 1 At Full` → `Highlight` 1754 px, `Black` 454 px, `Preview Cue 1` 1350 px, `Off Prvw`

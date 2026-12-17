@@ -25,6 +25,20 @@ int main() {
         assert(std::string(pool_kind_keyword(PoolKind::Group)) == "group");
         assert(std::string(pool_kind_keyword(PoolKind::Preset)) == "preset");
         assert(std::string(pool_kind_keyword(PoolKind::Sequence)) == "sequence");
+        // Window spellings resolve to a distinct kind for every pool: the offscreen replay and
+        // the live window share this table, so `Window 1 Group` / `Window 1 Macro` cannot both
+        // open a default-kind Pool window with identical pixels.
+        PoolKind k;
+        assert(pool_kind_from_name("Group", k) && k == PoolKind::Group);
+        assert(pool_kind_from_name("GROUPS", k) && k == PoolKind::Group);
+        assert(pool_kind_from_name("macro", k) && k == PoolKind::Macro);
+        assert(pool_kind_from_name("Effects", k) && k == PoolKind::Effect);
+        assert(pool_kind_from_name("Timer", k) && k == PoolKind::Timer);
+        assert(pool_kind_from_name("Preset", k) && k == PoolKind::Preset);
+        assert(pool_kind_from_name("Sequence", k) && k == PoolKind::Sequence);
+        assert(pool_kind_from_name("FixturePool", k) && k == PoolKind::Fixture);
+        assert(!pool_kind_from_name("Stage View", k));
+        assert(!pool_kind_from_name("", k));
         std::printf("ok: pool kinds carry real parser keywords\n");
     }
 

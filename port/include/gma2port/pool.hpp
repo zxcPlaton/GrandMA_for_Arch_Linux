@@ -24,6 +24,11 @@ enum class PoolKind { Group, Preset, Sequence, Macro, Effect, Fixture, Timer };
 const char* pool_kind_name(PoolKind k);
 // The command keyword for the kind, as the parser knows it ("group", "preset", ...).
 const char* pool_kind_keyword(PoolKind k);
+// Resolves a typed window/command word ("Group", "FixturePool", "macro", ...) to the pool kind
+// it names. Shared by the live window and the offscreen replay: before this only main.cpp knew
+// the spellings, so `Window 1 Group` and `Window 1 Macro` opened a Pool window whose kind was
+// still the default and both frames were identical.
+bool pool_kind_from_name(const std::string& word, PoolKind& out);
 
 // The result of clicking a pool cell.
 enum class PoolAction {

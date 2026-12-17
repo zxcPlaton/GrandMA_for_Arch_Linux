@@ -898,6 +898,13 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  if (head == "timer" || head == "timers") {
+    // The Timer POOL shows the show's timer names (class 297), but timer execution/editing is not
+    // modelled in this port: saying "unknown command" hid that the objects exist in the show.
+    cmd.kind = CommandKind::Invalid;
+    cmd.error = "Timer: timer execution is not implemented in this port (the pool lists timer names only)";
+    return cmd;
+  }
   if (head == "cmd") {
     // §E CMD (Scr) switches to the main Command Screen. This port has ONE screen row and the command
     // line is always present, so there is no second command screen to switch to. Name that instead of

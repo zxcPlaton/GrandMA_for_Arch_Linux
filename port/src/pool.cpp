@@ -1,6 +1,7 @@
 #include "gma2port/pool.hpp"
 
 #include <cctype>
+#include <utility>
 
 namespace gma2port {
 
@@ -42,6 +43,29 @@ const char* pool_kind_keyword(PoolKind k) {
         return "timer";
     }
     return "";
+}
+
+bool pool_kind_from_name(const std::string& word, PoolKind& out) {
+    std::string low;
+    low.reserve(word.size());
+    for (char c : word)
+        low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    static const std::pair<const char*, PoolKind> kNames[] = {
+        {"group", PoolKind::Group},       {"groups", PoolKind::Group},
+        {"preset", PoolKind::Preset},     {"presets", PoolKind::Preset},
+        {"sequence", PoolKind::Sequence}, {"sequences", PoolKind::Sequence},
+        {"macro", PoolKind::Macro},       {"macros", PoolKind::Macro},
+        {"effect", PoolKind::Effect},     {"effects", PoolKind::Effect},
+        {"fixture", PoolKind::Fixture},   {"fixtures", PoolKind::Fixture},
+        {"fixturepool", PoolKind::Fixture}, {"fixturepools", PoolKind::Fixture},
+        {"timer", PoolKind::Timer},       {"timers", PoolKind::Timer},
+    };
+    for (const auto& [name, kind] : kNames)
+        if (low == name) {
+            out = kind;
+            return true;
+        }
+    return false;
 }
 
 const char* pool_action_name(PoolAction a) {

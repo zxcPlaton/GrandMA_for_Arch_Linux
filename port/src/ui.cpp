@@ -3573,10 +3573,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       pool_prefix = "E ";
       break;
     case gma2port::PoolKind::Timer:
-      // Timers were not located in the show with any confidence, so this pool stays empty and says
-      // WHY. A guessed class id would fill the window with another object kind's names.
-      pool_items = nullptr;
+      // DB_TIMER is class 297 (DB_TIMER_POOL is 296). `pool_items = nullptr` kept this pool
+      // permanently empty even on shows that define timers; the summary already carries them.
+      pool_items = &show.timers;
       pool_title = "TIMER POOL";
+      pool_prefix = "T ";
       break;
     }
     const std::size_t items = pool_items != nullptr ? pool_items->size() : 0;
@@ -3590,14 +3591,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     if (items == 0) {
       s.stroke_text_line(x + 6, y + 2, std::string(pool_title) + "  (empty)", t_.text_dim, 9);
-      // Two different reasons for an empty pool, and they are not interchangeable. Timer pool: the
-      // objects were looked for and not found. Preset pool: the objects exist in the show, but the
-      // class that stores them was never decoded -- so saying "no objects of this kind" there would
-      // be a false statement about the user's own show.
-      const char* why = session.pool_kind == gma2port::PoolKind::Preset
-                            ? "presets exist in the show; this port has not decoded them"
-                            : "no objects of this kind in the show";
-      s.stroke_text_line(x + 6, y + 18, why, t_.text_dim, 9);
+      // The preset pool was decoded long ago (class 62 -> 64 -> 65); its old excuse "this port has
+      // not decoded them" was left behind after `load_presets_into` and is simply false now.
+      const char* why_text = "no objects of this kind in the show";
+      s.stroke_text_line(x + 6, y + 18, why_text, t_.text_dim, 9);
       break;
     }
     s.stroke_text_line(x + 6, y + 2, pool_title, t_.text_dim, 9);

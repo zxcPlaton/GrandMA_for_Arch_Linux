@@ -1013,33 +1013,13 @@ int main(int argc, char** argv) {
                     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                   return s;
                 }();
-                const std::pair<const char*, gma2port::PoolKind> kinds[] = {
-                    {"group", gma2port::PoolKind::Group},
-                    {"groups", gma2port::PoolKind::Group},
-                    {"macro", gma2port::PoolKind::Macro},
-                    {"macros", gma2port::PoolKind::Macro},
-                    {"effect", gma2port::PoolKind::Effect},
-                    {"effects", gma2port::PoolKind::Effect},
-                    {"timer", gma2port::PoolKind::Timer},
-                    {"timers", gma2port::PoolKind::Timer},
-                    {"preset", gma2port::PoolKind::Preset},
-                    {"presets", gma2port::PoolKind::Preset},
-                    {"sequence", gma2port::PoolKind::Sequence},
-                    {"sequences", gma2port::PoolKind::Sequence},
-                    {"fixture", gma2port::PoolKind::Fixture},
-                    {"fixtures", gma2port::PoolKind::Fixture},
-                    // The compound spelling added in window_type_from_name(), so `Window 1 FixturePool`
-                    // reaches the fixture pool even though `Window 1 Fixture` still means the sheet.
-                    {"fixturepool", gma2port::PoolKind::Fixture},
-                    {"fixturepools", gma2port::PoolKind::Fixture},
-                };
-                for (const auto& [word, kind] : kinds) {
-                  if (t == word) {
-                    session.pool_kind = kind;
-                    session.pool_scroll = 0;
-                    session.pool_selected_row = -1;
-                    break;
-                  }
+                // The spellings live in pool_kind_from_name so the offscreen replay selects the
+                // same kind as the live window instead of leaving both at the default.
+                gma2port::PoolKind kind;
+                if (gma2port::pool_kind_from_name(t, kind)) {
+                  session.pool_kind = kind;
+                  session.pool_scroll = 0;
+                  session.pool_selected_row = -1;
                 }
               }
               applied.ok = true;

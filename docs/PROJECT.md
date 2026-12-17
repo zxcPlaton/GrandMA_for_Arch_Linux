@@ -507,6 +507,17 @@ DB_3D_MODEL`. Проекция: `x` горизонтально, `y` глубин
 нет разрешимых мешей, окно печатает `stage_wireframe_unavailable_reason()`
 (отказ остаётся для fixture-символов: связь class 59/186/277 не декодирована).
 
+### Pool-окна по видам и Timer
+
+`pool_kind_from_name` (`pool.hpp/.cpp`) — общая таблица для живого окна (`main.cpp`) и offscreen-реплея
+(`offscreen.cpp`): `Window 1 Group|Sequence|Macro|Effect|Timer|Preset|FixturePool` выбирает вид пула.
+Раньше offscreen не менял `pool_kind`, поэтому все виды давали одинаковый кадр; теперь на
+`theatre_demo_show` измерены разные данные и кадры (Group 1, Sequence 2, Macro 1, Effect 34,
+Timer 1 «Stopwatch», Preset 84, Fixture 70; diff к базе 2351–4570 px, попарно 450–2734 px).
+Timer-пул переведён с `pool_items = nullptr` на `show.timers` (class 297); команда `Timer …` —
+именованный отказ, потому что исполнение таймеров не смоделировано.
+
+### Preview (`Prvw`) — view, не playback
 ### Preview (`Prvw`) — view, не playback
 
 Официальная справка: `Preview [Cue n|Executor n]` загружает cue в редактор Preview и включает

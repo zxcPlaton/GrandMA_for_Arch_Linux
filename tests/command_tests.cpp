@@ -328,6 +328,14 @@ int main() {
     // A bare `Please` has nothing to terminate and is not a command.
     CHECK(gma2port::parse_command("Please").kind == gma2port::CommandKind::Invalid);
   }
+  // Timer: the pool lists the show's timers, but execution is a named refusal rather than
+  // "unknown command", which hid that the objects exist in the show.
+  {
+    const auto t = gma2port::parse_command("Timer 1");
+    CHECK(t.kind == gma2port::CommandKind::Invalid);
+    CHECK(t.error.find("Timer") != std::string::npos);
+    CHECK(t.error.find("not implemented") != std::string::npos);
+  }
   // Preview: `Preview [Cue n|Executor n]` loads a cue into the Preview editor; `Prvw Prvw`
   // (PreviewEdit) toggles the editor; `Off Prvw` closes it. The desk's options are named refusals.
   {

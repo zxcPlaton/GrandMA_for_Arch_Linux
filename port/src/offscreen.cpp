@@ -9,6 +9,7 @@
 #include "gma2port/browser.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
+#include "gma2port/pool.hpp"
 #include "gma2port/show_load.hpp"
 #include "gma2port/show_summary.hpp"
 #include "gma2port/surface.hpp"
@@ -312,6 +313,14 @@ int main(int argc, char** argv) {
           if (gma2port::Ui::window_type_from_name(cmd.window_type, type)) {
             session.windows[cell] = type;
             session.focus_window = cell;
+            if (type == gma2port::SessionState::WindowType::Pool) {
+              gma2port::PoolKind kind;
+              if (gma2port::pool_kind_from_name(cmd.window_type, kind)) {
+                session.pool_kind = kind;
+                session.pool_scroll = 0;
+                session.pool_selected_row = -1;
+              }
+            }
             pr.ok = true;
             pr.message = gma2port::Ui::window_type_name(static_cast<std::size_t>(type));
           } else {
