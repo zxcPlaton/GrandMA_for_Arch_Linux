@@ -910,6 +910,13 @@ private:
 // answer, so the caller can say "not linked" instead of silently showing the first sequence.
 [[nodiscard]] int cue_sheet_sequence(const SessionState& session);
 
+// §A1 header actions of the Sheet Options dialog, as one function the window's click handler and
+// the tests both call. `message` receives the operator-facing outcome (also printed to the log by
+// the live window). Close keeps the window; DeleteWindow empties its cell; Save/Load act on the
+// per-kind default, with Load refusing by name when nothing was ever saved.
+void apply_sheet_action(SessionState& session, std::size_t cell, SheetAction action,
+                        std::string& message);
+
 // The fixtures a Patch-table operation should act on.
 //
 // §A6 says the Fixtures buttons act on the SELECTED fixtures. Read from the programmer's live selection

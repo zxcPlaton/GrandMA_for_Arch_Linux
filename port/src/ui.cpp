@@ -3807,3 +3807,40 @@ std::vector<int> gma2port::patch_selected_from(const SessionState& session) {
     return {};
   return session.programmer->selection();
 }
+
+void gma2port::apply_sheet_action(SessionState& session, std::size_t cell, SheetAction action,
+                                  std::string& message) {
+  message.clear();
+  if (cell >= SessionState::kWindowCells) {
+    message = "sheet: no such window cell";
+    return;
+  }
+  switch (action) {
+  case SheetAction::Close:
+    // X closes the DIALOG; the window under it stays where it is.
+    session.sheet_options_window = SessionState::kNoWindow;
+    message = "closed by X (window kept)";
+    break;
+  case SheetAction::DeleteWindow:
+    session.windows[cell] = SessionState::WindowType::Empty;
+    session.sheet_options_window = SessionState::kNoWindow;
+    message = "window deleted (cell now empty)";
+    break;
+  case SheetAction::SaveToDefault: {
+    auto& opts = session.sheet_options[cell];
+    if (opts.save_to_default())
+      message = std::string("saved ") + sheet_kind_name(opts.kind()) + " defaults";
+    else
+      message = "nothing to save as default";
+    break;
+  }
+  case SheetAction::LoadFromDefault: {
+    auto& opts = session.sheet_options[cell];
+    if (opts.load_from_default())
+      message = std::string("loaded ") + sheet_kind_name(opts.kind()) + " defaults";
+    else
+      message = std::string("no ") + sheet_kind_name(opts.kind()) + " default was ever saved";
+    break;
+  }
+  }
+}

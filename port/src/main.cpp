@@ -1919,46 +1919,12 @@ int main(int argc, char** argv) {
             }
             const int act = gma2port::sheet_action_at(lay, mx, my);
             if (act >= 0) {
-              switch (static_cast<gma2port::SheetAction>(act)) {
-              case gma2port::SheetAction::Close:
-                session.sheet_options_window = SessionState::kNoWindow;
-                std::fprintf(stderr, "sheet: closed by X (window kept)\n");
-                break;
-              case gma2port::SheetAction::DeleteWindow:
-                // Delete Window empties the CELL; it does not delete the grid slot. The cell stays,
-                // its content goes, exactly as closing a window on the desk leaves the cell.
-                session.windows[cell] = SessionState::WindowType::Empty;
-                session.sheet_options_window = SessionState::kNoWindow;
-                std::fprintf(stderr, "sheet: window %zu deleted (cell now empty)\n", cell);
-                break;
-              case gma2port::SheetAction::SaveToDefault: {
-                // §A1 Save to Default: store THIS instance's values as the standard for its sheet TYPE.
-                // The store is per type, so two Fixture Sheets can still differ while sharing one
-                // saved default -- exactly what "applies to the current instance" plus "standard for
-                // this kind of window" together mean.
-                auto& opts = session.sheet_options[cell];
-                const bool saved = opts.save_to_default();
-                if (saved)
-                  std::fprintf(stderr, "sheet: saved %s defaults\n",
-                               gma2port::sheet_kind_name(opts.kind()));
-                else
-                  std::fprintf(stderr, "sheet: nothing to save as default\n");
-                break;
-              }
-              case gma2port::SheetAction::LoadFromDefault: {
-                // §A1 Load from Default. Refused when no default was ever saved for this type:
-                // reporting "loaded" while nothing was stored is the fake success the spec forbids.
-                auto& opts = session.sheet_options[cell];
-                const bool loaded = opts.load_from_default();
-                if (loaded)
-                  std::fprintf(stderr, "sheet: loaded %s defaults\n",
-                               gma2port::sheet_kind_name(opts.kind()));
-                else
-                  std::fprintf(stderr, "sheet: no %s default was ever saved\n",
-                               gma2port::sheet_kind_name(opts.kind()));
-                break;
-              }
-              }
+              // §A1: the same helper the tests drive. Close keeps the window, DeleteWindow empties
+              // the cell, Save/Load go through the per-kind default with named refusals.
+              std::string action_msg;
+              gma2port::apply_sheet_action(session, cell,
+                                           static_cast<gma2port::SheetAction>(act), action_msg);
+              std::fprintf(stderr, "sheet: %s\n", action_msg.c_str());
               redraw();
               break;
             }

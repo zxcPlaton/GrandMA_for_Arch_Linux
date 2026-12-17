@@ -576,6 +576,52 @@ int main() {
       std::printf("ok: a Title Button reaches the header (lit %ld -> %ld, changed)\n", off, on);
     }
 
+    // §A2 #53/#60: the four Sheet Options header actions, driven through the SAME helper the window's
+    // click handler calls. X closes the dialog and keeps the window; Save to Default persists and
+    // Load from Default restores into another cell; Delete Window empties the cell; Load refuses by
+    // name when nothing was ever saved for that sheet kind.
+    {
+        std::string msg;
+        SessionState st;
+        st.windows[0] = SessionState::WindowType::FixtureSheet;
+        st.sheet_options[0].reset(SheetKind::Fixture);
+        st.sheet_options_window = 0;
+        // X: dialog closes, the Fixture Sheet stays in the cell.
+        apply_sheet_action(st, 0, SheetAction::Close, msg);
+        assert(st.sheet_options_window == SessionState::kNoWindow);
+        assert(st.windows[0] == SessionState::WindowType::FixtureSheet);
+        assert(msg.find("closed by X") != std::string::npos);
+
+        // Save a non-default value (Display/Sheet Style = Vertical), then load it into another cell
+        // of the SAME sheet kind: the default is per type, the active values are per window.
+        assert(st.sheet_options[0].set_value(2, 0, 1));
+        apply_sheet_action(st, 0, SheetAction::SaveToDefault, msg);
+        assert(msg.find("saved Fixture Sheet defaults") != std::string::npos);
+        assert(SheetOptionsState::has_default(SheetKind::Fixture));
+
+        st.windows[1] = SessionState::WindowType::FixtureSheet;
+        st.sheet_options[1].reset(SheetKind::Fixture);
+        assert(st.sheet_options[1].value(2, 0) == 0);
+        apply_sheet_action(st, 1, SheetAction::LoadFromDefault, msg);
+        assert(msg.find("loaded Fixture Sheet defaults") != std::string::npos);
+        assert(st.sheet_options[1].value(2, 0) == 1);
+
+        // A sheet kind with no saved default refuses by name and leaves its values untouched.
+        st.windows[2] = SessionState::WindowType::CueSheet;
+        st.sheet_options[2].reset(SheetKind::SequenceExec);
+        const int before = st.sheet_options[2].value(0, 0);
+        apply_sheet_action(st, 2, SheetAction::LoadFromDefault, msg);
+        assert(msg.find("no Sequence Executor Sheet default was ever saved") != std::string::npos);
+        assert(st.sheet_options[2].value(0, 0) == before);
+
+        // Delete Window empties the CELL, not the grid slot.
+        st.sheet_options_window = 1;
+        apply_sheet_action(st, 1, SheetAction::DeleteWindow, msg);
+        assert(st.windows[1] == SessionState::WindowType::Empty);
+        assert(st.sheet_options_window == SessionState::kNoWindow);
+        std::printf("ok: Sheet Options header actions close/save/load/delete behave as named\n");
+    }
+
     test_every_unsupported_control_has_a_named_reason();
     std::printf("all sheet options tests passed\n");
 
