@@ -1443,6 +1443,58 @@ void test_cues_track_what_they_do_not_mention() {
 // Macros store command text and replay it. Commands are kept as typed and re-parsed
 // at run time, so there is one representation that cannot drift from what the
 // command line accepts.
+// Rows 8-10: Store Cue / Go / Off on a cue the user just stored. Pins the observable facts
+// claimed in the evidence table: an empty programmer refuses Store; At 37 + Store Cue 999 +
+// Go Cue 999 puts 37 on the wire and moves the playhead; bare Off drops the programmer and the
+// output while the playhead stays (the desk's Off without an object opens the Off Menu, the port
+// documents the difference); Go again restores; Delete removes the cue.
+void test_store_go_off_delete_round_trip() {
+  Harness h;
+  // Empty programmer: Store refuses and no cue appears.
+  const auto empty_store = gma2port::parse_command("Store Cue 1");
+  assert(!h.console.apply(empty_store, h.programmer).ok);
+  assert(h.console.cues().empty());
+
+  h.run("Fixture 1 At 37");
+  h.run("Store Cue 999");
+  assert(h.console.cues().size() == 1);
+  assert(h.console.cues()[0].number == 999);
+  assert(h.console.cues()[0].values.at(1) == 37.0);
+
+  h.run("Go Cue 999");
+  h.console.tick(0.0, true);
+  assert(h.console.current_cue() == 999);
+  assert(h.console.output_values().at(1) == 37.0);
+
+  // Go to a cue that does not exist is a refusal, not a silent no-op.
+  const auto missing = gma2port::parse_command("Go Cue 5");
+  const auto mr = h.console.apply(missing, h.programmer);
+  assert(!mr.ok);
+  assert(mr.message.find("does not exist") != std::string::npos);
+  assert(h.console.current_cue() == 999);
+
+  // Stage something else, then bare Off: programmer and output clear, the playhead stays.
+  h.run("Fixture 2 At 10");
+  assert(h.programmer.raw_values().size() >= 2);
+  h.run("Off");
+  h.console.tick(0.1, true);
+  assert(h.programmer.raw_values().empty());
+  assert(h.console.output_values().empty());
+  assert(h.console.current_cue() == 999);
+
+  // Go again restores the stored level from the same cue.
+  h.run("Go Cue 999");
+  h.console.tick(0.2, true);
+  assert(h.console.output_values().at(1) == 37.0);
+
+  // Delete removes the cue; Go afterwards refuses.
+  h.run("Delete Cue 999");
+  assert(h.console.cues().empty());
+  const auto gone = gma2port::parse_command("Go Cue 999");
+  assert(!h.console.apply(gone, h.programmer).ok);
+  std::cout << "ok: Store/Go/Off/Delete round-trip on a stored cue\n";
+}
+
 void test_macros_store_and_replay_commands() {
   gma2port::Console console;
   gma2port::Programmer p;
@@ -2510,6 +2562,7 @@ int main() {
   test_native_show_gz_round_trip();
   test_speed_master_changes_the_effect_rate();
   test_cues_track_what_they_do_not_mention();
+  test_store_go_off_delete_round_trip();
   test_macros_store_and_replay_commands();
   test_block_cue_captures_the_whole_picture();
   test_preview_loads_a_cue_without_changing_output();

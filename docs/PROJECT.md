@@ -517,6 +517,18 @@ Timer 1 «Stopwatch», Preset 84, Fixture 70; diff к базе 2351–4570 px, �
 Timer-пул переведён с `pool_items = nullptr` на `show.timers` (class 297); команда `Timer …` —
 именованный отказ, потому что исполнение таймеров не смоделировано.
 
+### Store / Go / Off и окна
+
+Unit-тест `test_store_go_off_delete_round_trip` (`console_tests`): пустой программер → Store
+отказ; `At 37` + `Store Cue 999` + `Go Cue 999` → playhead 999, output 37.0; `Go Cue 5` → отказ
+«does not exist», playhead не сдвинут; bare `Off` → программер и выход 0, playhead остаётся 999
+(официальная справка: `Off` без объекта открывает Off Menu — порт этого не изображает и
+документирует); `Off Executor N` освещает только свою sequence (`off_executor_tests`);
+`Delete Cue 999` → Go afterwards отказ. Окна `Window 1 <тип>`: замерены offscreen-diff на
+`for_my_deepseek` (1280×800) — Empty 19 471 px, Fixture Sheet 0 (базовый экран), Channel 8 286,
+Cue 2 860, Playback 3 715, Setup 16 098, Patch 15 454, DMX 3 995, Network 3 742, Playback Big
+6 027, Playback Small 6 525, Action Buttons 5 781, Pool 3 831, Stage View 13 209.
+
 Macro-пул: `out.macros` раньше заполнялся `collect_names(93)`, но class 93 — `DB_SEQUENCE`
 (`evidence/show-registry.tsv`), поэтому пул показывал имена последовательностей. Теперь
 `decode_macro_pool` читает цепочку 87 (`DB_MACRO_POOL_COLLECT`) → 89 (`DB_MACRO`), сохраняя
