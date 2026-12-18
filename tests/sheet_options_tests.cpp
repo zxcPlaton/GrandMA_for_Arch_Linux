@@ -333,12 +333,30 @@ int main() {
       assert(gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar vertical"));
       assert(!gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar horizontal"));
       assert(!gma2port::control_has_backend(SheetKind::Channel, "ScrollBar horizontal"));
-      assert(!gma2port::control_has_backend(SheetKind::Dmx, "ScrollBar vertical"));
+      assert(gma2port::control_has_backend(SheetKind::Dmx, "ScrollBar vertical"));
       assert(gma2port::control_unsupported_reason("ScrollBar horizontal") != nullptr);
-      // The label is still refused where the bar has no widget (DMX), not everywhere.
-      assert(gma2port::control_unsupported_reason(SheetKind::Dmx, "ScrollBar vertical") != nullptr);
+      // Vertical is live on all four signed sheets; horizontal stays refused by name.
+      assert(gma2port::control_unsupported_reason(SheetKind::Dmx, "ScrollBar vertical") == nullptr);
       assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "ScrollBar vertical") ==
              nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::Channel, "ScrollBar vertical") ==
+             nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::SequenceExec, "ScrollBar vertical") ==
+             nullptr);
+      // DMX vertical scrollbar geometry: 512 channels at 20 columns = 26 rows, all overflowing.
+      {
+        const auto g = gma2port::dmx_grid_metrics(500, 260, 20, 12);
+        assert(g.cols == 20 && g.total_rows == 26 && g.cell_h == 16);
+        assert(g.visible_rows < g.total_rows);
+        assert(gma2port::scrollbar_needed(g.total_rows, g.visible_rows));
+        const auto bar = gma2port::scrollbar_vertical_rect(0, 0, 500, 260, g.total_rows,
+                                                           g.visible_rows, 0);
+        assert(!bar.thumb.empty());
+        const auto scrolled = gma2port::scrollbar_vertical_rect(0, 0, 500, 260, g.total_rows,
+                                                                g.visible_rows,
+                                                                g.total_rows - g.visible_rows);
+        assert(scrolled.thumb.y > bar.thumb.y);
+      }
       // The bar is only visible if it is needed (manual wording).
       assert(!gma2port::scrollbar_needed(10, 20));
       assert(!gma2port::scrollbar_needed(10, 10));

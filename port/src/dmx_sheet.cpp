@@ -1,4 +1,5 @@
 #include "gma2port/dmx_sheet.hpp"
+#include <algorithm>
 
 
 namespace gma2port {
@@ -59,6 +60,29 @@ bool dmx_cell_uses_programmer_colour(bool programmer_colors, bool programmer_own
   // one colour and tell the operator nothing -- and ownership alone must not colour anything while
   // the switch is off, or the switch would be a lie.
   return programmer_colors && programmer_owns;
+}
+
+DmxGrid dmx_grid_metrics(int panel_w, int panel_h, int columns, int font_h) {
+  DmxGrid g;
+  g.cell_h = (font_h >= 8 && font_h <= 32) ? font_h + 4 : 16;
+  // Grid spans the panel inside a 5px margin; a chosen count is clamped to 1..512 and to the panel
+  // width so cells cannot run past the window.
+  const int avail = panel_w - 10;
+  int cols = columns < 1 ? 8 : columns;
+  if (cols > 512)
+    cols = 512;
+  if (avail > 0 && cols > avail)
+    cols = avail;
+  if (cols < 1)
+    cols = 1;
+  g.cols = cols;
+  g.cell_w = avail > 0 ? std::max(1, avail / cols) : 0;
+  // Grid begins 20px below the panel top (header strip), so only the height BELOW the header
+  // holds cells.
+  g.visible_rows =
+      (avail > 0 && g.cell_h > 0) ? std::max(0, (panel_h - 20) / g.cell_h) : 0;
+  g.total_rows = (512 + cols - 1) / cols;
+  return g;
 }
 
 } // namespace gma2port

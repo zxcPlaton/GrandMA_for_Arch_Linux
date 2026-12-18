@@ -46,6 +46,21 @@ const char* dmx_additional_name(DmxAdditional a);
 // with it on, a programmed cell is visibly distinct from one an executor is driving.
 [[nodiscard]] bool dmx_cell_uses_programmer_colour(bool programmer_colors, bool programmer_owns);
 
+// §A5 Tools ScrollBar vertical: the DMX grid is a fixed 512-channel wall and does not fit most
+// window heights. ONE geometry for drawing, hit-testing and the scrollbar, so the bar and the cells
+// agree about how many rows exist and how many are visible.
+struct DmxGrid {
+  int cols = 8;         // columns actually drawn (clamped to the panel width)
+  int cell_w = 0;       // px per cell
+  int cell_h = 16;      // px per cell (font_h + 4, old fixed value at 12)
+  int visible_rows = 0; // rows that fit in the panel height below the header
+  int total_rows = 0;   // ceil(512 / cols)
+};
+
+// `panel_w`/`panel_h` are the DMX monitor's (window-body-relative) width and height. Grid starts at
+// y + 20 (header strip). Same clamps dmx_cell_rect() uses.
+[[nodiscard]] DmxGrid dmx_grid_metrics(int panel_w, int panel_h, int columns, int font_h);
+
 } // namespace gma2port
 
 #endif

@@ -1311,6 +1311,41 @@ int main(int argc, char** argv) {
             break;
           }
         }
+        // §A5 Tools ScrollBar vertical: the DMX grid's wheel scrolls its channel rows when the
+        // scrollbar option is on. Same row-offset model as the sheets; clamped to the grid's own
+        // overflow computed by dmx_grid_metrics().
+        if (session.sheet_scrollbar_vertical &&
+            session.focus_window != gma2port::SessionState::kNoWindow &&
+            static_cast<std::size_t>(session.focus_window) < session.windows.size() &&
+            session.windows[static_cast<std::size_t>(session.focus_window)] ==
+                gma2port::SessionState::WindowType::Dmx) {
+          std::size_t slotw = 0;
+          for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+            if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+              continue;
+            if (i == session.focus_window)
+              break;
+            ++slotw;
+          }
+          const auto shownw = visible_window_count(session);
+          gma2port::Rect bodyw;
+          const auto fw = window_frames.frame(slotw);
+          if (!fw.empty())
+            bodyw = gma2port::Rect{fw.x, fw.y + 18, fw.w, fw.h - 18};
+          if (bodyw.empty())
+            bodyw = gma2port::Workspace::window_body_rect(win.width, win.height, ui.theme(), slotw, shownw);
+          const auto dg = gma2port::dmx_grid_metrics(bodyw.w, bodyw.h, session.dmx_columns,
+                                                     session.sheet_font_size);
+          const int max_scroll = std::max(0, dg.total_rows - dg.visible_rows);
+          const int step = (ev.xbutton.button == Button4) ? -1 : 1;
+          const int next = std::max(0, std::min(session.dmx_scroll + step, max_scroll));
+          if (next != session.dmx_scroll) {
+            session.dmx_scroll = next;
+            std::fprintf(stderr, "dmx-wheel: scroll=%d\n", next);
+            redraw();
+            break;
+          }
+        }
         // §A3 Tools ScrollBar vertical: the Channel Sheet's wheel scrolls its rows when the
         // scrollbar option is on (the sheet has no scroll otherwise, so this is the only way its
         // rows past the fold are reachable).
@@ -4075,6 +4110,93 @@ int main(int argc, char** argv) {
               }
             }
           }
+          // §A5/A2/A3 Tools ScrollBar vertical + DMX cell click inside the DMX WINDOW's own body:
+          // the scrollbar shares dmx_grid_metrics() with the renderer, and a channel cell is hit
+          // tested through dmx_channel_at_in() with the current row offset.
+          if (cell_idx != SessionState::kNoWindow &&
+              session.windows[cell_idx] == SessionState::WindowType::Dmx) {
+            gma2port::Rect body{};
+            std::size_t slot2 = 0;
+            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+              if (session.windows[i] == SessionState::WindowType::Empty)
+                continue;
+              if (i == cell_idx) {
+                const auto f = window_frames.frame(slot2);
+                if (!f.empty())
+                  body = gma2port::Rect{f.x, f.y + 18, f.w, f.h - 18};
+                break;
+              }
+              ++slot2;
+            }
+            if (body.empty())
+              body = gma2port::Workspace::window_body_rect(win.width, win.height, ui.theme(),
+                                                 static_cast<std::size_t>(win_hit), shown);
+            if (!body.empty() && body.contains(mx, my)) {
+              // The universe -/+ buttons live in the header of THIS body: the same geometry the
+              // renderer draws with.
+              const int ustep = ui.universe_button_at_in(
+                  gma2port::Ui::Rect{body.x, body.y, body.w, body.h}, mx, my);
+              if (ustep != 0) {
+                const int next = static_cast<int>(session.universe) + ustep;
+                if (next >= 1 && next <= 65535) {
+                  session.universe = static_cast<std::uint16_t>(next);
+                  std::fprintf(stderr, "universe: %u\n", static_cast<unsigned>(session.universe));
+                }
+                redraw();
+                break;
+              }
+              if (session.sheet_scrollbar_vertical) {
+                const auto dg = gma2port::dmx_grid_metrics(body.w, body.h, session.dmx_columns,
+                                                           session.sheet_font_size);
+                const auto bar = gma2port::scrollbar_vertical_rect(
+                    body.x, body.y, body.w, body.h, dg.total_rows, dg.visible_rows,
+                    session.dmx_scroll);
+                const auto hit = gma2port::scrollbar_hit(bar, true, mx, my);
+                if (hit == gma2port::ScrollBarHit::Thumb) {
+                  session.scrollbar_dragging = true;
+                  session.scrollbar_drag_window = static_cast<int>(cell_idx);
+                  session.scrollbar_drag_press_x = mx;
+                  session.scrollbar_drag_press_y = my;
+                  session.scrollbar_drag_start = session.dmx_scroll;
+                  std::fprintf(stderr, "scrollbar: dmx thumb press scroll=%d\n", session.dmx_scroll);
+                  redraw();
+                  break;
+                } else if (hit == gma2port::ScrollBarHit::BeforeThumb ||
+                           hit == gma2port::ScrollBarHit::AfterThumb) {
+                  const int delta = gma2port::scrollbar_click_scroll(bar, hit, true);
+                  const int max_scroll = std::max(0, dg.total_rows - dg.visible_rows);
+                  session.dmx_scroll =
+                      std::max(0, std::min(session.dmx_scroll + delta, max_scroll));
+                  std::fprintf(stderr, "scrollbar: dmx track click scroll=%d\n",
+                               session.dmx_scroll);
+                  redraw();
+                  break;
+                }
+              }
+              const int ch = ui.dmx_channel_at_in(
+                  gma2port::Ui::Rect{body.x, body.y, body.w, body.h}, mx, my,
+                  session.dmx_columns, session.sheet_font_size, session.dmx_scroll);
+              if (ch > 0) {
+                const auto& sel = programmer.selection();
+                if (!sel.empty()) {
+                  const int fixture = sel.front();
+                  const auto r = console.apply(
+                      gma2port::parse_command(
+                          "Patch Fixture " + std::to_string(fixture) + " At Universe " +
+                              std::to_string(session.universe) + " Address " + std::to_string(ch),
+                          summary.attribute_names),
+                      programmer);
+                  std::fprintf(stderr, "dmx-click: u=%u channel=%d fixture=%d ok=%d %s\n",
+                               static_cast<unsigned>(session.universe), ch, fixture, r.ok ? 1 : 0,
+                               r.message.c_str());
+                } else {
+                  std::fprintf(stderr, "dmx-click: channel=%d no fixture selected\n", ch);
+                }
+                redraw();
+                break;
+              }
+            }
+          }
         }
         if (win_hit >= 0) {
           session.focus_window = static_cast<std::size_t>(win_hit);
@@ -4508,8 +4630,37 @@ int main(int argc, char** argv) {
       // the command layer so a mouse patch and a typed `Patch Fixture ...` produce
       // identical state, including the footprint and type checks.
       {
-        const int ch = ui.dmx_channel_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y,
-                                         session.dmx_columns, session.sheet_font_size);
+        // A DMX WINDOW handles its own clicks above (window body geometry + dmx_scroll). This
+        // legacy strip hit test remains for the Setup page's DMX grid, so skip points that fall
+        // inside a DMX window body to avoid patching a channel twice through two geometries.
+        bool inside_dmx_window = false;
+        {
+          std::size_t sslot = 0;
+          const auto shown_dmx = visible_window_count(session);
+          for (std::size_t ci = 0; ci < gma2port::SessionState::kWindowCells; ++ci) {
+            if (session.windows[ci] == gma2port::SessionState::WindowType::Empty)
+              continue;
+            if (session.windows[ci] == gma2port::SessionState::WindowType::Dmx) {
+              gma2port::Rect b{};
+              const auto f = window_frames.frame(sslot);
+              if (!f.empty())
+                b = gma2port::Rect{f.x, f.y + 18, f.w, f.h - 18};
+              if (b.empty())
+                b = gma2port::Workspace::window_body_rect(win.width, win.height, ui.theme(), sslot, shown_dmx);
+              if (!b.empty() && ev.xbutton.x >= b.x && ev.xbutton.x < b.x + b.w &&
+                  ev.xbutton.y >= b.y && ev.xbutton.y < b.y + b.h) {
+                inside_dmx_window = true;
+                break;
+              }
+            }
+            ++sslot;
+          }
+        }
+        const int ch = inside_dmx_window
+                           ? 0
+                           : ui.dmx_channel_at(win.width, win.height, ev.xbutton.x,
+                                               ev.xbutton.y, session.dmx_columns,
+                                               session.sheet_font_size);
         if (ch > 0) {
           const auto& sel = programmer.selection();
           if (sel.empty()) {
@@ -4773,7 +4924,8 @@ int main(int argc, char** argv) {
             const int eff_h = (bar_h > 0 && body.h > bar_h) ? body.h - bar_h : body.h;
             const bool vertical = wtype == gma2port::SessionState::WindowType::FixtureSheet ||
                                   wtype == gma2port::SessionState::WindowType::ChannelSheet ||
-                                  wtype == gma2port::SessionState::WindowType::CueSheet;
+                                  wtype == gma2port::SessionState::WindowType::CueSheet ||
+                                  wtype == gma2port::SessionState::WindowType::Dmx;
             gma2port::ScrollBarRect bar;
             int* offset = nullptr;
             if (wtype == gma2port::SessionState::WindowType::FixtureSheet &&
@@ -4799,6 +4951,13 @@ int main(int argc, char** argv) {
               bar = gma2port::scrollbar_vertical_rect(body.x, body.y, body.w, eff_h, total,
                                                       visible_rows, session.scrollbar_drag_start);
               offset = &session.cue_scroll;
+            } else if (wtype == gma2port::SessionState::WindowType::Dmx) {
+              const auto dg = gma2port::dmx_grid_metrics(body.w, eff_h, session.dmx_columns,
+                                                         session.sheet_font_size);
+              bar = gma2port::scrollbar_vertical_rect(body.x, body.y, body.w, eff_h,
+                                                      dg.total_rows, dg.visible_rows,
+                                                      session.scrollbar_drag_start);
+              offset = &session.dmx_scroll;
             }
             if (vertical && offset != nullptr && !bar.thumb.empty()) {
               const int delta = ev.xmotion.y - session.scrollbar_drag_press_y;

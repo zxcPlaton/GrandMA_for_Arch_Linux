@@ -802,8 +802,11 @@ void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
 // keeps a permanent cell, including dark ones. Skipping dark rows made the layout
 // move as levels changed, so a channel could not be found or clicked reliably;
 // grandMA's own DMX view also keeps a stable grid.
+static Ui::Rect dmx_cell_rect_at(int mx, int my, int mw, int mh, int channel, int columns,
+                                 int font_h, int row_offset);
+
 void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
-                     const SessionState& session) const {
+                     const SessionState& session, int row_offset) const {
   if (session.console == nullptr)
     return;
   const auto frame = session.console->dmx_frame(session.universe);
@@ -850,9 +853,11 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
   }
 
   int lit = 0;
-  for (int ch = 1; ch <= 512; ++ch) {
+  const auto grid = gma2port::dmx_grid_metrics(w, h, session.dmx_columns, session.sheet_font_size);
+  const int first_ch = std::max(0, row_offset) * std::max(1, grid.cols) + 1;
+  for (int ch = first_ch; ch <= 512; ++ch) {
     const auto cell =
-        dmx_cell_rect(x, y, w, h, ch, session.dmx_columns, session.sheet_font_size);
+        dmx_cell_rect_at(x, y, w, h, ch, session.dmx_columns, session.sheet_font_size, row_offset);
     if (cell.w == 0)
       break;
     const auto idx = static_cast<std::size_t>(ch - 1);
@@ -908,7 +913,7 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
       s.text(cell.x, cell.y, text, t_.text_dim, 1);
     }
   }
-  if (lit == 0)
+  if (lit == 0 && row_offset == 0)
     s.text(x + 5, y + 18, "all channels at zero", t_.text_dim, 1);
 }
 
@@ -1142,38 +1147,32 @@ int Ui::patch_table_row_at(int width, int height, int px, int py) const {
 
 // Fixed grid: 16 columns x 32 rows of channel cells, 16 px tall, one row of 8
 // channels each. Position depends only on `channel`, never on level.
-Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel,
-                          int columns, int font_h) const {
-  static_cast<void>(mh);
-  // §A5 Display Columns: the DMX monitor grid's column count. The default 8 is what the monitor
-  // drew before the numeric option existed; a Sheet Options Columns value replaces it, clamped to
-  // 1..512 and to what fits the panel width so cells cannot run past the window. Cell width is
-  // derived from the panel width so a chosen count actually spans the panel.
-  // §A5 Display Font: cell height tracks the chosen font size (12 -> 16, the old fixed value).
-  int kCellH = 16;
-  if (font_h >= 8 && font_h <= 32)
-    kCellH = font_h + 4;
+// One grid geometry for the renderer, the hit test and the scrollbar: dmx_grid_metrics() decides the
+// column count, cell height and visible row count; this places `channel` at `row_offset` rows down
+// the viewport. A cell outside the panel is refused rather than drawn or matched outside it.
+static Ui::Rect dmx_cell_rect_at(int mx, int my, int mw, int mh, int channel, int columns,
+                                 int font_h, int row_offset) {
   if (channel < 1 || channel > 512)
     return {};
-  const int panel_w = mw - 10;
-  if (panel_w <= 0)
+  const auto g = dmx_grid_metrics(mw, mh, columns, font_h);
+  if (g.cols < 1 || g.cell_w <= 0)
     return {};
-  int cols = columns < 1 ? 8 : columns;
-  if (cols > 512)
-    cols = 512;
-  if (cols > panel_w)
-    cols = panel_w; // at least 1px per column
-  const int kCellW = std::max(1, panel_w / cols);
   const int i = channel - 1;
-  const int col = i % cols;
-  const int row = i / cols;
-  const int cx = mx + 5 + col * kCellW;
-  const int cy = my + 20 + row * kCellH;
-  // Refuse cells that fall outside the panel rather than drawing over the border
-  // or returning coordinates a click could match outside the monitor.
-  if (cx + kCellW > mx + mw || cy + kCellH > my + 20 + mh)
+  const int col = i % g.cols;
+  const int row = i / g.cols;
+  const int vr = row - row_offset;
+  if (vr < 0 || vr >= g.visible_rows)
     return {};
-  return {cx, cy, kCellW, kCellH};
+  const int cx = mx + 5 + col * g.cell_w;
+  const int cy = my + 20 + vr * g.cell_h;
+  if (cx + g.cell_w > mx + mw || cy + g.cell_h > my + 20 + mh)
+    return {};
+  return {cx, cy, g.cell_w, g.cell_h};
+}
+
+Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel,
+                          int columns, int font_h) const {
+  return dmx_cell_rect_at(mx, my, mw, mh, channel, columns, font_h, 0);
 }
 
 // The setup strip geometry: DMX grid on the left, fixture type list on the right.
@@ -1349,14 +1348,27 @@ int Ui::channel_row_at(int h, int px, int py) const {
 
 int Ui::dmx_channel_at(int width, int height, int px, int py, int columns, int font_h) const {
   const auto m = dmx_panel_rect(width, height);
-  for (int ch = 1; ch <= 512; ++ch) {
-    const auto r = dmx_cell_rect(m.x, m.y, m.w, m.h, ch, columns, font_h);
-    if (r.w == 0)
-      return 0;
-    if (r.contains(px, py))
-      return ch;
-  }
-  return 0;
+  return dmx_channel_at_in(Rect{m.x, m.y, m.w, m.h}, px, py, columns, font_h, 0);
+}
+
+int Ui::dmx_channel_at_in(Rect body, int px, int py, int columns, int font_h,
+                          int row_offset) const {
+  if (!body.contains(px, py))
+    return 0;
+  const auto g = dmx_grid_metrics(body.w, body.h, columns, font_h);
+  if (g.cols < 1 || g.cell_w <= 0 || g.cell_h <= 0)
+    return 0;
+  const int gx = px - (body.x + 5);
+  const int gy = py - (body.y + 20);
+  if (gx < 0 || gy < 0)
+    return 0;
+  const int col = gx / g.cell_w;
+  const int vr = gy / g.cell_h;
+  if (col >= g.cols || vr >= g.visible_rows)
+    return 0;
+  const int row = vr + std::max(0, row_offset);
+  const int ch = row * g.cols + col + 1;
+  return ch <= 512 ? ch : 0;
 }
 
 void Ui::type_library(Surface& s, int x, int y, int w, int h,
@@ -2413,6 +2425,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   const bool is_fixture_sheet = type == SessionState::WindowType::FixtureSheet;
   const bool is_channel_sheet = type == SessionState::WindowType::ChannelSheet;
   const bool is_cue_sheet = type == SessionState::WindowType::CueSheet;
+  const bool is_dmx_sheet = type == SessionState::WindowType::Dmx;
   gma2port::ScrollBarRect vbar;
   bool vbar_visible = false;
   // The Fixture Sheet's vertical scrollbar applies to the HORIZONTAL style: its rows are the fixture
@@ -2433,6 +2446,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     const int visible_rows = std::max(1, (h - clay.header_h) / clay.row_h);
     vbar = gma2port::scrollbar_vertical_rect(x, y, w, h, total_rows, visible_rows,
+                                             static_cast<int>(scroll));
+    vbar_visible = !vbar.thumb.empty();
+  }
+  if (session.sheet_scrollbar_vertical && is_dmx_sheet) {
+    // §A5 Tools ScrollBar vertical: the DMX grid is 512 channels; at the default 20 columns that is
+    // 27 rows, so a normal window body always overflows. Geometry comes from dmx_grid_metrics(),
+    // the same function the cell renderer and hit test use.
+    const auto dg = gma2port::dmx_grid_metrics(w, h, session.dmx_columns, session.sheet_font_size);
+    vbar = gma2port::scrollbar_vertical_rect(x, y, w, h, dg.total_rows, dg.visible_rows,
                                              static_cast<int>(scroll));
     vbar_visible = !vbar.thumb.empty();
   }
@@ -2555,7 +2577,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   }
 
   case SessionState::WindowType::Dmx:
-    dmx_monitor(s, x, y, w, h, session);
+    dmx_monitor(s, x, y, w, h, session, static_cast<int>(scroll));
     break;
 
   case SessionState::WindowType::Playback:

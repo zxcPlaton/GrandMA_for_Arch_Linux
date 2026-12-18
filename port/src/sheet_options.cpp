@@ -297,7 +297,9 @@ const char* const kShowAdditional[] = {"Show only Values", "Show IDs", "Show Att
                                        "Show Address"};
 
 const SheetControl kDmxTools[] = {
-    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
+    // §A5 Tools ScrollBar vertical: the 512-channel grid overflows the body and dmx_monitor /
+    // dmx_channel_at_in / the renderer's scrollbar share dmx_grid_metrics().
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
     {"Link Encoders", ControlKind::Toggle, nullptr, 0, false},
     {"DMX Readout Absolute", ControlKind::Toggle, nullptr, 0, false},
 };
@@ -445,8 +447,9 @@ bool control_has_backend(SheetKind sheet, const char* label) {
     static const char* const kDmx[] = {
         // Columns sets the DMX monitor's grid width (SessionState::dmx_columns, read by
         // dmx_cell_rect and dmx_channel_at). Font sets the cell height/glyph scale the same way.
-        "Columns", "Font", "Release All", "Show Additional", "DMX Readout Absolute",
-        "Show Only Selected", "Programmer Colors"
+        // ScrollBar vertical moves SessionState::dmx_scroll, read by dmx_monitor and the hit test.
+        "Columns", "Font", "ScrollBar vertical", "Release All", "Show Additional",
+        "DMX Readout Absolute", "Show Only Selected", "Programmer Colors"
     };
     const char* const* list = nullptr;
     std::size_t n = 0;
@@ -505,12 +508,6 @@ const char* control_unsupported_reason(const char* label) {
         {"Marker", "the show carries no marker objects"},
         {"ScrollBar horizontal",
          "the fixture sheet's columns fit its width, so it has no horizontal overflow to scroll"},
-        // ScrollBar vertical now has a real widget (sheet_scroll.cpp) on the Fixture, Channel and
-        // Sequence Executor sheets; the DMX sheet still refuses by name because its body has no
-        // vertical-scroll widget.
-        {"ScrollBar vertical",
-         "ScrollBar vertical has a widget on Fixture, Channel and Sequence Executor sheets; the DMX "
-         "sheet body draws no vertical scrollbar"},
         // Font has a real size backend on all four sheets (sheet_font_size in SessionState, read by
         // fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid, dmx_cell_rect and
         // cue_column_layout).

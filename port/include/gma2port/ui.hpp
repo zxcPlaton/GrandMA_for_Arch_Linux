@@ -221,6 +221,9 @@ struct SessionState {
     // its thumb can be clicked/dragged/wheeled — the manual: "at the right side of the sheet. The
     // scroll bar is only visible if it is needed."
     bool sheet_scrollbar_vertical = false;
+    // §A5 Tools ScrollBar vertical: the DMX grid is a fixed 512-channel wall with a vertical bar
+    // when it overflows. The offset is in GRID ROWS; dmx_monitor/dmx_cell_rect/dmx_channel_at read it.
+    int dmx_scroll = 0;
     // Thumb drag state: >0 while the pointer is dragging the vertical scrollbar of sheet
     // `scrollbar_drag_window`; `scrollbar_drag_origin` is where the press hit the thumb and
     // `scrollbar_drag_start` the scroll offset at the press.
@@ -821,6 +824,10 @@ public:
                                      int columns = 8, int font_h = 12) const;
     [[nodiscard]] int dmx_channel_at(int width, int height, int px, int py,
                                      int columns = 8, int font_h = 12) const;
+    // §A5 Tools ScrollBar vertical: same channel hit test inside a window body, with the DMX
+    // grid scrolled down `row_offset` rows by the vertical bar.
+    [[nodiscard]] int dmx_channel_at_in(Rect body, int px, int py, int columns, int font_h,
+                                        int row_offset) const;
     // §A3/§B2: the VISUAL Channel Sheet row under a point, or -1. Window-relative, resolved through
     // the SAME window_rows()/row-height arithmetic the renderer draws with, so a row that is painted
     // is a row that can be clicked. Returns the visual row; the caller adds its scroll offset, the
@@ -919,7 +926,7 @@ private:
     // no way to see whether a level reached the wire, only whether the programmer
     // thinks it did.
     void dmx_monitor(Surface& s, int x, int y, int w, int h,
-                     const SessionState& session) const;
+                     const SessionState& session, int row_offset = 0) const;
     // Patch table: one row per patched fixture with Fixture / Type / Universe / Address.
     //
     // This is how a real desk patches -- a table you read and edit, not a wall of channel

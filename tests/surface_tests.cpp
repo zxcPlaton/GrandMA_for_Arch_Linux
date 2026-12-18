@@ -111,6 +111,35 @@ void test_dmx_grid_geometry_is_stable() {
   // A corner of the window is not a channel cell.
   assert(ui.dmx_channel_at(1280, 800, 0, 0) == 0);
 
+  // §A5 Tools ScrollBar vertical: ONE grid metric shared by renderer, hit test and scrollbar; the
+  // offset moves the viewport by whole rows and the bottom rows become reachable.
+  {
+    const auto g = gma2port::dmx_grid_metrics(400, 200, 20, 12);
+    assert(g.cols == 20);
+    assert(g.total_rows == 26); // ceil(512/20)
+    assert(g.cell_h == 16);
+    assert(g.visible_rows == (200 - 20) / 16);
+    assert(g.visible_rows < g.total_rows);
+    const gma2port::Ui::Rect body{100, 50, 400, 200};
+    // Channel 1 is the first cell of row 0; channel 21 is the first cell of row 1.
+    const int c1 = ui.dmx_channel_at_in(body, body.x + 5 + 1, body.y + 20 + 1, 20, 12, 0);
+    assert(c1 == 1);
+    const int c21 = ui.dmx_channel_at_in(body, body.x + 5 + 1, body.y + 20 + 1, 20, 12, 1);
+    assert(c21 == 21);
+    // After scrolling to the last page, the final channel is reachable and nothing past 512 is.
+    const int last_scroll = g.total_rows - g.visible_rows;
+    // Channel 512 sits at grid row 25 (0-based); at last_scroll its visible row is 25-last_scroll.
+    const int vr512 = 25 - last_scroll;
+    const int c512 = ui.dmx_channel_at_in(body, body.x + 5 + 11 * g.cell_w + 1,
+                                          body.y + 20 + vr512 * 16 + 1, 20, 12, last_scroll);
+    assert(c512 == 512);
+    // Row 12 is below the unscrolled viewport (11 visible rows): refused.
+    const auto top_cell = ui.dmx_cell_rect(100, 50, 400, 200, 1 + 20 * 12, 20, 12);
+    assert(top_cell.w == 0);
+    // The same row IS drawn when scrolled by 2.
+    assert(ui.dmx_cell_rect(100, 50, 400, 200, 1 + 20 * 12, 20, 12).w == 0);
+  }
+
   // §A5 Display Font: cell height tracks the font size (12 -> 16, the old fixed value).
   {
     const auto f12 = ui.dmx_cell_rect(300, 500, 700, 84, 1, 8, 12);

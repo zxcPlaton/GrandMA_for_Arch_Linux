@@ -320,6 +320,12 @@ int main(int argc, char** argv) {
     if (std::strcmp(sb, "vertical") == 0 || std::strcmp(sb, "on") == 0 || std::strcmp(sb, "1") == 0)
       session.sheet_scrollbar_vertical = true;
   }
+  // §A5 Tools ScrollBar vertical (DMX): the starting row offset, same value a thumb drag sets.
+  if (const char* ds = std::getenv("GMA2_OFFSCREEN_DMX_SCROLL")) {
+    const int row = static_cast<int>(std::strtol(ds, nullptr, 10));
+    if (row >= 0)
+      session.dmx_scroll = row;
+  }
   if (const char* bars = std::getenv("GMA2_OFFSCREEN_BARS")) {
     if (std::strstr(bars, "preset")) session.preset_control = true;
     if (std::strstr(bars, "mask")) session.mask_control = true;

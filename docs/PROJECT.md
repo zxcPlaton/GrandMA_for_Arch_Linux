@@ -608,13 +608,17 @@ visible` (не рисуется и не ловится, если всё поме
 перетаскивание thumb — масштаб `(track − thumb) : (total − visible)` с клампом
 (`scrollbar_drag_scroll`), колесо листает `fixture_scroll` (Fixture horizontal style) /
 `channel_scroll` (Channel) / `cue_scroll` (Sequence Executor). Tools → ScrollBar vertical получил
-per-sheet backend на Fixture, Channel и Sequence Executor (`ControlKind::Slider`), клик циклит
-`sheet_scrollbar_vertical`; `console_view` рисует значение On/Off. Offscreen-хук
+per-sheet backend на Fixture, Channel, Sequence Executor и DMX (`ControlKind::Slider`), клик
+циклит `sheet_scrollbar_vertical`; `console_view` рисует значение On/Off. Offscreen-хук
 `GMA2_OFFSCREEN_SCROLLBAR=vertical`: Fixture Sheet theatre_demo_show 1 846 px, Channel Sheet
 for_my_deepseek 3 928 px, Sequence Executor Sheet theatre_demo_show 1 846 px; тесты в
-`sheet_options_tests.cpp`. Горизонтальный ScrollBar — именованный отказ (колонки листа
-умещаются по ширине, горизонтального overflow нет); DMX body вертикальной полосы не рисует —
-тоже именованный отказ. Сверки с onPC-скриншотом положения полосы нет.
+`sheet_options_tests.cpp`. DMX-лист: общая геометрия `dmx_grid_metrics()` (cols, cell_h,
+visible_rows = (h−20)/cell_h, total_rows = ceil(512/cols)) читается рендером, hit-test
+`dmx_channel_at_in()` и вертикальной полосой; `SessionState::dmx_scroll` — смещение в строках
+сетки, колесо/трек/thumb-драг меняют его; offscreen-хук `GMA2_OFFSCREEN_DMX_SCROLL=<row>`:
+`Window 1 DMX` + `SCROLLBAR=vertical` даёт diff 1 843 px, прокрутка на 5 строк — ещё 994 px.
+Горизонтальный ScrollBar — именованный отказ (колонки листа умещаются по ширине,
+горизонтального overflow нет). Сверки с onPC-скриншотом положения полосы нет.
 
 Font на всех четырёх листах: Fixture/Channel (`fixture_sheet_layout`,
 `fixture_vertical_layout`, `channel_sheet_grid`) и, с итерации аудита, DMX
