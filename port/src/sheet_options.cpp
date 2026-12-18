@@ -107,7 +107,7 @@ const SheetControl kFixtureDisplay[] = {
     {"Columns", ControlKind::Number, nullptr, 0, false},
     {"Feature Sort", ControlKind::Button, nullptr, 0, false},
     {"Fixture Sort", ControlKind::Button, nullptr, 0, false},
-    {"Marker", ControlKind::Toggle, nullptr, 0, true},
+    {"Marker", ControlKind::Toggle, nullptr, 0, false},
     {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
     {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
     {"Merge Same Values", ControlKind::Toggle, nullptr, 0, false},
@@ -232,7 +232,7 @@ const SheetControl kChannelDisplay[] = {
     {"Fixture ID", ControlKind::Toggle, nullptr, 0, false},
     {"Columns", ControlKind::Number, nullptr, 0, false},
     {"Channel Sort", ControlKind::Button, nullptr, 0, false},
-    {"Marker", ControlKind::Toggle, nullptr, 0, true},
+    {"Marker", ControlKind::Toggle, nullptr, 0, false},
     {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
     {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
     // Display: RDM Info is the documented four-way pop-up (None/Warning/Alert/Warning & Alert).
@@ -428,7 +428,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
         "Feature Sort", "Prog Only", "Active Only", "Merge Same Values", "Preset Readout",
         "Readout", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask", "Follow Mask",
-        "Select Mask", "Select Layer",
+        "Select Mask", "Select Layer", "Marker",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
         "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
@@ -437,7 +437,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask",
-        "Follow Mask", "Select Mask", "Select Layer", "Channel Sort",
+        "Follow Mask", "Select Mask", "Select Layer", "Marker", "Channel Sort",
          "Layer Control", "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
          "ScrollBar vertical",
          // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
@@ -514,7 +514,6 @@ const char* control_unsupported_reason(const char* label) {
         {"Symbol Feature", "needs fixture-profile feature data that this port does not decode"},
         {"MixColor Readout", "needs a colour-mixing attribute model that this port does not decode"},
         {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
-        {"Marker", "the show carries no marker objects"},
         {"ScrollBar horizontal",
          "the fixture sheet's columns fit its width, so it has no horizontal overflow to scroll"},
         // Font has a real size backend on all four sheets (sheet_font_size in SessionState, read by

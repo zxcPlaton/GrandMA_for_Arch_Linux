@@ -85,6 +85,9 @@ struct ChannelDisplay {
     // Pool" -- the selected mask is SessionState::mask_filter_name.
     bool follow_mask = false;
     [[nodiscard]] bool mask_active() const { return enable_mask || follow_mask; }
+    // §A3 Display: Marker (same semantics as FixtureDisplay::markers): red bar when the channel's
+    // fixture holds an active programmer value, yellow when a sequence tracks it.
+    bool markers = true;
     // §A3 Display: Columns. Manual: "Columns is an option in Channel, DMX, Fixture, and Content
     // sheets. Tapping the green input field allows you to set a number of columns in the sheets."
     // For the Channel Sheet it is the number of channel entries laid out side by side per visual

@@ -735,7 +735,7 @@ int main() {
     // Every refusal that has a recorded reason must NAME something: an empty reason is a refusal without
     // an explanation, which is indistinguishable from a bug.
     {
-      for (const char* l : {"RDM Info", "Marker", "Save Mask Always"}) {
+      for (const char* l : {"RDM Info", "Save Mask Always"}) {
         const char* why = gma2port::control_unsupported_reason(l);
         assert(why != nullptr);
         assert(why[0] != '\0');
@@ -746,6 +746,12 @@ int main() {
       // A control that IS honoured must not carry a refusal reason -- otherwise the dialog could say
       // "unsupported: ..." over a switch that works.
       assert(gma2port::control_unsupported_reason("Namefield") == nullptr);
+      // Marker is live on Fixture and Channel (red = active programmer value, yellow = sequence
+      // tracked); the marker shapes and provenance it depends on are drawn only when known.
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Marker"));
+      assert(gma2port::control_has_backend(SheetKind::Channel, "Marker"));
+      assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Marker") == nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::Channel, "Marker") == nullptr);
       // Link Encoders is live on the DMX Sheet (encoder bar turns into the DMX tester) and named
       // on Sequence Executor (no encoder toolbar there).
       assert(gma2port::control_has_backend(SheetKind::Dmx, "Link Encoders"));

@@ -3280,6 +3280,17 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
       }
       s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
+      // §A2 Marker: red bar = active programmer value, small yellow = tracked by a sequence
+      // (manual key_ws_colors_marker). Drawn only when the provenance is known; no invented marks.
+      if (session.fixture_display.markers && fx > 0 && session.programmer != nullptr) {
+        if (session.programmer->raw_values().count(fx) != 0) {
+          s.fill_rect(x + 1, ry + 2, 2, std::max(3, lh - 4), 0xFF0000);
+        } else if (session.console != nullptr &&
+                   session.console->tracked_values(session.console->current_sequence())
+                       .count(fx) != 0) {
+          s.fill_rect(x + 1, ry + 2, 2, std::max(3, lh - 4), 0xFFFF00);
+        }
+      }
       // §A2 Cue Colors (manual key_ws_colors_cue): colour the value cell by its source when the
       // option is On (and not Off/MyExec, which is refused as a choice). The manual's rule:
       // cyan = altered in the active cue, magenta = tracked from a selected executor (carried by
@@ -3450,6 +3461,16 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       while (text.size() > 2 && gma2port::stroke_text_width(text, fh) > avail)
         text.pop_back();
       s.stroke_text_line(cx + 5, ry, text, selected ? t_.text : t_.text_dim, fh);
+      // §A3 Marker: same red/yellow source marker the Fixture Sheet draws, keyed by the row's fixture.
+      if (session.channel_display.markers && row.fixture > 0 && session.programmer != nullptr) {
+        if (session.programmer->raw_values().count(row.fixture) != 0) {
+          s.fill_rect(cx + 1, ry + 2, 2, std::max(3, lh - 4), 0xFF0000);
+        } else if (session.console != nullptr &&
+                   session.console->tracked_values(session.console->current_sequence())
+                       .count(row.fixture) != 0) {
+          s.fill_rect(cx + 1, ry + 2, 2, std::max(3, lh - 4), 0xFFFF00);
+        }
+      }
       ++line;
     }
     break;

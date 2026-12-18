@@ -350,6 +350,21 @@ Channel Sheet (маска — little-endian bitset `ceil(N/32)` слов, бит
 Eff.Layer на энкодерах). `Follow Selected Mask`, `Save Mask Always` по-прежнему
 отказывают по имени: хранилища масок в порте нет.
 
+### Marker (Sheet Options Display, Fixture/Channel)
+
+Официальная справка (`key_of_sheet_options_display.html`, `key_ws_colors_marker.html`): цветные
+маркеры у строк показывают, что влияет на значения; «By default, the markers are enabled»;
+«Red markers indicate active programmer values», «Small yellow markers ... indicate values from a
+sequence». Реализовано: `FixtureDisplay::markers` и `ChannelDisplay::markers` (по умолчанию on,
+как у onPC), клик `Display → Marker` переключает. Рендер Fixture/Channel рисует 2-пиксельную
+полосу слева строки: красную, если у фикстуры есть активное значение в программере
+(`raw_values().count(fx)`), жёлтую, если значение пришло из последовательности
+(`tracked_values(current_sequence)`). Формы `Square`/`Thin Line` и остальные цвета (Parked,
+effect, preset-from-cue, stomp, DMX profile, ...) требуют происхождения значения по атрибутам,
+которого порт не декодирует, и не рисуются. Offscreen `Fixture 1 At 50`: маркер включён против
+`GMA2_OFFSCREEN_MARKER=off` — diff 20 px (красная полоса 2×10). Тест
+`sheet_options_tests.cpp`: backend на Fixture/Channel, причина отказа удалена.
+
 ### Link Encoders (DMX Sheet)
 
 Справка (`h_key_of_sheet_options_tools.html`): «If this option is on then activating the sheet

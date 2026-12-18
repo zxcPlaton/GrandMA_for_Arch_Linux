@@ -2560,6 +2560,11 @@ int main(int argc, char** argv) {
                     session.response_ok = true;
                     std::fprintf(stderr, "channel: follow mask -> %d filter='%s'\n", cv != 0 ? 1 : 0,
                                  session.mask_filter_name.c_str());
+                  } else if (clbl == "Marker") {
+                    session.channel_display.markers = cv != 0;
+                    response_text = std::string("Marker: ") + (cv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "channel: markers -> %d\n", cv != 0 ? 1 : 0);
                   } else if (clbl == "Layer Control") {
                     session.layer_control = cv != 0;
                     response_text = std::string("Layer Control: ") + (cv != 0 ? "On" : "Off");
@@ -2714,6 +2719,11 @@ int main(int argc, char** argv) {
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: follow mask -> %d filter='%s'\n", fv != 0 ? 1 : 0,
                                  session.mask_filter_name.c_str());
+                  } else if (flbl == "Marker") {
+                    session.fixture_display.markers = fv != 0;
+                    response_text = std::string("Marker: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: markers -> %d\n", fv != 0 ? 1 : 0);
                   } else if (flbl == "Merge Same Values") {
                     session.fixture_display.merge_same_values = fv != 0;
                     response_text = std::string("Merge Same Values: ") + (fv != 0 ? "On" : "Off");

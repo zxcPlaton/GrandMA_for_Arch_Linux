@@ -325,6 +325,14 @@ struct FixtureDisplay {
     // the mask and follows whatever Select Mask / the Mask Control bar picked.
     bool follow_mask = false;
     [[nodiscard]] bool mask_active() const { return enable_mask || follow_mask; }
+    // §A2 Display: Marker. Manual (key_ws_colors_marker + key_of_sheet_options_display): "The colored
+    // markers in the sheets provide additional information of what is affecting the values...
+    // By default, the markers are enabled." The port draws the one marker it can support honestly:
+    // a red bar (manual: "Red markers indicate active programmer values") at the left of a row whose
+    // fixture holds a value in the programmer, and a small yellow bar when the value comes from a
+    // sequence (console tracked values). Parked/effect/preset-from-cue markers need per-value
+    // provenance this port does not decode and are not drawn.
+    bool markers = true;
 
     // §A2 Display: Columns. The official manual: "Columns is an option in Channel, DMX, Fixture,
     // and Content sheets. Tapping the green input field allows you to set a number of columns in

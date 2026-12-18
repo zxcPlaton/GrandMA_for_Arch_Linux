@@ -314,6 +314,14 @@ int main(int argc, char** argv) {
     if (std::strcmp(cc, "on") == 0 || std::strcmp(cc, "1") == 0)
       session.fixture_display.cue_colors = gma2port::FixtureDisplay::CueColors::On;
   }
+  // §A2/A3 Marker: same state the Display toggle sets (default on), so the red/yellow source bar
+  // can be pixel-diffed on a row with a programmer value.
+  if (const char* mk = std::getenv("GMA2_OFFSCREEN_MARKER")) {
+    if (std::strcmp(mk, "off") == 0 || std::strcmp(mk, "0") == 0) {
+      session.fixture_display.markers = false;
+      session.channel_display.markers = false;
+    }
+  }
   // §A5 Link Encoders: same state the DMX Sheet toggle sets, and focuses the first DMX window so
   // the encoder bar shows the DMX tester (Universe / DMX Address / Test Output).
   if (const char* link = std::getenv("GMA2_OFFSCREEN_DMX_LINK")) {
