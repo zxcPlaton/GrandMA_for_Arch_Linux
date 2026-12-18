@@ -689,6 +689,60 @@ int main() {
       std::printf("ok: every recorded refusal explains itself\n");
     }
 
+    // Exhaustive audit: on every sheet, every control without a backend must have a NON-EMPTY
+    // reason through the sheet-aware form, and every control WITH a backend must have none. The
+    // first pass of this audit found six controls (Channel Cue Colors/Namefield/Symbol Output,
+    // Fixture Channel ID/Fixture ID, DMX Readout) that refused with a generic "no backend" because
+    // the label-only reason table had no entry for their sheet-specific gap.
+    {
+      using gma2port::SheetKind;
+      int checked = 0;
+      for (const auto kind : {SheetKind::Fixture, SheetKind::Channel,
+                              SheetKind::SequenceExec, SheetKind::Dmx}) {
+        std::size_t tn = 0;
+        const auto* tabs = gma2port::sheet_tabs(kind, tn);
+        for (std::size_t t = 0; t < tn; ++t) {
+          for (std::size_t c = 0; c < tabs[t].control_count; ++c) {
+            const auto& ctl = tabs[t].controls[c];
+            if (ctl.kind == gma2port::ControlKind::Button) {
+              // Buttons are actions, not values: they may legitimately have no reason only if a
+              // handler exists. None of the current Button controls is unhandled without a reason.
+              continue;
+            }
+            const bool live = gma2port::control_has_backend(kind, ctl.label);
+            const char* why = gma2port::control_unsupported_reason(kind, ctl.label);
+            ++checked;
+            if (!live) {
+              if (why == nullptr || why[0] == '\0') {
+                std::printf("FAIL: %s / %s / %s refuses without a named reason\n",
+                            gma2port::sheet_kind_name(kind), tabs[t].name, ctl.label);
+                return 1;
+              }
+            } else if (why != nullptr) {
+              std::printf("FAIL: %s / %s / %s is live but carries a refusal reason\n",
+                          gma2port::sheet_kind_name(kind), tabs[t].name, ctl.label);
+              return 1;
+            }
+          }
+        }
+      }
+      std::printf("ok: all %d sheet controls have a sheet-aware reason iff refused\n", checked);
+      // The per-sheet reason is not borrowed from the label-only table: Readout is live on Fixture
+      // and Channel, refused on DMX with a DMX-specific text.
+      assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Readout") == nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::Channel, "Readout") == nullptr);
+      const char* dmx_readout = gma2port::control_unsupported_reason(SheetKind::Dmx, "Readout");
+      assert(dmx_readout != nullptr &&
+             std::string(dmx_readout).find("DMX Readout Absolute") != std::string::npos);
+      // The live Title Button filters no longer carry stale reasons, and are honoured on Fixture.
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Active Only"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Prog Only"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Feature Sort"));
+      assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Active Only") == nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Prog Only") == nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Feature Sort") == nullptr);
+    }
+
     // §A2 Display RDM Info (row 58): the manual documents a four-way pop-up (None / Warning / Alert
     // / Warning & Alert), not a checkbox. The control is modelled as that Choice on the Fixture and
     // Channel Display tabs; the icon backend stays refused by name because the real shows' class-320

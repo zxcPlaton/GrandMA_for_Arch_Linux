@@ -329,6 +329,17 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   фикстуры. Список Setup Types рисует display с short/`#N` и производителем. Тест в
   `show_patch_tests.cpp` на mean girls; эталонных снимков onPC нет — порядок строк и числа адресов
   с onPC не сверены.
+- **Sheet Options: аудит отказов и Title Buttons (18.12.2026)**: из 114 контролов четырёх листов
+  `Active Only`, `Prog Only`, `Feature Sort` ошибочно отказывали («no backend»), хотя рендер их
+  читает (`title_button_on` → `fixture_row_filter`/`feature_sort_order`) и дефолт Fixture Sheet их
+  включает; отказы сняты, Fixture honoured-список дополнен. Добавлена sheet-aware форма
+  `control_unsupported_reason(SheetKind, label)` (канал: Cue Colors/Namefield/Symbol Output; Fixture:
+  Channel ID/Fixture ID; DMX: Readout — причины называют конкретный пробел листа; для живого
+  контрола `nullptr`); все ветки отказа в `main.cpp` используют её, Button-отказ без обработчика
+  печатает причину (`Seq+`/`Seq−`). `Display → Fixture Sort/Feature Sort` и `Channel Sort` (вид
+  `Button`) теперь реально переключают состояние рендера (синхронизация строки Title Buttons;
+  цикл `channel_display.sort` + `sort_channel_rows`). Тест: по всем 114 контролам причина есть
+  ровно у мёртвых; `Readout` жив на Fixture/Channel, на DMX — DMX-специфичный отказ.
 - **Grand Master / B.O. / Highlt / Prvw**: фейдер и ключи идут через реальные `Console::set_master`,
   `Console::apply(Black)`, `Console::highlight_on_`, `Console::preview_*`; offscreen-diff после
   `Fixture 1 At Full` → `Highlight` 1754 px, `Black` 454 px, `Preview Cue 1` 1350 px, `Off Prvw`

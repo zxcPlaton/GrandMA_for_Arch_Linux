@@ -816,7 +816,36 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
   ошибкой.
 - **Слои энкодеров** — Value Layer/Value посылают `At`; Fade/Delay отказывают
   по имени (нет измеренного шага секунд; есть `Fade s`/`Delay s`);
-  Eff.Layer/Align Off/MAtricks/Special — именованные отказы.
+  Eff.Layer — реальный блок Form/Low/High/Width над выбранным эффектом (см.
+  «Effect Layers (строка 56)»); Align Off/MAtricks/Special — именованные отказы.
+
+### Sheet Options: аудит именованных отказов (18.12.2026)
+
+Сквозной аудит всех 114 контролов четырёх листов выявил и исправил четыре
+несогласованности между таблицами `sheet_options.cpp`, обработчиком клика и
+рендером:
+
+1. **Ложные отказы над живыми переключателями.** `Title Buttons → Active Only`,
+   `Prog Only`, `Feature Sort` отказывали как «no backend», хотя рендер их
+   читает (`title_button_on` → `fixture_row_filter` / `feature_sort_order`) и
+   дефолт листа Fixture включает их. Удалены из карт отказов, добавлены в
+   per-sheet honoured-список Fixture.
+2. **Sheet-aware причина отказа.** `control_unsupported_reason(SheetKind, label)`:
+   для мёртвого на данном листе контрола возвращает причину именно этого листа
+   (Channel: Cue Colors/Namefield/Symbol Output; Fixture: Channel ID/Fixture ID;
+   DMX: Readout), для живого — `nullptr`. Все ветки отказа в `main.cpp` зовут
+   sheet-aware форму; Button-ветка без обработчика теперь тоже печатает
+   конкретную причину, а не общее «no backend» (напр. `Seq+`/`Seq−`).
+3. **Button-контролы сортировки.** `Display → Fixture Sort/Feature Sort` (Fixture)
+   и `Channel Sort` (Channel) имеют вид `Button`, но флаги читает рендер.
+   Клик теперь переключает `fixture_display.fixture_sort`/`feature_sort` (с
+   синхронизацией одноимённой строки Title Buttons, чтобы два хранилища не
+   расходились) и цикл `channel_display.sort` с `sort_channel_rows`.
+4. **Исчерпывающий тест.** В `sheet_options_tests.cpp` — проверка по всем 114
+   контролам: без backend ⇒ непустая причина, с backend ⇒ причины нет.
+   Утверждения: `Readout` жив на Fixture/Channel и отказывает на DMX с
+   DMX-специфичным текстом; `Active Only/Prog Only/Feature Sort` honoured на
+   Fixture и без причины.
 
 **Не проверено:** 37 из 60 функций A/B; реальное оборудование.
 

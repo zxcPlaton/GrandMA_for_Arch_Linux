@@ -82,6 +82,10 @@ struct SheetTab {
 // From/To ranges, which this port does not decode" is honest about the port, while "the show has no
 // RDM strings" is a fact about the file that would stay true in onPC too.
 [[nodiscard]] const char* control_unsupported_reason(const char* label);
+// Sheet-aware form used at the click site. The label-only form above answers "is this refused
+// everywhere"; this one lets the SAME label be live on one sheet and refused on another with the
+// reason naming the sheet's actual gap (e.g. Readout is live on Fixture/Channel, refused on DMX).
+[[nodiscard]] const char* control_unsupported_reason(SheetKind sheet, const char* label);
 
 // The four header actions every Sheet Options dialog carries (A1).
 enum class SheetAction {

@@ -2098,7 +2098,7 @@ int main(int argc, char** argv) {
                   // visibly enabled control produced NO response on screen -- the exact complaint
                   // the audit raised about "Font only logs refusal, no fresh visible response".
                   // A refusal the user cannot see is indistinguishable from a dead control.
-                  const char* why = gma2port::control_unsupported_reason(ctl.label);
+                  const char* why = gma2port::control_unsupported_reason(sk, ctl.label);
                   response_text = std::string(ctl.label) + ": " +
                                   (why != nullptr ? why : "not supported in this port") +
                                   "; value left unchanged";
@@ -2111,7 +2111,7 @@ int main(int argc, char** argv) {
                   // opens the inline editor seeded with the current value; digits/Backspace edit it
                   // and Enter commits through apply_sheet_number.
                   if (!gma2port::control_has_backend(sk, ctl.label)) {
-                    const char* why = gma2port::control_unsupported_reason(ctl.label);
+                    const char* why = gma2port::control_unsupported_reason(sk, ctl.label);
                     response_text = std::string(ctl.label) + ": " +
                                     (why != nullptr ? why : "no backend in this port") +
                                     "; value left unchanged";
@@ -2141,7 +2141,7 @@ int main(int argc, char** argv) {
                     // Say WHAT is missing, not just "no". A refusal without a reason is
                     // indistinguishable from a bug, and the reason separates this port's gap from the
                     // show file's -- two things that must never be reported the same way.
-                    const char* why = gma2port::control_unsupported_reason(ctl.label);
+                    const char* why = gma2port::control_unsupported_reason(sk, ctl.label);
                     response_text = std::string(ctl.label) + ": " +
                                     (why != nullptr ? why : "no backend in this port") +
                                     "; value left unchanged";
@@ -2192,7 +2192,7 @@ int main(int argc, char** argv) {
                   // Natural/Percent/Decimal while no renderer reads it is the same lie as a checkbox
                   // that says On: the value looks applied and nothing on screen changes.
                   if (!gma2port::control_has_backend(sk, ctl.label)) {
-                    const char* why = gma2port::control_unsupported_reason(ctl.label);
+                    const char* why = gma2port::control_unsupported_reason(sk, ctl.label);
                     response_text =
                         std::string(ctl.label) + ": " +
                         (why != nullptr ? why : "no backend in this port") +
@@ -2218,7 +2218,7 @@ int main(int argc, char** argv) {
                   // sheets; horizontal is refused by name (the fixture columns fit the width, so
                   // there is no horizontal overflow to scroll).
                   if (!gma2port::control_has_backend(sk, ctl.label)) {
-                    const char* why = gma2port::control_unsupported_reason(ctl.label);
+                    const char* why = gma2port::control_unsupported_reason(sk, ctl.label);
                     response_text = std::string(ctl.label) + ": " +
                                     (why != nullptr ? why : "no backend in this port") +
                                     "; value left unchanged";
@@ -2243,6 +2243,52 @@ int main(int argc, char** argv) {
                   // nothing. On the DMX sheet it releases the programmer, which is what the desk's
                   // own Release All does.
                   if (sk == gma2port::SheetKind::Fixture &&
+                      (std::string(ctl.label) == "Fixture Sort" ||
+                       std::string(ctl.label) == "Feature Sort")) {
+                    // §A2 Display tab: both are Button-kind here and Toggle-kind in Title Buttons.
+                    // They are live controls (fixture_sort_order / feature_sort_order read these
+                    // flags), so a Button click must flip the same flag the Toggle does -- before
+                    // this they fell into the generic "action with no backend" refusal.
+                    const bool fs = std::string(ctl.label) == "Fixture Sort";
+                    bool& flag = fs ? session.fixture_display.fixture_sort
+                                    : session.fixture_display.feature_sort;
+                    // The renderer ORs the session flag with the Title Buttons toggle row; syncing
+                    // BOTH means clicking either of the two rows named for the same setting changes
+                    // the picture, and neither can resurrect an "off" the other just cleared.
+                    flag = !flag;
+                    std::size_t tn_sort = 0;
+                    const auto* ftabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, tn_sort);
+                    for (std::size_t t = 0; t < tn_sort; ++t) {
+                      if (std::string(ftabs[t].name) != "Title Buttons")
+                        continue;
+                      for (std::size_t c = 0; c < ftabs[t].control_count; ++c)
+                        if (std::string(ftabs[t].controls[c].label) == ctl.label)
+                          (void)st.set_value(t, c, flag ? 1 : 0);
+                    }
+                    response_text = std::string(ctl.label) + ": " + (flag ? "On" : "Off");
+                    session.set_response(response_text);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: %s -> %d\n", ctl.label, flag ? 1 : 0);
+                  } else if (sk == gma2port::SheetKind::Channel &&
+                             std::string(ctl.label) == "Channel Sort") {
+                    // §A3 Display tab: Button-kind here, Toggle-kind in Title Buttons. Cycles the
+                    // same three orderings and re-sorts the rows, because channel_display.sort is
+                    // the flag the next render and channel_visible_indices read.
+                    using S = gma2port::ChannelDisplay::Sort;
+                    session.channel_display.sort =
+                        session.channel_display.sort == S::ChannelId ? S::Address
+                        : session.channel_display.sort == S::Address ? S::Fixture
+                                                                     : S::ChannelId;
+                    gma2port::sort_channel_rows(session.channel_rows, session.channel_display.sort);
+                    const char* sn = session.channel_display.sort == S::Address ? "address"
+                                   : session.channel_display.sort == S::Fixture ? "fixture"
+                                                                                : "channel id";
+                    response_text = std::string("Channel Sort: ") + sn;
+                    session.set_response(response_text);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "channel: sort -> %s (%zu rows)\n", sn,
+                                 session.channel_rows.size());
+                  } else if (sk == gma2port::SheetKind::Fixture &&
                       (std::string(ctl.label) == "Clear Fixture Mask" ||
                        std::string(ctl.label) == "Clear Attribute Mask")) {
                     const bool fixture = std::string(ctl.label) == "Clear Fixture Mask";
@@ -2278,7 +2324,12 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "sheet: Release All -> tester had=%d, show untouched\n",
                                  had ? 1 : 0);
                   } else {
-                    response_text = std::string(ctl.label) + ": no backend in this port";
+                    // §A2/A3/A5: a Button with no handler still names WHAT is missing. Before this
+                    // it always printed the generic "no backend", throwing away the recorded reason
+                    // for Seq+/Seq- (and any other action the table marks unsupported on one sheet).
+                    const char* why = gma2port::control_unsupported_reason(sk, ctl.label);
+                    response_text = std::string(ctl.label) + ": " +
+                                    (why != nullptr ? why : "no backend in this port");
                     session.set_response(response_text);
                     session.response_ok = false;
                     std::fprintf(stderr, "sheet: '%s' is an action with no backend, refused\n",

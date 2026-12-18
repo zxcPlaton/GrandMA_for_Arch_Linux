@@ -383,6 +383,11 @@ bool control_has_backend(const char* label) {
         "Cue Colors",    // A2 colour a value by its source
         "Symbol Output", // A2 the intensity square beside the name
         "Feature Sort",  // A2 fixture order by the earliest attribute feature the fixture drives
+        // §A2 Title Buttons: both row filters are implemented (fixture_row_filter + the renderer's
+        // Active/Prog pass) and the Fixture Sheet defaults draw them ON, so refusing a click on
+        // their checkbox was a dead switch over a live backend.
+        "Prog Only",
+        "Active Only",
         // §A2/A3 Tools: the three sheet bottom bars, drawn by sheet_bars.cpp and clicked through
         // apply_sheet_bar_hit -- a real backend, not a decorative toggle.
          "Preset Control", "Mask Control", "Multi Control", "Font", "ScrollBar vertical",
@@ -410,6 +415,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         return false;
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
+        "Feature Sort", "Prog Only", "Active Only",
         "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
@@ -527,15 +533,9 @@ const char* control_unsupported_reason(const char* label) {
         // indistinguishable from a bug -- and because the measured defect this replaces was exactly that:
         // five desk controls missing from the tab while ten fake ones (Set1..Set10 as separate buttons)
         // stood in their place.
-        {"Feature Sort",
-         "the ordering is implemented, but this button is only drawn once a show supplies attribute "
-         "columns for the sheet; open the sheet on a show with movers"},
-        {"Prog Only",
-         "the programmer DOES distinguish values it holds from released ones, but the sheet does not "
-         "filter by that yet; the data is there and the filter is not"},
-        {"Active Only",
-         "needs the desk's active/inactive state per cell; the port tracks programmer values and "
-         "released values, not the desk's Active flag"},
+        // Feature Sort / Prog Only / Active Only were stale refusals: their backends
+        // (feature_sort_order, fixture_row_filter, the renderer's Active/Prog pass) exist and the
+        // Fixture Sheet defaults them ON. Removed so the dialog cannot contradict the picture.
         {"Parked", "parking is not modelled: no parked values are read or written"},
         {"Seq+", "the fixture and channel sheets have no sequence context to step"},
         {"Seq-", "the fixture and channel sheets have no sequence context to step"},
@@ -549,6 +549,56 @@ const char* control_unsupported_reason(const char* label) {
         if (std::strcmp(e.label, label) == 0)
             return e.reason;
     return nullptr;
+}
+
+const char* control_unsupported_reason(SheetKind sheet, const char* label) {
+    if (label == nullptr)
+        return nullptr;
+    // A live control has no refusal reason on this sheet. Returning another sheet's reason over a
+    // working switch is the contradiction this form exists to prevent.
+    if (control_has_backend(sheet, label))
+        return nullptr;
+    // Per-sheet gaps where the LABEL is live elsewhere: the reason must name THIS sheet's missing
+    // piece instead of reusing another sheet's answer.
+    struct Entry {
+        const char* label;
+        const char* reason;
+    };
+    static const Entry kPerSheet[] = {
+        // Channel Sheet rows carry channel id / address / fixture / attribute, no fixture name and
+        // no Cue Colors source attribution; its value column is a raw DMX byte, so the Fixture
+        // Sheet's intensity-square and source-coloring backends have nothing to draw from here.
+        {"Cue Colors",
+         "Channel Sheet rows carry no per-value cue source; Cue Colors is wired on the Fixture Sheet "
+         "only"},
+        {"Namefield",
+         "Channel Sheet rows carry channel address/attribute but no fixture name, so Namefield is "
+         "wired on the Fixture Sheet only"},
+        {"Symbol Output",
+         "Channel Sheet has no combined output square; Symbol Output is wired on the Fixture Sheet "
+         "only"},
+        // Fixture Sheet draws fixture number and Name; the show's separate Channel ID is not carried
+        // on the fixture rows, so Channel ID/Fixture ID columns stay refused here.
+        {"Channel ID",
+         "Fixture Sheet rows carry the fixture number, not the show's Channel ID"},
+        {"Fixture ID",
+         "Fixture Sheet rows carry the fixture number, not a separate Fixture ID column; the toggle "
+         "is wired on the Channel Sheet only"},
+        // DMX cells are raw bytes formatted by the DMX Readout Absolute switch, not by the seven-way
+        // Readout model (which is wired on Fixture and Channel).
+        {"Readout",
+         "DMX Sheet cells are raw bytes formatted by DMX Readout Absolute; the seven-way Readout "
+         "model is wired on the Fixture and Channel sheets"},
+    };
+    for (const auto& e : kPerSheet)
+        if (std::strcmp(e.label, label) == 0) {
+            // Only relevant on the sheet where the label is actually refused; if the pair form says
+            // there is a backend, this reason must not be used.
+            if (control_has_backend(sheet, label))
+                return nullptr;
+            return e.reason;
+        }
+    return control_unsupported_reason(label);
 }
 
 const char* sheet_kind_name(SheetKind kind) {
