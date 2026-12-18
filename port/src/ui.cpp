@@ -3067,7 +3067,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // by attribute_index (the same bit order DB_FILTER uses). Runs after Active/Prog Only so the
     // filter composes with the title buttons; built-ins pass all; an unproven/no-filter state
     // leaves rows and says so on stderr rather than silently hiding the sheet.
-    if (session.fixture_display.enable_mask && !session.mask_filter_name.empty()) {
+    if (session.fixture_display.mask_active() && !session.mask_filter_name.empty()) {
       const gma2port::ShowFilter* chosen = nullptr;
       for (const auto& f : show.filters)
         if (f.name == session.mask_filter_name) {
@@ -3354,7 +3354,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             visible_rows);
       }
     }
-    if (session.channel_display.enable_mask && !session.mask_filter_name.empty()) {
+    if (session.channel_display.mask_active() && !session.mask_filter_name.empty()) {
       const gma2port::ShowFilter* chosen = nullptr;
       for (const auto& f : show.filters)
         if (f.name == session.mask_filter_name) {
@@ -3381,7 +3381,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       static std::string last;
       const std::string now = std::to_string(visible_rows.size()) + "/" +
                               std::to_string(session.channel_rows.size()) + " mask=" +
-                              (session.channel_display.enable_mask ? "1" : "0");
+                              (session.channel_display.mask_active() ? "1" : "0");
       if (now != last) {
         std::fprintf(stderr, "channel-render: %s\n", now.c_str());
         last = now;

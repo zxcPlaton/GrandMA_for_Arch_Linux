@@ -2498,6 +2498,19 @@ int main(int argc, char** argv) {
                     // spec does not describe, so they refuse by name instead of pretending.
                     session.channel_display.enable_mask = cv != 0;
                     std::fprintf(stderr, "channel: enable mask -> %d\n", cv != 0 ? 1 : 0);
+                  } else if (clbl == "Follow Selected Mask" || clbl == "Follow Mask") {
+                    // §A3 Layer Mask: manual "When this option is On, then the sheet will activate
+                    // masks and the sheet will use the mask selected in the Mask Pool". The selected
+                    // mask is mask_filter_name (Select Mask / Mask Control bar), so this activates
+                    // channel_display.mask_active() and follows whatever name is picked.
+                    session.channel_display.follow_mask = cv != 0;
+                    response_text = std::string(clbl) + ": " + (cv != 0 ? "On" : "Off") +
+                                    (session.mask_filter_name.empty()
+                                         ? " (no filter selected)"
+                                         : " (" + session.mask_filter_name + ")");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "channel: follow mask -> %d filter='%s'\n", cv != 0 ? 1 : 0,
+                                 session.mask_filter_name.c_str());
                   } else if (clbl == "Layer Control") {
                     session.layer_control = cv != 0;
                     response_text = std::string("Layer Control: ") + (cv != 0 ? "On" : "Off");
@@ -2643,6 +2656,15 @@ int main(int argc, char** argv) {
                                     gma2port::preset_readout_name(session.fixture_display.preset_readout);
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: preset readout -> %d\n", clamped);
+                  } else if (flbl == "Follow Selected Mask" || flbl == "Follow Mask") {
+                    session.fixture_display.follow_mask = fv != 0;
+                    response_text = std::string(flbl) + ": " + (fv != 0 ? "On" : "Off") +
+                                    (session.mask_filter_name.empty()
+                                         ? " (no filter selected)"
+                                         : " (" + session.mask_filter_name + ")");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: follow mask -> %d filter='%s'\n", fv != 0 ? 1 : 0,
+                                 session.mask_filter_name.c_str());
                   } else if (flbl == "Merge Same Values") {
                     session.fixture_display.merge_same_values = fv != 0;
                     response_text = std::string("Merge Same Values: ") + (fv != 0 ? "On" : "Off");

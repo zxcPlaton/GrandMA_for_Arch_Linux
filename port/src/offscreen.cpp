@@ -314,6 +314,29 @@ int main(int argc, char** argv) {
     if (std::strcmp(cc, "on") == 0 || std::strcmp(cc, "1") == 0)
       session.fixture_display.cue_colors = gma2port::FixtureDisplay::CueColors::On;
   }
+  // §A2/A3 Layer Mask Follow Selected Mask: same state the toggle sets. `GMA2_OFFSCREEN_MASK`
+  // selects a show filter (name or prefix match), `GMA2_OFFSCREEN_FOLLOW=1` turns Follow Mask on,
+  // `ENABLE=1` turns Enable Mask on -- so the row-filtering path can be pixel-diffed.
+  {
+    const char* mask_name = std::getenv("GMA2_OFFSCREEN_MASK");
+    if (mask_name != nullptr) {
+      for (const auto& f : summary.filters)
+        if (f.name == mask_name || f.name.rfind(mask_name, 0) == 0) {
+          session.mask_filter_name = f.name;
+          break;
+        }
+    }
+    const char* follow = std::getenv("GMA2_OFFSCREEN_FOLLOW");
+    if (follow != nullptr && (std::strcmp(follow, "1") == 0 || std::strcmp(follow, "on") == 0)) {
+      session.fixture_display.follow_mask = true;
+      session.channel_display.follow_mask = true;
+    }
+    const char* enable = std::getenv("GMA2_OFFSCREEN_ENABLEMASK");
+    if (enable != nullptr && (std::strcmp(enable, "1") == 0 || std::strcmp(enable, "on") == 0)) {
+      session.fixture_display.enable_mask = true;
+      session.channel_display.enable_mask = true;
+    }
+  }
   // §A2/A3 Layer Mask Select Layer: same state the dropdown writes (active_value_layer), so the
   // Layer Control bar's highlight and the Eff.Layer encoder labels can be pixel-diffed.
   if (const char* lyr = std::getenv("GMA2_OFFSCREEN_LAYER")) {

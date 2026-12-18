@@ -427,7 +427,8 @@ bool control_has_backend(SheetKind sheet, const char* label) {
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
         "Feature Sort", "Prog Only", "Active Only", "Merge Same Values", "Preset Readout",
-        "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask", "Select Layer",
+        "Readout", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask", "Follow Mask",
+        "Select Mask", "Select Layer",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
         "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
@@ -435,8 +436,8 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "ScrollBar vertical"
     };
     static const char* const kChannel[] = {
-        "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Select Layer",
-        "Channel Sort",
+        "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask",
+        "Follow Mask", "Select Mask", "Select Layer", "Channel Sort",
          "Layer Control", "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
          "ScrollBar vertical",
          // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
@@ -528,10 +529,8 @@ const char* control_unsupported_reason(const char* label) {
         {"Save", "filter objects are read-only here; writing one back into a show is not implemented"},
         {"Save Always", "filter objects are read-only here; writing one back into a show is not implemented"},
         {"Load from", "loading a filter into the programmer mask is not implemented"},
-        {"Follow Selected Mask", "needs a stored mask to follow; none is modelled"},
         {"Save Mask Always", "needs somewhere to save a mask; none is modelled"},
         {"Link Faders", "fader pages are not modelled as a linkable unit here"},
-        {"Follow Mask", "needs a stored mask to follow; none is modelled"},
         {"Link Encoders", "the encoder bank is not linkable to a sheet in this port"},
         // §A2 Title Buttons: the desk's own 17 cells include these, and each needs a piece of model this
         // port does not have. Named individually because "not supported" without the missing piece is

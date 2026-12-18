@@ -253,6 +253,9 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   backend на Fixture/Channel/SeqExec/DMX (DMX: `dmx_grid_metrics` + `dmx_scroll`, offscreen
   1 843 px / 994 px на 5 строк), `ScrollBar horizontal` — именованный отказ; `Feature Sort` имеет
   backend (`feature_sort_order`).
+- **Follow Selected Mask / Follow Mask** (Layer Mask + Title Buttons): `follow_mask` +
+  `mask_active()`; рендер фильтрует строки по `mask_filter_name` (выбранная маска), следует за
+  её сменой; offscreen `theatre_demo_show`/`Minus Position` 877 px. `Save Mask Always` — отказ.
 - **Select Layer** (Layer Mask, Fixture/Channel): Choice из 8 имён (`kSheetLayers`),
   клик пишет `active_value_layer` (подсветка Layer Control bar и Eff.Layer-энкодеры);
   offscreen diff 4 940 px. `Follow Selected Mask`/`Save Mask Always` остаются отказом.

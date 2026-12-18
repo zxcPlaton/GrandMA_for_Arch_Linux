@@ -350,6 +350,19 @@ Channel Sheet (маска — little-endian bitset `ceil(N/32)` слов, бит
 Eff.Layer на энкодерах). `Follow Selected Mask`, `Save Mask Always` по-прежнему
 отказывают по имени: хранилища масок в порте нет.
 
+### Follow Selected Mask / Follow Mask
+
+Справка (`layermask_help.html`): «When this option is On, then the sheet will activate masks and
+the sheet will use the mask selected in the Mask Pool». Выбранная маска в порте —
+`SessionState::mask_filter_name` (её пишут `Select Mask` и Mask Control bar). Реализовано:
+`FixtureDisplay::follow_mask` / `ChannelDisplay::follow_mask` + `mask_active() = enable_mask ||
+follow_mask`; рендер Fixture/Channel (и `channel_visible_indices`-путь) читает `mask_active()`,
+поэтому Follow Selected Mask (Layer Mask) и его Title Button `Follow Mask` включают фильтрацию
+строк по выбранной маске и следуют за сменой выбора. `Save Mask Always` остаётся именованным
+отказом (хранилища масок нет). Offscreen на `theatre_demo_show` (`Minus Position`):
+Follow Mask — diff 877 px, Enable Mask — 888 px к кадру без маски. Тесты:
+`sheet_options_tests.cpp` (backend на Fixture/Channel, `mask_active()`, причина удалена).
+
 ### Title Buttons — 16 вместо 17
 
 Сетка на консоли 5×7, ровно **17** заполненных ячеек: двенадцать фиксированных

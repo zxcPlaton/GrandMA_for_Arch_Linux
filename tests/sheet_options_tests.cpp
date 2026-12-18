@@ -229,6 +229,24 @@ int main() {
         assert(gma2port::control_has_backend(SheetKind::Fixture, "Select Mask"));
         assert(gma2port::control_has_backend(SheetKind::Channel, "Select Mask"));
         assert(gma2port::control_has_backend(SheetKind::Fixture, "Enable Mask"));
+        // Follow Selected Mask / Follow Mask: manual "the sheet will activate masks and the sheet
+        // will use the mask selected in the Mask Pool" -- mask_filter_name is that mask.
+        assert(gma2port::control_has_backend(SheetKind::Fixture, "Follow Selected Mask"));
+        assert(gma2port::control_has_backend(SheetKind::Channel, "Follow Selected Mask"));
+        assert(gma2port::control_has_backend(SheetKind::Fixture, "Follow Mask"));
+        assert(gma2port::control_has_backend(SheetKind::Channel, "Follow Mask"));
+        assert(gma2port::control_unsupported_reason("Follow Mask") == nullptr);
+        assert(gma2port::control_unsupported_reason("Follow Selected Mask") == nullptr);
+        {
+            gma2port::FixtureDisplay fxd;
+            assert(!fxd.mask_active());
+            fxd.follow_mask = true;
+            assert(fxd.mask_active());
+            gma2port::ChannelDisplay chd;
+            assert(!chd.mask_active());
+            chd.follow_mask = true;
+            assert(chd.mask_active());
+        }
         assert(gma2port::control_unsupported_reason("Select Mask") == nullptr);
         assert(has_control(SheetKind::Fixture, "Layer Mask", "Enable Mask"));
         assert(has_control(SheetKind::Fixture, "Layer Mask", "Follow Selected Mask"));
@@ -717,7 +735,7 @@ int main() {
     // Every refusal that has a recorded reason must NAME something: an empty reason is a refusal without
     // an explanation, which is indistinguishable from a bug.
     {
-      for (const char* l : {"RDM Info", "Marker", "Follow Mask",
+      for (const char* l : {"RDM Info", "Marker",
                             "Save Mask Always", "Link Encoders"}) {
         const char* why = gma2port::control_unsupported_reason(l);
         assert(why != nullptr);

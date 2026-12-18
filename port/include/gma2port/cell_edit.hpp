@@ -319,6 +319,12 @@ struct FixtureDisplay {
     // §A2 Layer Mask Enable Mask: restrict rows to the filter selected in the Layer Mask tab
     // (SessionState::mask_filter_name). Off leaves the sheet unfiltered.
     bool enable_mask = false;
+    // §A2 Layer Mask Follow Selected Mask (Title Button: Follow Mask): manual "When this option is
+    // On, then the sheet will activate masks and the sheet will use the mask selected in the Mask
+    // Pool". The selected mask IS SessionState::mask_filter_name, so turning this on both activates
+    // the mask and follows whatever Select Mask / the Mask Control bar picked.
+    bool follow_mask = false;
+    [[nodiscard]] bool mask_active() const { return enable_mask || follow_mask; }
 
     // §A2 Display: Columns. The official manual: "Columns is an option in Channel, DMX, Fixture,
     // and Content sheets. Tapping the green input field allows you to set a number of columns in

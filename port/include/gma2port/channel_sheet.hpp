@@ -80,6 +80,11 @@ struct ChannelDisplay {
     // Follow Selected Mask is the opposite direction (move the mask to follow the selection) and Save
     // Mask Always needs a place to save masks to; both refuse by name.
     bool enable_mask = false;
+    // §A3 Layer Mask Follow Selected Mask (Title Button: Follow Mask): manual "When this option is
+    // On, then the sheet will activate masks and the sheet will use the mask selected in the Mask
+    // Pool" -- the selected mask is SessionState::mask_filter_name.
+    bool follow_mask = false;
+    [[nodiscard]] bool mask_active() const { return enable_mask || follow_mask; }
     // §A3 Display: Columns. Manual: "Columns is an option in Channel, DMX, Fixture, and Content
     // sheets. Tapping the green input field allows you to set a number of columns in the sheets."
     // For the Channel Sheet it is the number of channel entries laid out side by side per visual
