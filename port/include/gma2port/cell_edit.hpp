@@ -184,7 +184,11 @@ struct CueColumnLayout {
     int header_h = 0;
     int row_h = 0;
 };
-CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h);
+// `font_h` is the Sequence Executor Sheet's Display Font size (10..22; <=0 keeps 12): the header
+// and row heights grow with it so a larger font is not clipped (manual: Font is an option in all
+// sheets).
+CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h,
+                                  int font_h = 12);
 
 // Which column a point hits, or -1. Points in the header or past the last row are refused.
 int cue_column_at_point(const CueColumnLayout& layout, int sheet_y, int px, int py);

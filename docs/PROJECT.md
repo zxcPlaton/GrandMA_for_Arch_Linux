@@ -615,6 +615,11 @@ theatre_demo_show 1 846 px, Channel Sheet for_my_deepseek 3 928 px; тесты �
 умещаются по ширине, горизонтального overflow нет); DMX и Sequence Executor bodies вертикальной
 полосы не рисуют — тоже именованный отказ. Сверки с onPC-скриншотом положения полосы нет.
 
+Font на всех четырёх листах: Fixture/Channel (`fixture_sheet_layout`,
+`fixture_vertical_layout`, `channel_sheet_grid`) и, с итерации аудита, DMX
+(`dmx_cell_rect(..., font_h)`, glyph scale 2 при ≥18) и Sequence Executor
+(`cue_column_layout(..., font_h)`), см. §Sheet Options: аудит, п. 7.
+
 ### Patch TYPE и Fixture Types (строки 38–39)
 
 Raw копии `PatchEntry` не хранили формат класса 35, и колонка `TYPE` листа Patch печатала
@@ -861,6 +866,15 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
    `Autoscroll` (имя вкладки Display); кнопка Title Buttons «Auto Scroll»
    писала бит, который никто не применял. Оба имени теперь ведут в один
    `cue_autoscroll`, который читает рендер.
+
+7. **Font на всех листах (строка 47).** DMX и Sequence Executor больше не
+   отказывают: `dmx_cell_rect/dmx_channel_at(..., font_h)` (высота ячейки
+   font+4, glyph scale 2 при ≥18) и `cue_column_layout(..., font_h)`
+   (header/row = max(14, font+2)); оба листа добавлены в per-sheet backend
+   list. Offscreen `GMA2_OFFSCREEN_FONT=12 vs 22` (rpu demo show):
+   DMX 9 280 px, Sequence Executor 6 903 px. Тесты в `surface_tests.cpp`
+   и `cell_edit_tests.cpp`; из `sheet_options_tests` убрано требование
+   причины отказа для Font.
 
 **Не проверено:** 37 из 60 функций A/B; реальное оборудование.
 

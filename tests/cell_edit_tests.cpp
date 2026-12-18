@@ -196,6 +196,20 @@ int main() {
         std::printf("ok: ten columns tile the sheet contiguously and stay inside it\n");
     }
 
+    // --- A4 Display Font: row and header heights follow the chosen size ---------------------
+    {
+        const auto base = cue_column_layout(0, 0, 600, 300, 12);
+        const auto big = cue_column_layout(0, 0, 600, 300, 22);
+        assert(base.row_h == 14 && base.header_h == 14);
+        assert(big.row_h == 24 && big.header_h == 24);
+        // Column x/w are unaffected: the font only changes vertical metrics.
+        for (std::size_t i = 0; i < kCueColumnCount; ++i)
+            assert(base.x[i] == big.x[i] && base.w[i] == big.w[i]);
+        // The default argument still yields the classic 14px row.
+        assert(cue_column_layout(0, 0, 600, 300).row_h == 14);
+        std::printf("ok: Sequence Executor row/header heights follow the Display Font\n");
+    }
+
     // --- the hit test agrees with the layout ----------------------------------------------
     // The renderer and the click handler must not disagree about which column a point is in; that
     // is how an editor opens on the wrong cell.

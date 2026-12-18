@@ -815,9 +815,9 @@ public:
     // the monitor is too small to show that channel. Shared by drawing and hit
     // testing so a click cannot land on a cell that was not drawn.
     [[nodiscard]] Rect dmx_cell_rect(int mx, int my, int mw, int mh, int channel,
-                                     int columns = 8) const;
+                                     int columns = 8, int font_h = 12) const;
     [[nodiscard]] int dmx_channel_at(int width, int height, int px, int py,
-                                     int columns = 8) const;
+                                     int columns = 8, int font_h = 12) const;
     // §A3/§B2: the VISUAL Channel Sheet row under a point, or -1. Window-relative, resolved through
     // the SAME window_rows()/row-height arithmetic the renderer draws with, so a row that is painted
     // is a row that can be clicked. Returns the visual row; the caller adds its scroll offset, the

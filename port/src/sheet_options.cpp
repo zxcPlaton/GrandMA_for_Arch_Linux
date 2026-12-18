@@ -264,10 +264,9 @@ const SheetControl kSeqLayerMask[] = {
 };
 
 const SheetControl kSeqDisplay[] = {
-    // The manual says Font is an option in ALL sheets, but this port's Sequence Executor Sheet
-    // renderer takes its row height from cue_column_layout() and does not read a font size; a
-    // Choice with a backend would be a switch that changes nothing here, so it stays refused.
-    {"Font", ControlKind::Choice, kFontSizes, 6, true},
+    // Font is an option in ALL sheets (manual). cue_column_layout() reads the chosen size for the
+    // Sequence Executor Sheet's header and row heights, so it is live here.
+    {"Font", ControlKind::Choice, kFontSizes, 6, false},
     {"Cue Color Columns", ControlKind::Toggle, nullptr, 0, false},
     {"Autoscroll", ControlKind::Toggle, nullptr, 0, false},
     {"Hide Timing Countdown", ControlKind::Toggle, nullptr, 0, false},
@@ -303,9 +302,9 @@ const SheetControl kDmxTools[] = {
 };
 
 const SheetControl kDmxDisplay[] = {
-    // Manual: Font is an option in all sheets. The DMX monitor's cell rects are fixed 16px high
-    // (kCellH) and its labels are 5x7 bitmap text; no font-size backend exists for that pane.
-    {"Font", ControlKind::Choice, kFontSizes, 6, true},
+    // Manual: Font is an option in all sheets. dmx_cell_rect() reads the chosen size (cell height
+    // font+4, glyph scale 2 at >= 18), so it is live here.
+    {"Font", ControlKind::Choice, kFontSizes, 6, false},
     {"Readout", ControlKind::Choice, kReadout, 7, false},
     {"Columns", ControlKind::Number, nullptr, 0, false},
     {"Show Additional", ControlKind::Choice, kShowAdditional, 4, false},
@@ -437,12 +436,14 @@ bool control_has_backend(SheetKind sheet, const char* label) {
     // asymmetry is measured, not stylistic -- see the note in kFixture above.
     static const char* const kSequenceExec[] = {
         "Hide Timing Countdown", "Autoscroll", "Auto Scroll", "Link Mode",
+        // §A4 Display Font: cue_column_layout reads sheet_font_size for header and row heights.
+        "Font",
         "Set1", "Set2", "Set3", "Set4", "Set5"
     };
     static const char* const kDmx[] = {
         // Columns sets the DMX monitor's grid width (SessionState::dmx_columns, read by
-        // dmx_cell_rect and dmx_channel_at).
-        "Columns", "Release All", "Show Additional", "DMX Readout Absolute",
+        // dmx_cell_rect and dmx_channel_at). Font sets the cell height/glyph scale the same way.
+        "Columns", "Font", "Release All", "Show Additional", "DMX Readout Absolute",
         "Show Only Selected", "Programmer Colors"
     };
     const char* const* list = nullptr;
@@ -512,7 +513,6 @@ const char* control_unsupported_reason(const char* label) {
         // SessionState, read by fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid).
         // The Sequence Executor and DMX sheets still refuse by name: their layouts are fixed-height
         // tables that do not consult a font size.
-        {"Font", "Font size has a backend on the Fixture and Channel sheets only in this port; the DMX and Sequence Executor sheet layouts are fixed-height and do not read a font size"},
         // Preset Control, Mask Control and Multi Control now have a real backend (sheet_bars.cpp):
         // their reasons were removed, because an honoured control with a refusal reason would make
         // the dialog contradict itself.

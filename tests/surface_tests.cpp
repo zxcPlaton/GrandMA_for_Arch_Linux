@@ -110,6 +110,14 @@ void test_dmx_grid_geometry_is_stable() {
 
   // A corner of the window is not a channel cell.
   assert(ui.dmx_channel_at(1280, 800, 0, 0) == 0);
+
+  // §A5 Display Font: cell height tracks the font size (12 -> 16, the old fixed value).
+  {
+    const auto f12 = ui.dmx_cell_rect(300, 500, 700, 84, 1, 8, 12);
+    const auto f22 = ui.dmx_cell_rect(300, 500, 700, 84, 1, 8, 22);
+    assert(f12.h == 16 && f22.h == 26);
+    assert(f12.w == f22.w && f12.x == f22.x);
+  }
   std::cout << "ok: the DMX grid is stable and hit-testable\n";
 }
 

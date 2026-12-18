@@ -74,8 +74,9 @@ static void test_every_unsupported_control_has_a_named_reason() {
         }
     }
     assert(checked >= 15);
-    // The audit's own named example.
-    assert(gma2port::control_unsupported_reason("Font") != nullptr);
+    // The audit's named example (Font now has a backend on all four sheets, so the example moved).
+    assert(gma2port::control_unsupported_reason("RDM Info") != nullptr);
+    assert(gma2port::control_unsupported_reason("Font") == nullptr);
     std::printf("ok: all %d unsupported controls give a named reason\n", checked);
 }
 
@@ -599,14 +600,13 @@ int main() {
         assert(found);
         assert(gma2port::control_has_backend(want));
       }
-      // 2. §A2/A3 Display Font now has a real size backend on Fixture and Channel (six sizes
-      //    10..22, default 12 — observed onPC value "Dejavu12"). DMX and Sequence Executor still
-      //    refuse by name because their layouts are fixed-height tables.
+      // 2. §A2/A3 Display Font now has a real size backend on Fixture, Channel, DMX and Sequence
+      //    Executor (six sizes 10..22, default 12 — observed onPC value "Dejavu12").
       assert(gma2port::control_has_backend("Font"));
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Font"));
       assert(gma2port::control_has_backend(SheetKind::Channel, "Font"));
-      assert(!gma2port::control_has_backend(SheetKind::Dmx, "Font"));
-      assert(!gma2port::control_has_backend(SheetKind::SequenceExec, "Font"));
+      assert(gma2port::control_has_backend(SheetKind::Dmx, "Font"));
+      assert(gma2port::control_has_backend(SheetKind::SequenceExec, "Font"));
       // "Symbol Feature" is a control the tables carry but that is NOT honoured, so no switch can
       // silently flip.
       assert(!gma2port::control_has_backend("Symbol Feature"));
@@ -676,12 +676,15 @@ int main() {
     // Every refusal that has a recorded reason must NAME something: an empty reason is a refusal without
     // an explanation, which is indistinguishable from a bug.
     {
-      for (const char* l : {"RDM Info", "Font", "Preset Readout", "Marker", "Follow Mask",
+      for (const char* l : {"RDM Info", "Preset Readout", "Marker", "Follow Mask",
                             "Save Mask Always", "Link Encoders"}) {
         const char* why = gma2port::control_unsupported_reason(l);
         assert(why != nullptr);
         assert(why[0] != '\0');
       }
+      // Font is live on all four sheets (manual: "Font is an option in all sheets"), so it has no
+      // global refusal reason any more.
+      assert(gma2port::control_unsupported_reason("Font") == nullptr);
       // A control that IS honoured must not carry a refusal reason -- otherwise the dialog could say
       // "unsupported: ..." over a switch that works.
       assert(gma2port::control_unsupported_reason("Namefield") == nullptr);

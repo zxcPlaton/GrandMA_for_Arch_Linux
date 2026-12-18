@@ -851,7 +851,8 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
 
   int lit = 0;
   for (int ch = 1; ch <= 512; ++ch) {
-    const auto cell = dmx_cell_rect(x, y, w, h, ch, session.dmx_columns);
+    const auto cell =
+        dmx_cell_rect(x, y, w, h, ch, session.dmx_columns, session.sheet_font_size);
     if (cell.w == 0)
       break;
     const auto idx = static_cast<std::size_t>(ch - 1);
@@ -896,7 +897,10 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
       // GREEN, the programmer's colour on the desk -- not t_.well, which is pure black. Using the well
       // colour painted the label invisible: measured as 47 pixels going 0xFFFF00 -> 0x000000, which
       // looks like "the feature works" in a diff count and like nothing at all on the screen.
-      s.text(cell.x, cell.y, text, prog_colour ? t_.tab_green_lit : t_.accent, 1);
+      // The 5x7 bitmap font only doubles cleanly. Sizes >= 18 use scale 2 (14px tall) inside the
+      // enlarged cell (cell height is font_h + 4, so 22px for font 18 and 26px for 22).
+      const int glyph_scale = session.sheet_font_size >= 18 ? 2 : 1;
+      s.text(cell.x, cell.y, text, prog_colour ? t_.tab_green_lit : t_.accent, glyph_scale);
       ++lit;
     } else {
       // A dark channel still shows its label, dimmed: the label is how the user finds channel 217
@@ -1139,13 +1143,16 @@ int Ui::patch_table_row_at(int width, int height, int px, int py) const {
 // Fixed grid: 16 columns x 32 rows of channel cells, 16 px tall, one row of 8
 // channels each. Position depends only on `channel`, never on level.
 Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel,
-                          int columns) const {
+                          int columns, int font_h) const {
   static_cast<void>(mh);
   // §A5 Display Columns: the DMX monitor grid's column count. The default 8 is what the monitor
   // drew before the numeric option existed; a Sheet Options Columns value replaces it, clamped to
   // 1..512 and to what fits the panel width so cells cannot run past the window. Cell width is
   // derived from the panel width so a chosen count actually spans the panel.
-  constexpr int kCellH = 16;
+  // §A5 Display Font: cell height tracks the chosen font size (12 -> 16, the old fixed value).
+  int kCellH = 16;
+  if (font_h >= 8 && font_h <= 32)
+    kCellH = font_h + 4;
   if (channel < 1 || channel > 512)
     return {};
   const int panel_w = mw - 10;
@@ -1340,10 +1347,10 @@ int Ui::channel_row_at(int h, int px, int py) const {
   return -1;
 }
 
-int Ui::dmx_channel_at(int width, int height, int px, int py, int columns) const {
+int Ui::dmx_channel_at(int width, int height, int px, int py, int columns, int font_h) const {
   const auto m = dmx_panel_rect(width, height);
   for (int ch = 1; ch <= 512; ++ch) {
-    const auto r = dmx_cell_rect(m.x, m.y, m.w, m.h, ch, columns);
+    const auto r = dmx_cell_rect(m.x, m.y, m.w, m.h, ch, columns, font_h);
     if (r.w == 0)
       return 0;
     if (r.contains(px, py))
@@ -3379,7 +3386,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // cell_edit -- the same function the click handler uses -- so an editor can never open on a
     // different cell than the one drawn. Columns that do not fit are dropped rather than drawn two
     // pixels wide.
-    const auto lay = gma2port::cue_column_layout(x, y, w, h);
+    const auto lay = gma2port::cue_column_layout(x, y, w, h, session.sheet_font_size);
     // §A4 Set1-Set5: the SET decides which columns exist. Filtering here (rather than re-laying the
     // columns narrower) keeps every column's x/w fixed, so a click aimed at Name lands on Name whatever
     // set is active -- a re-laid table would move cells out from under the operator.

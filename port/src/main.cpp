@@ -3527,10 +3527,14 @@ int main(int argc, char** argv) {
                 }
                 const auto chooser_rows = gma2port::assign_executor_rows(names, seqs);
                 const auto alay = gma2port::assign_executor_layout(
-                    body.x, body.y + gma2port::cue_column_layout(body.x, body.y, body.w, body.h)
-                                    .header_h,
+                    body.x,
+                    body.y + gma2port::cue_column_layout(body.x, body.y, body.w, body.h,
+                                                         session.sheet_font_size)
+                                 .header_h,
                     body.w,
-                    body.h - gma2port::cue_column_layout(body.x, body.y, body.w, body.h).header_h);
+                    body.h - gma2port::cue_column_layout(body.x, body.y, body.w, body.h,
+                                                         session.sheet_font_size)
+                                 .header_h);
                 const int crow =
                     gma2port::assign_executor_row_at(alay, chooser_rows.size(), mx, my);
                 if (crow >= 0 && static_cast<std::size_t>(crow) < chooser_rows.size()) {
@@ -3546,7 +3550,8 @@ int main(int argc, char** argv) {
                   break;
                 }
               }
-              const auto lay = gma2port::cue_column_layout(body.x, body.y, body.w, body.h);
+              const auto lay = gma2port::cue_column_layout(body.x, body.y, body.w, body.h,
+                                                           session.sheet_font_size);
               const int col = gma2port::cue_column_at_point(lay, body.y, mx, my);
               const int row = gma2port::cue_row_at_point(lay, body.x, body.y, mx, my);
               const std::size_t shown_cols = gma2port::cue_visible_columns(body.w);
@@ -4445,7 +4450,7 @@ int main(int argc, char** argv) {
       // identical state, including the footprint and type checks.
       {
         const int ch = ui.dmx_channel_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y,
-                                         session.dmx_columns);
+                                         session.dmx_columns, session.sheet_font_size);
         if (ch > 0) {
           const auto& sel = programmer.selection();
           if (sel.empty()) {

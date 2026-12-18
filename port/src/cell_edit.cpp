@@ -262,12 +262,20 @@ int dmx_first_collision(const DmxRange& probe, const std::vector<DmxRange>& exis
     return -1;
 }
 
-CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h) {
+CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h,
+                                  int font_h) {
     CueColumnLayout l;
     l.header_h = 14;
+    // §A4 Display Font: header and row height track the font size (12 -> 14, the previous fixed
+    // values).
+    if (font_h >= 8 && font_h <= 32) {
+        l.header_h = std::max(l.header_h, font_h + 2);
+        l.row_h = std::max(14, font_h + 2);
+    } else {
+        l.row_h = 14;
+    }
     // Rows are 14px tall like every other list in this port, at least three of them.
     const int avail = sheet_h - l.header_h - 2;
-    l.row_h = 14;
     if (avail < l.row_h * 3)
         l.row_h = std::max(8, avail / 3);
     // Proportional weights: Number and the times are narrow, Name/CMD/Info are wide. Sum is whatever the
