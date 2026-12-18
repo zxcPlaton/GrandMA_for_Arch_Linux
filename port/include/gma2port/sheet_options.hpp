@@ -36,6 +36,7 @@ enum class ControlKind {
     Choice,   // one of several named values
     Button,   // an action, not a value
     Slider,   // ScrollBar horizontal/vertical
+    Number,   // a numeric input field (official manual: Columns is a green input field)
 };
 
 // One documented control inside a Sheet Options tab.

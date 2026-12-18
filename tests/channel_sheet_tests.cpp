@@ -208,6 +208,35 @@ int main() {
     std::printf("ok: Enable Mask filters to the selected fixtures and fails closed\n");
   }
 
+  // --- Display Columns (§A3) ---------------------------------------------------------------
+  {
+    // 20 columns requested in a 700px-wide window: 20 cells of 35px each, row-major hit test.
+    const auto g20 = gma2port::channel_sheet_grid(700, 400, 20);
+    assert(g20.columns == 20);
+    assert(g20.col_w == 35);
+    assert(g20.row_h == 13);
+    assert(g20.max_rows == (400 - 16) / 13);
+    assert(g20.total_cells() == g20.columns * g20.max_rows);
+    // Cell 0 is at the top-left of the body under the heading; cell 1 is one column right, same row.
+    assert(gma2port::channel_cell_at(g20, 0, 16) == 0);
+    assert(gma2port::channel_cell_at(g20, 35 + 1, 16) == 1);
+    // Cell 20 wraps to the next visual row at the first column.
+    assert(gma2port::channel_cell_at(g20, 0, 16 + 13) == 20);
+    // Heading area and past the last row are outside every cell.
+    assert(gma2port::channel_cell_at(g20, 0, 0) == -1);
+    assert(gma2port::channel_cell_at(g20, 0, 15) == -1);
+    assert(gma2port::channel_cell_at(g20, 0, 16 + g20.max_rows * 13) == -1);
+    // A different requested count changes the grid: 4 columns in the same width.
+    const auto g4 = gma2port::channel_sheet_grid(700, 400, 4);
+    assert(g4.columns == 4);
+    assert(g4.col_w == 175);
+    assert(gma2port::channel_cell_at(g4, 175, 16) == 1);
+    // Non-positive / oversized input is bounded by the layout, never zero columns in a usable window.
+    assert(gma2port::channel_sheet_grid(700, 400, 0).columns == 1);
+    assert(gma2port::channel_sheet_grid(700, 400, 10000).columns <= 700);
+    std::printf("ok: Channel Sheet Columns grid maps painted cells to hit tests\n");
+  }
+
   std::printf("all channel sheet tests passed\n");
   return 0;
 }

@@ -76,7 +76,11 @@ const SheetControl kFixtureDisplay[] = {
     {"Namefield", ControlKind::Toggle, nullptr, 0, false},
     {"Channel ID", ControlKind::Toggle, nullptr, 0, false},
     {"Fixture ID", ControlKind::Toggle, nullptr, 0, false},
-    {"Columns", ControlKind::Toggle, nullptr, 0, true},
+    // Official manual (key_of_sheet_options_display): "Columns is an option in Channel, DMX,
+    // Fixture, and Content sheets. Tapping the green input field allows you to set a number of
+    // columns in the sheets. The column number is only used in Fixture and Content Sheets if the
+    // sheet is in Vertical Sheet Style." A numeric field, not a checkbox.
+    {"Columns", ControlKind::Number, nullptr, 0, false},
     {"Feature Sort", ControlKind::Button, nullptr, 0, false},
     {"Fixture Sort", ControlKind::Button, nullptr, 0, false},
     {"Marker", ControlKind::Toggle, nullptr, 0, true},
@@ -200,7 +204,7 @@ const SheetControl kChannelDisplay[] = {
     {"Namefield", ControlKind::Toggle, nullptr, 0, false},
     {"Channel ID", ControlKind::Toggle, nullptr, 0, false},
     {"Fixture ID", ControlKind::Toggle, nullptr, 0, false},
-    {"Columns", ControlKind::Toggle, nullptr, 0, true},
+    {"Columns", ControlKind::Number, nullptr, 0, false},
     {"Channel Sort", ControlKind::Button, nullptr, 0, false},
     {"Marker", ControlKind::Toggle, nullptr, 0, true},
     {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
@@ -279,7 +283,7 @@ const SheetControl kDmxTools[] = {
 const SheetControl kDmxDisplay[] = {
     {"Font", ControlKind::Choice, nullptr, 0, true},
     {"Readout", ControlKind::Choice, kReadout, 7, false},
-    {"Columns", ControlKind::Toggle, nullptr, 0, true},
+    {"Columns", ControlKind::Number, nullptr, 0, false},
     {"Show Additional", ControlKind::Choice, kShowAdditional, 4, false},
     {"Show Only Selected", ControlKind::Toggle, nullptr, 0, false},
     {"Programmer Colors", ControlKind::Toggle, nullptr, 0, false},
@@ -330,10 +334,8 @@ bool control_has_backend(const char* label) {
     // shipping a switch that lies. "Live on AT LEAST ONE sheet" is what this form answers; the
     // per-sheet question is control_has_backend(SheetKind, label) below.
     static const char* const kHonoured[] = {
-        // "Columns" was listed here as "A5 DMX: channel column count" while kDmx (per-sheet) never
-        // contained it and the DMX renderer draws a fixed 16-column grid. That made the label
-        // answer "honoured" on every sheet while the per-sheet answer refused every time. The
-        // per-sheet truth wins: the sheets draw a fixed column count, so Columns is a named refusal.
+        // "Columns" now has a numeric backend on Fixture (Vertical style), Channel and DMX.
+        "Columns",
         "Release All",           // A5 DMX: releases the programmer
         "Show Additional",       // A5 DMX readout variant
         "DMX Readout Absolute",  // A5 DMX
@@ -388,11 +390,11 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
         "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
-        "Preset Control", "Mask Control", "Multi Control"
+        "Preset Control", "Mask Control", "Multi Control", "Columns"
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Channel Sort",
-        "Layer Control", "Preset Control", "Mask Control", "Multi Control",
+        "Layer Control", "Preset Control", "Mask Control", "Multi Control", "Columns",
         // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
         // the Fixture Sheet uses. Documented for both sheets, wired for both.
         "Readout"
@@ -406,12 +408,9 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Set1", "Set2", "Set3", "Set4", "Set5"
     };
     static const char* const kDmx[] = {
-        // NOTE: "Columns" is deliberately ABSENT. The previous list carried it, but a grep of the whole
-        // renderer found ZERO reads of a column count -- the DMX sheet draws a fixed 512-byte universe.
-        // Listing it made the sheet advertise a switch that changes nothing. The test in
-        // sheet_options_tests.cpp now asserts unsupported==true implies no backend, which is what
-        // caught this.
-        "Release All", "Show Additional", "DMX Readout Absolute",
+        // Columns sets the DMX monitor's grid width (SessionState::dmx_columns, read by
+        // dmx_cell_rect and dmx_channel_at).
+        "Columns", "Release All", "Show Additional", "DMX Readout Absolute",
         "Show Only Selected", "Programmer Colors"
     };
     const char* const* list = nullptr;
@@ -464,11 +463,6 @@ const char* control_unsupported_reason(const char* label) {
         {"Preset Readout", "the sheets have no preset-id column yet, so there is nothing to relabel"},
         {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
         {"Marker", "the show carries no marker objects"},
-        // FIX-29: "Columns" was marked unsupported with NO reason at all, so a click could only fall
-        // back to a generic message -- and a refusal without a reason is indistinguishable from a bug.
-        // The specific fact: the sheets draw a fixed column count; no renderer reads a Columns value.
-        {"Columns",
-         "the sheets draw a fixed column count; no renderer reads a Columns value in this port"},
         {"ScrollBar horizontal",
          "the sheets scroll with the mouse wheel; no horizontal scrollbar widget is drawn"},
         {"ScrollBar vertical",
@@ -591,6 +585,19 @@ void SheetOptionsState::reset(SheetKind kind) {
     values_ = {};
     active_tab = 0;
 
+    // Documented default for Columns: the onPC 3.9.63.11 Sheet Options field was observed showing
+    // 20 (evidence/ab-function-test.md row 48), and the manual describes it as a numeric input
+    // field, not a checkbox. Seeded for the three sheet kinds whose Display tab carries it.
+    {
+        std::size_t tn = 0;
+        const SheetTab* tabs = sheet_tabs(kind, tn);
+        for (std::size_t t = 0; t < tn; ++t)
+            for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+                if (std::string(tabs[t].controls[c].label) == "Columns" &&
+                    tabs[t].controls[c].kind == ControlKind::Number)
+                    set_value(t, c, 20);
+    }
+
     // Documented defaults. Where the documentation does not fix a default, the first listed value
     // is used, which is what a fresh window shows for Readout ("Natural") and Link Mode
     // ("Link Selected"). Toggles start off; a toggle this port cannot honour also stays off, which
@@ -660,6 +667,11 @@ bool SheetOptionsState::set_value(std::size_t tab, std::size_t control, int v) {
             return false;
     } else if (c.kind == ControlKind::Toggle) {
         if (v < 0 || v > 1)
+            return false;
+    } else if (c.kind == ControlKind::Number) {
+        // 1..512: the DMX universe is 512 channels, so more columns than channels cannot be shown
+        // and zero columns is not a layout. Out-of-range input is refused, not silently clamped.
+        if (v < 1 || v > 512)
             return false;
     }
     values_[tab][control] = v;

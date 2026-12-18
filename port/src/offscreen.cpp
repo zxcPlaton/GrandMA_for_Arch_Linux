@@ -291,6 +291,16 @@ int main(int argc, char** argv) {
   }
   // Sheet Options → Tools bars (Preset Control / Mask Control / Multi Control): the same state a
   // Tools click sets, so the bottom bar can be pixel-diffed without a display.
+  // §A2/A3/A5 Display Columns: same session values a committed Sheet Options numeric field sets,
+  // so Fixture (Vertical) / Channel / DMX grids can be pixel-diffed without a display.
+  if (const char* cols_arg = std::getenv("GMA2_OFFSCREEN_COLUMNS")) {
+    const int cols = static_cast<int>(std::strtol(cols_arg, nullptr, 10));
+    if (cols >= 1 && cols <= 512) {
+      session.fixture_display.columns = cols;
+      session.channel_display.columns = cols;
+      session.dmx_columns = cols;
+    }
+  }
   if (const char* bars = std::getenv("GMA2_OFFSCREEN_BARS")) {
     if (std::strstr(bars, "preset")) session.preset_control = true;
     if (std::strstr(bars, "mask")) session.mask_control = true;

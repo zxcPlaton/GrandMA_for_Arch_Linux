@@ -193,6 +193,10 @@ struct SessionState {
     // §A5 Programmer Colors: paint a cell in the programmer's colour when the programmer holds that
     // channel. Off by default, because colouring every programmed cell is a choice, not a default.
     bool dmx_programmer_colors = false;
+    // §A5 Display: Columns. Manual: "Columns is an option in Channel, DMX, Fixture, and Content
+    // sheets." For the DMX monitor it is the grid column count (dmx_cell_rect / dmx_channel_at).
+    // Seeded from the onPC Sheet Options field observed showing 20.
+    int dmx_columns = 20;
 
     // §A3: the Channel Sheet's display switches, read by the renderer so a hidden column cannot keep
     // its heading and a hidden row cannot leave a gap in what the sheet claims to list.
@@ -498,6 +502,14 @@ struct SessionState {
     // with focusing the window or with changing its type -- the spec says these are three
     // different actions.
     std::size_t sheet_options_window = kNoWindow;
+    // §A2 Display Columns is a numeric input field, not a checkbox. Tapping it opens this small
+    // editor over the dialog: digits edit the buffer, Enter commits through set_value and
+    // apply_sheet_number, Backspace deletes, Escape cancels the edit and keeps the dialog.
+    // `sheet_option_edit_control` is the control index within the active tab; -1 when none.
+    int sheet_option_edit_tab = -1;
+    int sheet_option_edit_control = -1;
+    std::string sheet_option_edit_buffer;
+    bool sheet_option_edit_fresh = false;
 
     // ---- Stage View top bar ------------------------------------------------------------
     //
@@ -767,8 +779,10 @@ public:
     // Cell for one DMX channel in the monitor, in window coordinates. Empty when
     // the monitor is too small to show that channel. Shared by drawing and hit
     // testing so a click cannot land on a cell that was not drawn.
-    [[nodiscard]] Rect dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const;
-    [[nodiscard]] int dmx_channel_at(int width, int height, int px, int py) const;
+    [[nodiscard]] Rect dmx_cell_rect(int mx, int my, int mw, int mh, int channel,
+                                     int columns = 8) const;
+    [[nodiscard]] int dmx_channel_at(int width, int height, int px, int py,
+                                     int columns = 8) const;
     // §A3/§B2: the VISUAL Channel Sheet row under a point, or -1. Window-relative, resolved through
     // the SAME window_rows()/row-height arithmetic the renderer draws with, so a row that is painted
     // is a row that can be clicked. Returns the visual row; the caller adds its scroll offset, the
@@ -931,6 +945,13 @@ private:
 // the live window). Close keeps the window; DeleteWindow empties its cell; Save/Load act on the
 // per-kind default, with Load refusing by name when nothing was ever saved.
 void apply_sheet_action(SessionState& session, std::size_t cell, SheetAction action,
+                        std::string& message);
+
+// §A2 Display Columns: commit a numeric control value into the session state that the renderers
+// read. `label` is the control's own label; only "Columns" has a numeric backend today, and any
+// other label refuses by name instead of storing a value nothing paints. Returns false on
+// refusal.
+bool apply_sheet_number(SessionState& session, SheetKind kind, const char* label, int value,
                         std::string& message);
 
 // The fixtures a Patch-table operation should act on.

@@ -547,6 +547,22 @@ Timer 1 — предопределённый, не редактируемый с
 (`preset`, `mask`, `multi`) даёт замеренные диффы на `theatre_demo_show`: 12 657 / 11 695 / 9 528
 px (preset+mask 8 603). `control_has_backend` для всех трёх true (label, Fixture, Channel).
 
+### Sheet Options → Display: Columns (строка 48)
+
+Официальная справка: Columns — числовое поле зеленого ввода в Channel, DMX, Fixture и Content
+листах; в Fixture и Content оно применяется только в Vertical Sheet Style. В порте:
+`ControlKind::Number` (не Toggle), дефолт 20; клик открывает числовой редактор (цифры, Backspace,
+Enter, Esc отменяет только редактирование), Enter проверяет 1..512 и вызывает
+`apply_sheet_number(session, kind, "Columns", v, msg)` — единственную точку записи в
+`fixture_display.columns`, `channel_display.columns`, `dmx_columns`. Нечисловые метки и лист
+Sequence Executor (Columns не входит в его список мануала) отказывают по имени; значение не
+меняется. Геометрия и hit-test общие: `fixture_vertical_layout(..., columns_override)` (Fixture
+Vertical), `channel_sheet_grid` / `channel_cell_at` (Channel; та же функция в рендере и клике),
+`dmx_cell_rect(..., columns)` / `dmx_channel_at(..., columns)` (DMX). Offscreen-хук
+`GMA2_OFFSCREEN_COLUMNS` на `theatre_demo_show`: Channel 20→4 — 8 722 px, DMX — 9 114 px,
+Fixture Vertical — 4 361 px. Тесты: `sheet_options_tests`, `channel-sheet`, `cell-edit`,
+`surface-unit`.
+
 ### Store / Go / Off и окна
 
 Unit-тест `test_store_go_off_delete_round_trip` (`console_tests`): пустой программер → Store

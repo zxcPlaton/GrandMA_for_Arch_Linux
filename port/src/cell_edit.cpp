@@ -609,11 +609,16 @@ int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, 
 }
 
 FixtureVerticalLayout fixture_vertical_layout(int sheet_x, int sheet_y, int sheet_w,
-                                              int sheet_h) {
+                                              int sheet_h, int columns_override) {
     FixtureVerticalLayout l;
     l.rows_top = sheet_y + l.header_h;
     const int room_w = sheet_w - l.label_w;
     l.max_cols = (room_w <= 0 || l.col_w <= 0) ? 0 : room_w / l.col_w;
+    // §A2 Display Columns: manual — "The column number is only used in Fixture and Content Sheets
+    // if the sheet is in Vertical Sheet Style." A positive override caps the fixture columns; the
+    // window width still limits them (never draw past the window edge).
+    if (columns_override > 0 && l.max_cols > columns_override)
+        l.max_cols = columns_override;
     const int below = sheet_y + sheet_h - l.rows_top;
     l.max_rows = (below <= 0 || l.row_h <= 0) ? 0 : below / l.row_h;
     static_cast<void>(sheet_x);

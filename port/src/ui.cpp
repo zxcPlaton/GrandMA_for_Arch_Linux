@@ -850,7 +850,7 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
 
   int lit = 0;
   for (int ch = 1; ch <= 512; ++ch) {
-    const auto cell = dmx_cell_rect(x, y, w, h, ch);
+    const auto cell = dmx_cell_rect(x, y, w, h, ch, session.dmx_columns);
     if (cell.w == 0)
       break;
     const auto idx = static_cast<std::size_t>(ch - 1);
@@ -1135,16 +1135,28 @@ int Ui::patch_table_row_at(int width, int height, int px, int py) const {
 
 // Fixed grid: 16 columns x 32 rows of channel cells, 16 px tall, one row of 8
 // channels each. Position depends only on `channel`, never on level.
-Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel) const {
+Ui::Rect Ui::dmx_cell_rect(int mx, int my, int mw, int mh, int channel,
+                          int columns) const {
   static_cast<void>(mh);
-  constexpr int kCols = 8;
-  constexpr int kCellW = 42;
+  // §A5 Display Columns: the DMX monitor grid's column count. The default 8 is what the monitor
+  // drew before the numeric option existed; a Sheet Options Columns value replaces it, clamped to
+  // 1..512 and to what fits the panel width so cells cannot run past the window. Cell width is
+  // derived from the panel width so a chosen count actually spans the panel.
   constexpr int kCellH = 16;
   if (channel < 1 || channel > 512)
     return {};
+  const int panel_w = mw - 10;
+  if (panel_w <= 0)
+    return {};
+  int cols = columns < 1 ? 8 : columns;
+  if (cols > 512)
+    cols = 512;
+  if (cols > panel_w)
+    cols = panel_w; // at least 1px per column
+  const int kCellW = std::max(1, panel_w / cols);
   const int i = channel - 1;
-  const int col = i % kCols;
-  const int row = i / kCols;
+  const int col = i % cols;
+  const int row = i / cols;
   const int cx = mx + 5 + col * kCellW;
   const int cy = my + 20 + row * kCellH;
   // Refuse cells that fall outside the panel rather than drawing over the border
@@ -1325,10 +1337,10 @@ int Ui::channel_row_at(int h, int px, int py) const {
   return -1;
 }
 
-int Ui::dmx_channel_at(int width, int height, int px, int py) const {
+int Ui::dmx_channel_at(int width, int height, int px, int py, int columns) const {
   const auto m = dmx_panel_rect(width, height);
   for (int ch = 1; ch <= 512; ++ch) {
-    const auto r = dmx_cell_rect(m.x, m.y, m.w, m.h, ch);
+    const auto r = dmx_cell_rect(m.x, m.y, m.w, m.h, ch, columns);
     if (r.w == 0)
       return 0;
     if (r.contains(px, py))
@@ -2577,7 +2589,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // §A2 Sheet Style: Vertical is "fixtures as columns and Attributes as rows". Drawn as its own
     // transpose layout so a click resolves a column, not a row; the horizontal path below is untouched.
     if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Vertical) {
-      const auto v = gma2port::fixture_vertical_layout(x, y, w, h);
+      const auto v = gma2port::fixture_vertical_layout(x, y, w, h,
+                                                       session.fixture_display.columns);
       const int vth = std::max(7, std::min(Theme::kLabelH, v.row_h - 2));
       if (v.max_cols <= 0 || v.max_rows <= 0) {
         s.stroke_text_line(x + 6, y + 3, "no room for fixture columns", t_.text_dim, vth);
@@ -3141,9 +3154,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // drawn in SEPARATE columns because they are different identifiers. The previous version was a
     // dump of nonzero DMX bytes under the heading CHANNEL -- it had no channel ids at all, so the
     // sheet could not express the distinction the spec centres this window on.
-    const int max_lines = window_rows(h, type);
-    const int lh = std::max(1, h / std::max(1, max_lines));
-    const int th = std::max(7, std::min(Theme::kLabelH, lh - 1));
+    // §A3 Display Columns: the channel list is laid out in a grid of `channel_display.columns`
+    // channels per visual row (capped so a cell stays readable). The SAME channel_sheet_grid() the
+    // click handler uses, so a painted cell is a clickable cell.
+    const auto grid = gma2port::channel_sheet_grid(w, h, session.channel_display.columns);
+    const int max_lines = grid.total_cells();
+    const int lh = grid.row_h;
+    const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
     if (session.channel_rows.empty()) {
       // Honest empty state: no channel ids were decoded, so there are no channels to list. Drawing
       // DMX bytes here and calling them channels is what this window used to do.
@@ -3212,9 +3229,6 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     for (std::size_t vi = scroll; vi < visible_rows.size(); ++vi) {
       if (line >= max_lines)
         break;
-      const int ry = y + 3 + (line + 1) * lh;
-      if (ry + lh > y + h)
-        break;
       const auto& row = session.channel_rows[visible_rows[vi]];
       // The level comes from the console's real frame, looked up by the channel's ADDRESS -- the
       // address is a DMX position, the channel id is not.
@@ -3235,6 +3249,14 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                                             ? session.programmer->selection()
                                             : std::vector<int>{}))
         continue;
+      // Grid cell from the COMPACTED row index, so a hidden row leaves no blank gap and a click on
+      // painted cell n resolves to the same visible row n.
+      const int col = line % grid.columns;
+      const int row_no = line / grid.columns;
+      const int cx = x + col * grid.col_w;
+      const int ry = y + 16 + row_no * lh;
+      if (ry + lh > y + h)
+        break;
       // A patched channel is highlighted when its FIXTURE is selected, which is the one link the two
       // identifiers genuinely have.
       const bool selected = row.fixture > 0 && session.programmer != nullptr &&
@@ -3242,7 +3264,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                                       session.programmer->selection().end(),
                                       row.fixture) != session.programmer->selection().end();
       if (selected)
-        s.fill_rect(x + 2, ry, w - 4, lh, t_.tab_selected);
+        s.fill_rect(cx + 1, ry, grid.col_w - 2, lh, t_.tab_selected);
       // Built from the same flags as the heading, so a hidden column cannot leave a blank gap that
       // shifts every later column under the wrong label.
       std::string text;
@@ -3258,7 +3280,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       text += gma2port::readout_text(session.readout, value);
       if (!row.attribute.empty())
         text += "  " + row.attribute;
-      s.stroke_text_line(x + 6, ry, text, selected ? t_.text : t_.text_dim, th);
+      // Fit the cell: shrink the font, then truncate, so a long row never bleeds into the next
+      // column. A cell that clipped into its neighbour would put two channels' data in one place.
+      int fh = th;
+      const int avail = std::max(8, grid.col_w - 8);
+      while (fh > 7 && gma2port::stroke_text_width(text, fh) > avail)
+        --fh;
+      while (text.size() > 2 && gma2port::stroke_text_width(text, fh) > avail)
+        text.pop_back();
+      s.stroke_text_line(cx + 5, ry, text, selected ? t_.text : t_.text_dim, fh);
       ++line;
     }
     break;
@@ -3816,6 +3846,40 @@ std::vector<int> gma2port::patch_selected_from(const SessionState& session) {
   if (session.programmer == nullptr)
     return {};
   return session.programmer->selection();
+}
+
+bool gma2port::apply_sheet_number(SessionState& session, SheetKind kind, const char* label,
+                                  int value, std::string& message) {
+  message.clear();
+  if (label == nullptr || std::strcmp(label, "Columns") != 0) {
+    message = std::string(label != nullptr ? label : "(no label)") +
+              ": this numeric control has no backend in this port";
+    return false;
+  }
+  if (value < 1 || value > 512) {
+    message = "Columns must be between 1 and 512 (got " + std::to_string(value) + "); left unchanged";
+    return false;
+  }
+  switch (kind) {
+  case SheetKind::Fixture:
+    session.fixture_display.columns = value;
+    message = "Fixture Sheet Columns: " + std::to_string(value);
+    break;
+  case SheetKind::Channel:
+    session.channel_display.columns = value;
+    message = "Channel Sheet Columns: " + std::to_string(value);
+    break;
+  case SheetKind::Dmx:
+    session.dmx_columns = value;
+    message = "DMX Sheet Columns: " + std::to_string(value);
+    break;
+  case SheetKind::SequenceExec:
+    // The manual lists Columns for Channel, DMX, Fixture and Content sheets, not the Sequence
+    // Executor sheet. Refuse by name instead of applying it to a layout that never reads it.
+    message = "Columns: not an option on the Sequence Executor Sheet (manual: Channel, DMX, Fixture, Content)";
+    return false;
+  }
+  return true;
 }
 
 void gma2port::apply_sheet_action(SessionState& session, std::size_t cell, SheetAction action,

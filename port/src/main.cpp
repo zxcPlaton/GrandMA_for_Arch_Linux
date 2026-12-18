@@ -712,6 +712,19 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
+        if (session.sheet_option_edit_control >= 0) {
+          // Escape inside the numeric field cancels ONLY the edit: the dialog stays open with the
+          // previous value, which is what Escape means in an input field.
+          session.sheet_option_edit_control = -1;
+          session.sheet_option_edit_tab = -1;
+          session.sheet_option_edit_buffer.clear();
+          response_text = "Columns edit cancelled";
+          session.set_response(response_text);
+          session.response_ok = true;
+          std::fprintf(stderr, "sheet-edit: cancelled (escape)\n");
+          redraw();
+          break;
+        }
         if (session.sheet_options_window != gma2port::SessionState::kNoWindow) {
           std::fprintf(stderr, "sheet: closed with escape (window kept)\n");
           session.sheet_options_window = gma2port::SessionState::kNoWindow;
@@ -780,6 +793,60 @@ int main(int argc, char** argv) {
         session.response_ok = applied.ok;
         redraw();
       } else if (ks == XK_Return || ks == XK_KP_Enter) {
+        // §A2 Display Columns: a numeric Sheet Options field commits on Enter. Checked before the
+        // command line so the digits typed into the field never become a command.
+        if (session.sheet_option_edit_control >= 0) {
+          const std::size_t cell = session.sheet_options_window;
+          bool ok = false;
+          std::string msg;
+          if (cell != gma2port::SessionState::kNoWindow &&
+              cell < gma2port::SessionState::kWindowCells) {
+            auto& st = session.sheet_options[cell];
+            const gma2port::SheetKind sk_edit = st.kind();
+            std::size_t tn = 0;
+            const auto* tabs = gma2port::sheet_tabs(sk_edit, tn);
+            const int tab = session.sheet_option_edit_tab;
+            const int ctl_i = session.sheet_option_edit_control;
+            if (tab >= 0 && static_cast<std::size_t>(tab) < tn && ctl_i >= 0 &&
+                static_cast<std::size_t>(ctl_i) < tabs[tab].control_count) {
+              const auto& ctl = tabs[tab].controls[static_cast<std::size_t>(ctl_i)];
+              const std::string buf = session.sheet_option_edit_buffer;
+              char* endp = nullptr;
+              const long parsed = buf.empty() ? 0 : std::strtol(buf.c_str(), &endp, 10);
+              if (buf.empty() || endp == nullptr || *endp != '\0') {
+                msg = std::string(ctl.label) + ": \"" + buf + "\" is not a number; left unchanged";
+              } else {
+                const int v = static_cast<int>(parsed);
+                const int old_v =
+                    st.value(static_cast<std::size_t>(tab), static_cast<std::size_t>(ctl_i));
+                if (!st.set_value(static_cast<std::size_t>(tab), static_cast<std::size_t>(ctl_i), v)) {
+                  msg = std::string(ctl.label) +
+                        ": value must be between 1 and 512; left unchanged";
+                } else if (!gma2port::apply_sheet_number(session, sk_edit, ctl.label, v, msg)) {
+                  // apply_sheet_number names its own refusal; restore the previous value so the
+                  // dialog cannot show a number nothing applies.
+                  (void)st.set_value(static_cast<std::size_t>(tab), static_cast<std::size_t>(ctl_i),
+                                     old_v);
+                } else {
+                  ok = true;
+                }
+              }
+            } else {
+              msg = "sheet option editor: no such control";
+            }
+          } else {
+            msg = "sheet option editor: no dialog open";
+          }
+          session.sheet_option_edit_control = -1;
+          session.sheet_option_edit_tab = -1;
+          session.sheet_option_edit_buffer.clear();
+          response_text = msg;
+          session.set_response(response_text);
+          session.response_ok = ok;
+          std::fprintf(stderr, "sheet-edit-commit: ok=%d %s\n", ok ? 1 : 0, msg.c_str());
+          redraw();
+          continue;
+        }
         // The POOL element editor commits before anything else. It has its own buffer, so falling
         // through would submit the new label as a command line statement -- exactly the mistake the
         // cell editor's ordering already documents below.
@@ -1070,6 +1137,13 @@ int main(int argc, char** argv) {
       } else if (ks == XK_BackSpace) {
         // An open editor owns the text keys: Backspace edits the CELL, not the command line, or the
         // two would diverge into a state where the visible buffer and the editable one differ.
+        if (session.sheet_option_edit_control >= 0) {
+          if (!session.sheet_option_edit_buffer.empty())
+            session.sheet_option_edit_buffer.pop_back();
+          session.sheet_option_edit_fresh = false;
+          redraw();
+          break;
+        }
         if (session.pool_edit_row >= 0) {
           if (!session.pool_edit_buffer.empty())
             session.pool_edit_buffer.pop_back();
@@ -1084,9 +1158,26 @@ int main(int argc, char** argv) {
         }
         line.backspace();
         redraw();
-      } else if ((session.pool_edit_row >= 0 || session.edit_row >= 0 ||
+      } else if ((session.sheet_option_edit_control >= 0 || session.pool_edit_row >= 0 ||
+                  session.edit_row >= 0 ||
                   (session.fixture_wizard >= 0 && session.wizard_field >= 0)) &&
                  n > 0 && buf[0] >= 32 && buf[0] < 127) {
+        if (session.sheet_option_edit_control >= 0) {
+          // A numeric field accepts digits only. Letters are refused visibly rather than stored
+          // where "12a" would parse as 12 and hide the typo.
+          if (buf[0] >= '0' && buf[0] <= '9') {
+            if (session.sheet_option_edit_fresh) {
+              session.sheet_option_edit_buffer.clear();
+              session.sheet_option_edit_fresh = false;
+            }
+            if (session.sheet_option_edit_buffer.size() < 4)
+              session.sheet_option_edit_buffer.push_back(buf[0]);
+          }
+          std::fprintf(stderr, "sheet-edit: buffer=\"%s\"\n",
+                       session.sheet_option_edit_buffer.c_str());
+          redraw();
+          continue;
+        }
         // §A1: printable input goes into whichever element editor is OPEN. The pool element editor has
         // its own buffer, and routing a typed letter to the command line would leave the editor
         // showing something the operator never wrote.
@@ -1180,6 +1271,9 @@ int main(int argc, char** argv) {
         // wheel event over an open options dialog must scroll the LIST, not a pool behind it.
         if (session.sheet_options_window != gma2port::SessionState::kNoWindow) {
           const std::size_t scell = session.sheet_options_window;
+          // Wheel does not scroll the list while the numeric field owns input.
+          if (session.sheet_option_edit_control >= 0)
+            break;
           const auto& sst = session.sheet_options[scell];
           std::size_t tn = 0;
           const auto* stabs = gma2port::sheet_tabs(sst.kind(), tn);
@@ -1969,6 +2063,33 @@ int main(int argc, char** argv) {
                   session.set_response(response_text);
                   session.response_ok = false;
                   std::fprintf(stderr, "sheet: '%s' is unsupported, refused\n", ctl.label);
+                } else if (ctl.kind == gma2port::ControlKind::Number) {
+                  // §A2 Display Columns: the manual — "Tapping the green input field allows you to
+                  // set a number of columns in the sheets." A numeric field, not a toggle: a click
+                  // opens the inline editor seeded with the current value; digits/Backspace edit it
+                  // and Enter commits through apply_sheet_number.
+                  if (!gma2port::control_has_backend(sk, ctl.label)) {
+                    const char* why = gma2port::control_unsupported_reason(ctl.label);
+                    response_text = std::string(ctl.label) + ": " +
+                                    (why != nullptr ? why : "no backend in this port") +
+                                    "; value left unchanged";
+                    session.set_response(response_text);
+                    session.response_ok = false;
+                    std::fprintf(stderr, "sheet: '%s' has no backend, refused (number kept)\n",
+                                 ctl.label);
+                  } else {
+                    session.sheet_option_edit_tab = static_cast<int>(st.active_tab);
+                    session.sheet_option_edit_control = static_cast<int>(row);
+                    session.sheet_option_edit_buffer =
+                        std::to_string(st.value(st.active_tab, static_cast<std::size_t>(row)));
+                    // Selecting the current value on open: first digit replaces it.
+                    session.sheet_option_edit_fresh = true;
+                    response_text = std::string(ctl.label) + ": type a value, Enter to confirm";
+                    session.set_response(response_text);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "sheet: '%s' number editor opened, current=%s\n",
+                                 ctl.label, session.sheet_option_edit_buffer.c_str());
+                  }
                 } else if (ctl.kind == gma2port::ControlKind::Toggle) {
                   // One rule for every toggle, not a hard-coded pair. "Not marked unsupported" is NOT
                   // the same as "somebody reads this value", and conflating the two is how 40 switches
@@ -2847,7 +2968,10 @@ int main(int argc, char** argv) {
                   redraw();
                   break;
                 }
-                const int visual = ui.channel_row_at(body.h, mx - body.x, my - body.y);
+                // §A3 Display Columns: the SAME grid geometry the renderer drew with.
+                const auto cgrid = gma2port::channel_sheet_grid(
+                    body.w, body.h, session.channel_display.columns);
+                const int visual = gma2port::channel_cell_at(cgrid, mx - body.x, my - body.y);
                 if (visual >= 0) {
                   // The SAME visible-row list the renderer walked, so the n-th painted row is the n-th
                   // clickable row even with a mask on or Hide Empty Cells set.
@@ -2870,8 +2994,26 @@ int main(int argc, char** argv) {
                       visible_rows.swap(kept);
                     }
                   }
-                  const std::size_t vpos =
-                      static_cast<std::size_t>(visual) + static_cast<std::size_t>(session.pool_scroll);
+                  // §A3 Hide Empty Cells: the renderer skips empty rows and compacts the grid, so
+                  // the clickable row list must drop them too -- otherwise a click on cell n selects
+                  // a hidden row's neighbour.
+                  if (session.channel_display.hide_empty) {
+                    std::vector<std::size_t> kept;
+                    kept.reserve(visible_rows.size());
+                    const auto frame = console.dmx_frame(session.universe);
+                    for (const std::size_t vi2 : visible_rows) {
+                      const auto& r2 = session.channel_rows[vi2];
+                      int v2 = 0;
+                      if (r2.address >= 1 && r2.address <= frame.size())
+                        v2 = static_cast<int>(frame[r2.address - 1]);
+                      if (gma2port::channel_row_visible(session.channel_display, v2))
+                        kept.push_back(vi2);
+                    }
+                    visible_rows.swap(kept);
+                  }
+                  // The renderer receives scroll=0 for the Channel Sheet, so the clicked cell is the
+                  // visible-row index directly.
+                  const std::size_t vpos = static_cast<std::size_t>(visual);
                   const std::size_t idx =
                       vpos < visible_rows.size() ? visible_rows[vpos] : session.channel_rows.size();
                   if (idx < session.channel_rows.size()) {
@@ -3594,7 +3736,8 @@ int main(int argc, char** argv) {
               // is a column index; Horizontal keeps the row mapping below untouched.
               int frow = -1;
               if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Vertical) {
-                const auto vlay = gma2port::fixture_vertical_layout(body.x, body.y, body.w, body.h);
+                const auto vlay = gma2port::fixture_vertical_layout(
+                    body.x, body.y, body.w, body.h, session.fixture_display.columns);
                 const int col = gma2port::fixture_column_at_point(
                     vlay, body.x, body.y, body.w, body.h, mx, my,
                     static_cast<int>(fitems.size()));
@@ -4091,7 +4234,8 @@ int main(int argc, char** argv) {
       // the command layer so a mouse patch and a typed `Patch Fixture ...` produce
       // identical state, including the footprint and type checks.
       {
-        const int ch = ui.dmx_channel_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+        const int ch = ui.dmx_channel_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y,
+                                         session.dmx_columns);
         if (ch > 0) {
           const auto& sel = programmer.selection();
           if (sel.empty()) {

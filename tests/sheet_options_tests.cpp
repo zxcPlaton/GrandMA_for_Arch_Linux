@@ -531,13 +531,14 @@ int main() {
       // 2. A control the tables actually carry but that is NOT honoured must be refused -- so no
       //    switch can silently flip. "Font" is such a control on the Fixture Sheet.
       assert(!gma2port::control_has_backend("Font"));
-      // Columns was once in the label-only honoured list while every per-sheet answer refused it:
-      // the sheets draw a fixed column count, so the label-only form must refuse too.
-      assert(!gma2port::control_has_backend("Columns"));
+      // Columns has a numeric backend on Fixture (Vertical style), Channel and DMX — the three
+      // sheets the manual names alongside Content. The Sequence Executor sheet does not list it.
+      assert(gma2port::control_has_backend("Columns"));
       for (const auto kind : {gma2port::SheetKind::Fixture, gma2port::SheetKind::Channel,
-                              gma2port::SheetKind::SequenceExec, gma2port::SheetKind::Dmx})
-        assert(!gma2port::control_has_backend(kind, "Columns"));
-      assert(gma2port::control_unsupported_reason("Columns") != nullptr);
+                              gma2port::SheetKind::Dmx})
+        assert(gma2port::control_has_backend(kind, "Columns"));
+      assert(!gma2port::control_has_backend(gma2port::SheetKind::SequenceExec, "Columns"));
+      assert(gma2port::control_unsupported_reason("Columns") == nullptr);
       assert(!gma2port::control_has_backend("Merge Same Values"));
       assert(!gma2port::control_has_backend(nullptr));
       // 3. These WERE in the refused list until they were actually wired. Now the renderer and the
@@ -723,6 +724,55 @@ int main() {
         assert(st.windows[1] == SessionState::WindowType::Empty);
         assert(st.sheet_options_window == SessionState::kNoWindow);
         std::printf("ok: Sheet Options header actions close/save/load/delete behave as named\n");
+    }
+
+    // §A2 Display Columns: numeric field (manual: green input field; "only used in Fixture and
+    // Content Sheets if the sheet is in Vertical Sheet Style"). Slot 48 in the A/B table.
+    {
+      using gma2port::SheetKind;
+      // Control kind is Number (not Toggle), default 20 as observed on onPC 3.9.63.11.
+      for (const auto kind : {SheetKind::Fixture, SheetKind::Channel, SheetKind::Dmx}) {
+        const auto* ctl = find_control(kind, "Display", "Columns");
+        assert(ctl != nullptr);
+        assert(ctl->kind == ControlKind::Number);
+        assert(!ctl->unsupported);
+      }
+      SheetOptionsState st;
+      st.reset(SheetKind::Fixture);
+      std::size_t tn = 0;
+      const auto* tabs = sheet_tabs(SheetKind::Fixture, tn);
+      std::size_t tab = tn, ctl = 0;
+      for (std::size_t t = 0; t < tn; ++t)
+        for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+          if (std::string(tabs[t].controls[c].label) == "Columns") { tab = t; ctl = c; }
+      assert(tab < tn);
+      assert(st.value(tab, ctl) == 20); // observed default
+      assert(!st.set_value(tab, ctl, 0));   // 0 columns is not a layout
+      assert(!st.set_value(tab, ctl, 513)); // universe is 512 channels
+      assert(st.set_value(tab, ctl, 12));
+      assert(st.value(tab, ctl) == 12);
+
+      // apply_sheet_number is the session backend the renderers read.
+      SessionState session;
+      std::string msg;
+      assert(apply_sheet_number(session, SheetKind::Fixture, "Columns", 6, msg));
+      assert(session.fixture_display.columns == 6);
+      assert(apply_sheet_number(session, SheetKind::Channel, "Columns", 4, msg));
+      assert(session.channel_display.columns == 4);
+      assert(apply_sheet_number(session, SheetKind::Dmx, "Columns", 16, msg));
+      assert(session.dmx_columns == 16);
+      // Out-of-range and non-Columns numeric labels refuse by name and leave state untouched.
+      const int before = session.fixture_display.columns;
+      assert(!apply_sheet_number(session, SheetKind::Fixture, "Columns", 0, msg));
+      assert(session.fixture_display.columns == before);
+      assert(!apply_sheet_number(session, SheetKind::Fixture, "Columns", 999, msg));
+      assert(session.fixture_display.columns == before);
+      assert(!apply_sheet_number(session, SheetKind::Fixture, "Font", 12, msg));
+      assert(msg.find("no backend") != std::string::npos);
+      // The manual does not list Columns on the Sequence Executor Sheet.
+      assert(!apply_sheet_number(session, SheetKind::SequenceExec, "Columns", 10, msg));
+      assert(msg.find("Sequence Executor") != std::string::npos);
+      std::printf("ok: Columns numeric backend stores per-sheet values and refuses out of range\n");
     }
 
     test_every_unsupported_control_has_a_named_reason();

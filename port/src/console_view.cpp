@@ -440,11 +440,14 @@ void draw_console_layout(Surface& s, Ui& ui,
           // says "On" when no code reads it is the decorative stub this spec rejects.
           const bool dead = ctl.unsupported ||
                             ((ctl.kind == ControlKind::Toggle ||
-                              ctl.kind == ControlKind::Choice) &&
+                              ctl.kind == ControlKind::Choice ||
+                              ctl.kind == ControlKind::Number) &&
                              !control_has_backend(kind, ctl.label));
           const std::uint32_t fg = dead ? t.text_dim : t.text;
           s.stroke_text_line(lay.row_x + 4, y + 5, ctl.label, fg, 11);
-          // The value, right-aligned: choice name, On/Off, or "(unsupported)".
+          // The value, right-aligned: choice name, On/Off, "(unsupported)", or the numeric field
+          // (green input field per the manual). While the numeric editor is open on this row, the
+          // typed buffer is shown with a caret so the input has visible feedback.
           std::string val;
           if (dead) {
             val = "unsupported";
@@ -454,11 +457,17 @@ void draw_console_layout(Surface& s, Ui& ui,
               val = ctl.choices[v];
           } else if (ctl.kind == ControlKind::Toggle) {
             val = state.value(state.active_tab, c) != 0 ? "On" : "Off";
+          } else if (ctl.kind == ControlKind::Number) {
+            const bool editing = session.sheet_option_edit_control == static_cast<int>(c) &&
+                                 session.sheet_option_edit_tab ==
+                                     static_cast<int>(state.active_tab);
+            val = editing ? session.sheet_option_edit_buffer + "_"
+                          : std::to_string(state.value(state.active_tab, c));
           }
           if (!val.empty()) {
             const int vw = stroke_text_width(val, 11);
             s.stroke_text_line(lay.row_x + lay.row_w - vw - 6, y + 5, val,
-                               ctl.unsupported ? t.text_dim : t.accent, 11);
+                               dead ? t.text_dim : t.accent, 11);
           }
           y += lay.row_h;
         }

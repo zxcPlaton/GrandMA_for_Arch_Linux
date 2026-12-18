@@ -89,6 +89,25 @@ void test_dmx_grid_geometry_is_stable() {
   assert(ui.dmx_cell_rect(300, 500, 700, 84, 513).w == 0);
   assert(ui.dmx_cell_rect(300, 500, 700, 20, 100).w == 0);
 
+  // §A5 Display Columns: the grid honours a chosen column count; channel 9 wraps at the new width.
+  {
+    const auto r1 = ui.dmx_cell_rect(300, 500, 700, 84, 1, 16);
+    const auto r2 = ui.dmx_cell_rect(300, 500, 700, 84, 2, 16);
+    const auto r16 = ui.dmx_cell_rect(300, 500, 700, 84, 16, 16);
+    const auto r17 = ui.dmx_cell_rect(300, 500, 700, 84, 17, 16);
+    assert(r1.w > 0);
+    // 16 columns share the panel width: cell width = (700-10)/16 = 43, so 16 columns fill it.
+    assert(r1.w * 16 <= 690 && r1.w * 16 > 690 - 16);
+    assert(r2.x > r1.x && r2.y == r1.y);
+    assert(r16.y == r1.y);
+    assert(r17.y > r16.y);
+    assert(r17.x == r1.x);
+    const auto d1 = ui.dmx_cell_rect(300, 500, 700, 84, 1, 8);
+    assert(d1.w > r1.w); // fewer columns -> wider cells that still span the panel
+    assert(r1.w * 16 <= 700);
+    assert(r1.w >= 40);
+  }
+
   // A corner of the window is not a channel cell.
   assert(ui.dmx_channel_at(1280, 800, 0, 0) == 0);
   std::cout << "ok: the DMX grid is stable and hit-testable\n";

@@ -296,6 +296,13 @@ int main() {
         const auto narrow = fixture_vertical_layout(100, 300, 60, 200);
         assert(narrow.max_cols == 0);
         assert(fixture_column_at_point(narrow, 100, 300, 60, 200, 100 + 80 + 2, mid_y, 5) == -1);
+        // §A2 Display Columns: a positive override caps the fixture columns (manual: Columns is
+        // only used in Fixture Sheet when Vertical Sheet Style). The window still limits them.
+        const auto capped = fixture_vertical_layout(100, 300, 300, 200, 2);
+        assert(capped.max_cols == 2);
+        assert(capped.max_cols < v.max_cols);
+        assert(fixture_vertical_layout(100, 300, 300, 200, 0).max_cols == v.max_cols);
+        assert(fixture_vertical_layout(100, 300, 300, 200, 100).max_cols == v.max_cols);
         std::printf("ok: Vertical Fixture Sheet layout maps fixture columns to hit tests\n");
     }
 

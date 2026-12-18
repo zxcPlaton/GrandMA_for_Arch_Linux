@@ -303,6 +303,13 @@ struct FixtureDisplay {
     // §A2 Layer Mask Enable Mask: restrict rows to the filter selected in the Layer Mask tab
     // (SessionState::mask_filter_name). Off leaves the sheet unfiltered.
     bool enable_mask = false;
+
+    // §A2 Display: Columns. The official manual: "Columns is an option in Channel, DMX, Fixture,
+    // and Content sheets. Tapping the green input field allows you to set a number of columns in
+    // the sheets. The column number is only used in Fixture and Content Sheets if the sheet is in
+    // Vertical Sheet Style." Seeded from the onPC 3.9.63.11 Sheet Options field observed showing 20.
+    // Applied to the Vertical fixture layout as a cap on fixture columns; Horizontal ignores it.
+    int columns = 20;
 };
 
 // The documented names of the Symbol Output choices, in the manual's order. A name function rather
@@ -395,8 +402,10 @@ struct FixtureVerticalLayout {
     int max_cols = 0;  // fixture columns that fit
     int max_rows = 0;  // attribute rows that fit
 };
+// `columns_override` (0 = none) caps the fixture columns at the Sheet Options Columns value. The
+// manual restricts Columns to Vertical Style for the Fixture Sheet, so only this layout reads it.
 [[nodiscard]] FixtureVerticalLayout fixture_vertical_layout(int sheet_x, int sheet_y, int sheet_w,
-                                                             int sheet_h);
+                                                             int sheet_h, int columns_override = 0);
 // x of fixture column `col` (0-based, after the label column).
 [[nodiscard]] int fixture_vertical_column_x(const FixtureVerticalLayout& layout, int sheet_x,
                                             int col);

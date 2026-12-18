@@ -122,4 +122,32 @@ void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort)
   }
 }
 
+// §A3 Display Columns: one grid for drawing and hit testing. The requested column count is honoured
+// as asked; only the window width limits it (cell width at least one pixel). The header line takes
+// one row_h at the top, matching the renderer's `y + 16` origin.
+ChannelSheetGrid channel_sheet_grid(int w, int h, int requested_columns) {
+    ChannelSheetGrid g;
+    const int want = requested_columns < 1 ? 1 : requested_columns;
+    const int max_fit = w > 0 ? w : 1;
+    g.columns = std::max(1, std::min(want, max_fit));
+    g.col_w = w > 0 ? w / g.columns : 0;
+    g.row_h = 13;
+    g.max_rows = std::max(1, (h - 16) / g.row_h);
+    if (g.col_w <= 0)
+        g.columns = 0;
+    return g;
+}
+
+int channel_cell_at(const ChannelSheetGrid& grid, int px, int py) {
+    if (grid.columns <= 0 || grid.col_w <= 0 || grid.row_h <= 0 || grid.max_rows <= 0)
+        return -1;
+    if (px < 0 || py < 16)
+        return -1; // heading line
+    const int col = px / grid.col_w;
+    const int row = (py - 16) / grid.row_h;
+    if (col < 0 || col >= grid.columns || row < 0 || row >= grid.max_rows)
+        return -1;
+    return row * grid.columns + col;
+}
+
 } // namespace gma2port

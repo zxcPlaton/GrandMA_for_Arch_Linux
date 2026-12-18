@@ -80,6 +80,12 @@ struct ChannelDisplay {
     // Follow Selected Mask is the opposite direction (move the mask to follow the selection) and Save
     // Mask Always needs a place to save masks to; both refuse by name.
     bool enable_mask = false;
+    // §A3 Display: Columns. Manual: "Columns is an option in Channel, DMX, Fixture, and Content
+    // sheets. Tapping the green input field allows you to set a number of columns in the sheets."
+    // For the Channel Sheet it is the number of channel entries laid out side by side per visual
+    // row. Seeded from the onPC Sheet Options field observed showing 20. The effective count is
+    // capped so a cell stays readable (see channel_sheet_grid).
+    int columns = 20;
 };
 
 // Applies `sort` to a channel row list, IN PLACE. A stable sort keeps rows that share a key in the
@@ -108,6 +114,22 @@ void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort)
 // The heading the sheet draws, built from the SAME flags as the rows, so a hidden column cannot keep
 // its label -- a heading over no data is a lie about what is shown.
 [[nodiscard]] std::string channel_sheet_heading(const ChannelDisplay& d);
+
+// §A3 Display: Columns grid geometry. One layout for the renderer and the click handler, so the
+// n-th painted channel cell is the n-th clickable cell.
+struct ChannelSheetGrid {
+    int columns = 1;      // effective columns side by side
+    int col_w = 0;        // width of one channel cell
+    int row_h = 0;        // height of one visual row
+    int max_rows = 0;     // visual rows that fit
+    int total_cells() const { return columns * max_rows; }
+};
+// `requested_columns` is the Columns option (<=0 falls back to 1). The count is honoured as asked,
+// limited only by the window width (never more than one column per pixel); cell text is shrunk and
+// truncated to its cell rather than bleeding into the neighbour.
+[[nodiscard]] ChannelSheetGrid channel_sheet_grid(int w, int h, int requested_columns);
+// Row-major visual cell index under a window-local point (px, py), or -1 outside every drawn cell.
+[[nodiscard]] int channel_cell_at(const ChannelSheetGrid& grid, int px, int py);
 
 } // namespace gma2port
 
