@@ -505,16 +505,15 @@ const char* control_unsupported_reason(const char* label) {
         {"Marker", "the show carries no marker objects"},
         {"ScrollBar horizontal",
          "the fixture sheet's columns fit its width, so it has no horizontal overflow to scroll"},
-        // ScrollBar vertical now has a real widget (sheet_scroll.cpp) on the Fixture and Channel
-        // sheets; the Sequence Executor and DMX sheets still refuse by name because their bodies have
-        // no vertical-scroll widget.
+        // ScrollBar vertical now has a real widget (sheet_scroll.cpp) on the Fixture, Channel and
+        // Sequence Executor sheets; the DMX sheet still refuses by name because its body has no
+        // vertical-scroll widget.
         {"ScrollBar vertical",
          "ScrollBar vertical has a widget on Fixture, Channel and Sequence Executor sheets; the DMX "
          "sheet body draws no vertical scrollbar"},
-        // Font has a real size backend on the Fixture and Channel sheets (sheet_font_size in
-        // SessionState, read by fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid).
-        // The Sequence Executor and DMX sheets still refuse by name: their layouts are fixed-height
-        // tables that do not consult a font size.
+        // Font has a real size backend on all four sheets (sheet_font_size in SessionState, read by
+        // fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid, dmx_cell_rect and
+        // cue_column_layout).
         // Preset Control, Mask Control and Multi Control now have a real backend (sheet_bars.cpp):
         // their reasons were removed, because an honoured control with a refusal reason would make
         // the dialog contradict itself.

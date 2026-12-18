@@ -2360,12 +2360,13 @@ int main(int argc, char** argv) {
                 // Handled BEFORE the per-sheet branches and for every sheet kind that documents it,
                 // because otherwise it would be one more row that flips its own checkbox: measured
                 // before this, `Readout` had no handler on Fixture, Channel or SequenceExec.
-                // §A2/A3 Display Font: the manual's six sizes (10 12 14 16 18 22; the popup screenshot
-                // is the source). The selected size reaches SessionState::sheet_font_size, which the
-                // Fixture and Channel layouts read; DMX/Sequence Executor refuse via
-                // control_has_backend above (their layouts are fixed-height).
+                // §A2/A3/A4/A5 Display Font: the manual's six sizes (10 12 14 16 18 22; the popup
+                // screenshot is the source). The selected size reaches SessionState::sheet_font_size,
+                // which Fixture, Channel, DMX and Sequence Executor layouts all read.
                 if (std::string(ctl.label) == "Font" &&
-                    (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel)) {
+                    (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel ||
+                     sk == gma2port::SheetKind::Dmx ||
+                     sk == gma2port::SheetKind::SequenceExec)) {
                   const int fv = st.value(st.active_tab, static_cast<std::size_t>(row));
                   const auto idx = static_cast<std::size_t>(fv < 0 ? 0 : fv) % gma2port::kFontSizeCount;
                   session.sheet_font_size = std::atoi(gma2port::kFontSizes[idx]);
