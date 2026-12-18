@@ -350,6 +350,18 @@ Channel Sheet (маска — little-endian bitset `ceil(N/32)` слов, бит
 Eff.Layer на энкодерах). `Follow Selected Mask`, `Save Mask Always` по-прежнему
 отказывают по имени: хранилища масок в порте нет.
 
+### Уточнение именованных отказов Title Buttons (Fixture/Channel)
+
+По официальной `key_of_sheet_options_title_buttons.html`: на Channel/Fixture Sheet кнопки
+`Prog Only`, `Active Only`, `Parked`, `Seq+`, `Seq−` — это стартовые маски (по умолчанию
+назначенные на `Set1..Set5`), а сами `Set1..Set5` «function as masks that can be toggled On or
+Off»; на Sequence Executor Sheet `Set1..Set5` — наборы колонок (реализованы). `Prog Only`/
+`Active Only` имеют backend фильтра строк; `Parked` (нет парковок в модели), `Seq±` (нет
+флагов start/stop последовательностей на каналах), а также произвольное переназначение маски
+на `Set1..Set5` (нет хранилища масок на кнопку) отказывают по имени с указанием, что именно
+отсутствует — прежние формулировки про «фиксированный список колонок» для Fixture/Channel были
+неверны и заменены.
+
 ### Marker (Sheet Options Display, Fixture/Channel)
 
 Официальная справка (`key_of_sheet_options_display.html`, `key_ws_colors_marker.html`): цветные

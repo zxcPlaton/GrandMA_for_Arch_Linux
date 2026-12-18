@@ -538,14 +538,26 @@ const char* control_unsupported_reason(const char* label) {
         // Feature Sort / Prog Only / Active Only were stale refusals: their backends
         // (feature_sort_order, fixture_row_filter, the renderer's Active/Prog pass) exist and the
         // Fixture Sheet defaults them ON. Removed so the dialog cannot contradict the picture.
-        {"Parked", "parking is not modelled: no parked values are read or written"},
-        {"Seq+", "the fixture and channel sheets have no sequence context to step"},
-        {"Seq-", "the fixture and channel sheets have no sequence context to step"},
-        {"Set1", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
-        {"Set2", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
-        {"Set3", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
-        {"Set4", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
-        {"Set5", "the fixture and channel sheets draw a fixed column list, so a column set has nothing to switch"},
+        // Official key_of_sheet_options_title_buttons.html: on Channel/Fixture sheets Prog Only,
+        // Active Only, Parked, Seq+ and Seq- are the DEFAULT MASKS assigned to the Set1..Set5 title
+        // buttons ("This is the Set3/Set4/Set5 button with a default assigned mask"). Prog Only and
+        // Active Only have real row-filter backends; the remaining three depend on data this port
+        // does not carry (parked values from the show, sequence start/stop flags on channels), so
+        // they refuse by name instead of pretending to be sequence navigation.
+        {"Parked", "Title Button Set3 default mask: needs parked values from the show; parking is not read or written here"},
+        {"Seq+", "Title Button Set4 default mask: needs sequence start flags on channels; no sequence context is modelled"},
+        {"Seq-", "Title Button Set5 default mask: needs sequence stop flags on channels; no sequence context is modelled"},
+        // Official key_of_sheet_options_title_buttons.html: on Channel/Fixture sheets the Set
+        // buttons "function as masks that can be toggled On or Off. The first 5 set buttons have a
+        // default loaded mask, but can be changed" -- the defaults are the named Prog Only / Active
+        // Only / Parked / Seq+ / Seq- buttons already listed. Reassigning an arbitrary show mask to a
+        // Set button needs mask storage per title button, which this port does not model; on the
+        // Sequence Executor sheet Set1..Set5 are live column sets.
+        {"Set1", "Title Button Set1: default Prog Only mask is live as its own named button; arbitrary per-Set mask assignment is not modelled"},
+        {"Set2", "Title Button Set2: default Active Only mask is live as its own named button; arbitrary per-Set mask assignment is not modelled"},
+        {"Set3", "Title Button Set3: default Parked mask is not modelled (no parked values); arbitrary per-Set mask assignment is not modelled"},
+        {"Set4", "Title Button Set4: default Seq+ mask is not modelled (no sequence context); arbitrary per-Set mask assignment is not modelled"},
+        {"Set5", "Title Button Set5: default Seq- mask is not modelled (no sequence context); arbitrary per-Set mask assignment is not modelled"},
     };
     for (const auto& e : kReasons)
         if (std::strcmp(e.label, label) == 0)
