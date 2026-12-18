@@ -314,6 +314,18 @@ int main(int argc, char** argv) {
     if (std::strcmp(cc, "on") == 0 || std::strcmp(cc, "1") == 0)
       session.fixture_display.cue_colors = gma2port::FixtureDisplay::CueColors::On;
   }
+  // §A5 Link Encoders: same state the DMX Sheet toggle sets, and focuses the first DMX window so
+  // the encoder bar shows the DMX tester (Universe / DMX Address / Test Output).
+  if (const char* link = std::getenv("GMA2_OFFSCREEN_DMX_LINK")) {
+    if (std::strcmp(link, "1") == 0 || std::strcmp(link, "on") == 0) {
+      session.dmx_link_encoders = true;
+      for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i)
+        if (session.windows[i] == gma2port::SessionState::WindowType::Dmx) {
+          session.focus_window = i;
+          break;
+        }
+    }
+  }
   // §A2/A3 Layer Mask Follow Selected Mask: same state the toggle sets. `GMA2_OFFSCREEN_MASK`
   // selects a show filter (name or prefix match), `GMA2_OFFSCREEN_FOLLOW=1` turns Follow Mask on,
   // `ENABLE=1` turns Enable Mask on -- so the row-filtering path can be pixel-diffed.

@@ -210,6 +210,16 @@ struct SessionState {
     // sheets." For the DMX monitor it is the grid column count (dmx_cell_rect / dmx_channel_at).
     // Seeded from the onPC Sheet Options field observed showing 20.
     int dmx_columns = 20;
+    // §A5 Tools / Title Buttons: Link Encoders. Manual (h_key_of_sheet_options_tools.html): "If
+    // this option is on then activating the sheet (by tapping inside the sheet) will change the
+    // Encoder Toolbar. DMX Sheet: The Encoder Toolbar will turn into the DMX tester." The DMX
+    // Sheet's own cell click already calls this "activating the sheet", so the link flag plus the
+    // focused DMX window puts the encoder bar in DMX-tester mode: Encoder 1 = Universe, Encoder 2 =
+    // DMX address, Encoder 3 = test output percent (the three controls the manual describes).
+    bool dmx_link_encoders = false;
+    // Tester selection: the address the centre-left encoder steps and the centre-right encoder drives.
+    int dmx_tester_address = 1;
+    double dmx_tester_output = 0.0;
     // §A2/A3 Display: Font. Official help: only one font type exists in grandMA2; the Font button
     // opens "Small Select Font" with six sizes 10 12 14 16 18 22. onPC 3.9.63.11 showed "Dejavu12"
     // (size 12) as the current value. Read by the Fixture Sheet (horizontal + vertical) and the

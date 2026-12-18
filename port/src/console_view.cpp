@@ -90,7 +90,41 @@ void draw_console_layout(Surface& s, Ui& ui,
                            : session.console->effects().effects().front().number;
     eff_layer_effect = session.console->effects().find(eff_layer_number);
   }
+  // §A5 Link Encoders: when the DMX Sheet is linked and focused, the Encoder Toolbar turns into
+  // the DMX tester -- Universe, DMX address, Test Output (manual key_patch_dmx_testing.html).
+  // The values come from the console's tester state so a knob turn and the wire agree; with no
+  // address picked the bar shows address 1 / output 0 rather than a blank row.
+  const bool dmx_tester_bar =
+      session.dmx_link_encoders &&
+      session.focus_window < SessionState::kWindowCells &&
+      session.windows[session.focus_window] == SessionState::WindowType::Dmx;
+  static char dmx_univ_buf[16];
+  static char dmx_addr_buf[16];
+  static char dmx_out_buf[16];
+  if (dmx_tester_bar) {
+    std::snprintf(dmx_univ_buf, sizeof dmx_univ_buf, "%u",
+                  static_cast<unsigned>(session.universe));
+    double tester_pct = session.dmx_tester_output;
+    if (session.console != nullptr) {
+      const auto& levels = session.console->tester_levels();
+      const auto it = levels.find(session.dmx_tester_address);
+      if (it != levels.end())
+        tester_pct = it->second;
+    }
+    std::snprintf(dmx_addr_buf, sizeof dmx_addr_buf, "%d", session.dmx_tester_address);
+    std::snprintf(dmx_out_buf, sizeof dmx_out_buf, "%.0f", tester_pct);
+    static const char* const kDmxEncNames[4] = {"Universe", "DMX Address", "Test Output", ""};
+    const char* const vals[4] = {dmx_univ_buf, dmx_addr_buf, dmx_out_buf, ""};
+    for (int i = 0; i < 4; ++i) {
+      enc[i] = Workspace::EncoderView{};
+      enc[i].attribute = kDmxEncNames[i];
+      enc[i].value = vals[i][0] != '\0' ? std::atoi(vals[i]) : 0;
+      enc[i].precision = session.encoder_precision;
+    }
+  }
   for (int i = 0; i < 4; ++i) {
+    if (dmx_tester_bar)
+      break;
     if (eff_layer_effect != nullptr) {
       enc[i] = Workspace::EncoderView{};
       enc[i].attribute = Workspace::effect_layer_encoder_name(static_cast<std::size_t>(i));

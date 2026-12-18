@@ -460,7 +460,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         // dmx_cell_rect and dmx_channel_at). Font sets the cell height/glyph scale the same way.
         // ScrollBar vertical moves SessionState::dmx_scroll, read by dmx_monitor and the hit test.
         "Columns", "Font", "ScrollBar vertical", "Release All", "Show Additional",
-        "DMX Readout Absolute", "Show Only Selected", "Programmer Colors"
+        "DMX Readout Absolute", "Show Only Selected", "Programmer Colors", "Link Encoders"
     };
     const char* const* list = nullptr;
     std::size_t n = 0;
@@ -531,7 +531,6 @@ const char* control_unsupported_reason(const char* label) {
         {"Load from", "loading a filter into the programmer mask is not implemented"},
         {"Save Mask Always", "needs somewhere to save a mask; none is modelled"},
         {"Link Faders", "fader pages are not modelled as a linkable unit here"},
-        {"Link Encoders", "the encoder bank is not linkable to a sheet in this port"},
         // §A2 Title Buttons: the desk's own 17 cells include these, and each needs a piece of model this
         // port does not have. Named individually because "not supported" without the missing piece is
         // indistinguishable from a bug -- and because the measured defect this replaces was exactly that:
@@ -596,6 +595,9 @@ const char* control_unsupported_reason(SheetKind sheet, const char* label) {
         {"Preset Readout",
          "Channel Sheet rows carry raw DMX bytes with no preset origin recorded; Preset Readout is "
          "wired on the Fixture Sheet only"},
+        {"Link Encoders",
+         "the Sequence Executor has no encoder toolbar of its own; Link Encoders is wired on the DMX "
+         "Sheet (DMX tester encoders)"},
     };
     for (const auto& e : kPerSheet)
         if (std::strcmp(e.label, label) == 0) {

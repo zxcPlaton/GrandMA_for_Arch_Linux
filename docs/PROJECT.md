@@ -350,6 +350,21 @@ Channel Sheet (маска — little-endian bitset `ceil(N/32)` слов, бит
 Eff.Layer на энкодерах). `Follow Selected Mask`, `Save Mask Always` по-прежнему
 отказывают по имени: хранилища масок в порте нет.
 
+### Link Encoders (DMX Sheet)
+
+Справка (`h_key_of_sheet_options_tools.html`): «If this option is on then activating the sheet
+(by tapping inside the sheet) will change the Encoder Toolbar. DMX Sheet: The Encoder Toolbar will
+turn into the DMX tester». И `key_patch_dmx_testing.html`: три энкодера тестера — Universe,
+DMX address, Test Output; кнопка Release/Retain и Park Current/Unpark Current. Реализовано:
+`SessionState::dmx_link_encoders` (+ `dmx_tester_address`, `dmx_tester_output`); клик
+`Tools/Title Buttons → Link Encoders` на DMX Sheet ставит флаг. При включённом флаге и
+сфокусированном DMX-окне панель энкодеров показывает `Universe` / `DMX Address` / `Test Output`
+(`console_view.cpp`), а поворот энкодера пишет тот же `Console` tester (`set_tester_level`) и
+Universe, что и команда `DMX n At x`. На `Sequence Executor` Link Encoders — именованный отказ
+(у листа нет собственной панели энкодеров). Offscreen: `GMA2_OFFSCREEN_DMX_LINK=1` против
+обычного `Window 1 DMX` — diff 965 px (все три подписи энкодеров). Release/Retain и
+Park/Unpark Current пока не моделируются; отдельные кнопки не выведены.
+
 ### Follow Selected Mask / Follow Mask
 
 Справка (`layermask_help.html`): «When this option is On, then the sheet will activate masks and

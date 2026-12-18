@@ -253,6 +253,9 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   backend на Fixture/Channel/SeqExec/DMX (DMX: `dmx_grid_metrics` + `dmx_scroll`, offscreen
   1 843 px / 994 px на 5 строк), `ScrollBar horizontal` — именованный отказ; `Feature Sort` имеет
   backend (`feature_sort_order`).
+- **Link Encoders** (DMX Sheet Tools + Title Buttons): `dmx_link_encoders` переводит панель
+  энкодеров в DMX tester при сфокусированном DMX-окне (Universe / DMX Address / Test Output);
+  поворот пишет `Console` tester; offscreen diff 965 px; Sequence Executor — именованный отказ.
 - **Follow Selected Mask / Follow Mask** (Layer Mask + Title Buttons): `follow_mask` +
   `mask_active()`; рендер фильтрует строки по `mask_filter_name` (выбранная маска), следует за
   её сменой; offscreen `theatre_demo_show`/`Minus Position` 877 px. `Save Mask Always` — отказ.

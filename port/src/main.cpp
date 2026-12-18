@@ -1851,6 +1851,50 @@ int main(int argc, char** argv) {
           const int eff_step = step == 0 ? 1 : step;
           std::string layer_reason;
           std::string cmd;
+          // §A5 Link Encoders: with the DMX Sheet linked and focused, the encoder bar is the DMX
+          // tester. Knob 0 = Universe, knob 1 = DMX address, knob 2 = Test Output percent (manual
+          // key_patch_dmx_testing.html). The turn writes the same console tester state a `DMX n At x`
+          // command would, so the monitor and the wire agree.
+          const bool dmx_tester_dial =
+              session.dmx_link_encoders &&
+              session.focus_window < SessionState::kWindowCells &&
+              session.windows[session.focus_window] == SessionState::WindowType::Dmx;
+          if (dmx_tester_dial && enc_i >= 0) {
+            bool handled_dmx = false;
+            if (enc_i == 0) {
+              const int next = static_cast<int>(session.universe) + dir * eff_step;
+              if (next >= 1 && next <= 65535) {
+                session.universe = static_cast<std::uint16_t>(next);
+                response_text = "DMX tester Universe: " + std::to_string(next);
+                session.response_ok = true;
+                handled_dmx = true;
+              }
+            } else if (enc_i == 1) {
+              const int next = std::max(1, std::min(512, session.dmx_tester_address + dir * eff_step));
+              session.dmx_tester_address = next;
+              response_text = "DMX tester address: " + std::to_string(next);
+              session.response_ok = true;
+              handled_dmx = true;
+            } else if (enc_i == 2) {
+              const double cur = [&]() {
+                const auto& lv = console.tester_levels();
+                const auto it = lv.find(session.dmx_tester_address);
+                return it != lv.end() ? it->second : session.dmx_tester_output;
+              }();
+              const double next = std::max(0.0, std::min(100.0, cur + dir * eff_step));
+              session.dmx_tester_output = next;
+              console.set_tester_level(session.dmx_tester_address, next);
+              response_text = "DMX tester output: " + std::to_string(static_cast<int>(next)) + "%";
+              session.response_ok = true;
+              handled_dmx = true;
+            }
+            if (handled_dmx) {
+              session.set_response(response_text);
+              std::fprintf(stderr, "dmx-tester: knob %d -> %s\n", enc_i, response_text.c_str());
+              redraw();
+              break;
+            }
+          }
           if (session.active_value_layer == 1 && enc_i >= 0 && console.effects().size() > 0) {
             // §A2 Effect Layers (row 56): in the Eff.Layer the four encoders edit the selected
             // effect's Form / Low / High / Width (official Effect Layers list). The command is
@@ -2467,6 +2511,11 @@ int main(int argc, char** argv) {
                   } else if (lbl == "Show Only Selected") {
                     session.dmx_only_selected = v != 0;
                     std::fprintf(stderr, "dmx: only selected -> %d\n", v != 0 ? 1 : 0);
+                  } else if (lbl == "Link Encoders") {
+                    session.dmx_link_encoders = v != 0;
+                    response_text = std::string("Link Encoders: ") + (v != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "dmx: link encoders -> %d\n", v != 0 ? 1 : 0);
                   } else if (lbl == "Programmer Colors") {
                     // §A5: this toggle is offered TWICE (Display and Title Buttons), so both rows must
                     // reach the same state or one of them would be a dead control reading a value
