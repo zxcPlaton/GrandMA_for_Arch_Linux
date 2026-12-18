@@ -689,6 +689,48 @@ int main() {
       std::printf("ok: every recorded refusal explains itself\n");
     }
 
+    // §A2 Display RDM Info (row 58): the manual documents a four-way pop-up (None / Warning / Alert
+    // / Warning & Alert), not a checkbox. The control is modelled as that Choice on the Fixture and
+    // Channel Display tabs; the icon backend stays refused by name because the real shows' class-320
+    // record carries no decoded warning/alert flags.
+    {
+      bool fixture_choice = false, channel_choice = false;
+      // Locate the control through the public tab table.
+      std::size_t tn = 0;
+      const auto* ftabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, tn);
+      for (std::size_t t = 0; t < tn; ++t) {
+        for (std::size_t c = 0; c < ftabs[t].control_count; ++c) {
+          const auto& ctl = ftabs[t].controls[c];
+          if (std::string(ctl.label) == "RDM Info") {
+            assert(ctl.kind == gma2port::ControlKind::Choice);
+            assert(ctl.choice_count == 4);
+            assert(std::string(ctl.choices[0]) == "None");
+            assert(std::string(ctl.choices[1]) == "Warning");
+            assert(std::string(ctl.choices[2]) == "Alert");
+            assert(std::string(ctl.choices[3]) == "Warning & Alert");
+            fixture_choice = true;
+          }
+        }
+      }
+      const auto* ctabs = gma2port::sheet_tabs(gma2port::SheetKind::Channel, tn);
+      for (std::size_t t = 0; t < tn; ++t) {
+        for (std::size_t c = 0; c < ctabs[t].control_count; ++c) {
+          if (std::string(ctabs[t].controls[c].label) == "RDM Info") {
+            assert(ctabs[t].controls[c].kind == gma2port::ControlKind::Choice);
+            assert(ctabs[t].controls[c].choice_count == 4);
+            channel_choice = true;
+          }
+        }
+      }
+      assert(fixture_choice && channel_choice);
+      assert(!gma2port::control_has_backend(gma2port::SheetKind::Fixture, "RDM Info"));
+      assert(!gma2port::control_has_backend(gma2port::SheetKind::Channel, "RDM Info"));
+      // The reason names the measured class-320 fact, not a generic "not implemented".
+      const char* why = gma2port::control_unsupported_reason("RDM Info");
+      assert(why != nullptr && std::string(why).find("class 320") != std::string::npos);
+      std::printf("ok: RDM Info is the documented four-way Choice, icon refused by name\n");
+    }
+
     // §A2/A3 Display Font: the six sizes come from the official Small Select Font popup screenshot
     // (10 12 14 16 18 22); the onPC default row shows Dejavu12 -> index 1. The session value drives
     // the Fixture and Channel layout row heights, so a larger font really changes the sheet.

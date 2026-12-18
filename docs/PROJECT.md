@@ -584,6 +584,17 @@ Speed (BPM/Hz/сек), Speed Group, Fade, Delay, Attack, Decay, ID в модел
 их энкодеры не реализованы; сверки раскладки крутилок с onPC нет. Тесты: `console-tests`
 (`Effect n Form/Low/High`), `console-layout-tests` (`effect_layer_encoder_*`).
 
+### RDM Info (строка 58)
+
+Официальная справка Display: «RDM Info is an option in Channel, and Fixture sheets. The RDM info
+is a small RDM icon that will be displayed next to the fixture name or ID. Tapping the button opens
+the small Select RDM Info pop-up … None / Warning / Alert / Warning & Alert». Контрол переделан из
+`Toggle` в `Choice` из четырёх документированных значений (`kRdmInfo`) на вкладках Display листов
+Fixture и Channel. Иконки нет: на четырёх реальных шоу class 320 — одна запись 12 420 байт без
+печатаемых серий ≥4 байт, пофикстурных флагов warning/alert не декодировано, в demo shows class 320
+отсутствует; `control_has_backend` = false, `control_unsupported_reason` называет это измерение
+(«class 320 … no RDM icon backend exists»). Тест в `sheet_options_tests.cpp`.
+
 ### ScrollBar horizontal/vertical (строка 57)
 
 Официальная справка: оба ScrollBar — опции Tools в Sheet Options; vertical — справа в Channel, DMX,

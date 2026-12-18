@@ -29,6 +29,14 @@ namespace gma2port {
 const char* const kFontSizes[] = {"10", "12", "14", "16", "18", "22"};
 const std::size_t kFontSizeCount = std::size(kFontSizes);
 
+// Official 3.9 help "Display — RDM Info": "RDM Info is an option in Channel, and Fixture sheets.
+// The RDM info is a small RDM icon that will be displayed next to the fixture name or ID. Tapping
+// the button opens the small Select RDM Info pop-up ... The options are: None ... Warning: The
+// yellow RDM warning icon is displayed in the sheet. Alert: The red RDM alert icon is displayed in
+// the sheet. Warning & Alert: Both icons ...". A Choice of four values, not a checkbox: the old
+// Toggle could not represent Warning vs Alert vs both.
+const char* const kRdmInfo[] = {"None", "Warning", "Alert", "Warning & Alert"};
+
 namespace {
 
 const char* const kReadout[] = {"Natural", "Percent",  "Decimal", "Hex",
@@ -96,7 +104,8 @@ const SheetControl kFixtureDisplay[] = {
     {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
     {"Merge Same Values", ControlKind::Toggle, nullptr, 0, true},
     {"MixColor Readout", ControlKind::Toggle, nullptr, 0, true},
-    {"RDM Info", ControlKind::Toggle, nullptr, 0, true},
+    // Display: RDM Info is the documented four-way pop-up (None/Warning/Alert/Warning & Alert).
+    {"RDM Info", ControlKind::Choice, kRdmInfo, 4, true},
 };
 
 // The desk's Title Buttons tab, measured cell by cell on a 1552x928 onPC 3.9.63.11 screenshot
@@ -218,7 +227,8 @@ const SheetControl kChannelDisplay[] = {
     {"Marker", ControlKind::Toggle, nullptr, 0, true},
     {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
     {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
-    {"RDM Info", ControlKind::Toggle, nullptr, 0, true},
+    // Display: RDM Info is the documented four-way pop-up (None/Warning/Alert/Warning & Alert).
+    {"RDM Info", ControlKind::Choice, kRdmInfo, 4, true},
 };
 
 const SheetControl kChannelTitleButtons[] = {
@@ -471,8 +481,13 @@ const char* control_unsupported_reason(const char* label) {
         // shows as ONE 12,420-byte record with no printable run of 4+ bytes (so no RDM strings to
         // decode), and the demo shows carry no class-320 record at all. The absence is measured, not
         // assumed for the demo files only.
+        // Manual: RDM Info draws a yellow warning / red alert icon next to the fixture name or ID
+        // from the fixture's RDM data. Measured on the four real shows: class 320 exists as ONE
+        // 12,420-byte record with 0 printable runs >= 4 bytes and no decoded per-fixture warning or
+        // alert flags, so no icon can be drawn truthfully; the four documented choices
+        // (None/Warning/Alert/Warning & Alert) are modelled, the icon backend is not.
         {"RDM Info",
-         "class 320 carries no decodable RDM strings (one 12420-byte record, 0 printable strings, on the real shows checked); no RDM Info backend"},
+         "RDM Info needs per-fixture RDM warning/alert flags; class 320 carries one 12420-byte record with 0 printable strings on the real shows checked, so no RDM icon backend exists"},
         {"Symbol Feature", "needs fixture-profile feature data that this port does not decode"},
         {"MixColor Readout", "needs a colour-mixing attribute model that this port does not decode"},
         {"Merge Same Values", "needs attribute values per cell; the sheets draw level only"},
