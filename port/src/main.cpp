@@ -2224,6 +2224,20 @@ int main(int argc, char** argv) {
                 // Handled BEFORE the per-sheet branches and for every sheet kind that documents it,
                 // because otherwise it would be one more row that flips its own checkbox: measured
                 // before this, `Readout` had no handler on Fixture, Channel or SequenceExec.
+                // §A2/A3 Display Font: the manual's six sizes (10 12 14 16 18 22; the popup screenshot
+                // is the source). The selected size reaches SessionState::sheet_font_size, which the
+                // Fixture and Channel layouts read; DMX/Sequence Executor refuse via
+                // control_has_backend above (their layouts are fixed-height).
+                if (std::string(ctl.label) == "Font" &&
+                    (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel)) {
+                  const int fv = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  const auto idx = static_cast<std::size_t>(fv < 0 ? 0 : fv) % gma2port::kFontSizeCount;
+                  session.sheet_font_size = std::atoi(gma2port::kFontSizes[idx]);
+                  response_text = std::string("Font: size ") + gma2port::kFontSizes[idx];
+                  session.response_ok = true;
+                  session.set_response(response_text);
+                  std::fprintf(stderr, "sheet: Font -> %s\n", gma2port::kFontSizes[idx]);
+                }
                 if (std::string(ctl.label) == "Readout" &&
                     (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel ||
                      sk == gma2port::SheetKind::SequenceExec)) {
@@ -2970,7 +2984,7 @@ int main(int argc, char** argv) {
                 }
                 // §A3 Display Columns: the SAME grid geometry the renderer drew with.
                 const auto cgrid = gma2port::channel_sheet_grid(
-                    body.w, body.h, session.channel_display.columns);
+                    body.w, body.h, session.channel_display.columns, session.sheet_font_size);
                 const int visual = gma2port::channel_cell_at(cgrid, mx - body.x, my - body.y);
                 if (visual >= 0) {
                   // The SAME visible-row list the renderer walked, so the n-th painted row is the n-th
@@ -3737,14 +3751,16 @@ int main(int argc, char** argv) {
               int frow = -1;
               if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Vertical) {
                 const auto vlay = gma2port::fixture_vertical_layout(
-                    body.x, body.y, body.w, body.h, session.fixture_display.columns);
+                    body.x, body.y, body.w, body.h, session.fixture_display.columns,
+                    session.sheet_font_size);
                 const int col = gma2port::fixture_column_at_point(
                     vlay, body.x, body.y, body.w, body.h, mx, my,
                     static_cast<int>(fitems.size()));
                 if (col >= 0)
                   frow = col + std::max(0, session.fixture_scroll);
               } else {
-                const auto flay = gma2port::fixture_sheet_layout(body.y, body.h);
+                const auto flay =
+                    gma2port::fixture_sheet_layout(body.y, body.h, session.sheet_font_size);
                 // fixture_row_at_point() answers the VISIBLE row. The list may be scrolled, so the absolute
                 // entry is the visible row plus the offset -- the same rule the pool click needed. Without
                 // this, clicking the first visible row after scrolling selected whatever fixture happened to

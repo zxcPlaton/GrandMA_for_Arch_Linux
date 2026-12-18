@@ -368,12 +368,30 @@ int main() {
     {
         SheetOptionsState s;
         s.reset(SheetKind::Fixture);
-        // Tab 2 Display control 1 is Font, documented but unsupported here.
+        // §A2 Display: Font now has a real size backend (six sizes 10..22, default 12). Symbol
+        // Feature is still unsupported on the same tab.
         const auto* font = find_control(SheetKind::Fixture, "Display", "Font");
-        assert(font->unsupported);
-        const int before = s.value(2, 1);
-        assert(!s.set_value(2, 1, 3));
-        assert(s.value(2, 1) == before);
+        assert(!font->unsupported);
+        assert(font->kind == ControlKind::Choice);
+        assert(font->choice_count == 6);
+        assert(std::string(font->choices[0]) == "10");
+        assert(std::string(font->choices[5]) == "22");
+        const auto* sym = find_control(SheetKind::Fixture, "Display", "Symbol Feature");
+        assert(sym != nullptr && sym->unsupported);
+        // Locate the unsupported control's row and verify set_value refuses it.
+        std::size_t tn = 0;
+        const auto* tabs = sheet_tabs(SheetKind::Fixture, tn);
+        std::size_t tab_i = tn, row_i = 0;
+        for (std::size_t t = 0; t < tn; ++t)
+            for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+                if (std::string(tabs[t].controls[c].label) == "Symbol Feature") {
+                    tab_i = t;
+                    row_i = c;
+                }
+        assert(tab_i < tn);
+        const int before = s.value(tab_i, row_i);
+        assert(!s.set_value(tab_i, row_i, 1));
+        assert(s.value(tab_i, row_i) == before);
         std::printf("ok: an unsupported control is listed but refuses to change value\n");
     }
 
@@ -528,9 +546,17 @@ int main() {
         assert(found);
         assert(gma2port::control_has_backend(want));
       }
-      // 2. A control the tables actually carry but that is NOT honoured must be refused -- so no
-      //    switch can silently flip. "Font" is such a control on the Fixture Sheet.
-      assert(!gma2port::control_has_backend("Font"));
+      // 2. §A2/A3 Display Font now has a real size backend on Fixture and Channel (six sizes
+      //    10..22, default 12 — observed onPC value "Dejavu12"). DMX and Sequence Executor still
+      //    refuse by name because their layouts are fixed-height tables.
+      assert(gma2port::control_has_backend("Font"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Font"));
+      assert(gma2port::control_has_backend(SheetKind::Channel, "Font"));
+      assert(!gma2port::control_has_backend(SheetKind::Dmx, "Font"));
+      assert(!gma2port::control_has_backend(SheetKind::SequenceExec, "Font"));
+      // "Symbol Feature" is a control the tables carry but that is NOT honoured, so no switch can
+      // silently flip.
+      assert(!gma2port::control_has_backend("Symbol Feature"));
       // Columns has a numeric backend on Fixture (Vertical style), Channel and DMX — the three
       // sheets the manual names alongside Content. The Sequence Executor sheet does not list it.
       assert(gma2port::control_has_backend("Columns"));
@@ -608,6 +634,46 @@ int main() {
       assert(gma2port::control_unsupported_reason("Namefield") == nullptr);
       assert(gma2port::control_unsupported_reason(nullptr) == nullptr);
       std::printf("ok: every recorded refusal explains itself\n");
+    }
+
+    // §A2/A3 Display Font: the six sizes come from the official Small Select Font popup screenshot
+    // (10 12 14 16 18 22); the onPC default row shows Dejavu12 -> index 1. The session value drives
+    // the Fixture and Channel layout row heights, so a larger font really changes the sheet.
+    {
+      assert(gma2port::kFontSizeCount == 6);
+      assert(std::string(gma2port::kFontSizes[0]) == "10");
+      assert(std::string(gma2port::kFontSizes[1]) == "12");
+      assert(std::string(gma2port::kFontSizes[2]) == "14");
+      assert(std::string(gma2port::kFontSizes[3]) == "16");
+      assert(std::string(gma2port::kFontSizes[4]) == "18");
+      assert(std::string(gma2port::kFontSizes[5]) == "22");
+      SheetOptionsState st;
+      st.reset(SheetKind::Fixture);
+      std::size_t tn = 0;
+      const auto* tabs = sheet_tabs(SheetKind::Fixture, tn);
+      std::size_t tab = tn, ctl = 0;
+      for (std::size_t t = 0; t < tn; ++t)
+        for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+          if (std::string(tabs[t].controls[c].label) == "Font") { tab = t; ctl = c; }
+      assert(tab < tn);
+      assert(st.value(tab, ctl) == 1); // "12" default (onPC Dejavu12)
+      assert(st.set_value(tab, ctl, 5)); // "22"
+      assert(st.value(tab, ctl) == 5);
+      assert(!st.set_value(tab, ctl, 6)); // out of the six documented sizes
+      // Layout reads the font size: row height grows, default 12 -> 14 stays the classic geometry.
+      const auto l12 = gma2port::fixture_sheet_layout(100, 300, 12);
+      const auto l22 = gma2port::fixture_sheet_layout(100, 300, 22);
+      assert(l12.row_h == 14);
+      assert(l22.row_h == 24);
+      assert(l22.max_rows < l12.max_rows);
+      const auto v12 = gma2port::fixture_vertical_layout(100, 100, 600, 300, 0, 12);
+      const auto v22 = gma2port::fixture_vertical_layout(100, 100, 600, 300, 0, 22);
+      assert(v22.row_h == 24 && v22.max_rows < v12.max_rows);
+      const auto c12 = gma2port::channel_sheet_grid(700, 400, 4, 12);
+      const auto c22 = gma2port::channel_sheet_grid(700, 400, 4, 22);
+      assert(c12.row_h == 13 && c22.row_h == 23);
+      assert(c22.max_rows < c12.max_rows);
+      std::printf("ok: Font sizes 10..22 seeded as 12 and drive sheet row heights\n");
     }
 
     // §A2 Title Buttons must be VISIBLE in the sheet's header, not merely a stored bit. A control that

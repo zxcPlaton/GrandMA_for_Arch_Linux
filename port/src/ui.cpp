@@ -2609,7 +2609,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // transpose layout so a click resolves a column, not a row; the horizontal path below is untouched.
     if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Vertical) {
       const auto v = gma2port::fixture_vertical_layout(x, y, w, h,
-                                                       session.fixture_display.columns);
+                                                       session.fixture_display.columns,
+                                                       session.sheet_font_size);
       const int vth = std::max(7, std::min(Theme::kLabelH, v.row_h - 2));
       if (v.max_cols <= 0 || v.max_rows <= 0) {
         s.stroke_text_line(x + 6, y + 3, "no room for fixture columns", t_.text_dim, vth);
@@ -2694,9 +2695,12 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
       break;
     }
-    auto flay = gma2port::fixture_sheet_layout(y, h);
+    auto flay = gma2port::fixture_sheet_layout(y, h, session.sheet_font_size);
     const int lh = flay.row_h;
-    const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
+    // §A2 Display Font: the text height IS the font size (bounded by the row), not a fixed 15.
+    const int th = std::max(7, std::min(session.sheet_font_size > 0 ? session.sheet_font_size
+                                                                     : Theme::kLabelH,
+                                         lh - 2));
     // The cell width comes from what the WINDOW can hold, not from a fixed 56 px. Measured on the real
     // sheet: eleven features at 56 px want 872 px and this window is 563, so the fixed width drew one
     // column and let ten fall off the break -- the frame logged eleven columns and painted one. Columns
@@ -3176,10 +3180,14 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // §A3 Display Columns: the channel list is laid out in a grid of `channel_display.columns`
     // channels per visual row (capped so a cell stays readable). The SAME channel_sheet_grid() the
     // click handler uses, so a painted cell is a clickable cell.
-    const auto grid = gma2port::channel_sheet_grid(w, h, session.channel_display.columns);
+    const auto grid = gma2port::channel_sheet_grid(w, h, session.channel_display.columns,
+                                                   session.sheet_font_size);
     const int max_lines = grid.total_cells();
     const int lh = grid.row_h;
-    const int th = std::max(7, std::min(Theme::kLabelH, lh - 2));
+    // §A3 Display Font: text height from the Font cell (bounded by the row).
+    const int th = std::max(7, std::min(session.sheet_font_size > 0 ? session.sheet_font_size
+                                                                     : Theme::kLabelH,
+                                         lh - 2));
     if (session.channel_rows.empty()) {
       // Honest empty state: no channel ids were decoded, so there are no channels to list. Drawing
       // DMX bytes here and calling them channels is what this window used to do.

@@ -347,6 +347,9 @@ struct FixtureSheetLayout {
     int row_h = 14;
     int rows_top = 0; // first row's y
     int max_rows = 0; // how many rows fit
+    // §A2 Display Font: the sheet's text height in pixels (onPC "Small Select Font": 10..22, default
+    // 12). Row height grows with it so a larger font is not clipped into the next row.
+    int font_h = 12;
     // §A2: the x where the LEVEL column starts, relative to the sheet's left edge. It lives in the
     // layout, not in the renderer, because the address text changes width with the footprint
     // ("U1 @ 1" vs "U1 @ 1 +7") and appending the level produced "U1 @ 1 +7100%" -- measured, so a
@@ -364,7 +367,8 @@ struct FixtureSheetLayout {
     // the same readout, so the widest value is known and a text-measured column would jitter by row.
     int attribute_width = 56;
 };
-FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h);
+// `font_h` is the Display Font size (10..22; <=0 keeps the default 12). The row height tracks it.
+[[nodiscard]] FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h, int font_h = 12);
 
 // Lays out the attribute columns to the RIGHT of the level column, one fixed-width cell each, and
 // returns the offsets. Split from fixture_sheet_layout because the column COUNT depends on the show --
@@ -401,11 +405,14 @@ struct FixtureVerticalLayout {
     int rows_top = 0;  // y of the first attribute row (below the id strip)
     int max_cols = 0;  // fixture columns that fit
     int max_rows = 0;  // attribute rows that fit
+    int font_h = 12;   // §A2 Display Font size (10..22; default 12)
 };
 // `columns_override` (0 = none) caps the fixture columns at the Sheet Options Columns value. The
 // manual restricts Columns to Vertical Style for the Fixture Sheet, so only this layout reads it.
+// `font_h` is the Display Font size; the row height and column width grow with it.
 [[nodiscard]] FixtureVerticalLayout fixture_vertical_layout(int sheet_x, int sheet_y, int sheet_w,
-                                                             int sheet_h, int columns_override = 0);
+                                                             int sheet_h, int columns_override = 0,
+                                                             int font_h = 12);
 // x of fixture column `col` (0-based, after the label column).
 [[nodiscard]] int fixture_vertical_column_x(const FixtureVerticalLayout& layout, int sheet_x,
                                             int col);

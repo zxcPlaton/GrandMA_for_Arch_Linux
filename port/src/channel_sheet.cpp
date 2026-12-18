@@ -125,13 +125,19 @@ void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort)
 // §A3 Display Columns: one grid for drawing and hit testing. The requested column count is honoured
 // as asked; only the window width limits it (cell width at least one pixel). The header line takes
 // one row_h at the top, matching the renderer's `y + 16` origin.
-ChannelSheetGrid channel_sheet_grid(int w, int h, int requested_columns) {
+ChannelSheetGrid channel_sheet_grid(int w, int h, int requested_columns, int font_h) {
     ChannelSheetGrid g;
     const int want = requested_columns < 1 ? 1 : requested_columns;
     const int max_fit = w > 0 ? w : 1;
     g.columns = std::max(1, std::min(want, max_fit));
     g.col_w = w > 0 ? w / g.columns : 0;
-    g.row_h = 13;
+    // §A3 Display Font: row height = font size + 1 padding (default 12 -> 13, the previous value).
+    if (font_h >= 8 && font_h <= 32) {
+        g.font_h = font_h;
+        g.row_h = font_h + 1;
+    } else {
+        g.row_h = 13;
+    }
     g.max_rows = std::max(1, (h - 16) / g.row_h);
     if (g.col_w <= 0)
         g.columns = 0;

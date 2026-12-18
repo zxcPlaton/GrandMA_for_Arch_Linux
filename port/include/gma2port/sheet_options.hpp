@@ -115,6 +115,14 @@ const SheetTab* sheet_tabs(SheetKind kind, std::size_t& count);
 // Sheet" because the spec explicitly rejects the invented name "Cue Sheet".
 const char* sheet_kind_name(SheetKind kind);
 
+// Official 3.9 help "Display — Font": "There is currently only one font type available in the grandMA2
+// software. So the only thing to change regarding the Font is the size. Tapping the button opens the
+// Small Select Font pop-up ... one of the six different sizes - ranging from 10 to 22." The six
+// labels are read from the official popup screenshot (popup_select-font_v3-3.png): 10, 12, 14, 16,
+// 18, 22. Index 1 (12) is the onPC default observed in the Sheet Options row ("Dejavu12").
+extern const char* const kFontSizes[];
+extern const std::size_t kFontSizeCount;
+
 // Map a window title string to a sheet kind. Returns false for windows that have no sheet options
 // (Setup, Patch, Playback, Network, Empty), which is a real distinction: those are not sheets and
 // must not get a generic options dialog.

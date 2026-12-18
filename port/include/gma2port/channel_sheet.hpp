@@ -122,12 +122,14 @@ struct ChannelSheetGrid {
     int col_w = 0;        // width of one channel cell
     int row_h = 0;        // height of one visual row
     int max_rows = 0;     // visual rows that fit
+    int font_h = 12;      // §A3 Display Font size (10..22; default 12)
     int total_cells() const { return columns * max_rows; }
 };
 // `requested_columns` is the Columns option (<=0 falls back to 1). The count is honoured as asked,
 // limited only by the window width (never more than one column per pixel); cell text is shrunk and
 // truncated to its cell rather than bleeding into the neighbour.
-[[nodiscard]] ChannelSheetGrid channel_sheet_grid(int w, int h, int requested_columns);
+[[nodiscard]] ChannelSheetGrid channel_sheet_grid(int w, int h, int requested_columns,
+                                                  int font_h = 12);
 // Row-major visual cell index under a window-local point (px, py), or -1 outside every drawn cell.
 [[nodiscard]] int channel_cell_at(const ChannelSheetGrid& grid, int px, int py);
 

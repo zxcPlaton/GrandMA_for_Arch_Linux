@@ -554,8 +554,16 @@ std::vector<std::size_t> fixture_row_filter(std::vector<std::size_t> order,
     return kept;
 }
 
-FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h) {
+FixtureSheetLayout fixture_sheet_layout(int sheet_y, int sheet_h, int font_h) {
     FixtureSheetLayout l;
+    // §A2 Display Font: the text height comes from the Sheet Options Font cell (10..22, default 12).
+    // Row height is text height + 2 px padding, floored at the classic 14 so the default 12 keeps the
+    // exact previous geometry (12 + 2 = 14).
+    if (font_h >= 8 && font_h <= 32) {
+        l.font_h = font_h;
+        l.row_h = std::max(l.row_h, font_h + 2);
+        l.header_h = std::max(l.header_h, font_h + 2);
+    }
     l.rows_top = sheet_y + l.header_h;
     // At least one row must exist in a usable window; a sheet so short that no row fits reports
     // zero rather than pretending to hold a row it cannot draw.
@@ -609,8 +617,16 @@ int fixture_row_at_point(const FixtureSheetLayout& layout, int sheet_y, int px, 
 }
 
 FixtureVerticalLayout fixture_vertical_layout(int sheet_x, int sheet_y, int sheet_w,
-                                              int sheet_h, int columns_override) {
+                                              int sheet_h, int columns_override, int font_h) {
     FixtureVerticalLayout l;
+    // §A2 Display Font: row height tracks the font size (default 12 -> 14), and a wider font needs a
+    // wider column so the fixture id/value is not clipped. The default keeps the previous geometry.
+    if (font_h >= 8 && font_h <= 32) {
+        l.font_h = font_h;
+        l.row_h = std::max(l.row_h, font_h + 2);
+        l.header_h = std::max(l.header_h, font_h + 2);
+        l.col_w = std::max(l.col_w, font_h * 5);
+    }
     l.rows_top = sheet_y + l.header_h;
     const int room_w = sheet_w - l.label_w;
     l.max_cols = (room_w <= 0 || l.col_w <= 0) ? 0 : room_w / l.col_w;

@@ -24,6 +24,11 @@ namespace gma2port {
 // ---------------------------------------------------------------------------------------------
 
 // ---- A2: Fixture Sheet ------------------------------------------------------------------------
+// Official popup_select-font_v3-3.png: six rows, 10 12 14 16 18 22. The onPC 3.9.63.11 Sheet Options
+// Display tab shows "Dejavu12" as the current Font value (evidence/ab-function-test.md row 47).
+const char* const kFontSizes[] = {"10", "12", "14", "16", "18", "22"};
+const std::size_t kFontSizeCount = std::size(kFontSizes);
+
 namespace {
 
 const char* const kReadout[] = {"Natural", "Percent",  "Decimal", "Hex",
@@ -68,7 +73,7 @@ const SheetControl kFixtureLayerMask[] = {
 
 const SheetControl kFixtureDisplay[] = {
     {"Sheet Style", ControlKind::Choice, kSheetStyle, 2, false},
-    {"Font", ControlKind::Choice, nullptr, 0, true},
+    {"Font", ControlKind::Choice, kFontSizes, 6, false},
     {"Readout", ControlKind::Choice, kReadout, 7, false},
     {"Symbol Output", ControlKind::Choice, kSymbolOutput, 5, false},
     {"Symbol Feature", ControlKind::Toggle, nullptr, 0, true},
@@ -196,7 +201,7 @@ const SheetControl kChannelLayerMask[] = {
 };
 
 const SheetControl kChannelDisplay[] = {
-    {"Font", ControlKind::Choice, nullptr, 0, true},
+    {"Font", ControlKind::Choice, kFontSizes, 6, false},
     {"Readout", ControlKind::Choice, kReadout, 7, false},
     {"Symbol Output", ControlKind::Choice, kSymbolOutput, 5, false},
     {"Symbol Feature", ControlKind::Toggle, nullptr, 0, true},
@@ -245,7 +250,10 @@ const SheetControl kSeqLayerMask[] = {
 };
 
 const SheetControl kSeqDisplay[] = {
-    {"Font", ControlKind::Choice, nullptr, 0, true},
+    // The manual says Font is an option in ALL sheets, but this port's Sequence Executor Sheet
+    // renderer takes its row height from cue_column_layout() and does not read a font size; a
+    // Choice with a backend would be a switch that changes nothing here, so it stays refused.
+    {"Font", ControlKind::Choice, kFontSizes, 6, true},
     {"Cue Color Columns", ControlKind::Toggle, nullptr, 0, false},
     {"Autoscroll", ControlKind::Toggle, nullptr, 0, false},
     {"Hide Timing Countdown", ControlKind::Toggle, nullptr, 0, false},
@@ -281,7 +289,9 @@ const SheetControl kDmxTools[] = {
 };
 
 const SheetControl kDmxDisplay[] = {
-    {"Font", ControlKind::Choice, nullptr, 0, true},
+    // Manual: Font is an option in all sheets. The DMX monitor's cell rects are fixed 16px high
+    // (kCellH) and its labels are 5x7 bitmap text; no font-size backend exists for that pane.
+    {"Font", ControlKind::Choice, kFontSizes, 6, true},
     {"Readout", ControlKind::Choice, kReadout, 7, false},
     {"Columns", ControlKind::Number, nullptr, 0, false},
     {"Show Additional", ControlKind::Choice, kShowAdditional, 4, false},
@@ -361,8 +371,8 @@ bool control_has_backend(const char* label) {
         "Feature Sort",  // A2 fixture order by the earliest attribute feature the fixture drives
         // §A2/A3 Tools: the three sheet bottom bars, drawn by sheet_bars.cpp and clicked through
         // apply_sheet_bar_hit -- a real backend, not a decorative toggle.
-        "Preset Control", "Mask Control", "Multi Control",
-        // Readout is documented for Fixture, Channel and Sequence Executor sheets. ONE model
+         "Preset Control", "Mask Control", "Multi Control", "Font",
+         // Readout is documented for Fixture, Channel and Sequence Executor sheets. ONE model
         // (gma2port/readout.hpp) drives all three, so one entry covers them.
         "Readout"
     };
@@ -390,11 +400,11 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
         "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
-        "Preset Control", "Mask Control", "Multi Control", "Columns"
+        "Preset Control", "Mask Control", "Multi Control", "Columns", "Font"
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Channel Sort",
-        "Layer Control", "Preset Control", "Mask Control", "Multi Control", "Columns",
+        "Layer Control", "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
         // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
         // the Fixture Sheet uses. Documented for both sheets, wired for both.
         "Readout"
@@ -467,7 +477,11 @@ const char* control_unsupported_reason(const char* label) {
          "the sheets scroll with the mouse wheel; no horizontal scrollbar widget is drawn"},
         {"ScrollBar vertical",
          "the sheets scroll with the mouse wheel; no vertical scrollbar widget is drawn"},
-        {"Font", "this port uses one built-in bitmap font; it has no font set to choose from"},
+        // Font has a real size backend on the Fixture and Channel sheets (sheet_font_size in
+        // SessionState, read by fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid).
+        // The Sequence Executor and DMX sheets still refuse by name: their layouts are fixed-height
+        // tables that do not consult a font size.
+        {"Font", "Font size has a backend on the Fixture and Channel sheets only in this port; the DMX and Sequence Executor sheet layouts are fixed-height and do not read a font size"},
         // Preset Control, Mask Control and Multi Control now have a real backend (sheet_bars.cpp):
         // their reasons were removed, because an honoured control with a refusal reason would make
         // the dialog contradict itself.
@@ -585,6 +599,16 @@ void SheetOptionsState::reset(SheetKind kind) {
     values_ = {};
     active_tab = 0;
 
+    // Font default: onPC 3.9.63.11 showed "Dejavu12" in the Display tab Font row, i.e. the 12 size
+    // (index 1 in kFontSizes). Seeded so the dialog reads 12 before any click.
+    {
+        std::size_t tn = 0;
+        const SheetTab* tabs = sheet_tabs(kind, tn);
+        for (std::size_t t = 0; t < tn; ++t)
+            for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+                if (std::string(tabs[t].controls[c].label) == "Font")
+                    set_value(t, c, 1);
+    }
     // Documented default for Columns: the onPC 3.9.63.11 Sheet Options field was observed showing
     // 20 (evidence/ab-function-test.md row 48), and the manual describes it as a numeric input
     // field, not a checkbox. Seeded for the three sheet kinds whose Display tab carries it.

@@ -210,6 +210,11 @@ struct SessionState {
     // sheets." For the DMX monitor it is the grid column count (dmx_cell_rect / dmx_channel_at).
     // Seeded from the onPC Sheet Options field observed showing 20.
     int dmx_columns = 20;
+    // §A2/A3 Display: Font. Official help: only one font type exists in grandMA2; the Font button
+    // opens "Small Select Font" with six sizes 10 12 14 16 18 22. onPC 3.9.63.11 showed "Dejavu12"
+    // (size 12) as the current value. Read by the Fixture Sheet (horizontal + vertical) and the
+    // Channel Sheet layouts; 0 means "not changed" and keeps each sheet's own default.
+    int sheet_font_size = 12;
 
     // §A3: the Channel Sheet's display switches, read by the renderer so a hidden column cannot keep
     // its heading and a hidden row cannot leave a gap in what the sheet claims to list.

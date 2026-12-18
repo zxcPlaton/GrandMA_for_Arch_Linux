@@ -301,6 +301,13 @@ int main(int argc, char** argv) {
       session.dmx_columns = cols;
     }
   }
+  // §A2/A3 Display Font: same session value a Font click sets (six sizes 10..22), so the sheet
+  // geometry can be pixel-diffed.
+  if (const char* fnt_arg = std::getenv("GMA2_OFFSCREEN_FONT")) {
+    const int fnt = static_cast<int>(std::strtol(fnt_arg, nullptr, 10));
+    if (fnt >= 8 && fnt <= 32)
+      session.sheet_font_size = fnt;
+  }
   if (const char* bars = std::getenv("GMA2_OFFSCREEN_BARS")) {
     if (std::strstr(bars, "preset")) session.preset_control = true;
     if (std::strstr(bars, "mask")) session.mask_control = true;
