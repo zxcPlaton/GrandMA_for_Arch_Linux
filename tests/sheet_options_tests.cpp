@@ -73,7 +73,10 @@ static void test_every_unsupported_control_has_a_named_reason() {
             }
         }
     }
-    assert(checked >= 15);
+    // The floor only guards against the test silently iterating nothing; it drops as real backends
+    // land (Select Layer and Font used to sit in this set). Every entry that remains must carry a
+    // reason of at least 20 characters, asserted above.
+    assert(checked >= 10);
     // The audit's named example (Font now has a backend on all four sheets, so the example moved).
     assert(gma2port::control_unsupported_reason("RDM Info") != nullptr);
     assert(gma2port::control_unsupported_reason("Font") == nullptr);
@@ -233,6 +236,17 @@ int main() {
         assert(has_control(SheetKind::Channel, "Layer Mask", "Select Layer"));
         assert(find_control(SheetKind::Fixture, "Layer Mask", "Select Layer")->kind ==
                ControlKind::Choice);
+        // Select Layer is live on both sheets: eight names shared with the Layer Control bar, and
+        // the click writes SessionState::active_value_layer (read by the bar and encoder turn).
+        for (const auto k : {SheetKind::Fixture, SheetKind::Channel}) {
+            assert(gma2port::control_has_backend(k, "Select Layer"));
+            assert(gma2port::control_unsupported_reason(k, "Select Layer") == nullptr);
+            const auto* c = find_control(k, "Layer Mask", "Select Layer");
+            assert(c != nullptr && c->choice_count == 8 && c->choices != nullptr);
+        }
+        assert(std::string(gma2port::kSheetLayers[0]) == "Value Layer");
+        assert(std::string(gma2port::kSheetLayers[1]) == "Eff.Layer");
+        assert(std::string(gma2port::kSheetLayers[7]) == "Special");
         assert(find_control(SheetKind::Fixture, "Layer Mask", "Select Mask")->kind ==
                ControlKind::Choice);
         {

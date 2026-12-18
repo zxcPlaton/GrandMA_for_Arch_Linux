@@ -2398,6 +2398,21 @@ int main(int argc, char** argv) {
                 // §A2/A3/A4/A5 Display Font: the manual's six sizes (10 12 14 16 18 22; the popup
                 // screenshot is the source). The selected size reaches SessionState::sheet_font_size,
                 // which Fixture, Channel, DMX and Sequence Executor layouts all read.
+                // §A2/A3 Layer Mask Select Layer: the manual's dropdown selects one of the data
+                // layers and is "also be selected using the Layer Control bar" -- the same
+                // SessionState::active_value_layer the bar highlights and the encoder turn reads.
+                if (std::string(ctl.label) == "Select Layer" &&
+                    (sk == gma2port::SheetKind::Fixture ||
+                     sk == gma2port::SheetKind::Channel)) {
+                  const int lv = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  const std::size_t idx =
+                      static_cast<std::size_t>(lv < 0 ? 0 : lv) % gma2port::kSheetLayerCount;
+                  session.active_value_layer = idx;
+                  response_text = std::string("Select Layer: ") + gma2port::kSheetLayers[idx];
+                  session.response_ok = true;
+                  session.set_response(response_text);
+                  std::fprintf(stderr, "sheet: Select Layer -> %s\n", gma2port::kSheetLayers[idx]);
+                }
                 if (std::string(ctl.label) == "Font" &&
                     (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel ||
                      sk == gma2port::SheetKind::Dmx ||

@@ -314,6 +314,13 @@ int main(int argc, char** argv) {
     if (std::strcmp(cc, "on") == 0 || std::strcmp(cc, "1") == 0)
       session.fixture_display.cue_colors = gma2port::FixtureDisplay::CueColors::On;
   }
+  // §A2/A3 Layer Mask Select Layer: same state the dropdown writes (active_value_layer), so the
+  // Layer Control bar's highlight and the Eff.Layer encoder labels can be pixel-diffed.
+  if (const char* lyr = std::getenv("GMA2_OFFSCREEN_LAYER")) {
+    const int idx = static_cast<int>(std::strtol(lyr, nullptr, 10));
+    if (idx >= 0 && static_cast<std::size_t>(idx) < gma2port::kSheetLayerCount)
+      session.active_value_layer = static_cast<std::size_t>(idx);
+  }
   // §A2/A3 Tools ScrollBar vertical: same state the Tools toggle sets, so the widget can be
   // pixel-diffed against the sheet without it.
   if (const char* sb = std::getenv("GMA2_OFFSCREEN_SCROLLBAR")) {

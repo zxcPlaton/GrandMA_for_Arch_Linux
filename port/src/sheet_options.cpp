@@ -26,6 +26,10 @@ namespace gma2port {
 // ---- A2: Fixture Sheet ------------------------------------------------------------------------
 // Official popup_select-font_v3-3.png: six rows, 10 12 14 16 18 22. The onPC 3.9.63.11 Sheet Options
 // Display tab shows "Dejavu12" as the current Font value (evidence/ab-function-test.md row 47).
+const char* const kSheetLayers[] = {"Value Layer", "Eff.Layer", "Value",      "Fade",
+                                    "Delay",       "Align Off", "MAtricks",   "Special"};
+const std::size_t kSheetLayerCount = sizeof(kSheetLayers) / sizeof(kSheetLayers[0]);
+
 const char* const kFontSizes[] = {"10", "12", "14", "16", "18", "22"};
 const std::size_t kFontSizeCount = std::size(kFontSizes);
 
@@ -67,6 +71,10 @@ const SheetControl kFixtureTools[] = {
 // Select Layer and Select Mask are DROPDOWNS in the manual ("This is a drop down list that allows you
 // to select one of the data layers" / "one of the six predefined masks"), not buttons. The port listed
 // Select Mask as a Button, which is the wrong control for a list of six.
+// Select Layer is wired: its eight names are kSheetLayers (the Layer Control bar's own labels) and a
+// click cycles SessionState::active_value_layer, which the Layer Control bar highlights and the
+// encoder turn reads (`Workspace::layer_encoder_command`). Select Mask stays refused on its own list
+// until the show's filter names are plumbed per window -- the click path fills `mask_filter_name`.
 //
 // Select Mask still refuses, but no longer because the filters are unknown. They ARE read
 // (`gma2port::read_filters`, names and 96-bit masks from all 35 shows), which is why the reason changed
@@ -75,7 +83,7 @@ const SheetControl kFixtureTools[] = {
 // control clickable before the show's labels are plumbed into a per-window list would dereference a null
 // array. The honest state until that plumbing exists is refused-with-the-real-reason, not a crash.
 const SheetControl kFixtureLayerMask[] = {
-    {"Select Layer", ControlKind::Choice, nullptr, 0, true},
+    {"Select Layer", ControlKind::Choice, kSheetLayers, kSheetLayerCount, false},
     {"Select Mask", ControlKind::Choice, nullptr, 0, false},
     {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Follow Selected Mask", ControlKind::Toggle, nullptr, 0, false},
@@ -206,7 +214,7 @@ const SheetControl kChannelTools[] = {
 // The two tabs differ elsewhere (no Sheet Style, no horizontal scrollbar) -- they do NOT differ here,
 // and inventing a difference is how "looks tidy" becomes "is wrong".
 const SheetControl kChannelLayerMask[] = {
-    {"Select Layer", ControlKind::Choice, nullptr, 0, true},
+    {"Select Layer", ControlKind::Choice, kSheetLayers, kSheetLayerCount, false},
     {"Select Mask", ControlKind::Choice, nullptr, 0, false},
     {"Enable Mask", ControlKind::Toggle, nullptr, 0, false},
     {"Follow Selected Mask", ControlKind::Toggle, nullptr, 0, false},
@@ -419,7 +427,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
         "Feature Sort", "Prog Only", "Active Only", "Merge Same Values", "Preset Readout",
-        "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask",
+        "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask", "Select Layer",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
         "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
@@ -427,7 +435,8 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "ScrollBar vertical"
     };
     static const char* const kChannel[] = {
-        "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Channel Sort",
+        "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Select Layer",
+        "Channel Sort",
          "Layer Control", "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
          "ScrollBar vertical",
          // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
@@ -513,7 +522,6 @@ const char* control_unsupported_reason(const char* label) {
         // Preset Control, Mask Control and Multi Control now have a real backend (sheet_bars.cpp):
         // their reasons were removed, because an honoured control with a refusal reason would make
         // the dialog contradict itself.
-        {"Select Layer", "sheet data layers are not modelled; the sheets draw one layer (the programmer's)"},
 // Mask (Local) rows are implemented in memory: LocalMaskRules is read by both sheets and applied
 // with the Select Mask filter; the rule values are NOT written back into the show (Save/Load
 // below refuse by name because DB_FILTER write layout is not decoded).

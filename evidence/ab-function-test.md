@@ -253,6 +253,9 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   backend на Fixture/Channel/SeqExec/DMX (DMX: `dmx_grid_metrics` + `dmx_scroll`, offscreen
   1 843 px / 994 px на 5 строк), `ScrollBar horizontal` — именованный отказ; `Feature Sort` имеет
   backend (`feature_sort_order`).
+- **Select Layer** (Layer Mask, Fixture/Channel): Choice из 8 имён (`kSheetLayers`),
+  клик пишет `active_value_layer` (подсветка Layer Control bar и Eff.Layer-энкодеры);
+  offscreen diff 4 940 px. `Follow Selected Mask`/`Save Mask Always` остаются отказом.
 - **Preset Readout** (Fixture Display): `Programmer` хранит источник значения
   (`dimmer_preset_of`/`attribute_preset_of`, ключ пресета); `apply_preset` пишет источник,
   `At`/`Clear`/`Off` стирают; `preset_readout_text` — Names/Numbers/Numbers & Names; Fixture Sheet

@@ -342,9 +342,13 @@ Mask, Save Mask Always**. У порта не было `Select Layer`, а `Select
 Обе вкладки теперь несут все пять; `Select Layer` и `Select Mask` — Choice.
 `Select Mask` + `Enable Mask` применяют выбранный `DB_FILTER` к строкам Fixture и
 Channel Sheet (маска — little-endian bitset `ceil(N/32)` слов, бит `i` =
-`DB_ATTRIBUTE.attribute_index == i`; см. ниже). `Select Layer`, `Follow Selected
-Mask`, `Save Mask Always` по-прежнему отказывают по имени: слоёв и хранилища масок
-в порте нет.
+`DB_ATTRIBUTE.attribute_index == i`; см. ниже). `Select Layer` теперь живой: выпадающий список из восьми имён Layer Control bar
+(`kSheetLayers` = `Workspace::layer_label`, «Value Layer» … «Special»), клик пишет
+`SessionState::active_value_layer` — то же поле, что подсвечивает панель и читает
+поворот энкодера (`Workspace::layer_encoder_command`). Offscreen:
+`GMA2_OFFSCREEN_LAYER=1` против 0 — diff 4 940 px (подсветка слоя + подписи
+Eff.Layer на энкодерах). `Follow Selected Mask`, `Save Mask Always` по-прежнему
+отказывают по имени: хранилища масок в порте нет.
 
 ### Title Buttons — 16 вместо 17
 

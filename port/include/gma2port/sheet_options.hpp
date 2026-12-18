@@ -124,6 +124,14 @@ const char* sheet_kind_name(SheetKind kind);
 // Small Select Font pop-up ... one of the six different sizes - ranging from 10 to 22." The six
 // labels are read from the official popup screenshot (popup_select-font_v3-3.png): 10, 12, 14, 16,
 // 18, 22. Index 1 (12) is the onPC default observed in the Sheet Options row ("Dejavu12").
+// §A2/A3 Layer Mask: Select Layer dropdown. The manual (key_of_sheet_options_layer_mask.html):
+// "This is a drop down list that allows you to select one of the data layers. This will show the
+// values in that layer. This can also be selected using the Layer Control bar". The eight names are
+// Workspace::layer_label(0..7), the same strings the Layer Control bar paints, exported here so the
+// dialog and the click handler share one list.
+extern const char* const kSheetLayers[];
+extern const std::size_t kSheetLayerCount;
+
 extern const char* const kFontSizes[];
 extern const std::size_t kFontSizeCount;
 
