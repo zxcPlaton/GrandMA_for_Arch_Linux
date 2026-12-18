@@ -1,4 +1,5 @@
 #pragma once
+#include "gma2port/effect.hpp"
 #include "gma2port/programmer.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
@@ -49,6 +50,25 @@ public:
     [[nodiscard]] static std::string layer_encoder_command(std::size_t layer, int direction,
                                                             int step, const char* attr,
                                                             std::string& reason);
+
+    // §A2 Effect Layers (row 56). Official "Layers in Sheets – Channel Sheet and Fixture Sheet":
+    // Effect Layers comprise Form, Speed, Speed Group, Low, High, Phase, Width, Fade, Delay,
+    // Attack, Decay, ID. Five are modelled in the effect engine (Form, Low, High, Width, Phase);
+    // the four encoder knobs carry Form, Low, High, Width, and Phase is reached on the command
+    // line (`Effect n Phase x`). The knob-to-parameter order follows the manual's listed order;
+    // it is a port layout choice, not a measured onPC encoder assignment.
+    static constexpr std::size_t kEffectLayerEncoders = 4;
+    [[nodiscard]] static const char* effect_layer_encoder_name(std::size_t knob);
+    // Builds the command for one Eff.Layer encoder turn. `effect` is the selected effect or null
+    // (then `reason` names "Eff.Layer: no effect selected ..."). Refuses by name when the effect
+    // is missing or the value cannot move (Low at High).
+    [[nodiscard]] static std::string effect_layer_encoder_command(int effect_number, std::size_t knob,
+                                                                   int direction, int step,
+                                                                   const Effect* effect,
+                                                                   std::string& reason);
+    // Readout value 0..255 for the knob arc: Form = index across the four forms; Low/High/Width
+    // = percent mapped to 0..255.
+    [[nodiscard]] static int effect_layer_encoder_value(std::size_t knob, const Effect* effect);
 
     // --- encoders ------------------------------------------------------------------
     static constexpr std::size_t kEncoderCount = 4;

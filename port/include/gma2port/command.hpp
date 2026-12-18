@@ -206,6 +206,21 @@ struct Command {
     // Waveform name (SIN/RAMP/PULSE/RANDOM/LFO). Empty means the default triangle.
     std::string effect_form;
     std::vector<int> effect_fixtures;
+    // Effect Layers (row 56): Low/High are the documented Effect Layers readout of an effect's
+    // range (official "Layers in Sheets – Channel Sheet and Fixture Sheet": Low, High, Phase,
+    // Width, Form, Speed). `Effect n Low 20 High 80` edits an existing effect without restating
+    // its fixtures; the flags say which parameters the command actually named, so an edit never
+    // resets a field the operator did not type.
+    double effect_low = 0.0;
+    double effect_high = 100.0;
+    bool effect_has_period = false;
+    bool effect_has_width = false;
+    bool effect_has_base = false;
+    bool effect_has_phase = false;
+    bool effect_has_form = false;
+    bool effect_has_low = false;
+    bool effect_has_high = false;
+    bool effect_has_fixtures = false;
     // Path for Save/Load. Kept separate from label so a file path is never
     // confused with an object name.
     std::string path;

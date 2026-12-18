@@ -563,6 +563,27 @@ Vertical), `channel_sheet_grid` / `channel_cell_at` (Channel; та же функ
 Fixture Vertical — 4 361 px. Тесты: `sheet_options_tests`, `channel-sheet`, `cell-edit`,
 `surface-unit`.
 
+### Effect Layers (строка 56)
+
+Официальная справка «Layers in Sheets – Channel Sheet and Fixture Sheet» перечисляет Effect
+Layers: Form, Speed, Speed Group, Low, High, Phase, Width, Fade, Delay, Attack, Decay, ID;
+`Layer Keyword` даёт ID/имена слоёв (4 EffectForm … 15 EffectID). В порте слой `Eff.Layer`
+(индекс 1 в полосе слоёв) управляет выбранным эффектом через `EffectEngine`:
+`Workspace::effect_layer_encoder_command` (+`effect_layer_encoder_name/value`) для четырёх
+крутилок — **Form** (циклический перебор четырёх форм с реальными кривыми: Sin, Ramp, Pulse,
+Random; `Effect::form` хранит имя), **Low**, **High**, **Width** (Low/High — границы
+`base ± width/2`, `set_effect_low/high` держат противоположную границу точной). `console_view`
+в слое Eff.Layer показывает на энкодерах Form/Low/High/Width и их значения (дуга 0..255) вместо
+атрибутных подписей. Команда `Effect n Low x High y Form F Width W Base B Phase P` теперь
+редактирует **существующий** эффект, не сбрасывая фикстуры и не названные поля; Low > High —
+именованный отказ без изменения эффекта; параметрическая команда на несуществующий эффект —
+отказ (`Effect n does not exist`); `Console::selected_effect` помнит последний
+созданный/изменённый эффект. При пустом `EffectEngine` энкодер в Eff.Layer отказывает по имени
+(«Eff.Layer: no effect selected — author one with `Effect n Fixture ...`»). Параметры слоя
+Speed (BPM/Hz/сек), Speed Group, Fade, Delay, Attack, Decay, ID в модели эффекта не заведены —
+их энкодеры не реализованы; сверки раскладки крутилок с onPC нет. Тесты: `console-tests`
+(`Effect n Form/Low/High`), `console-layout-tests` (`effect_layer_encoder_*`).
+
 ### ScrollBar horizontal/vertical (строка 57)
 
 Официальная справка: оба ScrollBar — опции Tools в Sheet Options; vertical — справа в Channel, DMX,

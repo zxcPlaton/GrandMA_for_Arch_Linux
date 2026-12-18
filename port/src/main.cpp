@@ -1798,8 +1798,31 @@ int main(int argc, char** argv) {
                                                             : 0;
           const int eff_step = step == 0 ? 1 : step;
           std::string layer_reason;
-          const std::string cmd = gma2port::Workspace::layer_encoder_command(
-              session.active_value_layer, dir, eff_step, attr, layer_reason);
+          std::string cmd;
+          if (session.active_value_layer == 1 && enc_i >= 0 && console.effects().size() > 0) {
+            // §A2 Effect Layers (row 56): in the Eff.Layer the four encoders edit the selected
+            // effect's Form / Low / High / Width (official Effect Layers list). The command is
+            // the same `Effect n ...` the command line parses, so the knob can only do what the
+            // command line can.
+            const int eff_no = console.selected_effect() != 0
+                                   ? console.selected_effect()
+                                   : console.effects().effects().front().number;
+            const auto* eff = console.effects().find(eff_no);
+            cmd = gma2port::Workspace::effect_layer_encoder_command(
+                eff_no, static_cast<std::size_t>(enc_i), dir, eff_step, eff, layer_reason);
+            if (cmd.empty()) {
+              response_text = layer_reason;
+              session.set_response(response_text);
+              session.response_ok = false;
+              std::fprintf(stderr, "workspace: Eff.Layer enc %d %s -> ok=0 (%s)\n", enc_i,
+                           dir < 0 ? "-" : "+", layer_reason.c_str());
+              redraw();
+              break;
+            }
+          } else {
+            cmd = gma2port::Workspace::layer_encoder_command(
+                session.active_value_layer, dir, eff_step, attr, layer_reason);
+          }
           if (cmd.empty()) {
             // §A2 #27: the selected value layer changes what a turn means. A layer without an
             // encoder backend says so by name instead of silently sending `At` on the attribute.

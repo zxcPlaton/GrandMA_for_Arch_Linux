@@ -1102,24 +1102,53 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Effect: {
-    Effect e;
+    // §A2 Effect Layers (row 56): a parameter-only command (`Effect n Low ..`, `Effect n Form ..`)
+    // edits an EXISTING effect in place. A new effect still requires fixtures, because one with
+    // nothing to move would appear in the list and look like it works.
+    const Effect* existing = cmd.effect_has_fixtures ? nullptr : effects_.find(cmd.effect_number);
+    if (!cmd.effect_has_fixtures && existing == nullptr)
+      return {false, "Effect " + std::to_string(cmd.effect_number) +
+                         " does not exist; `Effect n Fixture ...` creates it"};
+    Effect e = existing != nullptr ? *existing : Effect{};
     e.number = cmd.effect_number;
-    e.fixtures = cmd.effect_fixtures;
-    e.base = cmd.effect_base;
-    e.width = cmd.effect_width;
-    e.period = cmd.effect_period;
-    e.phase = cmd.effect_phase;
-    e.curve = cmd.effect_form.empty() ? default_lfo_curve() : std::vector<gma2::EffectCurveSegment>();
-    if (!cmd.effect_form.empty()) {
+    if (cmd.effect_has_fixtures)
+      e.fixtures = cmd.effect_fixtures;
+    if (cmd.effect_has_period)
+      e.period = cmd.effect_period;
+    if (cmd.effect_has_width)
+      e.width = cmd.effect_width;
+    if (cmd.effect_has_base)
+      e.base = cmd.effect_base;
+    if (cmd.effect_has_phase)
+      e.phase = cmd.effect_phase;
+    // Low/High are bounds over the existing swing unless the command restated base/width. Low
+    // edits keep High exact and High edits keep Low exact (set_effect_low/high); an inversion
+    // (Low > High) is refused, not silently swapped.
+    if (cmd.effect_has_low || cmd.effect_has_high) {
+      const double low = cmd.effect_has_low ? cmd.effect_low : effect_low(e);
+      const double high = cmd.effect_has_high ? cmd.effect_high : effect_high(e);
+      if (low > high)
+        return {false, "Effect " + std::to_string(e.number) +
+                           ": Low " + std::to_string(low) + " cannot be greater than High " +
+                           std::to_string(high)};
+      e.base = (low + high) / 2.0;
+      e.width = high - low;
+    }
+    if (cmd.effect_has_form) {
       const auto factory = curve_for_form(cmd.effect_form);
       if (factory == nullptr)
         return {false, "Effect: unknown form '" + cmd.effect_form + "'"}; // refusal, not a silent triangle
       e.curve = factory();
+      e.form = effect_form_at(effect_form_index(cmd.effect_form));
+    } else if (existing == nullptr) {
+      e.curve = default_lfo_curve();
+      e.form = "Lfo";
     }
     // put(), not add(): re-authoring Effect 1 must replace it. Two effects with
     // the same number would double the swing and look like a different effect
     // than the one asked for.
     effects_.put(e);
+    selected_effect_ = e.number;
     dirty_ = true;
     last_message_ = "Effect " + std::to_string(e.number) + " period " +
                     std::to_string(e.period) + "s on " +

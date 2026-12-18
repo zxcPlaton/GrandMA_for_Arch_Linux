@@ -599,6 +599,29 @@ void test_effect_command_authors_and_replaces() {
       h.console.apply(gma2port::parse_command("Effect 2 Period 1 Fixture 7"), h.programmer);
   assert(r3.ok);
   assert(h.console.effects().size() == 2);
+  // §A2 Effect Layers (row 56): the form name is stored and a parameter-only command edits the
+  // existing effect without resetting the fixtures or fields the operator did not name.
+  const auto rf = h.console.apply(
+      gma2port::parse_command("Effect 1 Form Ramp Fixture 1"), h.programmer);
+  assert(rf.ok);
+  assert(h.console.effects().find(1)->form == "Ramp");
+  const auto rl = h.console.apply(
+      gma2port::parse_command("Effect 1 Low 20 High 80"), h.programmer);
+  assert(rl.ok);
+  const auto* e3 = h.console.effects().find(1);
+  assert(e3 != nullptr);
+  assert(e3->base == 50.0 && e3->width == 60.0); // (20+80)/2, 80-20
+  assert(e3->fixtures.size() == 1 && e3->fixtures[0] == 1); // fixtures kept
+  // High alone keeps Low exact: Low 20, High 90 -> base 55, width 70.
+  assert(h.console.apply(gma2port::parse_command("Effect 1 High 90"), h.programmer).ok);
+  assert(e3->base == 55.0 && e3->width == 70.0);
+  // Low greater than High is refused and leaves the effect unchanged.
+  assert(!h.console.apply(gma2port::parse_command("Effect 1 Low 95"), h.programmer).ok);
+  assert(e3->base == 55.0 && e3->width == 70.0);
+  // A parameter-only edit of a missing effect is refused instead of creating an empty one.
+  assert(!h.console.apply(gma2port::parse_command("Effect 9 Form Sin"), h.programmer).ok);
+  assert(h.console.effects().find(9) == nullptr);
+  assert(h.console.selected_effect() == 1);
   std::cout << "ok: Effect authors, replaces by number, and adds a distinct one\n";
 }
 

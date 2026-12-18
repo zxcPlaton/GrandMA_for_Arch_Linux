@@ -124,6 +124,39 @@ std::vector<gma2::EffectCurveSegment> random_curve(int seed) {
 // seed only exists to make repeats deterministic.
 std::vector<gma2::EffectCurveSegment> random_curve_default() { return random_curve(1); }
 
+const char* effect_form_at(std::size_t index) {
+  static const char* const kForms[] = {"Sin", "Ramp", "Pulse", "Random"};
+  return index < effect_form_count() ? kForms[index] : nullptr;
+}
+
+std::size_t effect_form_index(const std::string& form) {
+  for (std::size_t i = 0; i < effect_form_count(); ++i) {
+    if (curve_for_form(effect_form_at(i)) == curve_for_form(form) && curve_for_form(form) != nullptr)
+      return i;
+  }
+  return effect_form_count();
+}
+
+bool set_effect_low(Effect& e, double low) {
+  low = std::clamp(low, 0.0, 100.0);
+  const double high = effect_high(e);
+  if (low > high)
+    return false;
+  e.base = (low + high) / 2.0;
+  e.width = high - low;
+  return true;
+}
+
+bool set_effect_high(Effect& e, double high) {
+  high = std::clamp(high, 0.0, 100.0);
+  const double low = effect_low(e);
+  if (high < low)
+    return false;
+  e.base = (low + high) / 2.0;
+  e.width = high - low;
+  return true;
+}
+
 CurveFactory curve_for_form(const std::string& form) {
   std::string f;
   f.reserve(form.size());

@@ -211,6 +211,10 @@ public:
     // command line and tests can add one without a second engine instance.
     [[nodiscard]] EffectEngine& effects() { return effects_; }
     [[nodiscard]] const EffectEngine& effects() const { return effects_; }
+    // The effect most recently authored or edited. The Eff.Layer encoders (row 56) adjust the
+    // selected effect, and the engine is otherwise keyed by number only. 0 = none selected.
+    [[nodiscard]] int selected_effect() const { return selected_effect_; }
+    void set_selected_effect(int n) { selected_effect_ = n; }
 
     // Puts a cue into the store directly. Used when restoring a saved show: the
     // Store command path goes through the programmer, which has no values yet at
@@ -360,6 +364,7 @@ private:
     // Last frame handed to the caller, for output_values().
     std::map<int, double> last_output_;
     EffectEngine effects_;
+   int selected_effect_ = 0;
     // Optional executor bank, used only by Assign. Null when the front end shows no
     // executors.
     ExecutorBank* executors_ = nullptr;

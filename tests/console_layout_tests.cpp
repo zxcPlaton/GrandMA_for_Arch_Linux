@@ -935,14 +935,62 @@ void test_layer_encoder_commands() {
   cmd = gma2port::Workspace::layer_encoder_command(4, +1, 5, "Dimmer", reason);
   assert(cmd.empty());
   assert(reason.find("Delay layer") != std::string::npos);
+  // §A2 Effect Layers (row 56): layer 1 has a real backend through the effect engine
+  // (effect_layer_encoder_command); the generic layer_encoder_command still names what to do
+  // when no effect is selected.
+  cmd = gma2port::Workspace::layer_encoder_command(1, +1, 5, "Dimmer", reason);
+  assert(cmd.empty());
+  assert(reason.find("Eff.Layer") != std::string::npos);
+  assert(reason.find("Effect") != std::string::npos);
   // And the layers with no encoder backend at all each have a distinct named reason.
-  const char* names[] = {"Eff.Layer", "Align Off", "MAtricks", "Special"};
-  for (std::size_t k = 0; k < 4; ++k) {
-    const std::size_t layer = (k == 0) ? 1 : (k == 1 ? 5 : (k == 2 ? 6 : 7));
-    cmd = gma2port::Workspace::layer_encoder_command(layer, +1, 5, "Dimmer", reason);
+  const char* names[] = {"Align Off", "MAtricks", "Special"};
+  const std::size_t layers[] = {5, 6, 7};
+  for (std::size_t k = 0; k < 3; ++k) {
+    cmd = gma2port::Workspace::layer_encoder_command(layers[k], +1, 5, "Dimmer", reason);
     assert(cmd.empty());
     assert(reason.find(names[k]) != std::string::npos);
   }
+  // Effect layer encoders: four knobs (Form, Low, High, Width); a null effect refuses by name.
+  assert(std::string(gma2port::Workspace::effect_layer_encoder_name(0)) == "Form");
+  assert(std::string(gma2port::Workspace::effect_layer_encoder_name(1)) == "Low");
+  assert(std::string(gma2port::Workspace::effect_layer_encoder_name(2)) == "High");
+  assert(std::string(gma2port::Workspace::effect_layer_encoder_name(3)) == "Width");
+  cmd = gma2port::Workspace::effect_layer_encoder_command(1, 0, +1, 5, nullptr, reason);
+  assert(cmd.empty());
+  assert(reason.find("no effect selected") != std::string::npos);
+  // A real effect: Form cycles across the four forms; Low/High move the bounds; Width clamps.
+  gma2port::Effect e;
+  e.number = 1;
+  e.base = 50.0;
+  e.width = 40.0; // Low 30, High 70
+  e.form = "Sin";
+  assert(gma2port::effect_low(e) == 30.0 && gma2port::effect_high(e) == 70.0);
+  cmd = gma2port::Workspace::effect_layer_encoder_command(1, 0, +1, 5, &e, reason);
+  assert(cmd == "Effect 1 Form Ramp");
+  e.form = "Random";
+  cmd = gma2port::Workspace::effect_layer_encoder_command(1, 0, +1, 5, &e, reason);
+  assert(cmd == "Effect 1 Form Sin"); // wraps from the last form to the first
+  cmd = gma2port::Workspace::effect_layer_encoder_command(1, 1, +1, 5, &e, reason);
+  assert(cmd == "Effect 1 Low 35.00");
+  cmd = gma2port::Workspace::effect_layer_encoder_command(1, 2, -1, 5, &e, reason);
+  assert(cmd == "Effect 1 High 65.00");
+  cmd = gma2port::Workspace::effect_layer_encoder_command(1, 3, +1, 5, &e, reason);
+  assert(cmd == "Effect 1 Width 45.00");
+  // Low at High refuses by name instead of emitting a command that would invert the range.
+  e.base = 50.0;
+  e.width = 0.0; // Low == High == 50
+  cmd = gma2port::Workspace::effect_layer_encoder_command(1, 1, +1, 5, &e, reason);
+  assert(cmd.empty());
+  assert(reason.find("already at High") != std::string::npos);
+  // Readout arcs: Form index, percent mapped to 0..255.
+  e.form = "Sin";
+  e.base = 50.0;
+  e.width = 100.0;
+  assert(gma2port::Workspace::effect_layer_encoder_value(0, &e) == 0);
+  assert(gma2port::Workspace::effect_layer_encoder_value(1, &e) == 0);   // Low 0
+  assert(gma2port::Workspace::effect_layer_encoder_value(2, &e) == 255); // High 100
+  assert(gma2port::Workspace::effect_layer_encoder_value(3, &e) == 255); // Width 100
+  assert(gma2port::Workspace::effect_layer_encoder_value(0, nullptr) == 0);
   std::cout << "ok: encoder turns obey the selected value layer with named refusals\n";
 }
 

@@ -201,7 +201,7 @@ std::string Workspace::layer_encoder_command(std::size_t layer, int direction, i
                attr;
     switch (layer) {
     case 1:
-        reason = "Eff.Layer: effect layer encoders are not modelled in this port";
+        reason = "Eff.Layer: no effect selected — author one with `Effect n Fixture ...`";
         break;
     case 3:
         reason = "Fade layer: no measured encoder increment for seconds (use `Fade s`)";
@@ -222,6 +222,88 @@ std::string Workspace::layer_encoder_command(std::size_t layer, int direction, i
         reason = "unknown layer: no encoder backend";
         break;
     }
+    return {};
+}
+
+const char* Workspace::effect_layer_encoder_name(std::size_t knob) {
+    static const char* const kNames[] = {"Form", "Low", "High", "Width"};
+    return knob < kEffectLayerEncoders ? kNames[knob] : "";
+}
+
+int Workspace::effect_layer_encoder_value(std::size_t knob, const Effect* effect) {
+    if (effect == nullptr)
+        return 0;
+    if (knob == 0) {
+        const std::size_t idx = effect_form_index(effect->form);
+        return idx < effect_form_count()
+                   ? static_cast<int>(idx * 255 / std::max<std::size_t>(1, effect_form_count() - 1))
+                   : 0;
+    }
+    double pct = 0.0;
+    if (knob == 1)
+        pct = effect_low(*effect);
+    else if (knob == 2)
+        pct = effect_high(*effect);
+    else if (knob == 3)
+        pct = effect->width;
+    return std::clamp(static_cast<int>(pct * 255.0 / 100.0 + 0.5), 0, 255);
+}
+
+std::string Workspace::effect_layer_encoder_command(int effect_number, std::size_t knob,
+                                                    int direction, int step, const Effect* effect,
+                                                    std::string& reason) {
+    reason.clear();
+    if (effect == nullptr) {
+        reason = "Eff.Layer: no effect selected — author one with `Effect n Fixture ...`";
+        return {};
+    }
+    const std::string number = std::to_string(effect_number);
+    if (knob == 0) {
+        const std::size_t count = effect_form_count();
+        const std::size_t idx = effect_form_index(effect->form);
+        std::size_t next = 0;
+        if (idx >= count)
+            next = direction > 0 ? 0 : count - 1;
+        else
+            next = (idx + count + (direction > 0 ? 1 : count - 1)) % count;
+        return "Effect " + number + " Form " + effect_form_at(next);
+    }
+    if (knob == 1) {
+        const double cur = effect_low(*effect);
+        const double high = effect_high(*effect);
+        const double next = std::clamp(cur + direction * step, 0.0, high);
+        if (next == cur) {
+            reason = "Eff.Layer Low is already at High (" + std::to_string(high) + ")";
+            return {};
+        }
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "Effect %s Low %.2f", number.c_str(), next);
+        return buf;
+    }
+    if (knob == 2) {
+        const double cur = effect_high(*effect);
+        const double low = effect_low(*effect);
+        const double next = std::clamp(cur + direction * step, low, 100.0);
+        if (next == cur) {
+            reason = "Eff.Layer High is already at Low (" + std::to_string(low) + ")";
+            return {};
+        }
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "Effect %s High %.2f", number.c_str(), next);
+        return buf;
+    }
+    if (knob == 3) {
+        const double cur = effect->width;
+        const double next = std::clamp(cur + direction * step, 0.0, 100.0);
+        if (next == cur) {
+            reason = "Eff.Layer Width is already at its limit";
+            return {};
+        }
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "Effect %s Width %.2f", number.c_str(), next);
+        return buf;
+    }
+    reason = "Eff.Layer: unknown encoder";
     return {};
 }
 

@@ -1414,9 +1414,11 @@ Command parse_command_inner(const std::string& line) {
     cmd.effect_number = static_cast<int>(toks[i].number);
     ++i;
     bool have_period = false, have_fixtures = false;
+    bool have_param = false;
     while (i < toks.size()) {
       const std::string w = lower(toks[i].text);
-      if (w == "period" || w == "width" || w == "base" || w == "phase") {
+      if (w == "period" || w == "width" || w == "base" || w == "phase" || w == "low" ||
+          w == "high") {
         const std::string key = w;
         ++i;
         if (i >= toks.size() || !toks[i].is_number) {
@@ -1433,15 +1435,49 @@ Command parse_command_inner(const std::string& line) {
             return cmd;
           }
           cmd.effect_period = v;
+          cmd.effect_has_period = true;
           have_period = true;
+          have_param = true;
         } else if (key == "width") {
+          if (v < 0.0 || v > 100.0) {
+            cmd.error = "Effect Width must be between 0 and 100";
+            return cmd;
+          }
           cmd.effect_width = v;
+          cmd.effect_has_width = true;
+          have_param = true;
         } else if (key == "base") {
+          if (v < 0.0 || v > 100.0) {
+            cmd.error = "Effect Base must be between 0 and 100";
+            return cmd;
+          }
           cmd.effect_base = v;
+          cmd.effect_has_base = true;
+          have_param = true;
         } else if (key == "phase") {
+          if (v < 0.0 || v > 1.0) {
+            cmd.error = "Effect Phase must be between 0 and 1 (one cycle)";
+            return cmd;
+          }
           cmd.effect_phase = v;
-        } else {
-          cmd.effect_phase = v;
+          cmd.effect_has_phase = true;
+          have_param = true;
+        } else if (key == "low") {
+          if (v < 0.0 || v > 100.0) {
+            cmd.error = "Effect Low must be between 0 and 100";
+            return cmd;
+          }
+          cmd.effect_low = v;
+          cmd.effect_has_low = true;
+          have_param = true;
+        } else if (key == "high") {
+          if (v < 0.0 || v > 100.0) {
+            cmd.error = "Effect High must be between 0 and 100";
+            return cmd;
+          }
+          cmd.effect_high = v;
+          cmd.effect_has_high = true;
+          have_param = true;
         }
         continue;
       }
@@ -1457,6 +1493,8 @@ Command parse_command_inner(const std::string& line) {
         // `Form Sin` failed with "unexpected sin".
         cmd.effect_form = toks[i].text;
         ++i;
+        cmd.effect_has_form = true;
+        have_param = true;
         continue;
       }
       if (w == "fixture" || w == "fixtures") {
@@ -1474,14 +1512,18 @@ Command parse_command_inner(const std::string& line) {
         for (int n : s.numbers())
           cmd.effect_fixtures.push_back(n);
         have_fixtures = true;
+        cmd.effect_has_fixtures = true;
+        have_param = true;
         continue;
       }
       cmd.error = "Effect: unexpected " + toks[i].text;
       return cmd;
     }
-    // An effect with no fixtures would have nothing to move and would still
-    // appear in the effect list, which looks like it works.
-    if (!have_fixtures) {
+    // An effect with no fixtures would have nothing to move and would still appear in the
+    // effect list, which looks like it works. `Effect n Low 10 High 90` (Effect Layers, row 56)
+    // edits an EXISTING effect's layer values, so parameter-only commands are parsed here and the
+    // console decides whether effect n exists (refusal "Effect n does not exist" otherwise).
+    if (!have_fixtures && !have_param) {
       cmd.error = "Effect needs at least one Fixture";
       return cmd;
     }

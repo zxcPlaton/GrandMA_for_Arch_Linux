@@ -1,6 +1,7 @@
 #pragma once
 #include "gma2/effect_curve.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <string>
@@ -24,7 +25,31 @@ struct Effect {
     double phase = 0.0;   // 0..1 offset into the cycle
     // One curve segment set, sampled through the recovered table builder.
     std::vector<gma2::EffectCurveSegment> curve;
+    // Waveform name as documented by the Effect Editor (Sin, Ramp, Pulse, Random, Lfo). Kept so
+    // the Eff.Layer Form encoder can cycle to the NEXT form; the curve alone cannot be named.
+    std::string form = "Lfo";
 };
+
+// Effect Layers values (official "Layers in Sheets – Channel Sheet and Fixture Sheet": Effect
+// Layers list Form, Speed, ..., Low, High, ..., Phase, Width). The engine stores the midpoint
+// `base` and the swing `width`; Low/High are the derived bounds:
+//   Low  = base - width/2
+//   High = base + width/2
+[[nodiscard]] inline double effect_low(const Effect& e) {
+    return std::clamp(e.base - e.width / 2.0, 0.0, 100.0);
+}
+[[nodiscard]] inline double effect_high(const Effect& e) {
+    return std::clamp(e.base + e.width / 2.0, 0.0, 100.0);
+}
+// Sets one bound while keeping the other exact (so editing High never moves Low). Returns false
+// and leaves the effect unchanged when the two bounds would invert (low > high).
+[[nodiscard]] bool set_effect_low(Effect& e, double low);
+[[nodiscard]] bool set_effect_high(Effect& e, double high);
+// The four supported waveform forms in cycle order (the official editor has 23; these are the four
+// with real curve tables in this port). Unknown names are refused by the parser.
+[[nodiscard]] const char* effect_form_at(std::size_t index);
+[[nodiscard]] constexpr std::size_t effect_form_count() { return 4; }
+[[nodiscard]] std::size_t effect_form_index(const std::string& form);
 
 // Evaluates effects over time and merges them into a value set.
 //

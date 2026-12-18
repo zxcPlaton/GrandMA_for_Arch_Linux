@@ -77,7 +77,28 @@ void draw_console_layout(Surface& s, Ui& ui,
   const int tab = static_cast<int>(active_tab);
   static Workspace::EncoderView enc[4];
   const int attr_group = tab >= 0 && tab < 8 ? tab : 0;
+  // §A2 Effect Layers (row 56): in the Eff.Layer the knobs show the selected effect's Form /
+  // Low / High / Width and their real values -- a label that kept saying "Dimmer" while the knob
+  // edited an effect would misname what the turn does. Without an effect the labels stay the
+  // attribute ones and a turn refuses by name ("Eff.Layer: no effect selected").
+  const gma2port::Effect* eff_layer_effect = nullptr;
+  int eff_layer_number = 0;
+  if (session.active_value_layer == 1 && session.console != nullptr &&
+      session.console->effects().size() > 0) {
+    eff_layer_number = session.console->selected_effect() != 0
+                           ? session.console->selected_effect()
+                           : session.console->effects().effects().front().number;
+    eff_layer_effect = session.console->effects().find(eff_layer_number);
+  }
   for (int i = 0; i < 4; ++i) {
+    if (eff_layer_effect != nullptr) {
+      enc[i] = Workspace::EncoderView{};
+      enc[i].attribute = Workspace::effect_layer_encoder_name(static_cast<std::size_t>(i));
+      enc[i].value = Workspace::effect_layer_encoder_value(static_cast<std::size_t>(i),
+                                                            eff_layer_effect);
+      enc[i].precision = session.encoder_precision;
+      continue;
+    }
     // Read the encoder from the programmer through ONE tested function. The logic used to be inlined
     // here, where no test could reach it, so a knob whose drawn value was unrelated to the fixtures
     // would still have looked fine.
