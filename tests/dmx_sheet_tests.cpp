@@ -55,6 +55,19 @@ int main() {
     std::printf("ok: each Show Additional variant shows its own fact, and they differ\n");
   }
 
+  // --- §A5 Display Readout: the cell value formats through the ONE readout model ---
+  {
+    const int val = 128;
+    assert(dmx_cell_text(DmxAdditional::OnlyValues, 1, 1, val, "", 0, false) == "128");
+    assert(dmx_cell_text(DmxAdditional::OnlyValues, 1, 1, val, "", 0, false, Readout::Percent) ==
+           "50%");
+    assert(dmx_cell_text(DmxAdditional::OnlyValues, 1, 1, val, "", 0, false, Readout::Hex) == "80");
+    // The readout is the sheet's Readout choice; it must not alter the other Show Additional forms.
+    assert(dmx_cell_text(DmxAdditional::ShowAddress, 2, 5, val, "DIMMER", 101, false,
+                         Readout::Hex) == "2.5");
+    std::printf("ok: DMX Readout formats the cell value through readout_text\n");
+  }
+
   // --- an unknown attribute or unpatched channel is not invented ---------------------
   {
     // No attribute resolved: fall back to the address rather than showing a made-up name.

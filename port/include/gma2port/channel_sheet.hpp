@@ -16,6 +16,7 @@
 #ifndef GMA2PORT_CHANNEL_SHEET_HPP
 #define GMA2PORT_CHANNEL_SHEET_HPP
 
+#include "gma2port/cell_edit.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -94,6 +95,15 @@ struct ChannelDisplay {
     // row. Seeded from the onPC Sheet Options field observed showing 20. The effective count is
     // capped so a cell stays readable (see channel_sheet_grid).
     int columns = 20;
+    // §A3 Display: Namefield. Manual: "Namefield is an option in Channel, Fixture, Content, and
+    // Tracking sheets. ... When it is On then the name of the fixture is displayed in the sheet."
+    // The name comes from the patch table entry of the channel's fixture.
+    bool namefield = true;
+    // §A2/A3 Display: Cue Colors / Symbol Output / Preset Readout share the Fixture Sheet's models
+    // (same enums, same rules) so the two sheets cannot disagree about what "On" means.
+    FixtureDisplay::CueColors cue_colors = FixtureDisplay::CueColors::Off;
+    FixtureDisplay::SymbolOutput symbol_output = FixtureDisplay::SymbolOutput::None;
+    FixtureDisplay::PresetReadout preset_readout = FixtureDisplay::PresetReadout::Numbers;
 };
 
 // Applies `sort` to a channel row list, IN PLACE. A stable sort keeps rows that share a key in the

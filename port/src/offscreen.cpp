@@ -308,11 +308,33 @@ int main(int argc, char** argv) {
     if (fnt >= 8 && fnt <= 32)
       session.sheet_font_size = fnt;
   }
+  // §A2/A3/A5 Display Readout: same value the Readout click sets (Natural/Percent/Decimal/Hex ...).
+  // `GMA2_OFFSCREEN_READOUT=hex` picks Hex so the Fixture/Channel/DMX value columns can be diffed.
+  if (const char* rdo = std::getenv("GMA2_OFFSCREEN_READOUT")) {
+    if (std::strcmp(rdo, "hex") == 0) session.readout = gma2port::Readout::Hex;
+    else if (std::strcmp(rdo, "percent") == 0) session.readout = gma2port::Readout::Percent;
+    else if (std::strcmp(rdo, "decimal") == 0) session.readout = gma2port::Readout::Decimal;
+    else if (std::strcmp(rdo, "decimal16") == 0) session.readout = gma2port::Readout::Decimal16;
+    else if (std::strcmp(rdo, "hex16") == 0) session.readout = gma2port::Readout::Hex16;
+  }
   // §A2 Cue Colors: same value the Fixture Sheet Display click sets, so the value-cell tint can be
   // pixel-diffed against the plain sheet.
   if (const char* cc = std::getenv("GMA2_OFFSCREEN_CUECOLORS")) {
-    if (std::strcmp(cc, "on") == 0 || std::strcmp(cc, "1") == 0)
+    if (std::strcmp(cc, "on") == 0 || std::strcmp(cc, "1") == 0) {
       session.fixture_display.cue_colors = gma2port::FixtureDisplay::CueColors::On;
+      session.channel_display.cue_colors = gma2port::FixtureDisplay::CueColors::On;
+    }
+  }
+  // §A3 Display Namefield / Symbol Output on the Channel Sheet: same values the clicks set.
+  if (const char* nf = std::getenv("GMA2_OFFSCREEN_CHANNEL_NAMEFIELD")) {
+    if (std::strcmp(nf, "0") == 0 || std::strcmp(nf, "off") == 0)
+      session.channel_display.namefield = false;
+  }
+  if (const char* cs = std::getenv("GMA2_OFFSCREEN_CHANNEL_SYMBOL")) {
+    const int sv = static_cast<int>(std::strtol(cs, nullptr, 10));
+    if (sv >= 0 && sv <= 4)
+      session.channel_display.symbol_output =
+          static_cast<gma2port::FixtureDisplay::SymbolOutput>(sv);
   }
   // §A2/A3 Marker: same state the Display toggle sets (default on), so the red/yellow source bar
   // can be pixel-diffed on a row with a programmer value.

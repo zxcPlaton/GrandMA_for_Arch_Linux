@@ -442,7 +442,11 @@ bool control_has_backend(SheetKind sheet, const char* label) {
          "ScrollBar vertical",
          // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
         // the Fixture Sheet uses. Documented for both sheets, wired for both.
-        "Readout"
+        "Readout",
+        // §A3 Display: Namefield (fixture name from the patch table), Cue Colors (cue_color_role),
+        // Symbol Output (intensity square), Preset Readout (attribute_preset_of) are all wired in
+        // the Channel Sheet renderer and click handler -- documented for Channel by the manual.
+        "Namefield", "Cue Colors", "Symbol Output", "Preset Readout"
     };
     // §A4 Set1-Set5, read by the cue sheet's column filter (ui.cpp reads cue_column_in_set with
     // session.cue_column_set). The set buttons on the FIXTURE and CHANNEL sheets are deliberately NOT
@@ -460,7 +464,9 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         // dmx_cell_rect and dmx_channel_at). Font sets the cell height/glyph scale the same way.
         // ScrollBar vertical moves SessionState::dmx_scroll, read by dmx_monitor and the hit test.
         "Columns", "Font", "ScrollBar vertical", "Release All", "Show Additional",
-        "DMX Readout Absolute", "Show Only Selected", "Programmer Colors", "Link Encoders"
+        "DMX Readout Absolute", "Show Only Selected", "Programmer Colors", "Link Encoders",
+        // §A5 Display Readout: dmx_monitor formats the cell value through readout_text().
+        "Readout"
     };
     const char* const* list = nullptr;
     std::size_t n = 0;
@@ -579,18 +585,6 @@ const char* control_unsupported_reason(SheetKind sheet, const char* label) {
         const char* reason;
     };
     static const Entry kPerSheet[] = {
-        // Channel Sheet rows carry channel id / address / fixture / attribute, no fixture name and
-        // no Cue Colors source attribution; its value column is a raw DMX byte, so the Fixture
-        // Sheet's intensity-square and source-coloring backends have nothing to draw from here.
-        {"Cue Colors",
-         "Channel Sheet rows carry no per-value cue source; Cue Colors is wired on the Fixture Sheet "
-         "only"},
-        {"Namefield",
-         "Channel Sheet rows carry channel address/attribute but no fixture name, so Namefield is "
-         "wired on the Fixture Sheet only"},
-        {"Symbol Output",
-         "Channel Sheet has no combined output square; Symbol Output is wired on the Fixture Sheet "
-         "only"},
         // Fixture Sheet draws fixture number and Name; the show's separate Channel ID is not carried
         // on the fixture rows, so Channel ID/Fixture ID columns stay refused here.
         {"Channel ID",
@@ -598,14 +592,6 @@ const char* control_unsupported_reason(SheetKind sheet, const char* label) {
         {"Fixture ID",
          "Fixture Sheet rows carry the fixture number, not a separate Fixture ID column; the toggle "
          "is wired on the Channel Sheet only"},
-        // DMX cells are raw bytes formatted by the DMX Readout Absolute switch, not by the seven-way
-        // Readout model (which is wired on Fixture and Channel).
-        {"Readout",
-         "DMX Sheet cells are raw bytes formatted by DMX Readout Absolute; the seven-way Readout "
-         "model is wired on the Fixture and Channel sheets"},
-        {"Preset Readout",
-         "Channel Sheet rows carry raw DMX bytes with no preset origin recorded; Preset Readout is "
-         "wired on the Fixture Sheet only"},
         {"Link Encoders",
          "the Sequence Executor has no encoder toolbar of its own; Link Encoders is wired on the DMX "
          "Sheet (DMX tester encoders)"},

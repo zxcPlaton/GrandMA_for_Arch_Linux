@@ -115,17 +115,22 @@ int main() {
     gma2port::ChannelDisplay d;
     assert(d.channel_id && d.fixture_id && !d.hide_empty); // both columns shown by default
 
-    assert(gma2port::channel_sheet_heading(d) == "CHAN ID  FIXTURE  ADDR  VALUE  ATTR");
+    assert(gma2port::channel_sheet_heading(d) == "CHAN ID  FIXTURE  NAME  ADDR  VALUE  ATTR");
     d.channel_id = false;
-    assert(gma2port::channel_sheet_heading(d) == "FIXTURE  ADDR  VALUE  ATTR");
+    assert(gma2port::channel_sheet_heading(d) == "FIXTURE  NAME  ADDR  VALUE  ATTR");
     assert(gma2port::channel_sheet_heading(d).find("CHAN ID") == std::string::npos);
     d.channel_id = true;
     d.fixture_id = false;
     // Hiding the fixture column leaves the CHANNEL column alone: the opposite of the previous case.
-    assert(gma2port::channel_sheet_heading(d) == "CHAN ID  ADDR  VALUE  ATTR");
+    assert(gma2port::channel_sheet_heading(d) == "CHAN ID  NAME  ADDR  VALUE  ATTR");
     // ADDR/VALUE/ATTR are not switchable, so they always remain.
     assert(gma2port::channel_sheet_heading(d).find("ADDR") != std::string::npos);
     d.fixture_id = true;
+    // §A3 Display Namefield: the NAME column follows its own switch.
+    assert(d.namefield);
+    d.namefield = false;
+    assert(gma2port::channel_sheet_heading(d).find("NAME") == std::string::npos);
+    d.namefield = true;
 
     // Hide Empty Cells removes only a channel AT ZERO, and only when asked.
     assert(gma2port::channel_row_visible(d, 0));

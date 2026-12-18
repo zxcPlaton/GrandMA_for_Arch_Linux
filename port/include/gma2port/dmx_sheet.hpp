@@ -13,6 +13,7 @@
 #ifndef GMA2PORT_DMX_SHEET_HPP
 #define GMA2PORT_DMX_SHEET_HPP
 
+#include "gma2port/readout.hpp"
 #include <cstddef>
 #include <string>
 
@@ -32,7 +33,8 @@ const char* dmx_additional_name(DmxAdditional a);
 // `absolute` selects the address format: bare absolute channel number (universe 1 channel 5 -> "5"),
 // or the desk's Universe:Address form ("1.5").
 [[nodiscard]] std::string dmx_cell_text(DmxAdditional additional, int universe, int channel, int value,
-                                        const std::string& attribute, int fixture, bool absolute);
+                                        const std::string& attribute, int fixture, bool absolute,
+                                        Readout readout = Readout::Decimal);
 
 // Whether a universe belongs in the grid when Show Only Selected is on.
 //

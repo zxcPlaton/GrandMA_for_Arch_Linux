@@ -266,11 +266,24 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
 - **Select Layer** (Layer Mask, Fixture/Channel): Choice из 8 имён (`kSheetLayers`),
   клик пишет `active_value_layer` (подсветка Layer Control bar и Eff.Layer-энкодеры);
   offscreen diff 4 940 px. `Follow Selected Mask`/`Save Mask Always` остаются отказом.
-- **Preset Readout** (Fixture Display): `Programmer` хранит источник значения
+- **Preset Readout** (Fixture and Channel Display): `Programmer` хранит источник значения
   (`dimmer_preset_of`/`attribute_preset_of`, ключ пресета); `apply_preset` пишет источник,
   `At`/`Clear`/`Off` стирают; `preset_readout_text` — Names/Numbers/Numbers & Names; Fixture Sheet
-  печатает ID вместо уровня; offscreen diff 111 px (`2.5` вместо `100%`); Channel — именованный
-  отказ. Тест `test_preset_readout_sources`.
+  печатает ID вместо уровня; offscreen diff 111 px (`2.5` вместо `100%`); Channel Sheet печатает
+  `attribute_preset_of` в value-токене (см. ниже). Тест `test_preset_readout_sources`.
+- **DMX Readout** (Display): `dmx_cell_text(..., Readout)` форматирует `OnlyValues` через общий
+  `readout_text()`; `dmx_monitor` передаёт `session.readout`; клик циклит значение. Offscreen
+  `Window 1 DMX` (rpu demo show) + `Channel 1 At 50`: `GMA2_OFFSCREEN_READOUT=hex` vs Decimal —
+  diff 4 178 px (Channel Sheet на demo-шоу: `Channel 1` не в id-таблице, diff 0 — модель
+  общая).
+  Unit: `dmx_sheet_tests` (128/50%/80; ShowAddress не зависит от Readout).
+- **Channel Sheet Display Namefield/Symbol Output/Cue Colors/Preset Readout (19.12.2026)**:
+  `ChannelDisplay::namefield` (on по умолчанию) — колонка `NAME` из `PatchTable::find`, `-` для
+  unpatched; `symbol_output` — квадрат интенсивности; `cue_colors` — `cue_color_role()` на
+  value-токене; `preset_readout` — `preset_readout_text(attribute_preset_of(...))`. Клик-обработчик
+  пишет поля. Offscreen `theatre_demo_show`: Namefield off 1 096 px, Symbol Output=1 2 436 px,
+  Cue Colors `Fixture 6 At 50 → Store Cue 10 → Go Cue 10` 288 px (без cue 0). Unit:
+  `channel_sheet_tests` — колонка `NAME` и её переключение.
 - **Merge Same Values** (Fixture Display): `attribute_cell(..., merge_same)` — одинаковые
   отображаемые значения атрибутов одной колонки печатаются один раз (MixColor R=G=B → `128`,
   без merge `128/128/128`, разные → `128/64/128`); флаг `FixtureDisplay::merge_same_values`,
@@ -362,13 +375,14 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   `Active Only`, `Prog Only`, `Feature Sort` ошибочно отказывали («no backend»), хотя рендер их
   читает (`title_button_on` → `fixture_row_filter`/`feature_sort_order`) и дефолт Fixture Sheet их
   включает; отказы сняты, Fixture honoured-список дополнен. Добавлена sheet-aware форма
-  `control_unsupported_reason(SheetKind, label)` (канал: Cue Colors/Namefield/Symbol Output; Fixture:
-  Channel ID/Fixture ID; DMX: Readout — причины называют конкретный пробел листа; для живого
-  контрола `nullptr`); все ветки отказа в `main.cpp` используют её, Button-отказ без обработчика
-  печатает причину (`Seq+`/`Seq−`). `Display → Fixture Sort/Feature Sort` и `Channel Sort` (вид
-  `Button`) теперь реально переключают состояние рендера (синхронизация строки Title Buttons;
-  цикл `channel_display.sort` + `sort_channel_rows`). Тест: по всем 114 контролам причина есть
-  ровно у мёртвых; `Readout` жив на Fixture/Channel, на DMX — DMX-специфичный отказ.
+  `control_unsupported_reason(SheetKind, label)` (Fixture: Channel ID/Fixture ID; для остальных —
+  причины называют конкретный пробел листа; для живого контрола `nullptr`); все ветки отказа в
+  `main.cpp` используют её, Button-отказ без обработчика печатает причину (`Seq+`/`Seq−`).
+  `Display → Fixture Sort/Feature Sort` и `Channel Sort` (вид `Button`) теперь реально
+  переключают состояние рендера (синхронизация строки Title Buttons; цикл `channel_display.sort`
+  + `sort_channel_rows`). Тест: по всем 114 контролам причина есть ровно у мёртвых; после
+  итерации 19.12 `Readout` жив на Fixture/Channel/DMX, а Channel Display `Cue
+  Colors/Namefield/Symbol Output/Preset Readout` имеют backend.
 - **Sheet Options Display: Cue Colors (18.12.2026)**: опция была кликабельна и
   сохранялась, но `ui.cpp` её не читал. Добавлено окрашивание ячейки LEVEL на
   Fixture Sheet по официальному правилу (`key_ws_colors_cue`): cyan — изменено

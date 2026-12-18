@@ -698,17 +698,17 @@ int main() {
       // Live on Fixture, dead on Channel -- the SAME label. If this pair ever collapses, the sheet is
       // reporting a switch it does not honour.
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Namefield"));
-      assert(!gma2port::control_has_backend(SheetKind::Channel, "Namefield"));
+      assert(gma2port::control_has_backend(SheetKind::Channel, "Namefield"));
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Sheet Style"));
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Fixture Sort"));
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Symbol Output"));
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Cue Colors"));
 
-      // Readout is honoured on Fixture AND Channel -- one model, two sheets. It must NOT be honoured on
-      // DMX, whose renderer formats cells through dmx_cell_text instead.
+      // Readout is honoured on Fixture, Channel AND DMX -- one model: dmx_monitor formats its cell
+      // value through readout_text() exactly like the Fixture/Channel value columns.
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Readout"));
       assert(gma2port::control_has_backend(SheetKind::Channel, "Readout"));
-      assert(!gma2port::control_has_backend(SheetKind::Dmx, "Readout"));
+      assert(gma2port::control_has_backend(SheetKind::Dmx, "Readout"));
 
       // Per-sheet members that do not leak across sheets.
       assert(gma2port::control_has_backend(SheetKind::Channel, "Channel Sort"));
@@ -759,13 +759,13 @@ int main() {
       assert(gma2port::control_unsupported_reason(SheetKind::Dmx, "Link Encoders") == nullptr);
       assert(gma2port::control_unsupported_reason(SheetKind::SequenceExec, "Link Encoders") !=
              nullptr);
-      // Preset Readout is live on Fixture (programmer records preset sources) and refused on Channel
-      // with a sheet-specific reason.
+      // Preset Readout is live on Fixture and Channel (programmer records preset sources; the
+      // Channel Sheet renderer prints attribute_preset_of()).
       assert(gma2port::control_has_backend(gma2port::SheetKind::Fixture, "Preset Readout"));
-      assert(!gma2port::control_has_backend(gma2port::SheetKind::Channel, "Preset Readout"));
+      assert(gma2port::control_has_backend(gma2port::SheetKind::Channel, "Preset Readout"));
       assert(gma2port::control_unsupported_reason(gma2port::SheetKind::Fixture, "Preset Readout") ==
              nullptr);
-      assert(gma2port::control_unsupported_reason(gma2port::SheetKind::Channel, "Preset Readout") !=
+      assert(gma2port::control_unsupported_reason(gma2port::SheetKind::Channel, "Preset Readout") ==
              nullptr);
       assert(gma2port::control_unsupported_reason(nullptr) == nullptr);
       std::printf("ok: every recorded refusal explains itself\n");
@@ -773,8 +773,8 @@ int main() {
 
     // Exhaustive audit: on every sheet, every control without a backend must have a NON-EMPTY
     // reason through the sheet-aware form, and every control WITH a backend must have none. The
-    // first pass of this audit found six controls (Channel Cue Colors/Namefield/Symbol Output,
-    // Fixture Channel ID/Fixture ID, DMX Readout) that refused with a generic "no backend" because
+    // first pass of this audit found five controls (Channel Cue Colors/Namefield/Symbol Output,
+    // Fixture Channel ID/Fixture ID) that refused with a generic "no backend" because
     // the label-only reason table had no entry for their sheet-specific gap.
     {
       using gma2port::SheetKind;
@@ -809,13 +809,11 @@ int main() {
         }
       }
       std::printf("ok: all %d sheet controls have a sheet-aware reason iff refused\n", checked);
-      // The per-sheet reason is not borrowed from the label-only table: Readout is live on Fixture
-      // and Channel, refused on DMX with a DMX-specific text.
+      // The per-sheet reason is not borrowed from the label-only table: Cue Colors is live on Fixture
+      // and refused on Channel with a Channel-specific text.
       assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Readout") == nullptr);
       assert(gma2port::control_unsupported_reason(SheetKind::Channel, "Readout") == nullptr);
-      const char* dmx_readout = gma2port::control_unsupported_reason(SheetKind::Dmx, "Readout");
-      assert(dmx_readout != nullptr &&
-             std::string(dmx_readout).find("DMX Readout Absolute") != std::string::npos);
+      assert(gma2port::control_unsupported_reason(SheetKind::Dmx, "Readout") == nullptr);
       // The live Title Button filters no longer carry stale reasons, and are honoured on Fixture.
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Active Only"));
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Prog Only"));

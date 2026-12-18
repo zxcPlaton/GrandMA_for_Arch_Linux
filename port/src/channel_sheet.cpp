@@ -89,6 +89,8 @@ std::string channel_sheet_heading(const ChannelDisplay& d) {
     add("CHAN ID");
   if (d.fixture_id)
     add("FIXTURE");
+  if (d.namefield)
+    add("NAME");
   add("ADDR");
   add("VALUE");
   add("ATTR");

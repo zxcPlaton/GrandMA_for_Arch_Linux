@@ -19,7 +19,8 @@ const char* dmx_additional_name(DmxAdditional a) {
 }
 
 std::string dmx_cell_text(DmxAdditional additional, int universe, int channel, int value,
-                          const std::string& attribute, int fixture, bool absolute) {
+                          const std::string& attribute, int fixture, bool absolute,
+                          Readout readout) {
   // The address in whichever form the readout switch asks for. Absolute is the bare channel number
   // across all universes (universe 2 channel 5 on a 512-channel protocol is 517); the default form is
   // the desk's Universe:Address.
@@ -31,7 +32,10 @@ std::string dmx_cell_text(DmxAdditional additional, int universe, int channel, i
 
   switch (additional) {
   case DmxAdditional::OnlyValues:
-    return std::to_string(value);
+    // §A5 Display Readout: the manual lists Readout for Channel, DMX, Fixture, Content and Tracking
+    // sheets. The cell value is an 8-bit DMX byte, exactly what readout_text() formats; the default
+    // Decimal keeps the previous bare number.
+    return readout_text(readout, value);
   case DmxAdditional::Ids:
     // The fixture number patched here. Nothing patched stays an address, because stating the address
     // is true and inventing a fixture number is not.

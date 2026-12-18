@@ -2471,7 +2471,8 @@ int main(int argc, char** argv) {
                 }
                 if (std::string(ctl.label) == "Readout" &&
                     (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel ||
-                     sk == gma2port::SheetKind::SequenceExec)) {
+                     sk == gma2port::SheetKind::SequenceExec ||
+                     sk == gma2port::SheetKind::Dmx)) {
                   const int rv = st.value(st.active_tab, static_cast<std::size_t>(row));
                   const auto want = gma2port::readout_at(
                       rv < 0 ? 0 : static_cast<std::size_t>(rv) % gma2port::kReadoutCount);
@@ -2583,6 +2584,50 @@ int main(int argc, char** argv) {
                     response_text = std::string(clbl) + ": " + (on ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "sheet: %s -> %s\n", clbl.c_str(), on ? "On" : "Off");
+                  } else if (clbl == "Namefield") {
+                    session.channel_display.namefield = cv != 0;
+                    response_text = std::string("Channel Sheet: name field ") +
+                                    (cv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "channel: namefield -> %d\n", cv != 0 ? 1 : 0);
+                  } else if (clbl == "Cue Colors") {
+                    const int clamped = (cv < 0 || cv > 2) ? 0 : cv;
+                    session.channel_display.cue_colors =
+                        clamped == 1 ? gma2port::FixtureDisplay::CueColors::On
+                        : clamped == 2 ? gma2port::FixtureDisplay::CueColors::MyExec
+                                       : gma2port::FixtureDisplay::CueColors::Off;
+                    if (clamped == 2) {
+                      response_text = "Cue Colors: My Exec is not modelled in this port; "
+                                      "showing Off";
+                      session.response_ok = false;
+                      session.channel_display.cue_colors =
+                          gma2port::FixtureDisplay::CueColors::Off;
+                    } else {
+                      response_text = std::string("Cue Colors: ") + (clamped == 1 ? "On" : "Off");
+                      session.response_ok = true;
+                    }
+                    std::fprintf(stderr, "channel: cue colors -> %d\n", clamped);
+                  } else if (clbl == "Symbol Output") {
+                    const int clamped = (cv < 0 || cv > 4) ? 0 : cv;
+                    session.channel_display.symbol_output =
+                        static_cast<gma2port::FixtureDisplay::SymbolOutput>(clamped);
+                    response_text = std::string("Symbol Output: ") +
+                                    gma2port::symbol_output_name(
+                                        session.channel_display.symbol_output);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "channel: symbol output -> %d\n", clamped);
+                  } else if (clbl == "Preset Readout") {
+                    const int clamped = (cv < 0 || cv > 2) ? 1 : cv;
+                    session.channel_display.preset_readout =
+                        clamped == 0 ? gma2port::FixtureDisplay::PresetReadout::Names
+                        : clamped == 2
+                            ? gma2port::FixtureDisplay::PresetReadout::NumbersAndNames
+                            : gma2port::FixtureDisplay::PresetReadout::Numbers;
+                    response_text = std::string("Preset Readout: ") +
+                                    gma2port::preset_readout_name(
+                                        session.channel_display.preset_readout);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "channel: preset readout -> %d\n", clamped);
                   } else if (clbl == "Channel Sort") {
                     // §A3 lists Channel Sort in both Display and Title Buttons. It was drawn as a
                     // control and reached NO model: pressing it changed a bit nobody painted with, and

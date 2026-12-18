@@ -932,10 +932,12 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
    per-sheet honoured-список Fixture.
 2. **Sheet-aware причина отказа.** `control_unsupported_reason(SheetKind, label)`:
    для мёртвого на данном листе контрола возвращает причину именно этого листа
-   (Channel: Cue Colors/Namefield/Symbol Output; Fixture: Channel ID/Fixture ID;
-   DMX: Readout), для живого — `nullptr`. Все ветки отказа в `main.cpp` зовут
+   (Fixture: Channel ID/Fixture ID; Channel/DMX: оставшиеся без модели), для
+   живого — `nullptr`. Все ветки отказа в `main.cpp` зовут
    sheet-aware форму; Button-ветка без обработчика теперь тоже печатает
    конкретную причину, а не общее «no backend» (напр. `Seq+`/`Seq−`).
+   Позже `Cue Colors/Namefield/Symbol Output/Preset Readout` (Channel) и
+   `Readout` (DMX) получили backend — см. 6a/6b.
 3. **Button-контролы сортировки.** `Display → Fixture Sort/Feature Sort` (Fixture)
    и `Channel Sort` (Channel) имеют вид `Button`, но флаги читает рендер.
    Клик теперь переключает `fixture_display.fixture_sort`/`feature_sort` (с
@@ -943,9 +945,8 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
    расходились) и цикл `channel_display.sort` с `sort_channel_rows`.
 4. **Исчерпывающий тест.** В `sheet_options_tests.cpp` — проверка по всем 114
    контролам: без backend ⇒ непустая причина, с backend ⇒ причины нет.
-   Утверждения: `Readout` жив на Fixture/Channel и отказывает на DMX с
-   DMX-специфичным текстом; `Active Only/Prog Only/Feature Sort` honoured на
-   Fixture и без причины.
+   Утверждения: `Readout` жив на Fixture/Channel/DMX; `Active Only/Prog
+   Only/Feature Sort` honoured на Fixture и без причины.
 
 Два следующих исправления из того же аудита:
 
@@ -961,6 +962,31 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
    `Autoscroll` (имя вкладки Display); кнопка Title Buttons «Auto Scroll»
    писала бит, который никто не применял. Оба имени теперь ведут в один
    `cue_autoscroll`, который читает рендер.
+
+6a. **DMX `Readout` (19.12.2026).** `dmx_cell_text(...)` получил параметр
+   `Readout` (default `Decimal`) и в ветке `OnlyValues` форматирует байт через
+   общий `readout_text()`; `dmx_monitor` передаёт `session.readout`. Контрол
+   `Display → Readout` на DMX Sheet переведён из отказа в honoured; клик
+   циклит `session.readout` как на Fixture/Channel. Offscreen:
+   `Window 1 DMX` (rpu demo show), `Channel 1 At 50`,
+   `GMA2_OFFSCREEN_READOUT=hex` — diff 4 178 px против Decimal (Channel Sheet: `Channel 1` на demo-шоу нет в id-таблице —
+   offscreen diff 0; модель одна, `readout_text`). Unit: `dmx_sheet_tests` (`128`/`50%`/`80`,
+   ShowAddress не зависит от Readout).
+
+6b. **Channel Sheet Display: Namefield / Symbol Output / Cue Colors / Preset
+   Readout (19.12.2026).** Все четыре документированы официальной
+   `key_of_sheet_options_display` для Channel Sheet и теперь имеют backend:
+   `ChannelDisplay::namefield` (по умолчанию on) добавляет колонку `NAME`
+   (имя из `PatchTable::find(fixture)`, `-` для unpatched и без fixture),
+   `Column → Namefield` переключает и перерисовывает заголовок;
+   `symbol_output` рисует квадрат интенсивности справа в ячейке (как на
+   Fixture); `cue_colors` красит value-токен по тому же `cue_color_role()`;
+   `preset_readout` печатает `preset_readout_text(attribute_preset_of(...))`.
+   Клик-обработчик пишет все четыре поля в `session.channel_display`.
+   Offscreen на `theatre_demo_show`: `Namefield off` — 1 096 px,
+   `Symbol Output=1` — 2 436 px, `Cue Colors` с `Fixture 6 At 50 → Store Cue
+   10 → Go Cue 10` — 288 px (без cue — 0). Unit:
+   `channel_sheet_tests` проверяет колонку `NAME` и её переключение.
 
 7. **Font на всех листах (строка 47).** DMX и Sequence Executor больше не
    отказывают: `dmx_cell_rect/dmx_channel_at(..., font_h)` (высота ячейки

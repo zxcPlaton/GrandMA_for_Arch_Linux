@@ -867,7 +867,7 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
     // is passed empty and the model falls back to the address rather than inventing a name.
     const std::string text =
         gma2port::dmx_cell_text(session.dmx_additional, static_cast<int>(session.universe), ch, value,
-                                std::string(), 0, session.dmx_readout_absolute);
+                                std::string(), 0, session.dmx_readout_absolute, session.readout);
     if (value != 0) {
       // §A5 Programmer Colors: a channel the PROGRAMMER holds is painted in the programmer's colour,
       // so an operator can tell a level they just set from one an executor is driving. The decision
@@ -3440,27 +3440,104 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // Built from the same flags as the heading, so a hidden column cannot leave a blank gap that
       // shifts every later column under the wrong label.
       std::string text;
+      std::string prefix;
       if (session.channel_display.channel_id)
-        text += std::to_string(row.channel_id) + "  ";
+        prefix += std::to_string(row.channel_id) + "  ";
       if (session.channel_display.fixture_id)
-        text += (row.fixture > 0 ? std::to_string(row.fixture) : std::string("-")) + "  ";
-      text += std::to_string(row.address) + "  ";
+        prefix += (row.fixture > 0 ? std::to_string(row.fixture) : std::string("-")) + "  ";
+      if (session.channel_display.namefield) {
+        // §A3 Display Namefield: the fixture's name from the patch table; a channel with no fixture
+        // (unpatched) shows "-" rather than an invented name.
+        std::string nm;
+        if (row.fixture > 0 && session.console != nullptr)
+          if (const auto* pe = session.console->patch().find(row.fixture))
+            nm = pe->name;
+        prefix += (nm.empty() ? std::string("-") : nm) + "  ";
+      }
+      prefix += std::to_string(row.address) + "  ";
+      text = prefix;
       // §A3 Readout: the channel VALUE is a raw DMX byte (0..255), which is exactly what readout_text
       // formats -- so the SAME model that drives the Fixture Sheet's LEVEL column drives this one. It
       // used to print std::to_string(value), i.e. always Decimal, while the Display tab offered seven
       // readouts. A control whose value nothing reads is a switch that lies.
-      text += gma2port::readout_text(session.readout, value);
-      if (!row.attribute.empty())
-        text += "  " + row.attribute;
+      //
+      // §A3 Display Preset Readout: when the channel's attribute came from a preset, print that
+      // preset's ID in the chosen form (same preset_readout_text() the Fixture Sheet uses).
+      std::string value_text = gma2port::readout_text(session.readout, value);
+      if (session.programmer != nullptr && row.fixture > 0 && !row.attribute.empty()) {
+        const int pkey = session.programmer->attribute_preset_of(row.fixture, row.attribute);
+        if (pkey != 0) {
+          const auto fmt =
+              session.channel_display.preset_readout ==
+                      gma2port::FixtureDisplay::PresetReadout::Names
+                  ? gma2port::Programmer::PresetReadoutFormat::Names
+                  : session.channel_display.preset_readout ==
+                            gma2port::FixtureDisplay::PresetReadout::NumbersAndNames
+                        ? gma2port::Programmer::PresetReadoutFormat::NumbersAndNames
+                        : gma2port::Programmer::PresetReadoutFormat::Numbers;
+          value_text = session.programmer->preset_readout_text(pkey, fmt);
+        }
+      }
+      const std::string tail = value_text + (!row.attribute.empty() ? "  " + row.attribute : "");
+      text = prefix + tail;
       // Fit the cell: shrink the font, then truncate, so a long row never bleeds into the next
       // column. A cell that clipped into its neighbour would put two channels' data in one place.
+      // The PREFIX (id/fixture/name/address) shrinks first so the VALUE token -- the datum the
+      // operator reads and colours -- is not the first thing clipped in a narrow cell.
       int fh = th;
       const int avail = std::max(8, grid.col_w - 8);
-      while (fh > 7 && gma2port::stroke_text_width(text, fh) > avail)
+      while (fh > 7 && gma2port::stroke_text_width(prefix + tail, fh) > avail)
         --fh;
-      while (text.size() > 2 && gma2port::stroke_text_width(text, fh) > avail)
-        text.pop_back();
-      s.stroke_text_line(cx + 5, ry, text, selected ? t_.text : t_.text_dim, fh);
+      std::string shown_prefix = prefix;
+      std::string shown_tail = tail;
+      while (!shown_prefix.empty() && gma2port::stroke_text_width(shown_prefix + shown_tail, fh) > avail)
+        shown_prefix.pop_back();
+      while (shown_tail.size() > 2 &&
+             gma2port::stroke_text_width(shown_prefix + shown_tail, fh) > avail)
+        shown_tail.pop_back();
+      text = shown_prefix + shown_tail;
+      const bool value_shown = shown_tail.size() >= value_text.size();
+      // §A3 Display Cue Colors: the same cue_color_role() rule as the Fixture Sheet tints the value
+      // token (cyan = altered in the active cue, magenta = tracked from the selected executor).
+      std::uint32_t value_color = selected ? t_.text : t_.text_dim;
+      if (value_shown && row.fixture > 0 &&
+          session.channel_display.cue_colors != gma2port::FixtureDisplay::CueColors::Off &&
+          session.console != nullptr) {
+        const gma2port::StoredCue* active =
+            session.console->find_cue(session.console->current_sequence(),
+                                      session.console->current_cue());
+        static const std::map<int, double> kEmpty;
+        const auto& cue_vals = active != nullptr ? active->values : kEmpty;
+        const auto& tracked_vals =
+            session.console->tracked_values(session.console->current_sequence());
+        const auto role = gma2port::cue_color_role(cue_vals, tracked_vals, row.fixture);
+        if (role == gma2port::CueColorRole::Altered)
+          value_color = t_.cue_altered;
+        else if (role == gma2port::CueColorRole::Tracked)
+          value_color = t_.cue_tracked;
+      }
+      if (value_shown && value_color != (selected ? t_.text : t_.text_dim)) {
+        const int px_prefix = gma2port::stroke_text_width(shown_prefix, fh);
+        if (!shown_prefix.empty())
+          s.stroke_text_line(cx + 5, ry, shown_prefix, selected ? t_.text : t_.text_dim, fh);
+        s.stroke_text_line(cx + 5 + px_prefix, ry, shown_tail, value_color, fh);
+      } else {
+        s.stroke_text_line(cx + 5, ry, text,
+                           value_shown ? value_color : (selected ? t_.text : t_.text_dim), fh);
+      }
+      // §A3 Display Symbol Output: the small square next to the channel id, showing the combined
+      // output. Like the Fixture Sheet, built from intensity ONLY (this port decodes no colour axis):
+      // a dark value draws an empty square rather than an invented colour.
+      if (session.channel_display.symbol_output != gma2port::FixtureDisplay::SymbolOutput::None) {
+        const int sq = std::max(4, th);
+        const int sx = cx + grid.col_w - sq - 3;
+        s.frame_rect(sx, ry + 1, sq, sq, t_.text_dim);
+        if (value > 0) {
+          const int fill = static_cast<int>((sq - 2) * (value / 255.0));
+          if (fill > 0)
+            s.fill_rect(sx + 1, ry + 1 + (sq - 2 - fill), sq - 2, fill, t_.accent);
+        }
+      }
       // §A3 Marker: same red/yellow source marker the Fixture Sheet draws, keyed by the row's fixture.
       if (session.channel_display.markers && row.fixture > 0 && session.programmer != nullptr) {
         if (session.programmer->raw_values().count(row.fixture) != 0) {
