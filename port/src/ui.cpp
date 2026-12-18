@@ -1002,9 +1002,11 @@ void Ui::patch_table(Surface& s, int x, int y, int w, int h,
     if ((i % 2) == 1)
       s.fill_rect(tx + 1, ry - 1, tw - 2, kPatchRowH, t_.background);
     s.text(c_fixture, ry, std::to_string(e.fixture), t_.text, 1);
-    std::string type = session.console->patch().type_of(e.fixture);
-    if (type.empty())
-      type = "DIMMER";
+    // A show-loaded fixture now carries its REAL type, resolved from the show's class-35 type
+    // table through the fixture's channel layout (load_patch_from). An unresolved fixture prints
+    // nothing: the old "DIMMER" fallback labelled every one of mean girls' 170 fixtures as a
+    // dimmer, which is a fabricated type, not a default.
+    const std::string type = session.console->patch().type_of(e.fixture);
     s.text(c_type, ry, type, t_.text_dim, 1);
     s.text(c_univ, ry, std::to_string(e.universe), t_.text_dim, 1);
     // The address plus its footprint: a 4-channel fixture at 10 occupies 10..13, and showing
@@ -1366,7 +1368,13 @@ void Ui::type_library(Surface& s, int x, int y, int w, int h,
       if (r.h == 0)
         break;
       s.fill_rect(r.x, r.y, r.w, r.h, (i % 2) == 0 ? t_.background : t_.well);
-      s.text(r.x + 5, r.y + 3, show.fixture_types[static_cast<std::size_t>(i)], t_.text_dim, 1);
+      // The DISPLAY label carries the short name for duplicate type names (mean girls defines
+      // two "Cyan 6000XE" with short names C6000XE1/C6000XE5), so both rows are distinguishable.
+      const std::string& label =
+          i < static_cast<int>(show.fixture_type_infos.size())
+              ? show.fixture_type_infos[static_cast<std::size_t>(i)].display
+              : show.fixture_types[static_cast<std::size_t>(i)];
+      s.text(r.x + 5, r.y + 3, label, t_.text_dim, 1);
     }
     if (static_cast<std::size_t>(rows) < show.fixture_types.size()) {
       const std::string more =
@@ -2439,7 +2447,18 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         const int ry = body_y + 18 + static_cast<int>(i) * 13;
         if (ry + 13 > body_y + body_h)
           break;
-        s.text(x + 8, ry + 2, show.fixture_types[i], t_.text, 1);
+        const std::string& label =
+            i < show.fixture_type_infos.size() ? show.fixture_type_infos[i].display
+                                               : show.fixture_types[i];
+        s.text(x + 8, ry + 2, label, t_.text, 1);
+        // Manufacturer, dimmed at the right of the row: read from the same class-35 record, so
+        // the list shows which library the duplicate name came from ("Silver Star", "Imlight").
+        if (i < show.fixture_type_infos.size() && !show.fixture_type_infos[i].manufacturer.empty()) {
+          const std::string& man = show.fixture_type_infos[i].manufacturer;
+          const int mw = gma2port::stroke_text_width(man, 8);
+          if (x + 8 + 160 + mw < x + w - 8)
+            s.stroke_text_line(x + w - mw - 10, ry + 3, man, t_.text_dim, 8);
+        }
       }
       if (show.fixture_types.empty())
         s.text(x + 8, body_y + 18, "this show defines no fixture types", t_.text_dim, 1);

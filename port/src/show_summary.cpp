@@ -521,31 +521,54 @@ ShowSummary load_summary(const std::string& path) {
     }
   }
 
-  // Fixture types the show defines (class 35). The name is a bare NUL-free string at payload +28:
-  // measured by dumping the record's bytes, which read "Universal Attributes" there, not a
-  // length-prefixed string. Reading a prefix first returned nothing at all.
+  // Fixture types the show defines (class 35). Each record carries three consecutive u32-length
+  // strings: the display name at payload +28, the short name right after it, then the
+  // manufacturer. Measured on mean girls: "Cyan 6000XE" / "C6000XE1" / "Silver Star" and the same
+  // display name again with short "C6000XE5" — two distinct types, which is why the short name is
+  // read and drawn instead of declaring the duplicate a decode error. The short name is also the
+  // suffix of the fixture type's template fixture ("[Preset] C6000XE1").
   //
   // Sorted by payload offset so the order is the console's own, not the tree walk's. The walk
   // pushes children in a different order than the file stores them, and a name list that
   // reshuffles between runs is a list a user cannot point at reliably.
   {
-    struct TypeName {
+    struct TypeRec {
       std::size_t offset = 0;
-      std::string name;
+      ShowSummary::FixtureTypeInfo info;
     };
-    std::vector<TypeName> found;
+    std::vector<TypeRec> found;
     std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
       if (n.record.class_id == kFixtureTypeClass) {
-        const std::size_t at = n.record.payload_offset + 28;
-        std::string name;
-        for (std::size_t i = at; i < n.record.end_offset; ++i) {
-          const auto ch = static_cast<unsigned char>(container.bytes[i]);
-          if (ch < 32 || ch >= 127)
-            break;
-          name.push_back(static_cast<char>(ch));
+        const std::size_t payload = n.record.payload_offset;
+        const std::size_t end = n.record.end_offset;
+        auto read_str = [&](std::size_t& at) -> std::string {
+          if (at + 4 > end)
+            return {};
+          const std::uint32_t len = word_at(container.bytes, at);
+          at += 4;
+          if (len == 0 || at + len > end)
+            return {};
+          std::string s;
+          s.reserve(len);
+          for (std::uint32_t i = 0; i < len; ++i)
+            s.push_back(static_cast<char>(container.bytes[at + i]));
+          at += len;
+          return s;
+        };
+        std::size_t at = payload + 24;
+        const std::uint32_t name_len = at + 4 <= end ? word_at(container.bytes, at) : 0;
+        // The name is length-prefixed at +24 (verified against every class-35 record in the real
+        // shows); an empty name is the blank template record the show keeps and is not a type.
+        if (name_len != 0 && payload + 28 + name_len <= end) {
+          ShowSummary::FixtureTypeInfo info;
+          info.name = read_str(at);
+          if (!info.name.empty()) {
+            info.short_name = read_str(at);
+            info.manufacturer = read_str(at);
+            info.display = info.name;
+            found.push_back({payload, info});
+          }
         }
-        if (!name.empty())
-          found.push_back({n.record.payload_offset, name});
       }
       for (const auto& child : n.children)
         walk(child);
@@ -553,9 +576,37 @@ ShowSummary load_summary(const std::string& path) {
     for (const auto& r : roots)
       walk(r);
     std::sort(found.begin(), found.end(),
-              [](const TypeName& a, const TypeName& b) { return a.offset < b.offset; });
-    for (const auto& t : found)
-      out.fixture_types.push_back(t.name);
+              [](const TypeRec& a, const TypeRec& b) { return a.offset < b.offset; });
+    // Disambiguate duplicate display names by their short name (the desk's own identifier); if two
+    // records still collide (mean girls has two "LED RGB 180 V2" both short "LEDRGB18" but of
+    // different payload size 2652/2656 and content), number them so the list shows both rows
+    // rather than hiding that the show defines two types under one name.
+    for (std::size_t i = 0; i < found.size(); ++i) {
+      bool duplicate_name = false;
+      for (std::size_t j = 0; j < found.size(); ++j)
+        if (i != j && found[j].info.name == found[i].info.name)
+          duplicate_name = true;
+      if (!duplicate_name) {
+        found[i].info.display = found[i].info.name;
+        continue;
+      }
+      std::string label = found[i].info.name;
+      if (!found[i].info.short_name.empty() && found[i].info.short_name != found[i].info.name)
+        label += " (" + found[i].info.short_name + ")";
+      // Ordinal among records whose (name, short) pair is identical.
+      std::size_t same = 0;
+      for (std::size_t j = 0; j <= i; ++j)
+        if (found[j].info.name == found[i].info.name &&
+            found[j].info.short_name == found[i].info.short_name)
+          ++same;
+      if (same > 1)
+        label += " #" + std::to_string(same);
+      found[i].info.display = label;
+    }
+    for (const auto& t : found) {
+      out.fixture_types.push_back(t.info.name);
+      out.fixture_type_infos.push_back(t.info);
+    }
   }
 
   // Real attribute names, in the console's own order. The record carries a length at
@@ -647,10 +698,72 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
   const auto container = gma2::read_container(summary.file);
   const auto roots = gma2::build_tree(container);
 
+  // Fixture TYPE resolution (class 35 <-> class 45). Measured on four shows:
+  //  - A fixture type's template fixture is named "[Preset] <short name>", where <short name> is
+  //    the second string of its class-35 record ("Cyan 6000XE"/"C6000XE1", "Dimmer"/"Dim").
+  //    Mean girls: 10 templates / 10 types, 1:1 by short name.
+  //  - Every operator fixture copies its type's channel layout: its class-47 channels carry the
+  //    same sorted-attribute-index signature as the template. Verified 164/164 real fixtures on
+  //    mean girls and 73/73 on for_my_deepseek; theatre's 6 misses are 0-channel placeholder
+  //    fixtures that carry no patch, so every PATCHED fixture resolves.
+  // This is why the Patch table no longer has to print DIMMER for every show fixture.
+  std::map<std::string, std::string> type_of_short;
+  for (const auto& info : summary.fixture_type_infos)
+    if (!info.short_name.empty())
+      type_of_short.emplace(info.short_name, info.name); // first record wins
+
+  auto fixture_signature = [&](const gma2::TreeNode& fixture) {
+    std::vector<std::uint32_t> indices;
+    std::function<void(const gma2::TreeNode&)> collect = [&](const gma2::TreeNode& m) {
+      if (m.record.class_id == kChannelClass) {
+        const auto idx = word_at(container.bytes, m.record.payload_offset + kChannelAttributeIndex);
+        if (idx != 0xffffffffu)
+          indices.push_back(idx);
+      }
+      for (const auto& child : m.children)
+        collect(child);
+    };
+    for (const auto& child : fixture.children)
+      collect(child);
+    std::sort(indices.begin(), indices.end());
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    // Prefix the channel COUNT: two types may share the same attribute set while differing in
+    // channel count (mean girls' 35-channel "WASH Test 35Ch" has a 22-channel mode), and matching
+    // on the attribute set alone would label such a fixture as the wrong mode.
+    std::string key = std::to_string(indices.size());
+    key.push_back('|');
+    for (const std::uint32_t idx : indices) {
+      key += std::to_string(idx);
+      key.push_back(',');
+    }
+    return key;
+  };
+
+  std::map<std::string, std::string> type_of_signature;
+  std::function<void(const gma2::TreeNode&)> gather_templates = [&](const gma2::TreeNode& n) {
+    if (n.record.class_id == kFixtureClass) {
+      if (const auto nm = gma2::read_object_name(container, n.record)) {
+        constexpr const char* kPrefix = "[Preset] ";
+        if (nm->rfind(kPrefix, 0) == 0) {
+          const std::string short_name = nm->substr(std::strlen(kPrefix));
+          auto it = type_of_short.find(short_name);
+          if (it != type_of_short.end())
+            type_of_signature.emplace(fixture_signature(n), it->second);
+        }
+      }
+    }
+    for (const auto& child : n.children)
+      gather_templates(child);
+  };
+  for (const auto& r : roots)
+    gather_templates(r);
+
   std::size_t fixtures = 0;
   // Collected first, numbered afterwards. The console numbers fixtures in DMX order,
   // not in tree order, and that can only be applied once every address is known.
   std::vector<PatchEntry> collected;
+  // Start address -> resolved fixture type; applied to the table after the numbering pass.
+  std::map<std::uint32_t, std::string> type_by_address;
   std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
     if (n.record.class_id != kFixtureClass) {
       for (const auto& child : n.children)
@@ -769,6 +882,22 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     entry.address = static_cast<std::uint16_t>(base);
     entry.footprint = static_cast<std::uint16_t>(channels > 512 ? 512 : channels);
     entry.name = fixture_name;
+    // The fixture's type, resolved from the show itself (see the template scan above): a
+    // "[Preset] <short>" fixture IS the type's template, an operator fixture matches a template
+    // by its channel-attribute signature. Unresolved stays EMPTY rather than defaulting to
+    // DIMMER -- a fabricated type is worse than a blank cell an operator can see is missing.
+    std::string fixture_type;
+    if (fixture_name.rfind("[Preset] ", 0) == 0) {
+      auto it = type_of_short.find(fixture_name.substr(std::strlen("[Preset] ")));
+      if (it != type_of_short.end())
+        fixture_type = it->second;
+    } else {
+      auto it = type_of_signature.find(fixture_signature(n));
+      if (it != type_of_signature.end())
+        fixture_type = it->second;
+    }
+    if (!fixture_type.empty())
+      type_by_address.emplace(base, fixture_type);
     collected.push_back(entry);
   };
   for (const auto& r : roots)
@@ -789,8 +918,12 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
   int number = 0;
   for (auto& entry : collected) {
     entry.fixture = ++number;
-    if (patch.set(entry))
+    if (patch.set(entry)) {
       ++added;
+      auto ty = type_by_address.find(static_cast<std::uint32_t>(entry.address));
+      if (ty != type_by_address.end())
+        patch.set_type(entry.fixture, ty->second);
+    }
   }
   return added;
 }

@@ -146,6 +146,19 @@ struct ShowSummary {
     // others. Falling back to the port's five built-in profiles would tell an operator their rig
     // is made of DIMMERs, which is a lie a patcher cannot work around.
     std::vector<std::string> fixture_types;
+
+    // Class-35 fixture type metadata measured from the record itself: the display name at +28
+    // (length-prefixed u32), then short name and manufacturer as consecutive u32-length strings.
+    // Example (mean girls): name "Cyan 6000XE", short "C6000XE1", manufacturer "Silver Star";
+    // the same display name appears twice with different short names ("C6000XE1"/"C6000XE5"),
+    // which is what makes the duplicates distinguishable rows rather than a decode fault.
+    struct FixtureTypeInfo {
+        std::string name;         // class-35 display name (payload +28)
+        std::string short_name;   // payload +28+len(name): the fixture's "[Preset] <short>" suffix
+        std::string manufacturer; // next length-prefixed string
+        std::string display;      // label to draw: name, with short/#N disambiguation for duplicates
+    };
+    std::vector<FixtureTypeInfo> fixture_type_infos;
 };
 
 // Everything the window draws that is not derived from the show file itself.

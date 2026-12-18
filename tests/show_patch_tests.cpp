@@ -194,6 +194,68 @@ int main() {
         break;
     }
 
+    // Fixture TYPE resolution (rows 38/39). The old Patch table printed DIMMER for every show
+    // fixture; now each fixture resolves to its show's class-35 type via the fixture's channel
+    // layout. Assertions run only on a real show that exists (never a synthetic one).
+    const char* typed_shows[] = {
+        "/home/sq_/gma2-shows/shows/mean girls.show.gz",
+        "/mnt/c/ProgramData/MA Lighting Technologies/grandma/gma2_V_3.9.63/shows/mean girls.show.gz",
+    };
+    for (const char* path : typed_shows) {
+        gma2port::ShowSummary summary;
+        try {
+            summary = gma2port::load_summary(path);
+        } catch (const std::exception&) {
+            continue;
+        }
+        if (summary.file.empty())
+            continue;
+        // Type metadata: every class-35 type with a non-empty display name is present, with its
+        // short name and manufacturer; duplicate display names are disambiguated by short name.
+        if (summary.fixture_type_infos.size() < 10) {
+            std::printf("FAIL: only %zu fixture type records decoded\n",
+                        summary.fixture_type_infos.size());
+            return 1;
+        }
+        bool saw_short = false, saw_dup_disambig = false;
+        for (const auto& info : summary.fixture_type_infos) {
+            if (info.name.empty()) {
+                std::printf("FAIL: empty fixture type name in metadata\n");
+                return 1;
+            }
+            if (!info.short_name.empty() && info.short_name != info.name)
+                saw_short = true;
+            if (info.display != info.name)
+                saw_dup_disambig = true;
+        }
+        if (!saw_short) {
+            std::printf("FAIL: no fixture type short name decoded\n");
+            return 1;
+        }
+        if (!saw_dup_disambig) {
+            std::printf("FAIL: duplicate fixture type names not disambiguated\n");
+            return 1;
+        }
+        // Every patched fixture has a real type and none is the fabricated DIMMER blanket.
+        gma2port::PatchTable real;
+        gma2port::load_patch_from(summary, real);
+        std::size_t typed = 0, dimmers = 0;
+        for (const auto& e : real.entries()) {
+            const auto t = real.type_of(e.fixture);
+            if (!t.empty())
+                ++typed;
+            if (t == "DIMMER")
+                ++dimmers;
+        }
+        if (typed != real.size() || dimmers != 0) {
+            std::printf("FAIL: typed=%zu of %zu, still labelled DIMMER: %zu\n", typed,
+                        real.size(), dimmers);
+            return 1;
+        }
+        std::cout << "ok: every real fixture carries its show's fixture type\n";
+        break;
+    }
+
     std::cout << "all show patch tests passed\n";
     return 0;
 }

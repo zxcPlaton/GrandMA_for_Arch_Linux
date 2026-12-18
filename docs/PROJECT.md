@@ -563,6 +563,26 @@ Vertical), `channel_sheet_grid` / `channel_cell_at` (Channel; та же функ
 Fixture Vertical — 4 361 px. Тесты: `sheet_options_tests`, `channel-sheet`, `cell-edit`,
 `surface-unit`.
 
+### Patch TYPE и Fixture Types (строки 38–39)
+
+Raw копии `PatchEntry` не хранили формат класса 35, и колонка `TYPE` листа Patch печатала
+`DIMMER` для каждой фикстуры любого шоу. Разбор class-35 на четырёх реальных шоу показал три
+подряд идущие строки с u32-длиной: имя с `+24` (сама строка с `+28`), short name, производитель;
+например `Cyan 6000XE` / `C6000XE1` / `Silver Star`. Пустая запись без имени пропускается (шаблон
+шоу, не тип). Одинаковые display-имена различаются short-именем и номером `#N` в `display`
+(`Cyan 6000XE (C6000XE1)`, `Cyan 6000XE (C6000XE5)`, `LED RGB 180 V2 (LEDRGB18) #2` —
+в mean girls 15 типов, из них два `LED RGB 180 V2` с одинаковым short, оба сохранены).
+
+Тип фикстуры в `PatchTable` теперь определяется из самого шоу в `load_patch_from`: шаблонная
+фикстура `[Preset] <short>` даёт тип по short name; операторская — по сигнатуре каналов (число
+каналов + отсортированные attribute index из class-47 `+36`, как в cue-levels). Сверено:
+mean girls 170/170 (включая 22-канальный `WASH Test 35Ch` → 35-канальный `Cyan 6000XE`, а не
+10-канальный режим), theatre_demo_show 70/70, for_my_deepseek 83/83, vpu new show 7/7; ни одна
+фикстура не подписана `DIMMER` fallback'ом. Список Setup Types рисует `display` и производителя.
+Тест `show_patch_tests.cpp` (на mean girls, когда файл доступен): метаданные class-35 (short,
+дизамбигуация), все фикстуры патча типизированы, `DIMMER`-подстановок 0. Эталонных снимков
+onPC для строк 38–39 нет — порядок строк списка и числа адресов с onPC не сверены.
+
 ### Store / Go / Off и окна
 
 Unit-тест `test_store_go_off_delete_round_trip` (`console_tests`): пустой программер → Store

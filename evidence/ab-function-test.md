@@ -84,8 +84,8 @@ OCR сохранён как вспомогательный материал, н�
 | 35 | Macro pool / исполнение | Не открыт и не исполнялся | Найдена ошибка: `out.macros = collect_names(93)`, а class 93 — `DB_SEQUENCE` (show-registry), поэтому пул показывал имена последовательностей. Заменено на `decode_macro_pool`: цепочка 87 (DB_MACRO_POOL_COLLECT) → 89 (DB_MACRO), пустые слоты (class 0) сохраняют номер; `rpu demo show` — 19 слотов (1 Setup … 9 Save Show, слоты 7–8 пусты), `theatre_demo_show` — 70, `vpu new show` — 4, `for_my_deepseek` — 2; `mean girls` имеет пустой class 88 — 0 макросов. Исполнение `Macro 1` реальное (Store строкой/запуск, `test_macros_store_and_replay_commands`), отсутствующий номер — отказ; unit-тест `test_macro_pool_reads_class_89_not_sequences` | **ИСПРАВЛЕНО** (пул читает class 89 с номерами слотов; запуск макросов покрыт отдельным тестом; эталона onPC нет) |
 | 36 | Effect pool: идентичность объектов | После контролируемого Load: 4=Dimmer Sin, 12=RGB Chase, 27=P/T Circle; `onpc_recheck_optionsclosed.png` | Тот же замер на `for_my_deepseek.show.gz` после `decode_effect_pool` (цепочка 79→80→81, слоты по позиции): слот 4 = `Dimmer Sin`, 12 = `RGB Chase`, 27 = `P/T Circle`; всего 127 слотов, `Window 1 Effect` печатает `pool-render: kind=effect items=127`; на `theatre_demo_show` — 34 слота, 32 `P/T Circle`; два слота с ведущим `=` (`=RGB Rainbow`) — имя в шоу начинается с маркера, он сохранён | **ИСПРАВЛЕНО** на проверенном шоу (4/12/27 совпали с onPC-эталоном; 127 слотов вместо старых 19) |
 | 37 | Timer pool / таймер | Timer Pool: 1 Stopwatch предопределён и не редактируется; параметры Name, TimerMode (Stopwatch/Countdown), WhenRestarting (Continue/Reset), TimeUnit, CountdownTime (0.01 s..23:59:59.99), ExecTrigger, AlertType, AlertRange; `Go`/`Pause`/`Top`/`Restart`/`Off` Timer, `Assign Timer N /param = value` (справка grandMA2 3.9) | `Window 1 Timer` читает `summary.timers` (class 297); `Console::Console` заводит Timer 1 «Stopwatch»; `Go Timer N` запускает/продолжает, `Pause Timer N` (и `Pause On/Off Timer N`) переключает паузу, `Top Timer N` сбрасывает и останавливает, `Restart Timer N` уважает WhenRestarting, `Off Timer N` останавливает и сбрасывает, `Assign Timer N /name /timermode /whenrestarting /countdowntime = ...` создаёт/меняет таймер, таймер 1 — отказ «predefined stopwatch and not editable», `/timeunit /exectrigger /alerttype /alertrange` — именованный отказ по параметру, `Edit Timer N` — «no Edit Timer pop-up»; `Console::tick` двигает бегущие таймеры по дельте часов, обратный отсчёт сам останавливается на нуле; `Timer N` выбирает и печатает состояние (`Stopwatch 0.00 s running`); кадр DMX не меняется (проверено `test_timers_stopwatch_countdown_and_params`, `command_tests`) | **РЕАЛИЗОВАНО** (модель таймеров + отказы по неподдержанным параметрам; эталона onPC нет) |
-| 38 | Patch: адреса | Эталонная адресная таблица не открыта | 76 записей; например fixture1 U1 address1 footprint11 в `ab-port-base.log` | НЕ ПРОВЕРЕНО (числа в файле не заменяют измерение onPC) |
-| 39 | Fixture Types: состав | Эталонный список не открыт | 18 строк имён в C++ логе, включая дубли LED RGB 180 V2 / Cyan6000XE | НЕ ПРОВЕРЕНО (дубли не объявлены ошибкой без эталона) |
+| 38 | Patch: адреса | Эталонная адресная таблица onPC не открыта | Адреса/номера из `load_patch_from` (dense, по возрастанию); колонка TYPE показывала `DIMMER` всем фикстурам | ИСПРАВЛЕНО частично: TYPE берётся из class-35 своего шоу (шаблон `[Preset] <short>` + сигнатура каналов; mean girls 170/170, theatre 70/70, for_my_deepseek 83/83, vpu 7/7, 0 `DIMMER`); сверка чисел с onPC остаётся НЕ ПРОВЕРЕНО |
+| 39 | Fixture Types: состав | Эталонный список onPC не открыт | 18 строк имени в логе, дубли `LED RGB 180 V2` / `Cyan 6000XE` без различения | РЕАЛИЗОВАНО: class-35 даёт name/short/manufacturer (+24/+28/…), дубли различаются по short и `#N` (mean girls 15 типов: Cyan 6000XE (C6000XE1)/(C6000XE5), LED RGB 180 V2 (LEDRGB18) #2); список в Setup Types показывает display + производителя; сверка порядка с onPC НЕ ПРОВЕРЕНО |
 | 40 | Fixture Sheet Options: вкладки | 5: Tools/LayerMask/Display/Title Buttons/Mask(Local) | sheet_tabs(Fixture) count=5, тот же порядок | СОВПАДАЕТ |
 | 41 | Sheet Options → Tools: состав | 6 полей; `onpc_ab_sheetoptions.png` | 6 labels в C++: Preset/Layer/Mask/Multi Control, ScrollBar horizontal/vertical | СОВПАДАЕТ |
 | 42 | Sheet Options → LayerMask: состав | Повтор: 5 полей, включая Select Layer; `onpc_recheck_layermask.png` | Повтор: 5 полей (Fixture Mask/Invert/Rule Show if/Rule Hide if + Clear), правила применяются in-memory через Select Mask (`local_mask_kept_rows`); `Save/Load` — именованный отказ | **ИСПРАВЛЕНО** (Mask (Local) правила применяются; Select Layer в LayerMask остаётся отказом) |
@@ -299,6 +299,26 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   Setup 16 098, Patch 15 454, DMX 3 995, Network 3 742, Playback Big 6 027, Playback Small
   6 525, Action Buttons 5 781, Pool 3 831, Stage View 13 209. Каждый тип открывается и рисует
   собственное содержимое; эталонных снимков onPC нет.
+- **Sheet Options Display: Columns (строка 48)**: тип контрола `ControlKind::Number`, по умолчанию 20
+  (как наблюдалось на onPC 3.9.63.11); inline-редактор по клику (цифры/Backspace, Enter —
+  `apply_sheet_number`, Esc — отмена редактирования); значения хранятся в
+  `fixture_display.columns` (Fixture Vertical — ограничение числа колонок,
+  `fixture_vertical_layout(..., columns)`), `channel_display.columns` (сетка `channel_sheet_grid` /
+  `channel_cell_at` для отрисовки и кликов, текст ужимается/обрезается в ячейке) и
+  `dmx_columns` (сетка `dmx_cell_rect`/`dmx_channel_at`, ширина ячейки = ширина панели / N);
+  1..512, вне диапазона — отказ; Sequence Executor — именованный отказ (мануал перечисляет
+  Channel/DMX/Fixture/Content). Offscreen-хук `GMA2_OFFSCREEN_COLUMNS`; дифф Channel Sheet
+  `theatre_demo_show` 20↔4 колонок; тесты в `sheet_options_tests`, `cell_edit_tests`,
+  `channel_sheet_tests`, `surface_tests`. Числовая сверка с onPC-скриншотом не проводилась.
+- **Patch TYPE / Fixture Types (строки 38–39)**: class-35 разобран как три подряд идущие строки с
+  u32-длиной: имя (+24/+28), short name, производитель (напр. `Cyan 6000XE`/`C6000XE1`/`Silver Star`).
+  Тип фикстуры в патче: `[Preset] <short>` → тип по short; операторская фикстура → тип по
+  сигнатуре каналов (число каналов + отсортированные attribute index), сверено: mean girls 170/170
+  (включая `Balc WASH` → Cyan 6000XE, `WASH Test 35Ch` больше не приписывается к 10-канальному
+  режиму), theatre 70/70, for_my_deepseek 83/83, vpu 7/7. Убрана подстановка `DIMMER` для каждой
+  фикстуры. Список Setup Types рисует display с short/`#N` и производителем. Тест в
+  `show_patch_tests.cpp` на mean girls; эталонных снимков onPC нет — порядок строк и числа адресов
+  с onPC не сверены.
 - **Grand Master / B.O. / Highlt / Prvw**: фейдер и ключи идут через реальные `Console::set_master`,
   `Console::apply(Black)`, `Console::highlight_on_`, `Console::preview_*`; offscreen-diff после
   `Fixture 1 At Full` → `Highlight` 1754 px, `Black` 454 px, `Preview Cue 1` 1350 px, `Off Prvw`
