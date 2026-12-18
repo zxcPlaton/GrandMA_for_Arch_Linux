@@ -805,6 +805,41 @@ void Ui::pool(Surface& s, int x, int y, int w, int h, const std::string& title,
 static Ui::Rect dmx_cell_rect_at(int mx, int my, int mw, int mh, int channel, int columns,
                                  int font_h, int row_offset);
 
+// §A2/A3 Display Symbol Feature (official key_of_sheet_options_display): "Each feature of the
+// fixtures can have a small symbol displaying a graphic representations of the features value ...
+// dimmer value is represented by a dimmer bar. The position values are represented by vertical and
+// horizontal line intersecting. Gobos are displaying a small image of the gobo. Colors are displayed
+// as small squares displaying the colors next to each color feature." Drawn only from the real
+// staged percentage (a fixture with nothing staged draws nothing rather than inventing a level).
+static void draw_feature_glyph(Surface& s, const Theme& t, const std::string& feature, int x, int y,
+                               int size, double percent, bool staged) {
+  if (!staged || size < 5)
+    return;
+  const int pct = static_cast<int>((percent < 0.0 ? 0.0 : percent > 100.0 ? 100.0 : percent));
+  if (feature == "Position") {
+    // vertical and horizontal line intersecting: a cross centred in the cell
+    const int cx = x + size / 2;
+    const int cy = y + size / 2;
+    s.fill_rect(cx, y, 1, size, t.accent);
+    s.fill_rect(x, cy, size, 1, t.accent);
+  } else if (feature == "Gob01" || feature == "Gob02" || feature == "Gob03") {
+    // small image of the gobo: a framed square
+    s.frame_rect(x, y, size, size, t.accent);
+  } else if (feature == "Color1" || feature == "MixColor") {
+    // small squares displaying the colours: a filled swatch whose fill follows the staged value
+    s.frame_rect(x, y, size, size, t.text_dim);
+    const int fill = (size - 2) * pct / 100;
+    if (fill > 0)
+      s.fill_rect(x + 1, y + 1, fill, size - 2, t.accent);
+  } else {
+    // dimmer bar and every other feature: a vertical bar proportional to the staged value
+    s.frame_rect(x, y, size, size, t.text_dim);
+    const int fill = (size - 2) * pct / 100;
+    if (fill > 0)
+      s.fill_rect(x + 1, y + 1 + (size - 2 - fill), size - 2, fill, t.accent);
+  }
+}
+
 void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
                      const SessionState& session, int row_offset) const {
   if (session.console == nullptr)
@@ -3243,6 +3278,29 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           }
         }
         s.stroke_text_line(cx, ry, cell, t_.text, th);
+        if (session.fixture_display.symbol_feature && fx > 0 && session.programmer != nullptr) {
+          double pct = -1.0;
+          auto fold = [](std::string a) {
+            for (char& ch : a) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            return a;
+          };
+          for (const auto& v : session.programmer->values()) {
+            if (v.number != fx || !v.is_fixture || v.attribute.empty())
+              continue;
+            const std::string want = fold(v.attribute);
+            for (const auto& attr : attr_cols[c].attributes) {
+              if (fold(attr) == want) {
+                pct = v.percent;
+                break;
+              }
+            }
+            if (pct >= 0.0)
+              break;
+          }
+          const int glyph = std::max(5, std::min(th, std::max(5, flay.attribute_width - 4)));
+          const int gx = cx + std::max(0, flay.attribute_width - glyph - 2);
+          draw_feature_glyph(s, t_, attr_cols[c].feature, gx, ry + 1, glyph, pct, pct >= 0.0);
+        }
       }
       if (i == 0) {
         static std::string last_pair;
@@ -3515,6 +3573,12 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           value_color = t_.cue_altered;
         else if (role == gma2port::CueColorRole::Tracked)
           value_color = t_.cue_tracked;
+      }
+      if (session.channel_display.symbol_feature && !row.attribute.empty()) {
+        const std::string feat = gma2port::feature_of_attribute(row.attribute);
+        const int glyph = std::max(5, std::min(th, std::max(5, grid.col_w / 8)));
+        const int gx = cx + grid.col_w - glyph - 3;
+        draw_feature_glyph(s, t_, feat, gx, ry + 1, glyph, value * 100.0 / 255.0, true);
       }
       if (value_shown && value_color != (selected ? t_.text : t_.text_dim)) {
         const int px_prefix = gma2port::stroke_text_width(shown_prefix, fh);

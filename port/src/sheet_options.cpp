@@ -95,7 +95,7 @@ const SheetControl kFixtureDisplay[] = {
     {"Font", ControlKind::Choice, kFontSizes, 6, false},
     {"Readout", ControlKind::Choice, kReadout, 7, false},
     {"Symbol Output", ControlKind::Choice, kSymbolOutput, 5, false},
-    {"Symbol Feature", ControlKind::Toggle, nullptr, 0, true},
+    {"Symbol Feature", ControlKind::Toggle, nullptr, 0, false},
     {"Cue Colors", ControlKind::Choice, kCueColors, 3, false},
     {"Namefield", ControlKind::Toggle, nullptr, 0, false},
     {"Channel ID", ControlKind::Toggle, nullptr, 0, false},
@@ -225,7 +225,7 @@ const SheetControl kChannelDisplay[] = {
     {"Font", ControlKind::Choice, kFontSizes, 6, false},
     {"Readout", ControlKind::Choice, kReadout, 7, false},
     {"Symbol Output", ControlKind::Choice, kSymbolOutput, 5, false},
-    {"Symbol Feature", ControlKind::Toggle, nullptr, 0, true},
+    {"Symbol Feature", ControlKind::Toggle, nullptr, 0, false},
     {"Cue Colors", ControlKind::Choice, kCueColors, 3, false},
     {"Namefield", ControlKind::Toggle, nullptr, 0, false},
     {"Channel ID", ControlKind::Toggle, nullptr, 0, false},
@@ -399,6 +399,7 @@ bool control_has_backend(const char* label) {
         "Prog Only",
         "Active Only",
         "Merge Same Values", // A2 Fixture Sheet attribute cell merge (attribute_cell merge_same)
+        "Symbol Feature",    // A2/A3 feature glyphs (dimmer bar / position cross / colour square / gobo)
         // §A2/A3 Tools: the three sheet bottom bars, drawn by sheet_bars.cpp and clicked through
         // apply_sheet_bar_hit -- a real backend, not a decorative toggle.
          "Preset Control", "Mask Control", "Multi Control", "Font", "ScrollBar vertical",
@@ -427,6 +428,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
         "Feature Sort", "Prog Only", "Active Only", "Merge Same Values", "Preset Readout",
+        "Symbol Feature",
         "Readout", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask", "Follow Mask",
         "Select Mask", "Select Layer", "Marker",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
@@ -446,7 +448,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         // §A3 Display: Namefield (fixture name from the patch table), Cue Colors (cue_color_role),
         // Symbol Output (intensity square), Preset Readout (attribute_preset_of) are all wired in
         // the Channel Sheet renderer and click handler -- documented for Channel by the manual.
-        "Namefield", "Cue Colors", "Symbol Output", "Preset Readout"
+        "Namefield", "Cue Colors", "Symbol Output", "Preset Readout", "Symbol Feature"
     };
     // §A4 Set1-Set5, read by the cue sheet's column filter (ui.cpp reads cue_column_in_set with
     // session.cue_column_set). The set buttons on the FIXTURE and CHANNEL sheets are deliberately NOT
@@ -517,7 +519,6 @@ const char* control_unsupported_reason(const char* label) {
         // (None/Warning/Alert/Warning & Alert) are modelled, the icon backend is not.
         {"RDM Info",
          "RDM Info needs per-fixture RDM warning/alert flags; class 320 carries one 12420-byte record with 0 printable strings on the real shows checked, so no RDM icon backend exists"},
-        {"Symbol Feature", "needs fixture-profile feature data that this port does not decode"},
         {"MixColor Readout", "needs a colour-mixing attribute model that this port does not decode"},
         {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
         {"ScrollBar horizontal",

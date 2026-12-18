@@ -104,6 +104,9 @@ struct ChannelDisplay {
     FixtureDisplay::CueColors cue_colors = FixtureDisplay::CueColors::Off;
     FixtureDisplay::SymbolOutput symbol_output = FixtureDisplay::SymbolOutput::None;
     FixtureDisplay::PresetReadout preset_readout = FixtureDisplay::PresetReadout::Numbers;
+    // §A3 Display Symbol Feature: same toggle/model the Fixture Sheet uses; the Channel Sheet renderer
+    // draws the feature glyph (position cross, colour square, gobo box, dimmer bar) in the cell.
+    bool symbol_feature = false;
 };
 
 // Applies `sort` to a channel row list, IN PLACE. A stable sort keeps rows that share a key in the

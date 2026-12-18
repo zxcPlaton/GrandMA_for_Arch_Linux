@@ -330,6 +330,12 @@ int main(int argc, char** argv) {
     if (std::strcmp(nf, "0") == 0 || std::strcmp(nf, "off") == 0)
       session.channel_display.namefield = false;
   }
+  if (const char* sf = std::getenv("GMA2_OFFSCREEN_SYMBOL_FEATURE")) {
+    if (std::strcmp(sf, "1") == 0 || std::strcmp(sf, "on") == 0) {
+      session.fixture_display.symbol_feature = true;
+      session.channel_display.symbol_feature = true;
+    }
+  }
   if (const char* cs = std::getenv("GMA2_OFFSCREEN_CHANNEL_SYMBOL")) {
     const int sv = static_cast<int>(std::strtol(cs, nullptr, 10));
     if (sv >= 0 && sv <= 4)

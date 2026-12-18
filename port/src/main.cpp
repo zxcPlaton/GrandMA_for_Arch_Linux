@@ -2584,6 +2584,11 @@ int main(int argc, char** argv) {
                     response_text = std::string(clbl) + ": " + (on ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "sheet: %s -> %s\n", clbl.c_str(), on ? "On" : "Off");
+                  } else if (clbl == "Symbol Feature") {
+                    session.channel_display.symbol_feature = cv != 0;
+                    response_text = std::string("Symbol Feature: ") + (cv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "channel: symbol feature -> %d\n", cv != 0 ? 1 : 0);
                   } else if (clbl == "Namefield") {
                     session.channel_display.namefield = cv != 0;
                     response_text = std::string("Channel Sheet: name field ") +
@@ -2733,6 +2738,11 @@ int main(int argc, char** argv) {
                       session.response_ok = true;
                     }
                     std::fprintf(stderr, "fixture: cue colors -> %d\n", clamped);
+                  } else if (flbl == "Symbol Feature") {
+                    session.fixture_display.symbol_feature = fv != 0;
+                    response_text = std::string("Symbol Feature: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: symbol feature -> %d\n", fv != 0 ? 1 : 0);
                   } else if (flbl == "Symbol Output") {
                     // Choice with five documented values. The square shows "combined intensity and
                     // color output"; this port has intensity and decodes no colour values, so the

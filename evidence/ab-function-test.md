@@ -277,7 +277,21 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   diff 4 178 px (Channel Sheet на demo-шоу: `Channel 1` не в id-таблице, diff 0 — модель
   общая).
   Unit: `dmx_sheet_tests` (128/50%/80; ShowAddress не зависит от Readout).
+- **Symbol Feature (19.12.2026)**: `FixtureDisplay::symbol_feature` / `ChannelDisplay::symbol_feature`
+  (off по умолчанию), клик `Display → Symbol Feature`. Рендерер рисует глиф по реальному staged-
+  проценту: `Position` — пересекающиеся линии, `Gob01-03` — рамка, `Color1`/`MixColor` — квадрат с
+  заливкой, остальные — вертикальная полоса; без staged-значения глиф не рисуется.
+  Offscreen `theatre_demo_show` `GMA2_OFFSCREEN_SYMBOL_FEATURE=1`: Fixture 546 px, Channel 1 092 px.
+  Unit: `sheet_options_tests` — `Symbol Feature` honoured на Fixture/Channel (пример отказа —
+  `MixColor Readout`).
+
 - **Channel Sheet Display Namefield/Symbol Output/Cue Colors/Preset Readout (19.12.2026)**:
+  `ChannelDisplay::namefield` (on по умолчанию) — колонка `NAME` из `PatchTable::find`, `-` для
+  unpatched; `symbol_output` — квадрат интенсивности; `cue_colors` — `cue_color_role()` на
+  value-токене; `preset_readout` — `preset_readout_text(attribute_preset_of(...))`. Клик-обработчик
+  пишет поля. Offscreen `theatre_demo_show`: Namefield off 1 096 px, Symbol Output=1 2 436 px,
+  Cue Colors `Fixture 6 At 50 → Store Cue 10 → Go Cue 10` 288 px (без cue 0). Unit:
+  `channel_sheet_tests` — колонка `NAME` и её переключение.- **Channel Sheet Display Namefield/Symbol Output/Cue Colors/Preset Readout (19.12.2026)**:
   `ChannelDisplay::namefield` (on по умолчанию) — колонка `NAME` из `PatchTable::find`, `-` для
   unpatched; `symbol_output` — квадрат интенсивности; `cue_colors` — `cue_color_role()` на
   value-токене; `preset_readout` — `preset_readout_text(attribute_preset_of(...))`. Клик-обработчик

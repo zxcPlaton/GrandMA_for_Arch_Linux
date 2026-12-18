@@ -76,7 +76,7 @@ static void test_every_unsupported_control_has_a_named_reason() {
     // The floor only guards against the test silently iterating nothing; it drops as real backends
     // land (Select Layer and Font used to sit in this set). Every entry that remains must carry a
     // reason of at least 20 characters, asserted above.
-    assert(checked >= 10);
+    assert(checked >= 8);
     // The audit's named example (Font now has a backend on all four sheets, so the example moved).
     assert(gma2port::control_unsupported_reason("RDM Info") != nullptr);
     assert(gma2port::control_unsupported_reason("Font") == nullptr);
@@ -481,7 +481,7 @@ int main() {
         SheetOptionsState s;
         s.reset(SheetKind::Fixture);
         // §A2 Display: Font now has a real size backend (six sizes 10..22, default 12). Symbol
-        // Feature is still unsupported on the same tab.
+        // Feature is now honoured too, so the unsupported example moves to MixColor Readout.
         const auto* font = find_control(SheetKind::Fixture, "Display", "Font");
         assert(!font->unsupported);
         assert(font->kind == ControlKind::Choice);
@@ -489,14 +489,16 @@ int main() {
         assert(std::string(font->choices[0]) == "10");
         assert(std::string(font->choices[5]) == "22");
         const auto* sym = find_control(SheetKind::Fixture, "Display", "Symbol Feature");
-        assert(sym != nullptr && sym->unsupported);
+        assert(sym != nullptr && !sym->unsupported);
+        const auto* mixr = find_control(SheetKind::Fixture, "Display", "MixColor Readout");
+        assert(mixr != nullptr && mixr->unsupported);
         // Locate the unsupported control's row and verify set_value refuses it.
         std::size_t tn = 0;
         const auto* tabs = sheet_tabs(SheetKind::Fixture, tn);
         std::size_t tab_i = tn, row_i = 0;
         for (std::size_t t = 0; t < tn; ++t)
             for (std::size_t c = 0; c < tabs[t].control_count; ++c)
-                if (std::string(tabs[t].controls[c].label) == "Symbol Feature") {
+                if (std::string(tabs[t].controls[c].label) == "MixColor Readout") {
                     tab_i = t;
                     row_i = c;
                 }
@@ -665,9 +667,12 @@ int main() {
       assert(gma2port::control_has_backend(SheetKind::Channel, "Font"));
       assert(gma2port::control_has_backend(SheetKind::Dmx, "Font"));
       assert(gma2port::control_has_backend(SheetKind::SequenceExec, "Font"));
-      // "Symbol Feature" is a control the tables carry but that is NOT honoured, so no switch can
-      // silently flip.
-      assert(!gma2port::control_has_backend("Symbol Feature"));
+      // Symbol Feature is honoured on Fixture and Channel (feature glyphs), while MixColor Readout
+      // stays a named refusal (no colour-mixing model).
+      assert(gma2port::control_has_backend("Symbol Feature"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Symbol Feature"));
+      assert(gma2port::control_has_backend(SheetKind::Channel, "Symbol Feature"));
+      assert(!gma2port::control_has_backend("MixColor Readout"));
       // Columns has a numeric backend on Fixture (Vertical style), Channel and DMX — the three
       // sheets the manual names alongside Content. The Sequence Executor sheet does not list it.
       assert(gma2port::control_has_backend("Columns"));

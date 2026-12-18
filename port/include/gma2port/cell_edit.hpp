@@ -299,6 +299,13 @@ struct FixtureDisplay {
     enum class CueColors { Off, On, MyExec };
     CueColors cue_colors = CueColors::Off;
 
+    // §A2 Display: Symbol Feature. Official manual: "Each feature of the fixtures can have a small
+    // symbol displaying a graphic representations of the features value ... dimmer value is
+    // represented by a dimmer bar. The position values are represented by vertical and horizontal
+    // line intersecting. Gobos are displaying a small image of the gobo. Colors are displayed as
+    // small squares ... next to each color feature." Off by default; read by Fixture and Channel.
+    bool symbol_feature = false;
+
     // Symbol Output (the manual: a small square next to the name showing "the combined intensity and
     // color output"). This port has intensity; colour values are not decoded, so the square is drawn
     // from intensity ONLY and its colour axis stays flat. "None" hides it.

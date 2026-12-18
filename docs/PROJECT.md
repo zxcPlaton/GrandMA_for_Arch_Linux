@@ -973,6 +973,21 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
    offscreen diff 0; модель одна, `readout_text`). Unit: `dmx_sheet_tests` (`128`/`50%`/`80`,
    ShowAddress не зависит от Readout).
 
+6c. **Symbol Feature (Fixture + Channel Display, 19.12.2026).** Официальная
+   `key_of_sheet_options_display`: «Each feature of the fixtures can have a small
+   symbol displaying a graphic representations of the features value ... dimmer
+   value is represented by a dimmer bar. The position values are represented by
+   vertical and horizontal line intersecting. Gobos are displaying a small image
+   of the gobo. Colors are displayed as small squares ... next to each color
+   feature». `FixtureDisplay::symbol_feature` / `ChannelDisplay::symbol_feature`
+   (default off), клик `Display → Symbol Feature` переключает; рендерер рисует
+   глиф по реальному staged-проценту (position — крест, Gob01-03 — рамка, Color1/
+   MixColor — квадрат с заливкой, остальное — вертикальная полоса); без
+   staged-значения глиф не рисуется. Offscreen `theatre_demo_show`:
+   `GMA2_OFFSCREEN_SYMBOL_FEATURE=1` Fixture — 546 px, Channel — 1 092 px. Unit:
+   `sheet_options_tests` (`Symbol Feature` honoured на Fixture/Channel, пример
+   отказа перенесён на `MixColor Readout`).
+
 6b. **Channel Sheet Display: Namefield / Symbol Output / Cue Colors / Preset
    Readout (19.12.2026).** Все четыре документированы официальной
    `key_of_sheet_options_display` для Channel Sheet и теперь имеют backend:
