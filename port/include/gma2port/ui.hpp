@@ -617,6 +617,9 @@ struct SessionState {
     // The Channel Sheet's first visible row for the vertical ScrollBar (same | scroll model as
     // fixture_scroll). The wheel over the Channel Sheet moves it when the scrollbar is enabled.
     int channel_scroll = 0;
+    // The Sequence Executor Sheet's first visible row for Tools ScrollBar vertical (manual lists
+    // Executor Sheets). Same offset model; Autoscroll overrides the first row while active.
+    int cue_scroll = 0;
     // §B4: the click that supplied the SOURCE of a Copy/Move from a pool. A pool copy is two clicks --
     // source then target -- and the second click needs to know what the first one picked. -1 means no
     // copy/move is in progress. The KIND is stored too, because a source picked in the Group pool must

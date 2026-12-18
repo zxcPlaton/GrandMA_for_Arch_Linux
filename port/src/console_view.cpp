@@ -321,6 +321,8 @@ void draw_console_layout(Surface& s, Ui& ui,
                            ? static_cast<std::size_t>(std::max(0, session.fixture_scroll))
                        : type == SessionState::WindowType::ChannelSheet
                            ? static_cast<std::size_t>(std::max(0, session.channel_scroll))
+                       : type == SessionState::WindowType::CueSheet
+                           ? static_cast<std::size_t>(std::max(0, session.cue_scroll))
                            : 0);
     }
     ++slot;

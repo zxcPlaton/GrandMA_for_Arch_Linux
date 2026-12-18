@@ -607,13 +607,14 @@ visible` (не рисуется и не ловится, если всё поме
 `visible` строк (`scrollbar_click_scroll`, для Thumb возвращает -1 и начинается drag),
 перетаскивание thumb — масштаб `(track − thumb) : (total − visible)` с клампом
 (`scrollbar_drag_scroll`), колесо листает `fixture_scroll` (Fixture horizontal style) /
-`channel_scroll` (Channel). Tools → ScrollBar vertical получил per-sheet backend на Fixture и
-Channel (`ControlKind::Slider`), клик циклит `sheet_scrollbar_vertical`; `console_view` рисует
-значение On/Off. Offscreen-хук `GMA2_OFFSCREEN_SCROLLBAR=vertical`: Fixture Sheet
-theatre_demo_show 1 846 px, Channel Sheet for_my_deepseek 3 928 px; тесты в
+`channel_scroll` (Channel) / `cue_scroll` (Sequence Executor). Tools → ScrollBar vertical получил
+per-sheet backend на Fixture, Channel и Sequence Executor (`ControlKind::Slider`), клик циклит
+`sheet_scrollbar_vertical`; `console_view` рисует значение On/Off. Offscreen-хук
+`GMA2_OFFSCREEN_SCROLLBAR=vertical`: Fixture Sheet theatre_demo_show 1 846 px, Channel Sheet
+for_my_deepseek 3 928 px, Sequence Executor Sheet theatre_demo_show 1 846 px; тесты в
 `sheet_options_tests.cpp`. Горизонтальный ScrollBar — именованный отказ (колонки листа
-умещаются по ширине, горизонтального overflow нет); DMX и Sequence Executor bodies вертикальной
-полосы не рисуют — тоже именованный отказ. Сверки с onPC-скриншотом положения полосы нет.
+умещаются по ширине, горизонтального overflow нет); DMX body вертикальной полосы не рисует —
+тоже именованный отказ. Сверки с onPC-скриншотом положения полосы нет.
 
 Font на всех четырёх листах: Fixture/Channel (`fixture_sheet_layout`,
 `fixture_vertical_layout`, `channel_sheet_grid`) и, с итерации аудита, DMX

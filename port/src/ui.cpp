@@ -2412,6 +2412,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   // area so a label cannot run underneath the thumb.
   const bool is_fixture_sheet = type == SessionState::WindowType::FixtureSheet;
   const bool is_channel_sheet = type == SessionState::WindowType::ChannelSheet;
+  const bool is_cue_sheet = type == SessionState::WindowType::CueSheet;
   gma2port::ScrollBarRect vbar;
   bool vbar_visible = false;
   // The Fixture Sheet's vertical scrollbar applies to the HORIZONTAL style: its rows are the fixture
@@ -2420,6 +2421,21 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   const bool fixture_has_vertical_overflow =
       is_fixture_sheet &&
       session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal;
+  if (session.sheet_scrollbar_vertical && is_cue_sheet) {
+    const auto clay = gma2port::cue_column_layout(x, y, w, h, session.sheet_font_size);
+    const int seq = gma2port::cue_sheet_sequence(session);
+    int total_rows = 0;
+    for (std::size_t i = 0; i < show.cues.size(); ++i) {
+      if (i < show.cue_sequences.size() &&
+          show.cue_sequences[i] != static_cast<std::size_t>(seq))
+        continue;
+      ++total_rows;
+    }
+    const int visible_rows = std::max(1, (h - clay.header_h) / clay.row_h);
+    vbar = gma2port::scrollbar_vertical_rect(x, y, w, h, total_rows, visible_rows,
+                                             static_cast<int>(scroll));
+    vbar_visible = !vbar.thumb.empty();
+  }
   if (session.sheet_scrollbar_vertical &&
       (fixture_has_vertical_overflow || is_channel_sheet)) {
     if (is_fixture_sheet) {

@@ -325,21 +325,29 @@ int main() {
     }
 
     // §A2/A3 Tools ScrollBar horizontal/vertical: vertical has a real widget (sheet_scroll.cpp) on
-    // the Fixture and Channel sheets. Horizontal stays refused by name, and the DMX and Sequence
-    // Executor bodies draw no vertical bar (per-sheet backend answers).
+    // the Fixture, Channel and Sequence Executor sheets. Horizontal stays refused by name, and the
+    // DMX body draws no vertical bar (per-sheet backend answers).
     {
       assert(gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar vertical"));
       assert(gma2port::control_has_backend(SheetKind::Channel, "ScrollBar vertical"));
+      assert(gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar vertical"));
       assert(!gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar horizontal"));
       assert(!gma2port::control_has_backend(SheetKind::Channel, "ScrollBar horizontal"));
       assert(!gma2port::control_has_backend(SheetKind::Dmx, "ScrollBar vertical"));
-      assert(!gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar vertical"));
       assert(gma2port::control_unsupported_reason("ScrollBar horizontal") != nullptr);
-      assert(gma2port::control_unsupported_reason("ScrollBar vertical") != nullptr);
+      // The label is still refused where the bar has no widget (DMX), not everywhere.
+      assert(gma2port::control_unsupported_reason(SheetKind::Dmx, "ScrollBar vertical") != nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "ScrollBar vertical") ==
+             nullptr);
       // The bar is only visible if it is needed (manual wording).
       assert(!gma2port::scrollbar_needed(10, 20));
       assert(!gma2port::scrollbar_needed(10, 10));
       assert(gma2port::scrollbar_needed(21, 20));
+      // Sequence Executor scrollbar: cue_scroll moves the thumb down the track.
+      const auto sbar0 = gma2port::scrollbar_vertical_rect(0, 0, 400, 200, 40, 10, 0);
+      const auto sbar20 = gma2port::scrollbar_vertical_rect(0, 0, 400, 200, 40, 10, 20);
+      assert(!sbar0.thumb.empty());
+      assert(sbar20.thumb.y > sbar0.thumb.y);
       // Vertical geometry: track at the right edge, thumb taller for a larger viewport, and at the
       // bottom when scrolled to the end.
       const auto top = gma2port::scrollbar_vertical_rect(100, 50, 300, 200, 100, 20, 0);

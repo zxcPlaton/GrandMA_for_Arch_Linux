@@ -256,7 +256,8 @@ const char* const kLinkMode[] = {"Link Selected", "Not Linked", "Link Last Go"};
 
 const SheetControl kSeqTools[] = {
     {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, true},
-    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
+    // §A3 Tools: vertical scrollbar widget on the Sequence Executor Sheet when cue rows overflow.
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
 };
 
 const SheetControl kSeqLayerMask[] = {
@@ -438,7 +439,8 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Hide Timing Countdown", "Autoscroll", "Auto Scroll", "Link Mode",
         // §A4 Display Font: cue_column_layout reads sheet_font_size for header and row heights.
         "Font",
-        "Set1", "Set2", "Set3", "Set4", "Set5"
+        "Set1", "Set2", "Set3", "Set4", "Set5",
+        "ScrollBar vertical"
     };
     static const char* const kDmx[] = {
         // Columns sets the DMX monitor's grid width (SessionState::dmx_columns, read by
@@ -507,8 +509,8 @@ const char* control_unsupported_reason(const char* label) {
         // sheets; the Sequence Executor and DMX sheets still refuse by name because their bodies have
         // no vertical-scroll widget.
         {"ScrollBar vertical",
-         "ScrollBar vertical has a widget on the Fixture and Channel sheets only; the Sequence "
-         "Executor and DMX sheet bodies draw no vertical scrollbar"},
+         "ScrollBar vertical has a widget on Fixture, Channel and Sequence Executor sheets; the DMX "
+         "sheet body draws no vertical scrollbar"},
         // Font has a real size backend on the Fixture and Channel sheets (sheet_font_size in
         // SessionState, read by fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid).
         // The Sequence Executor and DMX sheets still refuse by name: their layouts are fixed-height

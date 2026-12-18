@@ -1294,6 +1294,23 @@ int main(int argc, char** argv) {
         // its own data. Checked BEFORE the pool wheel on purpose: the pool branch accepts every Button5
         // unconditionally (`pool_scroll > 0 || button == Button5`), so anything below it can never see a
         // wheel-down at all -- measured, the sheet stayed on row 1 through three wheel clicks.
+        // §A3 Tools ScrollBar vertical: the Sequence Executor Sheet's wheel scrolls its cue rows
+        // when the scrollbar option is on.
+        if (session.sheet_scrollbar_vertical &&
+            session.focus_window != gma2port::SessionState::kNoWindow &&
+            static_cast<std::size_t>(session.focus_window) < session.windows.size() &&
+            session.windows[static_cast<std::size_t>(session.focus_window)] ==
+                gma2port::SessionState::WindowType::CueSheet) {
+          const int step = (ev.xbutton.button == Button4) ? -1 : 1;
+          const int max_rows = static_cast<int>(summary.cues.size());
+          const int next = std::max(0, std::min(session.cue_scroll + step, max_rows));
+          if (next != session.cue_scroll) {
+            session.cue_scroll = next;
+            std::fprintf(stderr, "cue-wheel: scroll=%d\n", next);
+            redraw();
+            break;
+          }
+        }
         // §A3 Tools ScrollBar vertical: the Channel Sheet's wheel scrolls its rows when the
         // scrollbar option is on (the sheet has no scroll otherwise, so this is the only way its
         // rows past the fold are reachable).
@@ -3552,8 +3569,49 @@ int main(int argc, char** argv) {
               }
               const auto lay = gma2port::cue_column_layout(body.x, body.y, body.w, body.h,
                                                            session.sheet_font_size);
+              // §A3 Tools ScrollBar vertical (Sequence Executor sheet): hit-test before row
+              // mapping through the same scrollbar_vertical_rect() the renderer drew with.
+              if (session.sheet_scrollbar_vertical) {
+                const int seq = gma2port::cue_sheet_sequence(session);
+                int total_rows = 0;
+                for (std::size_t i = 0; i < summary.cues.size(); ++i) {
+                  if (i < summary.cue_sequences.size() &&
+                      summary.cue_sequences[i] != static_cast<std::size_t>(seq))
+                    continue;
+                  ++total_rows;
+                }
+                const int visible_rows = std::max(1, (body.h - lay.header_h) / lay.row_h);
+                const auto bar = gma2port::scrollbar_vertical_rect(
+                    body.x, body.y, body.w, body.h, total_rows, visible_rows, session.cue_scroll);
+                const auto hit = gma2port::scrollbar_hit(bar, true, mx, my);
+                if (hit == gma2port::ScrollBarHit::Thumb) {
+                  session.scrollbar_dragging = true;
+                  session.scrollbar_drag_window = static_cast<int>(cell_idx);
+                  session.scrollbar_drag_press_x = mx;
+                  session.scrollbar_drag_press_y = my;
+                  session.scrollbar_drag_start = session.cue_scroll;
+                  std::fprintf(stderr, "scrollbar: cue thumb press scroll=%d\n",
+                               session.cue_scroll);
+                  redraw();
+                  break;
+                } else if (hit == gma2port::ScrollBarHit::BeforeThumb ||
+                           hit == gma2port::ScrollBarHit::AfterThumb) {
+                  const int delta = gma2port::scrollbar_click_scroll(bar, hit, true);
+                  const int max_scroll = std::max(0, total_rows - visible_rows);
+                  session.cue_scroll =
+                      std::max(0, std::min(session.cue_scroll + delta, max_scroll));
+                  std::fprintf(stderr, "scrollbar: cue track click scroll=%d\n",
+                               session.cue_scroll);
+                  redraw();
+                  break;
+                }
+              }
               const int col = gma2port::cue_column_at_point(lay, body.y, mx, my);
-              const int row = gma2port::cue_row_at_point(lay, body.x, body.y, mx, my);
+              const int row =
+                  gma2port::cue_row_at_point(lay, body.x, body.y, mx, my) < 0
+                      ? -1
+                      : gma2port::cue_row_at_point(lay, body.x, body.y, mx, my) +
+                            std::max(0, session.cue_scroll);
               const std::size_t shown_cols = gma2port::cue_visible_columns(body.w);
               if (col >= 0 && static_cast<std::size_t>(col) < shown_cols && row >= 0 &&
                   static_cast<std::size_t>(row) < summary.cues.size() &&
@@ -4713,7 +4771,8 @@ int main(int argc, char** argv) {
                 session, static_cast<int>(gma2port::SessionState::WindowType::FixtureSheet));
             const int eff_h = (bar_h > 0 && body.h > bar_h) ? body.h - bar_h : body.h;
             const bool vertical = wtype == gma2port::SessionState::WindowType::FixtureSheet ||
-                                  wtype == gma2port::SessionState::WindowType::ChannelSheet;
+                                  wtype == gma2port::SessionState::WindowType::ChannelSheet ||
+                                  wtype == gma2port::SessionState::WindowType::CueSheet;
             gma2port::ScrollBarRect bar;
             int* offset = nullptr;
             if (wtype == gma2port::SessionState::WindowType::FixtureSheet &&
@@ -4731,6 +4790,14 @@ int main(int argc, char** argv) {
                                                       grid.total_cells(),
                                                       session.scrollbar_drag_start);
               offset = &session.channel_scroll;
+            } else if (wtype == gma2port::SessionState::WindowType::CueSheet) {
+              const auto cl = gma2port::cue_column_layout(
+                  body.x, body.y, body.w, eff_h, session.sheet_font_size);
+              const int visible_rows = std::max(1, (eff_h - cl.header_h) / cl.row_h);
+              const int total = static_cast<int>(summary.cues.size());
+              bar = gma2port::scrollbar_vertical_rect(body.x, body.y, body.w, eff_h, total,
+                                                      visible_rows, session.scrollbar_drag_start);
+              offset = &session.cue_scroll;
             }
             if (vertical && offset != nullptr && !bar.thumb.empty()) {
               const int delta = ev.xmotion.y - session.scrollbar_drag_press_y;
