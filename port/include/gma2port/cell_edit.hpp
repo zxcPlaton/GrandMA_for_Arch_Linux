@@ -21,6 +21,7 @@
 // offers them as menu items.
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -318,6 +319,14 @@ struct FixtureDisplay {
 
 // The documented names of the Cue Colors choices (Off / On / My Exec).
 [[nodiscard]] const char* cue_colors_name(FixtureDisplay::CueColors c);
+
+// Cue Colors source role for a displayed value (manual "Cue Colors"): magenta = tracked value from a
+// selected executor (carried by tracking, not written in the active cue), cyan = altered value in
+// the active cue (stored in the active cue). Normal means no cue attribution (e.g. nothing playing
+// or a fixture no cue touches). Pure so the renderer and the test agree on the rule.
+enum class CueColorRole { Normal, Tracked, Altered };
+[[nodiscard]] CueColorRole cue_color_role(const std::map<int, double>& active_cue_values,
+                                          const std::map<int, double>& tracked_values, int fixture);
 
 // Fixture Sort as a pure function so the renderer and the test read the SAME rule: when sorting is on,
 // the selected fixtures come first in SELECTION ORDER, then everything else in its original order.

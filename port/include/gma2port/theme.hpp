@@ -34,6 +34,10 @@ struct Theme {
 
     // --- the console's own accent colours ---------------------------------------
     std::uint32_t accent = 0xFFFF00;      // #FFFF00  an ACTIVE label
+    // Cue Colors (manual key_ws_colors_cue): magenta = a tracked value from a selected executor,
+    // cyan = an altered value in the active cue. Distinct from `accent` (yellow = programmer/active).
+    std::uint32_t cue_tracked = 0xFF00FF; // magenta, tracked value from a selected executor
+    std::uint32_t cue_altered = 0x00FFFF; // cyan, altered value in the active cue
     // FIX-26 residual: this is the field that actually paints most key/panel outlines -- the
     // earlier pass changed `key_outline`, which only the dialog headers read, and a pixel probe then
     // showed 11389 outline pixels still in the GUESSED colour while the measured one appeared ZERO

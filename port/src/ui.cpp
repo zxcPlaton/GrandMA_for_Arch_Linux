@@ -3106,8 +3106,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const int level_x = x + 6 + flay.level_offset;
       std::string level = "-";
       int level_8bit = -1; // -1 = nothing staged; the Symbol Output square treats this as empty
+      int fx = 0;          // fixture number, also used by Cue Colors below
       {
-        int fx = 0;
         try {
           fx = std::stoi(e.number);
         } catch (const std::exception&) {
@@ -3199,7 +3199,28 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
       }
       s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
-      s.stroke_text_line(level_x, ry + 1, level, t_.text, th);
+      // §A2 Cue Colors (manual key_ws_colors_cue): colour the value cell by its source when the
+      // option is On (and not Off/MyExec, which is refused as a choice). The manual's rule:
+      // cyan = altered in the active cue, magenta = tracked from a selected executor (carried by
+      // tracking, not written in the active cue). The same rule is cue_color_role(), so the test
+      // and renderer cannot drift.
+      std::uint32_t level_color = t_.text;
+      if (fx > 0 && session.fixture_display.cue_colors != gma2port::FixtureDisplay::CueColors::Off &&
+          session.console != nullptr) {
+        const gma2port::StoredCue* active =
+            session.console->find_cue(session.console->current_sequence(),
+                                      session.console->current_cue());
+        static const std::map<int, double> kEmpty;
+        const auto& cue_vals = active != nullptr ? active->values : kEmpty;
+        const auto& tracked_vals =
+            session.console->tracked_values(session.console->current_sequence());
+        const auto role = gma2port::cue_color_role(cue_vals, tracked_vals, fx);
+        if (role == gma2port::CueColorRole::Altered)
+          level_color = t_.cue_altered;
+        else if (role == gma2port::CueColorRole::Tracked)
+          level_color = t_.cue_tracked;
+      }
+      s.stroke_text_line(level_x, ry + 1, level, level_color, th);
     }
     break;
   }

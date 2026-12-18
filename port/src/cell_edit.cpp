@@ -492,6 +492,17 @@ const char* cue_colors_name(FixtureDisplay::CueColors c) {
     return "";
 }
 
+CueColorRole cue_color_role(const std::map<int, double>& active_cue_values,
+                            const std::map<int, double>& tracked_values, int fixture) {
+    if (fixture <= 0)
+        return CueColorRole::Normal;
+    if (active_cue_values.find(fixture) != active_cue_values.end())
+        return CueColorRole::Altered;
+    if (tracked_values.find(fixture) != tracked_values.end())
+        return CueColorRole::Tracked;
+    return CueColorRole::Normal;
+}
+
 std::vector<std::size_t> fixture_sort_order(std::size_t count,
                                            const std::vector<int>& selection,
                                            const std::vector<int>& numbers) {

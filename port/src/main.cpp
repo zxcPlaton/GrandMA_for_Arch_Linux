@@ -2637,9 +2637,12 @@ int main(int argc, char** argv) {
                   if (slbl == "Hide Timing Countdown") {
                     session.cue_hide_timing = sv != 0;
                     std::fprintf(stderr, "sheet: Hide Timing Countdown -> %d\n", sv != 0 ? 1 : 0);
-                  } else if (slbl == "Autoscroll") {
+                  } else if (slbl == "Autoscroll" || slbl == "Auto Scroll") {
+                    // §A4 Title Buttons spells this button "Auto Scroll" while Display calls it
+                    // "Autoscroll". Both names drive the one state the renderer reads
+                    // (SessionState::cue_autoscroll), so neither row is a switch over nothing.
                     session.cue_autoscroll = sv != 0;
-                    std::fprintf(stderr, "sheet: Autoscroll -> %d\n", sv != 0 ? 1 : 0);
+                    std::fprintf(stderr, "sheet: %s -> %d\n", slbl.c_str(), sv != 0 ? 1 : 0);
                   } else if (slbl == "Link Mode") {
                     const int lv = st.value(st.active_tab, static_cast<std::size_t>(row));
                     const int clamped = (lv < 0 || lv > 2) ? 0 : lv;

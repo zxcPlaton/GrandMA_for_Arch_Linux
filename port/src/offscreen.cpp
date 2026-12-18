@@ -308,6 +308,12 @@ int main(int argc, char** argv) {
     if (fnt >= 8 && fnt <= 32)
       session.sheet_font_size = fnt;
   }
+  // §A2 Cue Colors: same value the Fixture Sheet Display click sets, so the value-cell tint can be
+  // pixel-diffed against the plain sheet.
+  if (const char* cc = std::getenv("GMA2_OFFSCREEN_CUECOLORS")) {
+    if (std::strcmp(cc, "on") == 0 || std::strcmp(cc, "1") == 0)
+      session.fixture_display.cue_colors = gma2port::FixtureDisplay::CueColors::On;
+  }
   // §A2/A3 Tools ScrollBar vertical: same state the Tools toggle sets, so the widget can be
   // pixel-diffed against the sheet without it.
   if (const char* sb = std::getenv("GMA2_OFFSCREEN_SCROLLBAR")) {

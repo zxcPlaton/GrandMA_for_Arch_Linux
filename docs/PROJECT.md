@@ -847,6 +847,21 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
    DMX-специфичным текстом; `Active Only/Prog Only/Feature Sort` honoured на
    Fixture и без причины.
 
+Два следующих исправления из того же аудита:
+
+5. **Cue Colors реально окрашивает значение.** Опция Display была кликабельной,
+   но `ui.cpp` не читал `fixture_display.cue_colors`. Добавлены
+   `CueColorRole`/`cue_color_role()` (cyan = изменено в активном cue,
+   magenta = tracked из выбранного executor; правило из официальной
+   `key_ws_colors_cue`) и цвета темы `cue_tracked`/`cue_altered`; Fixture Sheet
+   (horizontal) красит ячейку LEVEL. Проверено: `Fixture 1 At 50`, `Store Cue
+   10`, `Go Cue 10` → offscreen diff `GMA2_OFFSCREEN_CUECOLORS=1` = 72 px;
+   без cue — 0 px.
+6. **Title Button `Auto Scroll`.** Обработчик Sequence Executor ловил только
+   `Autoscroll` (имя вкладки Display); кнопка Title Buttons «Auto Scroll»
+   писала бит, который никто не применял. Оба имени теперь ведут в один
+   `cue_autoscroll`, который читает рендер.
+
 **Не проверено:** 37 из 60 функций A/B; реальное оборудование.
 
 **Не сделано по решению оператора:** MA-Net2, CITP, timecode, USB-крылья, 3D.

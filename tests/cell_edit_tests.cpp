@@ -511,6 +511,16 @@ int main() {
         assert(std::strcmp(gma2port::cue_colors_name(FD::CueColors::Off), "Off") == 0);
         assert(std::strcmp(gma2port::cue_colors_name(FD::CueColors::On), "On") == 0);
         assert(std::strcmp(gma2port::cue_colors_name(FD::CueColors::MyExec), "My Exec") == 0);
+        // §A2 Cue Colors (manual key_ws_colors_cue): cyan = altered in the active cue, magenta =
+        // tracked from a selected executor. A value in the active cue is Altered even when it is
+        // also tracked; otherwise a tracked-only value is Tracked; otherwise Normal.
+        const std::map<int, double> active{{1, 50.0}};
+        const std::map<int, double> tracked{{1, 50.0}, {2, 80.0}};
+        assert(gma2port::cue_color_role(active, tracked, 1) == gma2port::CueColorRole::Altered);
+        assert(gma2port::cue_color_role(active, tracked, 2) == gma2port::CueColorRole::Tracked);
+        assert(gma2port::cue_color_role(active, tracked, 3) == gma2port::CueColorRole::Normal);
+        assert(gma2port::cue_color_role({}, {}, 1) == gma2port::CueColorRole::Normal);
+        assert(gma2port::cue_color_role(active, tracked, 0) == gma2port::CueColorRole::Normal);
         std::printf("ok: Fixture Sort is selection order and the choice names match the manual\n");
     }
 

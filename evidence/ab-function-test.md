@@ -340,6 +340,15 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   `Button`) теперь реально переключают состояние рендера (синхронизация строки Title Buttons;
   цикл `channel_display.sort` + `sort_channel_rows`). Тест: по всем 114 контролам причина есть
   ровно у мёртвых; `Readout` жив на Fixture/Channel, на DMX — DMX-специфичный отказ.
+- **Sheet Options Display: Cue Colors (18.12.2026)**: опция была кликабельна и
+  сохранялась, но `ui.cpp` её не читал. Добавлено окрашивание ячейки LEVEL на
+  Fixture Sheet по официальному правилу (`key_ws_colors_cue`): cyan — изменено
+  в активном cue, magenta — tracked. Правило вынесено в `cue_color_role()`
+  (тест в `cell_edit_tests.cpp`). Offscreen: `Fixture 1 At 50` → `Store Cue 10`
+  → `Go Cue 10`, Fixture Sheet при `GMA2_OFFSCREEN_CUECOLORS=1` даёт diff 72 px
+  (без cue — 0). Title Buttons `Auto Scroll` (Sequence Executor) теперь пишет тот
+  же `cue_autoscroll`, что и Display `Autoscroll` — раньше кнопка меняла бит
+  впустую.
 - **Grand Master / B.O. / Highlt / Prvw**: фейдер и ключи идут через реальные `Console::set_master`,
   `Console::apply(Black)`, `Console::highlight_on_`, `Console::preview_*`; offscreen-diff после
   `Fixture 1 At Full` → `Highlight` 1754 px, `Black` 454 px, `Preview Cue 1` 1350 px, `Off Prvw`
