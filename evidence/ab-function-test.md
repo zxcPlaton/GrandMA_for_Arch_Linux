@@ -253,6 +253,11 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   backend на Fixture/Channel/SeqExec/DMX (DMX: `dmx_grid_metrics` + `dmx_scroll`, offscreen
   1 843 px / 994 px на 5 строк), `ScrollBar horizontal` — именованный отказ; `Feature Sort` имеет
   backend (`feature_sort_order`).
+- **Preset Readout** (Fixture Display): `Programmer` хранит источник значения
+  (`dimmer_preset_of`/`attribute_preset_of`, ключ пресета); `apply_preset` пишет источник,
+  `At`/`Clear`/`Off` стирают; `preset_readout_text` — Names/Numbers/Numbers & Names; Fixture Sheet
+  печатает ID вместо уровня; offscreen diff 111 px (`2.5` вместо `100%`); Channel — именованный
+  отказ. Тест `test_preset_readout_sources`.
 - **Merge Same Values** (Fixture Display): `attribute_cell(..., merge_same)` — одинаковые
   отображаемые значения атрибутов одной колонки печатаются один раз (MixColor R=G=B → `128`,
   без merge `128/128/128`, разные → `128/64/128`); флаг `FixtureDisplay::merge_same_values`,

@@ -95,6 +95,22 @@ public:
     // both would make `At 50` and `At Red Full` fight over one slot.
     [[nodiscard]] const AttributeLevels& attributes() const { return attributes_; }
 
+    // §A2 Display: Preset Readout. "Preset Readout is used to change how the preset ID is displayed
+    // in sheets. This is relevant when an attribute gets its values from a preset." Preset recall
+    // records which preset supplied each (fixture, attribute) and the fixture's dimmer, so the
+    // sheets can print the preset ID instead of the raw value. Empty when the value was typed
+    // directly (no preset), never an invented ID. Values are preset keys (see preset_key()).
+    [[nodiscard]] int dimmer_preset_of(int fixture) const;
+    [[nodiscard]] int attribute_preset_of(int fixture, const std::string& attribute) const;
+    [[nodiscard]] const std::map<int, int>& dimmer_preset_sources() const { return dimmer_preset_; }
+    [[nodiscard]] const std::map<std::pair<int, std::string>, int>& attribute_preset_sources() const {
+        return attribute_preset_;
+    }
+    // Operator-facing ID for a preset key: "type.slot" for typed keys, "N" for flat ones, plus the
+    // optional name, in the three documented Preset Readout forms.
+    enum class PresetReadoutFormat { Names, Numbers, NumbersAndNames };
+    [[nodiscard]] std::string preset_readout_text(int key, PresetReadoutFormat format) const;
+
     // Saved fixture selections. On a real console an operator works with groups
     // ("the back truss"), not with raw fixture numbers, so `Group 1` has to resolve
     // to the fixtures it was stored with.
@@ -196,6 +212,11 @@ private:
     std::map<int, double> channels_;
     // Attribute levels, (fixture, attribute) -> percent.
     AttributeLevels attributes_;
+    // Which preset supplied a staged value (fixture -> preset key; (fixture, attribute) -> key).
+    // Maintained only by apply_preset(); a direct At command erases its entry, because the value no
+    // longer comes from that preset and printing its ID would be a lie.
+    std::map<int, int> dimmer_preset_;
+    std::map<std::pair<int, std::string>, int> attribute_preset_;
     // Group number -> fixture numbers, captured from the selection at Store time.
     std::map<int, std::vector<int>> groups_;
     // Group number -> operator-facing name. Kept apart from groups_ so a group can be

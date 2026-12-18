@@ -188,6 +188,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
   if (const auto it0 = p.values.find(0); it0 != p.values.end()) {
     for (const int target : targets) {
       values_[target] = it0->second;
+      dimmer_preset_[target] = number;
       ++applied;
     }
   }
@@ -198,6 +199,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     if (t == source_to_target.end())
       continue;
     values_[t->second] = percent;
+    dimmer_preset_[t->second] = number;
     ++applied;
   }
   for (const auto& [key, percent] : p.attributes) {
@@ -205,6 +207,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     if (t == source_to_target.end())
       continue;
     attributes_[{t->second, key.second}] = percent;
+    attribute_preset_[{t->second, key.second}] = number;
     ++applied;
   }
   selection_ = targets;
@@ -307,6 +310,38 @@ std::string Programmer::preset_label(int key) const {
 
 void Programmer::set_preset_labels(std::map<int, std::string> labels) {
   preset_labels_ = std::move(labels);
+}
+
+int Programmer::dimmer_preset_of(int fixture) const {
+  const auto it = dimmer_preset_.find(fixture);
+  return it == dimmer_preset_.end() ? 0 : it->second;
+}
+
+int Programmer::attribute_preset_of(int fixture, const std::string& attribute) const {
+  const auto it = attribute_preset_.find({fixture, attribute});
+  return it == attribute_preset_.end() ? 0 : it->second;
+}
+
+std::string Programmer::preset_readout_text(int key, PresetReadoutFormat format) const {
+  if (key == 0)
+    return std::string();
+  int type = 0;
+  int slot = 0;
+  const bool typed = preset_address_of(key, type, slot);
+  const std::string number = typed ? std::to_string(type) + "." + std::to_string(slot)
+                                   : std::to_string(key);
+  const std::string name = preset_label(key);
+  switch (format) {
+  case PresetReadoutFormat::Numbers:
+    return number;
+  case PresetReadoutFormat::Names:
+    // A preset without a name has no name to print: fall back to its number rather than an empty
+    // cell, which would look like "no preset".
+    return name.empty() ? number : name;
+  case PresetReadoutFormat::NumbersAndNames:
+    return name.empty() ? number : number + " " + name;
+  }
+  return number;
 }
 
 Programmer::Result Programmer::select(const Command& cmd) {
@@ -416,6 +451,7 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
       }
       }
       attributes_[{n, cmd.attribute}] = v;
+      attribute_preset_.erase({n, cmd.attribute});
     }
     selection_ = nums;
     return {true, "set " + std::to_string(nums.size()) + " fixture(s) " + cmd.attribute};
@@ -470,6 +506,8 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
     }
     }
     dst[n] = v;
+    if (cmd.target.kind == ObjectKind::Fixture)
+      dimmer_preset_.erase(n);
   }
   selection_ = nums;
   return {true, "At " + percent_text(cmd.at.mode == AtMode::Full ? 100.0 : cmd.at.percent) +
@@ -485,6 +523,8 @@ Programmer::Result Programmer::clear_all() {
   // meant `Clear` wiped the dimmer but kept the colour, so a cleared rig could
   // still show the last colour someone programmed.
   attributes_.clear();
+  dimmer_preset_.clear();
+  attribute_preset_.clear();
   selection_.clear();
   return {true, "programmer cleared"};
 }
@@ -506,8 +546,10 @@ Programmer::Result Programmer::off(const Command& cmd) {
     // Off must drop that fixture's attributes as well, otherwise the level is
     // gone but its colour stays lit.
     if (cmd.target.kind == ObjectKind::Fixture) {
+      dimmer_preset_.erase(n);
       for (auto it = attributes_.begin(); it != attributes_.end();) {
         if (it->first.first == n) {
+          attribute_preset_.erase(it->first);
           it = attributes_.erase(it);
           ++removed;
         } else {
@@ -554,6 +596,8 @@ Programmer::Result Programmer::apply(const Command& cmd) {
       values_.clear();
       channels_.clear();
       attributes_.clear();
+      dimmer_preset_.clear();
+      attribute_preset_.clear();
       r = {true, ""};
     } else {
       r = clear_all();

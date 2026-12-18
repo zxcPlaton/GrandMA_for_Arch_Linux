@@ -418,7 +418,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         return false;
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
-        "Feature Sort", "Prog Only", "Active Only", "Merge Same Values",
+        "Feature Sort", "Prog Only", "Active Only", "Merge Same Values", "Preset Readout",
         "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
@@ -503,7 +503,6 @@ const char* control_unsupported_reason(const char* label) {
          "RDM Info needs per-fixture RDM warning/alert flags; class 320 carries one 12420-byte record with 0 printable strings on the real shows checked, so no RDM icon backend exists"},
         {"Symbol Feature", "needs fixture-profile feature data that this port does not decode"},
         {"MixColor Readout", "needs a colour-mixing attribute model that this port does not decode"},
-        {"Preset Readout", "the sheets have no preset-id column yet, so there is nothing to relabel"},
         {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
         {"Marker", "the show carries no marker objects"},
         {"ScrollBar horizontal",
@@ -587,6 +586,9 @@ const char* control_unsupported_reason(SheetKind sheet, const char* label) {
         {"Readout",
          "DMX Sheet cells are raw bytes formatted by DMX Readout Absolute; the seven-way Readout "
          "model is wired on the Fixture and Channel sheets"},
+        {"Preset Readout",
+         "Channel Sheet rows carry raw DMX bytes with no preset origin recorded; Preset Readout is "
+         "wired on the Fixture Sheet only"},
     };
     for (const auto& e : kPerSheet)
         if (std::strcmp(e.label, label) == 0) {

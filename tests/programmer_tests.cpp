@@ -386,6 +386,41 @@ void test_preset_stores_and_reapplies_a_look() {
   std::cout << "ok: presets store a look and reapply it to any selection\n";
 }
 
+// §A2 Display Preset Readout: recalling a preset records WHERE each value came from, so the Fixture
+// Sheet can print the preset ID; a directly typed value clears that source again.
+void test_preset_readout_sources() {
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto r = p.apply(gma2port::parse_command(line));
+    assert(r.ok);
+    return r;
+  };
+  run("Fixture 1 At Full");
+  run("Fixture 1 At Red Full");
+  run("Store Preset 2.5");
+  p.label_preset(gma2port::Programmer::preset_key(2, 5), "Warm");
+  assert(p.dimmer_preset_of(1) == 0); // a direct value has no preset source
+  run("Clear");
+  run("Clear");
+  run("Clear");
+  run("Fixture 1");
+  run("Preset 2.5");
+  assert(p.dimmer_preset_of(1) == gma2port::Programmer::preset_key(2, 5));
+  assert(p.attribute_preset_of(1, "red") == gma2port::Programmer::preset_key(2, 5));
+  using F = gma2port::Programmer::PresetReadoutFormat;
+  const int key = gma2port::Programmer::preset_key(2, 5);
+  assert(p.preset_readout_text(key, F::Numbers) == "2.5");
+  assert(p.preset_readout_text(key, F::Names) == "Warm");
+  assert(p.preset_readout_text(key, F::NumbersAndNames) == "2.5 Warm");
+  // Typing a new level for the fixture drops the preset source; the cell shows the value again.
+  run("Fixture 1 At 30");
+  assert(p.dimmer_preset_of(1) == 0);
+  assert(p.attribute_preset_of(1, "red") == key); // the untouched attribute is still from 2.5
+  run("Fixture 1 At Red 20");
+  assert(p.attribute_preset_of(1, "red") == 0);
+  std::cout << "ok: preset readout records and clears preset sources\n";
+}
+
 // Align is the counterpart to Block at the value level: instead of setting one
 // level, it spreads levels evenly across the selection.
 void test_align_spreads_values_across_the_selection() {
@@ -445,6 +480,7 @@ int main() {
   test_attributes_are_listed_and_cleared();
   test_group_stores_selection_and_resolves();
   test_preset_stores_and_reapplies_a_look();
+  test_preset_readout_sources();
   test_channel_relative_and_clear();
   test_values_report_namespace();
   test_align_spreads_values_across_the_selection();

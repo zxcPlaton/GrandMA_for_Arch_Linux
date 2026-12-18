@@ -305,6 +305,12 @@ struct FixtureDisplay {
     enum class SymbolOutput { None, Auto, ValueLayer, OutputLayer, DmxLayer };
     SymbolOutput symbol_output = SymbolOutput::None;
 
+    // §A2 Display: Preset Readout. How a preset ID is printed in the sheet when a value came from a
+    // preset (manual: Names / Numbers / Numbers & Names). Only applies when the programmer recorded
+    // a preset source for the value; a directly typed value keeps printing its level.
+    enum class PresetReadout { Names, Numbers, NumbersAndNames };
+    PresetReadout preset_readout = PresetReadout::Numbers;
+
     // §A2 Display: Merge Same Values. Attributes of one column holding the same displayed value are
     // printed once (manual: MixColor R/G/B equal -> merged; different -> split). Read by the Fixture
     // Sheet's attribute cell via attribute_cell(..., merge_same).
@@ -325,6 +331,9 @@ struct FixtureDisplay {
 // The documented names of the Symbol Output choices, in the manual's order. A name function rather
 // than a table in the renderer, so the dialog, the handler and the test agree on the same strings.
 [[nodiscard]] const char* symbol_output_name(FixtureDisplay::SymbolOutput s);
+
+// The documented names of the Preset Readout choices (Names / Numbers / Numbers & Names).
+[[nodiscard]] const char* preset_readout_name(FixtureDisplay::PresetReadout r);
 
 // The documented names of the Cue Colors choices (Off / On / My Exec).
 [[nodiscard]] const char* cue_colors_name(FixtureDisplay::CueColors c);

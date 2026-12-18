@@ -472,6 +472,18 @@ std::string format_time(const std::optional<double>& seconds) {
 // Returns indices into the caller's arrays. A fixture number in `selection` that is not present in
 // `numbers` is skipped rather than inventing a row for it; a number appearing twice in `numbers`
 // keeps both original rows (the secondary pass is stable and never drops data).
+const char* preset_readout_name(FixtureDisplay::PresetReadout r) {
+    switch (r) {
+    case FixtureDisplay::PresetReadout::Names:
+        return "Names";
+    case FixtureDisplay::PresetReadout::Numbers:
+        return "Numbers";
+    case FixtureDisplay::PresetReadout::NumbersAndNames:
+        return "Numbers & Names";
+    }
+    return "Numbers";
+}
+
 const char* symbol_output_name(FixtureDisplay::SymbolOutput s) {
     switch (s) {
     case FixtureDisplay::SymbolOutput::None:

@@ -3149,6 +3149,17 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // number that reads as 7100. A column whose position depends on the width of the column before it
       // is not a column.
       const int level_x = x + 6 + flay.level_offset;
+      const auto preset_fmt = [&]() {
+        switch (session.fixture_display.preset_readout) {
+        case gma2port::FixtureDisplay::PresetReadout::Names:
+          return gma2port::Programmer::PresetReadoutFormat::Names;
+        case gma2port::FixtureDisplay::PresetReadout::NumbersAndNames:
+          return gma2port::Programmer::PresetReadoutFormat::NumbersAndNames;
+        case gma2port::FixtureDisplay::PresetReadout::Numbers:
+        default:
+          return gma2port::Programmer::PresetReadoutFormat::Numbers;
+        }
+      }();
       std::string level = "-";
       int level_8bit = -1; // -1 = nothing staged; the Symbol Output square treats this as empty
       int fx = 0;          // fixture number, also used by Cue Colors below
@@ -3173,6 +3184,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
               const int lvl = static_cast<int>(v.percent * 255.0 / 100.0 + 0.5);
               level = gma2port::readout_text(session.readout, lvl);
               level_8bit = lvl;
+              const int pkey = session.programmer->dimmer_preset_of(fx);
+              if (pkey != 0)
+                level = session.programmer->preset_readout_text(pkey, preset_fmt);
               break;
             }
           }
@@ -3205,6 +3219,27 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             };
             cell = gma2port::attribute_cell(staged, fx, attr_cols[c], fmt,
                                              session.fixture_display.merge_same_values);
+            // Preset Readout: when a staged attribute came from a preset, the cell prints that
+            // preset's ID in the chosen form; a directly typed attribute still prints its level.
+            {
+              std::string pres;
+              std::string prev;
+              for (const auto& attr : attr_cols[c].attributes) {
+                const int pkey = session.programmer->attribute_preset_of(fx, attr);
+                if (pkey == 0)
+                  continue;
+                const std::string txt =
+                    session.programmer->preset_readout_text(pkey, preset_fmt);
+                if (session.fixture_display.merge_same_values && !pres.empty() && txt == prev)
+                  continue;
+                if (!pres.empty())
+                  pres += "/";
+                pres += txt;
+                prev = txt;
+              }
+              if (!pres.empty())
+                cell = pres;
+            }
           }
         }
         s.stroke_text_line(cx, ry, cell, t_.text, th);

@@ -2617,6 +2617,17 @@ int main(int argc, char** argv) {
                                     gma2port::symbol_output_name(session.fixture_display.symbol_output);
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: symbol output -> %d\n", clamped);
+                  } else if (flbl == "Preset Readout") {
+                    const int clamped = (fv < 0 || fv > 2) ? 1 : fv;
+                    session.fixture_display.preset_readout =
+                        clamped == 0 ? gma2port::FixtureDisplay::PresetReadout::Names
+                        : clamped == 2
+                            ? gma2port::FixtureDisplay::PresetReadout::NumbersAndNames
+                            : gma2port::FixtureDisplay::PresetReadout::Numbers;
+                    response_text = std::string("Preset Readout: ") +
+                                    gma2port::preset_readout_name(session.fixture_display.preset_readout);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: preset readout -> %d\n", clamped);
                   } else if (flbl == "Merge Same Values") {
                     session.fixture_display.merge_same_values = fv != 0;
                     response_text = std::string("Merge Same Values: ") + (fv != 0 ? "On" : "Off");

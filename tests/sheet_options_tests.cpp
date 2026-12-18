@@ -703,7 +703,7 @@ int main() {
     // Every refusal that has a recorded reason must NAME something: an empty reason is a refusal without
     // an explanation, which is indistinguishable from a bug.
     {
-      for (const char* l : {"RDM Info", "Preset Readout", "Marker", "Follow Mask",
+      for (const char* l : {"RDM Info", "Marker", "Follow Mask",
                             "Save Mask Always", "Link Encoders"}) {
         const char* why = gma2port::control_unsupported_reason(l);
         assert(why != nullptr);
@@ -715,6 +715,14 @@ int main() {
       // A control that IS honoured must not carry a refusal reason -- otherwise the dialog could say
       // "unsupported: ..." over a switch that works.
       assert(gma2port::control_unsupported_reason("Namefield") == nullptr);
+      // Preset Readout is live on Fixture (programmer records preset sources) and refused on Channel
+      // with a sheet-specific reason.
+      assert(gma2port::control_has_backend(gma2port::SheetKind::Fixture, "Preset Readout"));
+      assert(!gma2port::control_has_backend(gma2port::SheetKind::Channel, "Preset Readout"));
+      assert(gma2port::control_unsupported_reason(gma2port::SheetKind::Fixture, "Preset Readout") ==
+             nullptr);
+      assert(gma2port::control_unsupported_reason(gma2port::SheetKind::Channel, "Preset Readout") !=
+             nullptr);
       assert(gma2port::control_unsupported_reason(nullptr) == nullptr);
       std::printf("ok: every recorded refusal explains itself\n");
     }

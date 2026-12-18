@@ -620,6 +620,24 @@ visible_rows = (h−20)/cell_h, total_rows = ceil(512/cols)) читается р
 Горизонтальный ScrollBar — именованный отказ (колонки листа умещаются по ширине,
 горизонтального overflow нет). Сверки с onPC-скриншотом положения полосы нет.
 
+### Preset Readout (Sheet Options Display, Fixture)
+
+Официальная справка (`key_of_sheet_options_display`): «Preset Readout is used to change how the
+preset ID is displayed in sheets. This is relevant when an attribute gets its values from a preset.
+… Names / Numbers / Numbers & Names». `Programmer` теперь хранит ПРОИСХОЖДЕНИЕ значения:
+`dimmer_preset_of(fixture)` и `attribute_preset_of(fixture, attr)` (ключ пресета); `apply_preset`
+записывает источник для каждого применённого значения, `At` стирает источник для изменённого
+значения (значение больше не из пресета — печатать ID было бы ложью), `Clear`/`Off`/второй Clear
+чистят карты. `Programmer::preset_readout_text(key, format)` печатает `2.5` / `Warm` / `2.5 Warm`
+(для безымянного пресета Names падает на номер). Fixture Sheet (`ui.cpp`): колонка Dimmer и
+атрибутные ячейки печатают ID пресета вместо уровня, если источник записан и выбранный формат
+включён; `FixtureDisplay::preset_readout` пишет клик `Display → Preset Readout` (Fixture);
+Channel — именованный отказ (строки несут сырые байты, без происхождения из пресета).
+Тесты: `programmer_tests.cpp::test_preset_readout_sources` (запись источника, три формата, сброс
+при `At`, сохранение нетронутого атрибута); `sheet_options_tests.cpp` (Fixture backend / Channel
+отказ). Offscreen: `Fixture 1 At Full → Store Preset 2.5 → 3×Clear → Fixture 1 → Preset 2.5` против
+того же кадра без пресета — diff 111 px (ячейка печатает `2.5` вместо `100%`).
+
 ### Merge Same Values (Sheet Options Display, Fixture)
 
 Официальная справка (`key_of_sheet_options_display`): «Some features can combine or merge the values
