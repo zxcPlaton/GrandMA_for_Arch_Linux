@@ -1,4 +1,5 @@
 #include "gma2port/ui.hpp"
+#include "gma2port/sheet_scroll.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/assign_executor.hpp"
@@ -2398,6 +2399,37 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
 
   const std::vector<PoolItem> patch_items = patch_pool_items(session);
 
+  // §A2/A3 Tools ScrollBar vertical: geometry computed once, painted after the switch below, and
+  // hit-tested in main.cpp through the same scrollbar_vertical_rect(). The manual: "only visible if
+  // it is needed" — scrollbar_needed() enforces total > visible. The bar narrows the sheet's text
+  // area so a label cannot run underneath the thumb.
+  const bool is_fixture_sheet = type == SessionState::WindowType::FixtureSheet;
+  const bool is_channel_sheet = type == SessionState::WindowType::ChannelSheet;
+  gma2port::ScrollBarRect vbar;
+  bool vbar_visible = false;
+  // The Fixture Sheet's vertical scrollbar applies to the HORIZONTAL style: its rows are the fixture
+  // list, so overflow is vertical. Vertical style lays fixtures side by side as columns, where this
+  // port's scroll model (a row offset) does not apply.
+  const bool fixture_has_vertical_overflow =
+      is_fixture_sheet &&
+      session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal;
+  if (session.sheet_scrollbar_vertical &&
+      (fixture_has_vertical_overflow || is_channel_sheet)) {
+    if (is_fixture_sheet) {
+      const auto pflay = gma2port::fixture_sheet_layout(y, h, session.sheet_font_size);
+      vbar = gma2port::scrollbar_vertical_rect(
+          x, y, w, h, static_cast<int>(patch_items.size()), pflay.max_rows,
+          static_cast<int>(scroll));
+    } else {
+      const auto grid = gma2port::channel_sheet_grid(w, h, session.channel_display.columns,
+                                                     session.sheet_font_size);
+      vbar = gma2port::scrollbar_vertical_rect(
+          x, y, w, h, static_cast<int>(session.channel_rows.size()), grid.total_cells(),
+          static_cast<int>(scroll));
+    }
+    vbar_visible = !vbar.thumb.empty();
+  }
+
   switch (type) {
   case SessionState::WindowType::Empty:
     break;
@@ -3828,6 +3860,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   }
   }
   static_cast<void>(browser);
+  // §A2/A3 Tools ScrollBar vertical: drawn after the sheet content so it sits on top of any row
+  // that ran to the edge, and only when scrollbar_needed() is true.
+  if (vbar_visible)
+    draw_scrollbar(s, t_, vbar, true);
   // Bars last: they sit over the bottom rows of the sheet body.
   if (bar_h > 0)
     draw_sheet_bars(s, t_, session, show, window_type_int, x, y, w, full_h);

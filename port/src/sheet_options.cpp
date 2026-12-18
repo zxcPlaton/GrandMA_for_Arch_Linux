@@ -43,8 +43,11 @@ const SheetControl kFixtureTools[] = {
     {"Layer Control", ControlKind::Toggle, nullptr, 0, false},
     {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
     {"Multi Control", ControlKind::Toggle, nullptr, 0, false},
+    // §A2 Tools: ScrollBar toggles. Vertical has a real widget (sheet_scroll.cpp) on the Fixture
+    // Sheet when rows overflow; horizontal stays refused by name because the fixture sheet's columns
+    // fit its width here — there is no horizontal overflow to scroll.
     {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, true},
-    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
 };
 
 // The five documented Layer mask options for the CHANNEL and FIXTURE sheets, in the manual's own
@@ -185,7 +188,8 @@ const SheetControl kChannelTools[] = {
     {"Layer Control", ControlKind::Toggle, nullptr, 0, false},
     {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
     {"Multi Control", ControlKind::Toggle, nullptr, 0, false},
-    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, true},
+    // §A3 Tools: vertical scrollbar widget (sheet_scroll.cpp) when channel rows overflow.
+    {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
 };
 
 // Same five as the Fixture sheet: the manual names Channel in the option list for every one of them.
@@ -371,7 +375,7 @@ bool control_has_backend(const char* label) {
         "Feature Sort",  // A2 fixture order by the earliest attribute feature the fixture drives
         // §A2/A3 Tools: the three sheet bottom bars, drawn by sheet_bars.cpp and clicked through
         // apply_sheet_bar_hit -- a real backend, not a decorative toggle.
-         "Preset Control", "Mask Control", "Multi Control", "Font",
+         "Preset Control", "Mask Control", "Multi Control", "Font", "ScrollBar vertical",
          // Readout is documented for Fixture, Channel and Sequence Executor sheets. ONE model
         // (gma2port/readout.hpp) drives all three, so one entry covers them.
         "Readout"
@@ -400,12 +404,14 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
         "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
-        "Preset Control", "Mask Control", "Multi Control", "Columns", "Font"
+        "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
+        "ScrollBar vertical"
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Select Mask", "Channel Sort",
-        "Layer Control", "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
-        // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
+         "Layer Control", "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
+         "ScrollBar vertical",
+         // The Channel Sheet's value column is a raw DMX byte, formatted through the SAME readout model
         // the Fixture Sheet uses. Documented for both sheets, wired for both.
         "Readout"
     };
@@ -474,9 +480,13 @@ const char* control_unsupported_reason(const char* label) {
         {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
         {"Marker", "the show carries no marker objects"},
         {"ScrollBar horizontal",
-         "the sheets scroll with the mouse wheel; no horizontal scrollbar widget is drawn"},
+         "the fixture sheet's columns fit its width, so it has no horizontal overflow to scroll"},
+        // ScrollBar vertical now has a real widget (sheet_scroll.cpp) on the Fixture and Channel
+        // sheets; the Sequence Executor and DMX sheets still refuse by name because their bodies have
+        // no vertical-scroll widget.
         {"ScrollBar vertical",
-         "the sheets scroll with the mouse wheel; no vertical scrollbar widget is drawn"},
+         "ScrollBar vertical has a widget on the Fixture and Channel sheets only; the Sequence "
+         "Executor and DMX sheet bodies draw no vertical scrollbar"},
         // Font has a real size backend on the Fixture and Channel sheets (sheet_font_size in
         // SessionState, read by fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid).
         // The Sequence Executor and DMX sheets still refuse by name: their layouts are fixed-height

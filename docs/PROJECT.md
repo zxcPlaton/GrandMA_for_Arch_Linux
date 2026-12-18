@@ -563,6 +563,26 @@ Vertical), `channel_sheet_grid` / `channel_cell_at` (Channel; та же функ
 Fixture Vertical — 4 361 px. Тесты: `sheet_options_tests`, `channel-sheet`, `cell-edit`,
 `surface-unit`.
 
+### ScrollBar horizontal/vertical (строка 57)
+
+Официальная справка: оба ScrollBar — опции Tools в Sheet Options; vertical — справа в Channel, DMX,
+Fixture, Content, Executor, Tracking; horizontal — внизу в Fixture, Content, Executor, Tracking;
+«The scroll bar is only visible if it is needed». Реализован общий модуль
+`port/{include/gma2port,src}/sheet_scroll.{hpp,cpp}`: одна геометрия
+(`scrollbar_vertical_rect`/`scrollbar_horizontal_rect`) для отрисовки, hit-test и drag. Трек 10 px
+по краю body; thumb пропорционален `visible/total`, `scrollbar_needed(total, visible)` = `total >
+visible` (не рисуется и не ловится, если всё помещается). Клик по треку — страница вверх/вниз на
+`visible` строк (`scrollbar_click_scroll`, для Thumb возвращает -1 и начинается drag),
+перетаскивание thumb — масштаб `(track − thumb) : (total − visible)` с клампом
+(`scrollbar_drag_scroll`), колесо листает `fixture_scroll` (Fixture horizontal style) /
+`channel_scroll` (Channel). Tools → ScrollBar vertical получил per-sheet backend на Fixture и
+Channel (`ControlKind::Slider`), клик циклит `sheet_scrollbar_vertical`; `console_view` рисует
+значение On/Off. Offscreen-хук `GMA2_OFFSCREEN_SCROLLBAR=vertical`: Fixture Sheet
+theatre_demo_show 1 846 px, Channel Sheet for_my_deepseek 3 928 px; тесты в
+`sheet_options_tests.cpp`. Горизонтальный ScrollBar — именованный отказ (колонки листа
+умещаются по ширине, горизонтального overflow нет); DMX и Sequence Executor bodies вертикальной
+полосы не рисуют — тоже именованный отказ. Сверки с onPC-скриншотом положения полосы нет.
+
 ### Patch TYPE и Fixture Types (строки 38–39)
 
 Raw копии `PatchEntry` не хранили формат класса 35, и колонка `TYPE` листа Patch печатала

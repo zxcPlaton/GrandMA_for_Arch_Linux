@@ -298,6 +298,8 @@ void draw_console_layout(Surface& s, Ui& ui,
       ui.render_window(s, body.x, body.y, body.w, body.h, type, summary, browser, session,
                        type == SessionState::WindowType::FixtureSheet
                            ? static_cast<std::size_t>(std::max(0, session.fixture_scroll))
+                       : type == SessionState::WindowType::ChannelSheet
+                           ? static_cast<std::size_t>(std::max(0, session.channel_scroll))
                            : 0);
     }
     ++slot;
@@ -441,6 +443,7 @@ void draw_console_layout(Surface& s, Ui& ui,
           const bool dead = ctl.unsupported ||
                             ((ctl.kind == ControlKind::Toggle ||
                               ctl.kind == ControlKind::Choice ||
+                              ctl.kind == ControlKind::Slider ||
                               ctl.kind == ControlKind::Number) &&
                              !control_has_backend(kind, ctl.label));
           const std::uint32_t fg = dead ? t.text_dim : t.text;
@@ -455,7 +458,7 @@ void draw_console_layout(Surface& s, Ui& ui,
             const int v = state.value(state.active_tab, c);
             if (v >= 0 && static_cast<std::size_t>(v) < ctl.choice_count)
               val = ctl.choices[v];
-          } else if (ctl.kind == ControlKind::Toggle) {
+          } else if (ctl.kind == ControlKind::Toggle || ctl.kind == ControlKind::Slider) {
             val = state.value(state.active_tab, c) != 0 ? "On" : "Off";
           } else if (ctl.kind == ControlKind::Number) {
             const bool editing = session.sheet_option_edit_control == static_cast<int>(c) &&

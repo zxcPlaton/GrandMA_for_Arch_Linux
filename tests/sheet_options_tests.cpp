@@ -10,6 +10,7 @@
 //   - a window that is not a sheet (Setup, Patch, Playback, Network) gets NO options at all
 #include "gma2port/sheet_options.hpp"
 #include "gma2port/sheet_bars.hpp"
+#include "gma2port/sheet_scroll.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/ui.hpp"
 #include "gma2port/workspace.hpp"
@@ -320,6 +321,58 @@ int main() {
         assert(has_control(SheetKind::Channel, "Tools", "ScrollBar vertical"));
         std::printf("ok: Channel Sheet differs from Fixture Sheet as documented (Channel Sort, "
                     "no Sheet Style, no horizontal scrollbar)\n");
+    }
+
+    // §A2/A3 Tools ScrollBar horizontal/vertical: vertical has a real widget (sheet_scroll.cpp) on
+    // the Fixture and Channel sheets. Horizontal stays refused by name, and the DMX and Sequence
+    // Executor bodies draw no vertical bar (per-sheet backend answers).
+    {
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar vertical"));
+      assert(gma2port::control_has_backend(SheetKind::Channel, "ScrollBar vertical"));
+      assert(!gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar horizontal"));
+      assert(!gma2port::control_has_backend(SheetKind::Channel, "ScrollBar horizontal"));
+      assert(!gma2port::control_has_backend(SheetKind::Dmx, "ScrollBar vertical"));
+      assert(!gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar vertical"));
+      assert(gma2port::control_unsupported_reason("ScrollBar horizontal") != nullptr);
+      assert(gma2port::control_unsupported_reason("ScrollBar vertical") != nullptr);
+      // The bar is only visible if it is needed (manual wording).
+      assert(!gma2port::scrollbar_needed(10, 20));
+      assert(!gma2port::scrollbar_needed(10, 10));
+      assert(gma2port::scrollbar_needed(21, 20));
+      // Vertical geometry: track at the right edge, thumb taller for a larger viewport, and at the
+      // bottom when scrolled to the end.
+      const auto top = gma2port::scrollbar_vertical_rect(100, 50, 300, 200, 100, 20, 0);
+      const auto mid = gma2port::scrollbar_vertical_rect(100, 50, 300, 200, 100, 20, 40);
+      const auto bot = gma2port::scrollbar_vertical_rect(100, 50, 300, 200, 100, 20, 80);
+      assert(top.track.x == 100 + 300 - gma2port::kScrollBarThickness);
+      assert(top.track.y == 50 && top.track.h == 200);
+      assert(top.thumb.y == 50);
+      assert(mid.thumb.y > top.thumb.y);
+      assert(bot.thumb.y + bot.thumb.h == top.track.y + top.track.h);
+      // Not needed -> empty thumb, nothing drawn, nothing hit.
+      const auto none = gma2port::scrollbar_vertical_rect(100, 50, 300, 200, 5, 20, 0);
+      assert(none.thumb.empty());
+      assert(gma2port::scrollbar_hit(none, true, 395, 100) == gma2port::ScrollBarHit::None);
+      // Hit-test: thumb, before, after, outside.
+      assert(gma2port::scrollbar_hit(top, true, top.thumb.x + 2, top.thumb.y + 5) ==
+             gma2port::ScrollBarHit::Thumb);
+      assert(gma2port::scrollbar_hit(top, true, top.track.x + 2, top.thumb.y + top.thumb.h + 10) ==
+             gma2port::ScrollBarHit::AfterThumb);
+      assert(gma2port::scrollbar_hit(bot, true, bot.track.x + 2, bot.thumb.y - 5) ==
+             gma2port::ScrollBarHit::BeforeThumb);
+      assert(gma2port::scrollbar_hit(top, true, 10, 10) == gma2port::ScrollBarHit::None);
+      // Track click pages by one viewport; Thumb returns -1 (caller keeps the offset, starts drag).
+      assert(gma2port::scrollbar_click_scroll(top, gma2port::ScrollBarHit::AfterThumb, true) == 20);
+      assert(gma2port::scrollbar_click_scroll(top, gma2port::ScrollBarHit::BeforeThumb, true) == -20);
+      assert(gma2port::scrollbar_click_scroll(top, gma2port::ScrollBarHit::Thumb, true) == -1);
+      // Drag: the thumb's travel maps to the full scroll range, clamped at both ends.
+      assert(gma2port::scrollbar_drag_scroll(top, true, 0, 0) == 0);
+      const int half_track = (top.track.h - top.thumb.h) / 2;
+      const int half = gma2port::scrollbar_drag_scroll(top, true, 0, half_track);
+      assert(half > 0 && half <= 80);
+      assert(gma2port::scrollbar_drag_scroll(top, true, 80, 10000) == 80);
+      assert(gma2port::scrollbar_drag_scroll(top, true, 40, -10000) == 0);
+      std::printf("ok: ScrollBar vertical geometry/hit/drag; horizontal refused by name\n");
     }
 
     // --- A4: Sequence Executor Sheet ------------------------------------------------------

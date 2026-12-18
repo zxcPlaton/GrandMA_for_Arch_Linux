@@ -16,6 +16,7 @@
 // The Stage View top bar's geometry. Included here because the CLICK handler and the renderer must
 // lay out the same five rectangles; two copies of that layout is how a button ends up dead.
 #include "gma2port/sheet_bars.hpp"
+#include "gma2port/sheet_scroll.hpp"
 #include "gma2port/stage_view.hpp"
 #include "gma2port/workspace.hpp"
 #include "gma2port/console_panel.hpp"
@@ -1293,6 +1294,24 @@ int main(int argc, char** argv) {
         // its own data. Checked BEFORE the pool wheel on purpose: the pool branch accepts every Button5
         // unconditionally (`pool_scroll > 0 || button == Button5`), so anything below it can never see a
         // wheel-down at all -- measured, the sheet stayed on row 1 through three wheel clicks.
+        // §A3 Tools ScrollBar vertical: the Channel Sheet's wheel scrolls its rows when the
+        // scrollbar option is on (the sheet has no scroll otherwise, so this is the only way its
+        // rows past the fold are reachable).
+        if (session.sheet_scrollbar_vertical &&
+            session.focus_window != gma2port::SessionState::kNoWindow &&
+            static_cast<std::size_t>(session.focus_window) < session.windows.size() &&
+            session.windows[static_cast<std::size_t>(session.focus_window)] ==
+                gma2port::SessionState::WindowType::ChannelSheet) {
+          const int step = (ev.xbutton.button == Button4) ? -1 : 1;
+          const int rows = static_cast<int>(session.channel_rows.size());
+          const int next = std::max(0, std::min(session.channel_scroll + step, std::max(0, rows - 1)));
+          if (next != session.channel_scroll) {
+            session.channel_scroll = next;
+            std::fprintf(stderr, "channel-wheel: scroll=%d\n", next);
+            redraw();
+            break;
+          }
+        }
         if (session.focus_window != gma2port::SessionState::kNoWindow &&
             static_cast<std::size_t>(session.focus_window) < session.windows.size() &&
             session.windows[static_cast<std::size_t>(session.focus_window)] ==
@@ -2169,6 +2188,32 @@ int main(int argc, char** argv) {
                     (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
                     std::fprintf(stderr, "sheet: '%s' -> %s\n", ctl.label, ctl.choices[next]);
                   }
+                } else if (ctl.kind == gma2port::ControlKind::Slider) {
+                  // §A2/A3 Tools ScrollBar horizontal/vertical. Both are drawn as toggles in the
+                  // dialog ("On"/"Off"), and the manual calls them options that turn the bar on/off.
+                  // The vertical one has a real widget (sheet_scroll.cpp) on the Fixture and Channel
+                  // sheets; horizontal is refused by name (the fixture columns fit the width, so
+                  // there is no horizontal overflow to scroll).
+                  if (!gma2port::control_has_backend(sk, ctl.label)) {
+                    const char* why = gma2port::control_unsupported_reason(ctl.label);
+                    response_text = std::string(ctl.label) + ": " +
+                                    (why != nullptr ? why : "no backend in this port") +
+                                    "; value left unchanged";
+                    session.set_response(response_text);
+                    session.response_ok = false;
+                    std::fprintf(stderr, "sheet: '%s' has no backend, refused (slider kept)\n",
+                                 ctl.label);
+                  } else {
+                    const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
+                    const int next = cur ? 0 : 1;
+                    (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
+                    session.sheet_scrollbar_vertical = next != 0;
+                    response_text = std::string(ctl.label) + ": " + (next ? "On" : "Off");
+                    session.set_response(response_text);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "sheet: '%s' -> %d (scrollbar vertical=%d)\n",
+                                 ctl.label, next, session.sheet_scrollbar_vertical ? 1 : 0);
+                  }
                 } else {
                   // §A5: a Button control is an ACTION. `Release All` was drawn and then only
                   // logged "is an action, not a value" -- a key that exists, is clickable, and does
@@ -2965,7 +3010,42 @@ int main(int argc, char** argv) {
                   }
                 }
               }
-              if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {
+             if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {
+                // §A2/A3 Tools ScrollBar vertical: the bar sits at the right edge of the body and is
+                // hit-tested BEFORE the row mapping, through the same scrollbar_vertical_rect() the
+                // renderer drew with. Press on the thumb starts a drag (MotionNotify follows); press
+                // before/after it jumps one viewport. Only when the bar is needed (rows overflow).
+                if (session.sheet_scrollbar_vertical) {
+                  const auto grid = gma2port::channel_sheet_grid(
+                      body.w, body.h, session.channel_display.columns, session.sheet_font_size);
+                  const auto bar = gma2port::scrollbar_vertical_rect(
+                      body.x, body.y, body.w, body.h,
+                      static_cast<int>(session.channel_rows.size()), grid.total_cells(),
+                      session.channel_scroll);
+                  const auto hit = gma2port::scrollbar_hit(bar, true, mx, my);
+                  if (hit == gma2port::ScrollBarHit::Thumb) {
+                    session.scrollbar_dragging = true;
+                    session.scrollbar_drag_window = static_cast<int>(cell_idx);
+                    session.scrollbar_drag_press_x = mx;
+                    session.scrollbar_drag_press_y = my;
+                    session.scrollbar_drag_start = session.channel_scroll;
+                    std::fprintf(stderr, "scrollbar: channel thumb press scroll=%d\n",
+                                 session.channel_scroll);
+                    redraw();
+                    break;
+                  } else if (hit == gma2port::ScrollBarHit::BeforeThumb ||
+                             hit == gma2port::ScrollBarHit::AfterThumb) {
+                    const int delta = gma2port::scrollbar_click_scroll(bar, hit, true);
+                    const int max_scroll = std::max(0, static_cast<int>(session.channel_rows.size()) -
+                                                           grid.total_cells());
+                    session.channel_scroll =
+                        std::max(0, std::min(session.channel_scroll + delta, max_scroll));
+                    std::fprintf(stderr, "scrollbar: channel track click scroll=%d\n",
+                                 session.channel_scroll);
+                    redraw();
+                    break;
+                  }
+                }
                 // §A2/A3 Tools bottom bars sit over the last rows of the body; test them before
                 // the row mapping so a bar cell is never read as a channel row.
                 const auto bar_hit = gma2port::sheet_bar_at(
@@ -3025,9 +3105,11 @@ int main(int argc, char** argv) {
                     }
                     visible_rows.swap(kept);
                   }
-                  // The renderer receives scroll=0 for the Channel Sheet, so the clicked cell is the
-                  // visible-row index directly.
-                  const std::size_t vpos = static_cast<std::size_t>(visual);
+                  // §A3 Tools ScrollBar vertical: the renderer skips `channel_scroll` rows, so the
+                  // clicked cell is the visible index plus the scroll offset -- same rule as the
+                  // Fixture Sheet.
+                  const std::size_t vpos = static_cast<std::size_t>(visual) +
+                                           static_cast<std::size_t>(std::max(0, session.channel_scroll));
                   const std::size_t idx =
                       vpos < visible_rows.size() ? visible_rows[vpos] : session.channel_rows.size();
                   if (idx < session.channel_rows.size()) {
@@ -3728,6 +3810,41 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
+              // §A2/A3 Tools ScrollBar vertical (Fixture sheet): same hit-test and drag protocol as
+              // the Channel sheet, with the scrollbar_vertical_rect() the renderer drew.
+              if (session.sheet_scrollbar_vertical &&
+                  session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal) {
+                const auto flay =
+                    gma2port::fixture_sheet_layout(body.y, body.h, session.sheet_font_size);
+                const auto bar = gma2port::scrollbar_vertical_rect(
+                    body.x, body.y, body.w, body.h,
+                    static_cast<int>(session.console->patch().entries().size()), flay.max_rows,
+                    session.fixture_scroll);
+                const auto hit = gma2port::scrollbar_hit(bar, true, mx, my);
+                if (hit == gma2port::ScrollBarHit::Thumb) {
+                  session.scrollbar_dragging = true;
+                  session.scrollbar_drag_window = static_cast<int>(cell_idx);
+                  session.scrollbar_drag_press_x = mx;
+                  session.scrollbar_drag_press_y = my;
+                  session.scrollbar_drag_start = session.fixture_scroll;
+                  std::fprintf(stderr, "scrollbar: fixture thumb press scroll=%d\n",
+                               session.fixture_scroll);
+                  redraw();
+                  break;
+                } else if (hit == gma2port::ScrollBarHit::BeforeThumb ||
+                           hit == gma2port::ScrollBarHit::AfterThumb) {
+                  const int delta = gma2port::scrollbar_click_scroll(bar, hit, true);
+                  const int max_scroll =
+                      std::max(0, static_cast<int>(session.console->patch().entries().size()) -
+                                      flay.max_rows);
+                  session.fixture_scroll =
+                      std::max(0, std::min(session.fixture_scroll + delta, max_scroll));
+                  std::fprintf(stderr, "scrollbar: fixture track click scroll=%d\n",
+                               session.fixture_scroll);
+                  redraw();
+                  break;
+                }
+              }
               // §A2/A3 Tools bottom bars (Fixture sheet): same hit-test the Channel sheet uses.
               {
                 const auto bar_hit = gma2port::sheet_bar_at(
@@ -4430,6 +4547,12 @@ int main(int argc, char** argv) {
     }
     case ButtonRelease:
       dragging_executor = -1;
+      // §A2/A3 Tools ScrollBar: end a thumb drag.
+      if (session.scrollbar_dragging) {
+        session.scrollbar_dragging = false;
+        session.scrollbar_drag_window = -1;
+        std::fprintf(stderr, "scrollbar: drag end\n");
+      }
       // §E: the master drag ends with the button. Without this the fader stayed attached to the
       // pointer and kept following it after release -- a stuck fader on a live desk.
       dragging_master = -1;
@@ -4485,6 +4608,62 @@ int main(int argc, char** argv) {
       }
       break;
     case MotionNotify:
+      // §A2/A3 Tools ScrollBar: dragging the vertical thumb. Same geometry as the renderer
+      // (scrollbar_vertical_rect), so the thumb follows the pointer at the drawn scale.
+      if (session.scrollbar_dragging && session.scrollbar_drag_window >= 0) {
+        const std::size_t wcell = static_cast<std::size_t>(session.scrollbar_drag_window);
+        if (wcell < session.windows.size()) {
+          const auto wtype = session.windows[wcell];
+          std::size_t slot = 0;
+          for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+            if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+              continue;
+            if (i == wcell)
+              break;
+            ++slot;
+          }
+          const auto frame = window_frames.frame(slot);
+          gma2port::Rect body;
+          if (!frame.empty())
+            body = gma2port::Rect{frame.x, frame.y + 18, frame.w, frame.h - 18};
+          if (!body.empty()) {
+            const int bar_h = gma2port::sheet_bars_height(
+                session, static_cast<int>(gma2port::SessionState::WindowType::FixtureSheet));
+            const int eff_h = (bar_h > 0 && body.h > bar_h) ? body.h - bar_h : body.h;
+            const bool vertical = wtype == gma2port::SessionState::WindowType::FixtureSheet ||
+                                  wtype == gma2port::SessionState::WindowType::ChannelSheet;
+            gma2port::ScrollBarRect bar;
+            int* offset = nullptr;
+            if (wtype == gma2port::SessionState::WindowType::FixtureSheet &&
+                session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal) {
+              const auto fl = gma2port::fixture_sheet_layout(body.y, eff_h, session.sheet_font_size);
+              const int total = static_cast<int>(console.patch().entries().size());
+              bar = gma2port::scrollbar_vertical_rect(body.x, body.y, body.w, eff_h, total,
+                                                      fl.max_rows, session.scrollbar_drag_start);
+              offset = &session.fixture_scroll;
+            } else if (wtype == gma2port::SessionState::WindowType::ChannelSheet) {
+              const auto grid = gma2port::channel_sheet_grid(
+                  body.w, eff_h, session.channel_display.columns, session.sheet_font_size);
+              const int total = static_cast<int>(session.channel_rows.size());
+              bar = gma2port::scrollbar_vertical_rect(body.x, body.y, body.w, eff_h, total,
+                                                      grid.total_cells(),
+                                                      session.scrollbar_drag_start);
+              offset = &session.channel_scroll;
+            }
+            if (vertical && offset != nullptr && !bar.thumb.empty()) {
+              const int delta = ev.xmotion.y - session.scrollbar_drag_press_y;
+              const int next =
+                  gma2port::scrollbar_drag_scroll(bar, true, session.scrollbar_drag_start, delta);
+              if (next != *offset) {
+                *offset = next;
+                std::fprintf(stderr, "scrollbar: drag scroll=%d\n", next);
+                redraw();
+              }
+            }
+          }
+        }
+        break;
+      }
       // Moving or resizing a working window (§A2). Absolute from the press point, so a fast drag and
       // a slow one land in the same place.
       if (session.drag_window >= 0 && session.drag_mode != gma2port::DragMode::Idle) {

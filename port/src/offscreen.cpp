@@ -308,6 +308,12 @@ int main(int argc, char** argv) {
     if (fnt >= 8 && fnt <= 32)
       session.sheet_font_size = fnt;
   }
+  // §A2/A3 Tools ScrollBar vertical: same state the Tools toggle sets, so the widget can be
+  // pixel-diffed against the sheet without it.
+  if (const char* sb = std::getenv("GMA2_OFFSCREEN_SCROLLBAR")) {
+    if (std::strcmp(sb, "vertical") == 0 || std::strcmp(sb, "on") == 0 || std::strcmp(sb, "1") == 0)
+      session.sheet_scrollbar_vertical = true;
+  }
   if (const char* bars = std::getenv("GMA2_OFFSCREEN_BARS")) {
     if (std::strstr(bars, "preset")) session.preset_control = true;
     if (std::strstr(bars, "mask")) session.mask_control = true;
