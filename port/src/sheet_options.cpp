@@ -102,7 +102,7 @@ const SheetControl kFixtureDisplay[] = {
     {"Marker", ControlKind::Toggle, nullptr, 0, true},
     {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
     {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
-    {"Merge Same Values", ControlKind::Toggle, nullptr, 0, true},
+    {"Merge Same Values", ControlKind::Toggle, nullptr, 0, false},
     {"MixColor Readout", ControlKind::Toggle, nullptr, 0, true},
     // Display: RDM Info is the documented four-way pop-up (None/Warning/Alert/Warning & Alert).
     {"RDM Info", ControlKind::Choice, kRdmInfo, 4, true},
@@ -390,6 +390,7 @@ bool control_has_backend(const char* label) {
         // their checkbox was a dead switch over a live backend.
         "Prog Only",
         "Active Only",
+        "Merge Same Values", // A2 Fixture Sheet attribute cell merge (attribute_cell merge_same)
         // §A2/A3 Tools: the three sheet bottom bars, drawn by sheet_bars.cpp and clicked through
         // apply_sheet_bar_hit -- a real backend, not a decorative toggle.
          "Preset Control", "Mask Control", "Multi Control", "Font", "ScrollBar vertical",
@@ -417,7 +418,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         return false;
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
-        "Feature Sort", "Prog Only", "Active Only",
+        "Feature Sort", "Prog Only", "Active Only", "Merge Same Values",
         "Readout", "Hide Empty Cells", "Enable Mask", "Select Mask",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
@@ -502,7 +503,6 @@ const char* control_unsupported_reason(const char* label) {
          "RDM Info needs per-fixture RDM warning/alert flags; class 320 carries one 12420-byte record with 0 printable strings on the real shows checked, so no RDM icon backend exists"},
         {"Symbol Feature", "needs fixture-profile feature data that this port does not decode"},
         {"MixColor Readout", "needs a colour-mixing attribute model that this port does not decode"},
-        {"Merge Same Values", "needs attribute values per cell; the sheets draw level only"},
         {"Preset Readout", "the sheets have no preset-id column yet, so there is nothing to relabel"},
         {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
         {"Marker", "the show carries no marker objects"},

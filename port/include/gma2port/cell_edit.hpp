@@ -305,6 +305,11 @@ struct FixtureDisplay {
     enum class SymbolOutput { None, Auto, ValueLayer, OutputLayer, DmxLayer };
     SymbolOutput symbol_output = SymbolOutput::None;
 
+    // §A2 Display: Merge Same Values. Attributes of one column holding the same displayed value are
+    // printed once (manual: MixColor R/G/B equal -> merged; different -> split). Read by the Fixture
+    // Sheet's attribute cell via attribute_cell(..., merge_same).
+    bool merge_same_values = false;
+
     // §A2 Layer Mask Enable Mask: restrict rows to the filter selected in the Layer Mask tab
     // (SessionState::mask_filter_name). Off leaves the sheet unfiltered.
     bool enable_mask = false;

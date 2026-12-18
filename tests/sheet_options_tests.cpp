@@ -644,7 +644,8 @@ int main() {
         assert(gma2port::control_has_backend(kind, "Columns"));
       assert(!gma2port::control_has_backend(gma2port::SheetKind::SequenceExec, "Columns"));
       assert(gma2port::control_unsupported_reason("Columns") == nullptr);
-      assert(!gma2port::control_has_backend("Merge Same Values"));
+      assert(gma2port::control_has_backend("Merge Same Values"));
+      assert(!gma2port::control_has_backend(gma2port::SheetKind::Channel, "Merge Same Values"));
       assert(!gma2port::control_has_backend(nullptr));
       // 3. These WERE in the refused list until they were actually wired. Now the renderer and the
       //    click handler both read them, so asserting otherwise would be asserting a defect.

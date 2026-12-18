@@ -129,8 +129,9 @@ std::vector<AttributeColumn> build_attribute_columns(const std::vector<std::stri
 }
 
 std::string attribute_cell(const std::vector<StagedValue>& staged, int fixture,
-                           const AttributeColumn& column, FormatLevel format) {
+                           const AttributeColumn& column, FormatLevel format, bool merge_same) {
     std::string out;
+    std::string previous;
     // Walk the COLUMN's attribute order, not the staged list's: the cell must read the same way for every
     // fixture, or two rows side by side would print their values in different orders.
     for (const auto& attr : column.attributes) {
@@ -148,9 +149,14 @@ std::string attribute_cell(const std::vector<StagedValue>& staged, int fixture,
         // once here rather than at each call site.
         const int level_8bit = static_cast<int>(hit->percent * 255.0f / 100.0f + 0.5f);
         const std::string text = format ? format(level_8bit) : std::to_string(level_8bit);
+        // Merge Same Values: identical consecutive displayed values in this column collapse to one
+        // entry. Values that differ stay split, which is the manual's own distinction.
+        if (merge_same && !out.empty() && text == previous)
+            continue;
         if (!out.empty())
             out += "/";
         out += text;
+        previous = text;
     }
     return out.empty() ? "-" : out; // nothing staged: absent, NOT zero
 }

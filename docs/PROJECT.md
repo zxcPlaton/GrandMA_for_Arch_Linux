@@ -620,6 +620,19 @@ visible_rows = (h−20)/cell_h, total_rows = ceil(512/cols)) читается р
 Горизонтальный ScrollBar — именованный отказ (колонки листа умещаются по ширине,
 горизонтального overflow нет). Сверки с onPC-скриншотом положения полосы нет.
 
+### Merge Same Values (Sheet Options Display, Fixture)
+
+Официальная справка (`key_of_sheet_options_display`): «Some features can combine or merge the values
+displayed in the sheets if the value is the same. For instance the MixColor attributes "R", "G", and
+"B". If these three attributes have the same value then it is only displayed once - as a merged value.
+If they have different values then they are split up». Реализовано в `attribute_cell(...,
+merge_same)`: одинаковые подряд отображаемые значения атрибутов одной колонки печатаются один раз,
+различные остаются через `/`. Флаг `FixtureDisplay::merge_same_values` пишет клик по
+`Display → Merge Same Values` (Fixture Sheet; на Channel этого контрола нет — отказ по имени).
+Тест `attribute_columns_tests.cpp`: `R=G=B=50%` → `128` с merge и `128/128/128` без; разные
+`R/G/B` → `128/64/128` при включённом merge. Живой offscreen-диф с вводом трёх атрибутов не
+измерялся: команда `At` в порте ставит один атрибут за раз, демо-шоу без staged-атрибутов.
+
 Font на всех четырёх листах: Fixture/Channel (`fixture_sheet_layout`,
 `fixture_vertical_layout`, `channel_sheet_grid`) и, с итерации аудита, DMX
 (`dmx_cell_rect(..., font_h)`, glyph scale 2 при ≥18) и Sequence Executor

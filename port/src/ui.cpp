@@ -3203,7 +3203,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             const auto fmt = +[](int lvl) {
               return gma2port::readout_text(gma2port::Readout::Percent, lvl);
             };
-            cell = gma2port::attribute_cell(staged, fx, attr_cols[c], fmt);
+            cell = gma2port::attribute_cell(staged, fx, attr_cols[c], fmt,
+                                             session.fixture_display.merge_same_values);
           }
         }
         s.stroke_text_line(cx, ry, cell, t_.text, th);

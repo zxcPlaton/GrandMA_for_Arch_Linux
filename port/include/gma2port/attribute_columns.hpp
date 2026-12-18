@@ -72,8 +72,13 @@ struct StagedValue {
 // pure function and its test does not need the whole UI.
 using FormatLevel = std::string (*)(int level_8bit);
 
+// `merge_same` is the Sheet Options Display switch "Merge Same Values": when several attributes of
+// the column hold the SAME displayed value they are printed ONCE instead of one entry per attribute
+// (official manual: "If these three attributes have the same value then it is only displayed once -
+// as a merged value. If they have different values then they are split up").
 [[nodiscard]] std::string attribute_cell(const std::vector<StagedValue>& staged, int fixture,
-                                         const AttributeColumn& column, FormatLevel format);
+                                         const AttributeColumn& column, FormatLevel format,
+                                         bool merge_same = false);
 
 // Fixture order under Feature Sort: fixtures that contribute to an EARLIER feature come first, and
 // fixtures contributing to the same feature keep the show's own order.

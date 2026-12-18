@@ -2617,6 +2617,11 @@ int main(int argc, char** argv) {
                                     gma2port::symbol_output_name(session.fixture_display.symbol_output);
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: symbol output -> %d\n", clamped);
+                  } else if (flbl == "Merge Same Values") {
+                    session.fixture_display.merge_same_values = fv != 0;
+                    response_text = std::string("Merge Same Values: ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: merge same values -> %d\n", fv != 0 ? 1 : 0);
                   } else if (flbl == "Enable Mask") {
                     session.fixture_display.enable_mask = fv != 0;
                     response_text = std::string("Fixture Sheet: enable mask ") +

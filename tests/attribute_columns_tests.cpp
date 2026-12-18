@@ -97,6 +97,17 @@ void test_absent_values_are_dashes_not_zero() {
     assert(cell == "0/255" || cell == "255/0");
     // A staged 0% is a REAL value and must not become a dash.
     assert(cell.find('-') == std::string::npos);
+    // Merge Same Values: R=G=B prints once; differing values stay split.
+    {
+        const gma2port::AttributeColumn mix{"MixColor", "MixColor", {"R", "G", "B"}};
+        const std::vector<gma2port::StagedValue> same = {
+            {1, "R", 50.0f}, {1, "G", 50.0f}, {1, "B", 50.0f}};
+        assert(gma2port::attribute_cell(same, 1, mix, fake_readout, false) == "128/128/128");
+        assert(gma2port::attribute_cell(same, 1, mix, fake_readout, true) == "128");
+        const std::vector<gma2port::StagedValue> diff = {
+            {1, "R", 50.0f}, {1, "G", 25.0f}, {1, "B", 50.0f}};
+        assert(gma2port::attribute_cell(diff, 1, mix, fake_readout, true) == "128/64/128");
+    }
     std::printf("ok: an unstaged attribute prints '-' and a staged 0%% still prints a number\n");
 }
 

@@ -253,6 +253,13 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   backend на Fixture/Channel/SeqExec/DMX (DMX: `dmx_grid_metrics` + `dmx_scroll`, offscreen
   1 843 px / 994 px на 5 строк), `ScrollBar horizontal` — именованный отказ; `Feature Sort` имеет
   backend (`feature_sort_order`).
+- **Merge Same Values** (Fixture Display): `attribute_cell(..., merge_same)` — одинаковые
+  отображаемые значения атрибутов одной колонки печатаются один раз (MixColor R=G=B → `128`,
+  без merge `128/128/128`, разные → `128/64/128`); флаг `FixtureDisplay::merge_same_values`,
+  клик `Display → Merge Same Values`; Channel — именованный отказ (контрола нет в его Display).
+- **ScrollBar vertical на DMX** (строка 57): `dmx_grid_metrics()` + `SessionState::dmx_scroll`,
+  колесо/клик трека/drag thumb, `GMA2_OFFSCREEN_DMX_SCROLL`; offscreen `Window 1 DMX`
+  1 843 px (полоса), +5 строк 994 px.
 - **Save / Load to Default** (`SheetOptionsState`): round-trip между двумя экземплярами одного типа
   проверен unit-тестом `tests/sheet_options_tests.cpp` (Save → fresh instance value 0 → Load → value
   равен сохранённому; Load без сохранённого отказывает).
