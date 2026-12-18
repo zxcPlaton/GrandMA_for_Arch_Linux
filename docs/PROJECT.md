@@ -514,8 +514,18 @@ DB_3D_MODEL`. Проекция: `x` горизонтально, `y` глубин
 Раньше offscreen не менял `pool_kind`, поэтому все виды давали одинаковый кадр; теперь на
 `theatre_demo_show` измерены разные данные и кадры (Group 1, Sequence 2, Macro 1, Effect 34,
 Timer 1 «Stopwatch», Preset 84, Fixture 70; diff к базе 2351–4570 px, попарно 450–2734 px).
-Timer-пул переведён с `pool_items = nullptr` на `show.timers` (class 297); команда `Timer …` —
-именованный отказ, потому что исполнение таймеров не смоделировано.
+Timer-пул переведён с `pool_items = nullptr` на `show.timers` (class 297).
+
+Таймеры (`console.hpp/.cpp`, по справке grandMA2 3.9 «Timer keyword» и «Timer Pool»):
+Timer 1 — предопределённый, не редактируемый секундомер «Stopwatch»; `Assign Timer N
+/name /timermode /whenrestarting /countdowntime = …` создаёт/меняет таймер (значения
+проверяются; `/timeunit /exectrigger /alerttype /alertrange` — именованный отказ по
+параметру); `Go Timer N`, `Pause Timer N` / `Pause On|Off Timer N`, `Top Timer N`,
+`Restart Timer N` (уважает WhenRestarting), `Off Timer N`; `Timer N` выбирает и печатает
+состояние. `Console::tick` двигает бегущие таймеры по дельте, обратный отсчёт сам
+останавливается на нуле. Таймеры не влияют на DMX-кадр (unit
+`test_timers_stopwatch_countdown_and_params`). `Edit Timer N` — именованный отказ: в порте
+нет Edit Timer pop-up.
 
 ### Sheet Options → Tools: полосы Preset / Mask / Multi Control
 

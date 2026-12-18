@@ -143,6 +143,26 @@ public:
         return preview_channels_;
     }
     [[nodiscard]] const CueAttributes& preview_attributes() const { return preview_attributes_; }
+
+    // Timers (official Timer keyword and Timer Pool help, 3.9). Timer 1 is the predefined,
+    // non-editable stopwatch. Others are created by `Assign Timer N /param = value`.
+    struct TimerState {
+        int number = 1;
+        std::string name;
+        bool countdown = false;
+        bool running = false;
+        bool paused = false;
+        bool when_restarting_reset = false;
+        double countdown_time = 0.0;
+        double elapsed = 0.0;
+    };
+    [[nodiscard]] const TimerState* timer(int number) const;
+    [[nodiscard]] bool timer_exists(int number) const { return timer(number) != nullptr; }
+    // Seconds shown for a timer: elapsed for a stopwatch, remaining for a countdown. 0 for an
+    // unknown timer.
+    [[nodiscard]] double timer_value(int number) const;
+    [[nodiscard]] int selected_timer() const { return selected_timer_; }
+    [[nodiscard]] const std::map<int, TimerState>& timers() const { return timers_; }
     [[nodiscard]] bool fade_running() const {
         for (const auto& [seq, f] : seats_) {
             static_cast<void>(seq);
@@ -382,6 +402,9 @@ private:
     // Preview: a loaded cue and its editor latch, kept in their own fields so nothing in tick()
     // reads them. A preview that touched the live trackers would be a playback, not a view.
     bool preview_loaded_ = false;
+    // Timers, keyed by number. Timer 1 is seeded in the constructor as the predefined stopwatch.
+    std::map<int, TimerState> timers_;
+    int selected_timer_ = 0;
     bool preview_edit_ = false;
     int preview_sequence_ = 0;
     int preview_cue_ = 0;

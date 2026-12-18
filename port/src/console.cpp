@@ -7,10 +7,40 @@
 #include "gma2port/discovery.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 namespace gma2port {
 
-Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)) {}
+namespace {
+std::string timer_seconds_text(double seconds) {
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%.2f s", seconds < 0.0 ? 0.0 : seconds);
+  return buf;
+}
+} // namespace
+
+Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)) {
+  // Timer 1 is the predefined stopwatch and is not editable (official Timer keyword help, 3.9).
+  TimerState t;
+  t.number = 1;
+  t.name = "Stopwatch";
+  timers_[1] = t;
+}
+
+const Console::TimerState* Console::timer(int number) const {
+  const auto it = timers_.find(number);
+  return it == timers_.end() ? nullptr : &it->second;
+}
+
+double Console::timer_value(int number) const {
+  const auto* t = timer(number);
+  if (t == nullptr)
+    return 0.0;
+  if (!t->countdown)
+    return t->elapsed;
+  return std::max(0.0, t->countdown_time - t->elapsed);
+}
 
 void Console::put_cue(const StoredCue& cue) {
   const auto existing = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
@@ -644,6 +674,27 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return update(cmd, programmer);
   case CommandKind::Go:
   case CommandKind::Goto: {
+    // `Go Timer N` starts a timer; timers are not cues and do not touch seats_/playheads_.
+    if (cmd.target.kind == ObjectKind::Timer) {
+      if (cmd.target.ranges.empty())
+        return {false, "Go Timer needs a number"};
+      const int number = cmd.target.ranges.front().from;
+      auto found = timers_.find(number);
+      if (found == timers_.end()) {
+        return {false, "Timer " + std::to_string(number) +
+                           " does not exist (create it with Assign Timer N /param = value)"};
+      }
+      auto& t = found->second;
+      if (t.running)
+        return {true, "Timer " + std::to_string(number) + ": already running"};
+      if (t.countdown && t.elapsed >= t.countdown_time)
+        t.elapsed = 0.0;
+      t.running = true;
+      t.paused = false;
+      dirty_ = true;
+      last_message_ = "Timer " + std::to_string(number) + ": running";
+      return {true, last_message_};
+    }
     // `Go Sequence 2 Cue 1` names both. `Go Sequence 3` names only the sequence
     // and means "next cue of sequence 3", so a bare Sequence target is treated as
     // that sequence with no cue number. A bare `Go Cue 1` defaults to sequence 1.
@@ -1149,6 +1200,87 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     last_message_ = out;
     return {true, last_message_};
   }
+  case CommandKind::Timer: {
+    if (cmd.target.kind != ObjectKind::Timer || cmd.target.ranges.empty())
+      return {false, "Timer: needs a timer number"};
+    const int number = cmd.target.ranges.front().from;
+    const auto* t = timer(number);
+    if (t == nullptr)
+      return {false, "Timer " + std::to_string(number) + " does not exist"};
+    selected_timer_ = number;
+    last_message_ = "Timer " + std::to_string(number) + " " + t->name + " " +
+                    timer_seconds_text(timer_value(number)) +
+                    (t->running ? " running" : (t->paused ? " paused" : " stopped"));
+    return {true, last_message_};
+  }
+  case CommandKind::Pause: {
+    if (cmd.target.kind != ObjectKind::Timer || cmd.target.ranges.empty())
+      return {false, "Pause: only Pause Timer is implemented in this port"};
+    const int number = cmd.target.ranges.front().from;
+    auto found = timers_.find(number);
+    if (found == timers_.end())
+      return {false, "Timer " + std::to_string(number) + " does not exist"};
+    auto& t = found->second;
+    if (cmd.pause_explicit && cmd.pause_on) {
+      if (!t.running && !t.paused)
+        return {false, "Timer " + std::to_string(number) + " is not running"};
+      t.running = false;
+      t.paused = true;
+      dirty_ = true;
+      last_message_ = "Timer " + std::to_string(number) + ": paused";
+      return {true, last_message_};
+    }
+    if (cmd.pause_explicit && !cmd.pause_on) {
+      if (!t.paused)
+        return {true, "Timer " + std::to_string(number) + ": not paused"};
+      t.paused = false;
+      t.running = true;
+      dirty_ = true;
+      last_message_ = "Timer " + std::to_string(number) + ": resumed";
+      return {true, last_message_};
+    }
+    // Bare `Pause Timer N` toggles between pause on and pause off (official Pause help).
+    if (!t.running && !t.paused)
+      return {false, "Timer " + std::to_string(number) + " is not running"};
+    t.paused = !t.paused;
+    t.running = !t.paused;
+    dirty_ = true;
+    last_message_ = "Timer " + std::to_string(number) + (t.paused ? ": paused" : ": resumed");
+    return {true, last_message_};
+  }
+  case CommandKind::Top: {
+    if (cmd.target.kind != ObjectKind::Timer || cmd.target.ranges.empty())
+      return {false, "Top: only Top Timer is implemented in this port"};
+    const int number = cmd.target.ranges.front().from;
+    auto found = timers_.find(number);
+    if (found == timers_.end())
+      return {false, "Timer " + std::to_string(number) + " does not exist"};
+    auto& t = found->second;
+    t.elapsed = 0.0;
+    t.running = false;
+    t.paused = false;
+    dirty_ = true;
+    last_message_ = "Timer " + std::to_string(number) + ": top (" +
+                    timer_seconds_text(timer_value(number)) + ")";
+    return {true, last_message_};
+  }
+  case CommandKind::Restart: {
+    if (cmd.target.kind != ObjectKind::Timer || cmd.target.ranges.empty())
+      return {false, "Restart: only Restart Timer is implemented in this port"};
+    const int number = cmd.target.ranges.front().from;
+    auto found = timers_.find(number);
+    if (found == timers_.end())
+      return {false, "Timer " + std::to_string(number) + " does not exist"};
+    auto& t = found->second;
+    if (t.when_restarting_reset)
+      t.elapsed = 0.0;
+    t.running = true;
+    t.paused = false;
+    dirty_ = true;
+    last_message_ = "Timer " + std::to_string(number) + ": restarted" +
+                    (t.when_restarting_reset ? " (reset)" : " (continue)");
+    return {true, last_message_};
+  }
   // `Black` drives the grand master to zero and back. It is a toggle rather than a plain
   // blackout because a panic key you cannot undo from the same key is a trap on a live desk.
   case CommandKind::Black: {
@@ -1328,6 +1460,81 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Assign: {
+    if (cmd.target.kind == ObjectKind::Timer) {
+      // `Assign Timer N /param = value` (official Timer keyword help, 3.9). Timer 1 is the
+      // predefined stopwatch and is not editable; parameters outside the modelled set are
+      // refused by name rather than accepted and ignored.
+      if (cmd.target.ranges.empty())
+        return {false, "Assign Timer needs a number"};
+      const int number = cmd.target.ranges.front().from;
+      if (number == 1)
+        return {false, "Timer 1 is a predefined stopwatch and not editable"};
+      if (number < 1 || number > 9999)
+        return {false, "Timer " + std::to_string(number) + ": pool number out of range (1..9999)"};
+      TimerState candidate;
+      auto found = timers_.find(number);
+      if (found != timers_.end())
+        candidate = found->second;
+      else {
+        candidate.number = number;
+        candidate.name = "Timer " + std::to_string(number);
+      }
+      for (const auto& [raw_param, raw_value] : cmd.timer_params) {
+        std::string param;
+        for (char ch : raw_param)
+          param.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        std::string value = raw_value;
+        while (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+          value = value.substr(1, value.size() - 2);
+        std::string lowered;
+        for (char ch : value)
+          lowered.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        if (param == "name") {
+          if (value.empty())
+            return {false, "Assign Timer: /name needs a non-empty timer name"};
+          candidate.name = value;
+        } else if (param == "timermode") {
+          if (lowered == "stopwatch")
+            candidate.countdown = false;
+          else if (lowered == "countdown")
+            candidate.countdown = true;
+          else
+            return {false, "Assign Timer: /timermode must be Stopwatch or Countdown"};
+        } else if (param == "whenrestarting") {
+          if (lowered == "continue")
+            candidate.when_restarting_reset = false;
+          else if (lowered == "reset")
+            candidate.when_restarting_reset = true;
+          else
+            return {false, "Assign Timer: /whenrestarting must be Continue or Reset"};
+        } else if (param == "countdowntime") {
+          double seconds = 0.0;
+          try {
+            std::size_t consumed = 0;
+            seconds = std::stod(lowered, &consumed);
+            if (consumed != lowered.size())
+              return {false, "Assign Timer: /countdowntime must be a number of seconds (H:M:S.ff not decoded)"};
+          } catch (...) {
+            return {false, "Assign Timer: /countdowntime must be a number of seconds"};
+          }
+          // Manual: 0.01 s .. 23H59M59.99S (= 86399.99 s).
+          if (!(seconds >= 0.01 && seconds <= 86399.99))
+            return {false, "Assign Timer: /countdowntime out of range (0.01 s..86399.99 s)"};
+          candidate.countdown_time = seconds;
+          candidate.elapsed = 0.0;
+        } else {
+          return {false, "Assign Timer: /" + raw_param +
+                             " is not modelled in this port (name, timermode, whenrestarting, countdowntime are)"};
+        }
+      }
+      timers_[number] = candidate;
+      dirty_ = true;
+      last_message_ = "Timer " + std::to_string(number) + " " + candidate.name + " " +
+                      (candidate.countdown ? "countdown " : "stopwatch ");
+      if (candidate.countdown)
+        last_message_ += timer_seconds_text(candidate.countdown_time);
+      return {true, last_message_};
+    }
     const auto numbers = cmd.target.numbers();
     if (numbers.empty() || cmd.assign_sequence <= 0)
       return {false, "Assign: needs an executor and a sequence"};
@@ -1566,6 +1773,23 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Off: {
+    // `Off Timer N` stops and resets the timer (the pool's Off is not a cue release).
+    if (cmd.target.kind == ObjectKind::Timer) {
+      if (cmd.target.ranges.empty())
+        return {false, "Off Timer needs a number"};
+      const int number = cmd.target.ranges.front().from;
+      auto found = timers_.find(number);
+      if (found == timers_.end())
+        return {false, "Timer " + std::to_string(number) + " does not exist"};
+      auto& t = found->second;
+      const bool was_active = t.running || t.paused || t.elapsed > 0.0;
+      t.running = false;
+      t.paused = false;
+      t.elapsed = 0.0;
+      dirty_ = true;
+      last_message_ = "Timer " + std::to_string(number) + (was_active ? ": off" : ": already off");
+      return {true, last_message_};
+    }
     // `Off Preview` / `Off Prvw` closes the preview and leaves the live show alone. It is a
     // single state (the loaded cue), not a pool entry, so it needs no object number.
     if (cmd.target.kind == ObjectKind::Preview) {
@@ -1713,8 +1937,24 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // Advance the effect clock by the scaled frame delta, not by `now`. Using
   // `now * speed` would make the phase jump every time the speed master moves, so
   // riding a speed fader would flick the rig instead of changing its rate.
-  if (now > last_now_)
-    effect_clock_ += (now - last_now_) * effect_speed_;
+  if (now > last_now_) {
+    const double dt = now - last_now_;
+    effect_clock_ += dt * effect_speed_;
+    // Running timers advance on the same wall-clock delta. A countdown stops when it reaches
+    // its countdown time; a stopwatch runs until paused, topped or switched off.
+    for (auto& [number, t] : timers_) {
+      static_cast<void>(number);
+      if (!t.running)
+        continue;
+      t.elapsed += dt;
+      if (t.countdown && t.elapsed >= t.countdown_time) {
+        t.elapsed = t.countdown_time;
+        t.running = false;
+        t.paused = false;
+        dirty_ = true;
+      }
+    }
+  }
   last_now_ = std::max(last_now_, now);
 
   // Time and Follow triggers. Walk each sequence's playhead forward while the next

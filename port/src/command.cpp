@@ -101,6 +101,8 @@ ObjectKind kind_from_word(const std::string& w) {
     return ObjectKind::Preset;
   if (w == "preview" || w == "prvw")
     return ObjectKind::Preview;
+  if (w == "timer" || w == "timers")
+    return ObjectKind::Timer;
   return ObjectKind::None;
 }
 
@@ -323,6 +325,8 @@ const char* object_kind_name(ObjectKind kind) {
     return "Macro";
   case ObjectKind::Preview:
     return "Preview";
+  case ObjectKind::Timer:
+    return "Timer";
   case ObjectKind::None:
     break;
   }
@@ -552,6 +556,13 @@ Command parse_command_inner(const std::string& line) {
       return cmd;
     }
     const std::string what = lower(toks[i].text);
+    if (what == "timer" || what == "timers") {
+      // The desk's `Edit Timer N` opens the Edit Timer pop-up (official Timer Pool help). This
+      // port has no pop-up, but the timer parameters are settable by command line, so name the
+      // substitute instead of answering with the generic "only Edit Fixture" refusal.
+      cmd.error = "Edit Timer: no Edit Timer pop-up in this port; use Assign Timer N /param = value";
+      return cmd;
+    }
     if (what != "fixture" && what != "fixtures") {
       cmd.error = "Edit: only Edit Fixture is implemented (got " + toks[i].text + ")";
       return cmd;
@@ -898,11 +909,113 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
+  // Timer: object keyword. `Timer N` selects/reports timer N; `Go Timer N`, `Pause Timer N`,
+  // `Off Timer N` and `Assign Timer N /param = value` are handled by their own verbs. Timer 1 is
+  // the predefined, non-editable stopwatch (official Timer keyword help, 3.9).
   if (head == "timer" || head == "timers") {
-    // The Timer POOL shows the show's timer names (class 297), but timer execution/editing is not
-    // modelled in this port: saying "unknown command" hid that the objects exist in the show.
-    cmd.kind = CommandKind::Invalid;
-    cmd.error = "Timer: timer execution is not implemented in this port (the pool lists timer names only)";
+    cmd.kind = CommandKind::Timer;
+    ++i;
+    if (i >= toks.size() || !toks[i].is_number) {
+      cmd.error = "Timer needs a number, e.g. Timer 1";
+      return cmd;
+    }
+    cmd.target.kind = ObjectKind::Timer;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+      return cmd;
+    if (cmd.target.ranges.empty()) {
+      cmd.error = "Timer needs a number";
+      return cmd;
+    }
+    if (i < toks.size()) {
+      cmd.error = "unexpected trailing " + toks[i].text;
+      return cmd;
+    }
+    return cmd;
+  }
+  // Pause: function keyword that pauses timers (and, on the desk, other running objects this
+  // port does not pause). `Pause Timer N`, `Pause On Timer N`, `Pause Off Timer N`.
+  if (head == "pause") {
+    ++i;
+    if (i < toks.size()) {
+      const std::string w = lower(toks[i].text);
+      if (w == "on" || w == "off") {
+        cmd.pause_explicit = true;
+        cmd.pause_on = w == "on";
+        ++i;
+      }
+    }
+    if (i < toks.size()) {
+      const ObjectKind k = kind_from_word(lower(toks[i].text));
+      if (k == ObjectKind::Timer) {
+        cmd.kind = CommandKind::Pause;
+        cmd.target.kind = k;
+        ++i;
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+          return cmd;
+        if (cmd.target.ranges.empty()) {
+          cmd.error = "Pause Timer needs a number";
+          return cmd;
+        }
+        if (i < toks.size()) {
+          cmd.error = "unexpected trailing " + toks[i].text;
+          return cmd;
+        }
+        return cmd;
+      }
+      // `Pause Executor 3` is a real desk command for chasers, which this port has no pause
+      // backend for: keep the named refusal rather than silently accepting it.
+      if (k == ObjectKind::Executor) {
+        cmd.error = "Pause Executor: playback cannot be paused in this port";
+        return cmd;
+      }
+    }
+    cmd.error = "Pause: no pause backend in this port (playback cannot be paused)";
+    return cmd;
+  }
+  // Top: `Top Timer N` resets the timer to its start (the desk's Top keyword jumps to the top of
+  // a list; on timers that is the beginning).
+  if (head == "top") {
+    ++i;
+    if (i < toks.size() && kind_from_word(lower(toks[i].text)) == ObjectKind::Timer) {
+      cmd.kind = CommandKind::Top;
+      cmd.target.kind = ObjectKind::Timer;
+      ++i;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Top Timer needs a number";
+        return cmd;
+      }
+      if (i < toks.size()) {
+        cmd.error = "unexpected trailing " + toks[i].text;
+        return cmd;
+      }
+      return cmd;
+    }
+    cmd.error = "Top: only Top Timer is implemented in this port (cue-list Top is not)";
+    return cmd;
+  }
+  // Restart: `Restart Timer N` restarts a timer. The bare keyword restarts the APPLICATION on the
+  // desk, which this port does not do.
+  if (head == "restart") {
+    ++i;
+    if (i < toks.size() && kind_from_word(lower(toks[i].text)) == ObjectKind::Timer) {
+      cmd.kind = CommandKind::Restart;
+      cmd.target.kind = ObjectKind::Timer;
+      ++i;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Restart Timer needs a number";
+        return cmd;
+      }
+      if (i < toks.size()) {
+        cmd.error = "unexpected trailing " + toks[i].text;
+        return cmd;
+      }
+      return cmd;
+    }
+    cmd.error = "Restart: only Restart Timer is implemented in this port (application restart is not)";
     return cmd;
   }
   if (head == "cmd") {
@@ -1007,6 +1120,25 @@ Command parse_command_inner(const std::string& line) {
     if (i >= toks.size())
       return cmd;
     const ObjectKind k = kind_from_word(lower(toks[i].text));
+    if (k == ObjectKind::Timer) {
+      if (is_goto) {
+        cmd.error = "Goto Timer: timers have no cue list; use Go Timer N, Top Timer N or Restart Timer N";
+        return cmd;
+      }
+      cmd.target.kind = ObjectKind::Timer;
+      ++i;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Go Timer needs a number";
+        return cmd;
+      }
+      if (i < toks.size()) {
+        cmd.error = "unexpected trailing " + toks[i].text;
+        return cmd;
+      }
+      return cmd;
+    }
     if (k == ObjectKind::None) {
       // `Goto 5` means Cue 5.
       if (is_goto && toks[i].is_number) {
@@ -1380,6 +1512,54 @@ Command parse_command_inner(const std::string& line) {
     ++i;
     const ObjectKind k = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
                                           : ObjectKind::None;
+    if (k == ObjectKind::Timer) {
+      // `Assign Timer N /param = value` (official Timer keyword help). Parameters are kept as
+      // typed pairs; the console validates each one so an unknown or unmodelled parameter is
+      // refused by name instead of being accepted and ignored.
+      ++i;
+      cmd.target.kind = ObjectKind::Timer;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+        return cmd;
+      if (cmd.target.ranges.empty()) {
+        cmd.error = "Assign Timer needs a number";
+        return cmd;
+      }
+      while (i < toks.size()) {
+        std::string param = toks[i].text;
+        if (param.empty() || param.front() != '/') {
+          cmd.error = "Assign Timer: expected /parameter = value, got " + toks[i].text;
+          return cmd;
+        }
+        param.erase(param.begin());
+        ++i;
+        // `/param=value` in one token is accepted too.
+        std::string value;
+        const auto eq = param.find('=');
+        if (eq != std::string::npos) {
+          value = param.substr(eq + 1);
+          param = param.substr(0, eq);
+        } else {
+          if (i < toks.size() && toks[i].text == "=")
+            ++i;
+          if (i >= toks.size()) {
+            cmd.error = "Assign Timer: /" + param + " needs a value";
+            return cmd;
+          }
+          value = toks[i].text;
+          ++i;
+        }
+        if (param.empty()) {
+          cmd.error = "Assign Timer: empty parameter name";
+          return cmd;
+        }
+        cmd.timer_params.emplace_back(param, value);
+      }
+      if (cmd.timer_params.empty()) {
+        cmd.error = "Assign Timer needs at least one /parameter = value";
+        return cmd;
+      }
+      return cmd;
+    }
     if (k != ObjectKind::Executor) {
       cmd.kind = CommandKind::Incomplete;
       cmd.error = "Assign: expected Executor, e.g. Assign Executor 1 Sequence 2";
@@ -1709,16 +1889,6 @@ Command parse_command_inner(const std::string& line) {
       return cmd;
     }
     cmd.kind = CommandKind::Select;
-    return cmd;
-  }
-
-  // A key that EXISTS on the panel must not answer "unknown command": the button is drawn, so
-  // calling it unknown tells the operator they pressed something that is not there. `Pause` is such
-  // a key (console_panel.cpp) but this port has no pause backend -- Console has no pause method and
-  // no paused state anywhere. Saying what is actually missing is the honest answer, and it is
-  // deliberately NOT "Pause" aliased to something else (that was the Prvw/Freeze mistake).
-  if (lower(toks[0].text) == "pause") {
-    cmd.error = "Pause: no pause backend in this port (playback cannot be paused)";
     return cmd;
   }
 

@@ -31,7 +31,8 @@ enum class ObjectKind {
     Group,
     Preset,
     Macro,
-    Preview
+    Preview,
+    Timer
 };
 
 struct Selector {
@@ -151,6 +152,16 @@ enum class CommandKind {
     Preview,
     // PreviewEdit: the `Prvw Prvw` toggle that turns the Preview editor on/off once a cue is loaded.
     PreviewEdit,
+    // Timer: `Timer N` selects/reports timer N. `Go Timer N`, `Pause Timer N`, `Off Timer N`,
+    // `Top Timer N`, `Restart Timer N` and `Assign Timer N /param = value` use their own verbs
+    // with ObjectKind::Timer as the target (official Timer keyword help, 3.9).
+    Timer,
+    // Pause: the Pause key's keyword. `Pause Timer N` / `Pause On|Off Timer N`.
+    Pause,
+    // Top: `Top Timer N` resets the timer to its start.
+    Top,
+    // Restart: `Restart Timer N` restarts the timer, honouring WhenRestarting.
+    Restart,
 };
 
 struct Command {
@@ -198,6 +209,13 @@ struct Command {
     // Path for Save/Load. Kept separate from label so a file path is never
     // confused with an object name.
     std::string path;
+    // Timer parameters for `Assign Timer N /param = value`. Stored as typed so the console
+    // validates the name and value and reports a refusal by parameter name rather than the
+    // parser silently dropping an unknown one.
+    std::vector<std::pair<std::string, std::string>> timer_params;
+    // Pause On / Pause Off. Explicit distinguishes `Pause On Timer 1` from a bare toggle.
+    bool pause_explicit = false;
+    bool pause_on = false;
     // Sequence an executor is assigned to, for `Assign Executor N Sequence M`.
     // A new field rather than reusing container: container already means "the
     // sequence a cue lives in", and overloading it would make a typo silent.

@@ -1639,6 +1639,130 @@ void test_block_cue_captures_the_whole_picture() {
 
 // Preview is a VIEW of a cue: loading one must leave the live output byte-for-byte unchanged,
 // accumulate the cue's tracking as a picture, and close on Off Prvw without touching playheads.
+// Timer 1 is the predefined stopwatch; timers are driven by Go/Pause/Off/Top/Restart and
+// Assign Timer N /param = value (official Timer keyword help, 3.9). Timers must not touch
+// the DMX output: a timer is a clock, not a cue.
+void test_timers_stopwatch_countdown_and_params() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line);
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+
+  // Timer 1 exists up front as the predefined stopwatch and is not editable.
+  assert(console.timer_exists(1));
+  const auto* t1 = console.timer(1);
+  assert(t1 != nullptr && t1->name == "Stopwatch" && !t1->countdown);
+  assert(!run("Assign Timer 1 /countdowntime = 20").ok);
+  assert(run("Assign Timer 1 /name = X").message.find("not editable") != std::string::npos);
+  // Unknown timer is a loud failure, not a silent auto-create on Go.
+  assert(!run("Go Timer 99").ok);
+  assert(!run("Timer 99").ok);
+
+  // Stopwatch: Go starts, tick advances, Pause toggles between pause on and off.
+  assert(run("Go Timer 1").ok);
+  console.tick(10.0);
+  assert(console.timer_value(1) == 0.0); // first tick only sets the clock
+  console.tick(13.5);
+  assert(std::abs(console.timer_value(1) - 3.5) < 1e-9);
+  // A second Go while running reports already running and does not reset.
+  const auto again = run("Go Timer 1");
+  assert(again.ok && again.message.find("already running") != std::string::npos);
+  console.tick(14.0);
+  assert(std::abs(console.timer_value(1) - 4.0) < 1e-9);
+  // Bare Pause toggles on; tick stops advancing; bare Pause toggles off and resumes.
+  assert(run("Pause Timer 1").ok);
+  assert(console.timer(1)->paused && !console.timer(1)->running);
+  console.tick(20.0);
+  assert(std::abs(console.timer_value(1) - 4.0) < 1e-9);
+  assert(run("Pause Timer 1").ok);
+  console.tick(21.0);
+  assert(std::abs(console.timer_value(1) - 5.0) < 1e-9);
+  // Explicit Pause On / Pause Off forms.
+  assert(run("Pause On Timer 1").ok && console.timer(1)->paused);
+  assert(run("Pause Off Timer 1").ok && console.timer(1)->running);
+  // Top resets to zero and stops.
+  assert(run("Top Timer 1").ok);
+  assert(console.timer_value(1) == 0.0 && !console.timer(1)->running && !console.timer(1)->paused);
+  // Pause on a stopped timer is a refusal.
+  assert(!run("Pause On Timer 1").ok);
+  // Restart on a stopwatch with the default WhenRestarting=Continue keeps elapsed time.
+  assert(run("Go Timer 1").ok);
+  console.tick(30.0); // +9 s from the 21.0 clock
+  console.tick(32.0); // +2 s
+  assert(std::abs(console.timer_value(1) - 11.0) < 1e-9);
+  assert(run("Pause Timer 1").ok);
+  assert(run("Restart Timer 1").ok);
+  assert(std::abs(console.timer_value(1) - 11.0) < 1e-9);
+  assert(console.timer(1)->running);
+  // Off stops and resets.
+  assert(run("Off Timer 1").ok);
+  assert(console.timer_value(1) == 0.0 && !console.timer(1)->running);
+
+  // Creating a countdown with Assign Timer, then Go/Pause/Time-out/Restart-honouring-Reset.
+  const auto created = run("Assign Timer 4 /timermode = Countdown /countdowntime = 20 /name = Tea /whenrestarting = Reset");
+  assert(created.ok);
+  assert(created.message.find("Tea") != std::string::npos);
+  assert(console.timer_exists(4));
+  const auto* t4 = console.timer(4);
+  assert(t4->countdown && t4->countdown_time == 20.0 && t4->name == "Tea");
+  assert(t4->when_restarting_reset);
+  assert(std::abs(console.timer_value(4) - 20.0) < 1e-9);
+  console.tick(40.0); // reset the wall clock reference
+  assert(run("Go Timer 4").ok);
+  console.tick(45.5);
+  assert(std::abs(console.timer_value(4) - 14.5) < 1e-9);
+  // Pause freezes the countdown.
+  assert(run("Pause Timer 4").ok);
+  console.tick(48.0);
+  assert(std::abs(console.timer_value(4) - 14.5) < 1e-9);
+  // Restart with WhenRestarting=Reset starts from 20 again.
+  assert(run("Restart Timer 4").ok);
+  assert(std::abs(console.timer_value(4) - 20.0) < 1e-9);
+  // Running to zero stops the timer automatically.
+  console.tick(70.0);
+  assert(console.timer_value(4) == 0.0);
+  assert(!console.timer(4)->running && !console.timer(4)->paused);
+  // Go on a finished countdown starts from the top.
+  assert(run("Go Timer 4").ok);
+  console.tick(71.0);
+  assert(std::abs(console.timer_value(4) - 19.0) < 1e-9);
+  // Off resets the countdown to its full time.
+  assert(run("Off Timer 4").ok);
+  assert(std::abs(console.timer_value(4) - 20.0) < 1e-9);
+
+  // Validation: unknown parameters are refused by name, bad values are refused.
+  const auto unk = run("Assign Timer 5 /alerttype = Flash");
+  assert(!unk.ok && unk.message.find("/alerttype") != std::string::npos);
+  assert(!run("Assign Timer 5 /timermode = Scrambler").ok);
+  assert(!run("Assign Timer 5 /whenrestarting = Maybe").ok);
+  assert(!run("Assign Timer 5 /countdowntime = -1").ok);
+  assert(!run("Assign Timer 5 /countdowntime = 86400").ok);
+  assert(!run("Assign Timer 5 /countdowntime = fast").ok);
+
+  // `Timer N` selects and reports; a quoted name with a space survives.
+  const auto named = run("Assign Timer 6 /name = \"Stage Left\" /timermode = stopwatch");
+  assert(named.ok);
+  assert(console.timer(6)->name == "Stage Left");
+  const auto report = run("Timer 6");
+  assert(report.ok && report.message.find("Stage Left") != std::string::npos);
+  assert(console.selected_timer() == 6);
+
+  // A timer never touches the DMX output: run one alongside a live cue and compare frames.
+  assert(run("Fixture 1 At 70").ok);
+  assert(run("Store Cue 1").ok);
+  assert(run("Go Cue 1").ok);
+  static_cast<void>(console.tick(100.0, false));
+  const auto frame_before = console.dmx_frame(1);
+  assert(run("Go Timer 1").ok);
+  static_cast<void>(console.tick(105.0, false));
+  const auto frame_after = console.dmx_frame(1);
+  assert(frame_before == frame_after);
+  std::cout << "ok: timers stopwatch/countdown/params and isolation from DMX output\n";
+}
+
 void test_preview_loads_a_cue_without_changing_output() {
   gma2port::Console console;
   gma2port::Programmer p;
@@ -2563,6 +2687,7 @@ int main() {
   test_speed_master_changes_the_effect_rate();
   test_cues_track_what_they_do_not_mention();
   test_store_go_off_delete_round_trip();
+  test_timers_stopwatch_countdown_and_params();
   test_macros_store_and_replay_commands();
   test_block_cue_captures_the_whole_picture();
   test_preview_loads_a_cue_without_changing_output();

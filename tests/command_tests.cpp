@@ -328,13 +328,47 @@ int main() {
     // A bare `Please` has nothing to terminate and is not a command.
     CHECK(gma2port::parse_command("Please").kind == gma2port::CommandKind::Invalid);
   }
-  // Timer: the pool lists the show's timers, but execution is a named refusal rather than
-  // "unknown command", which hid that the objects exist in the show.
+  // Timer: object keyword plus Go/Pause/Off/Top/Restart verbs and `Assign Timer N /param = value`
+  // (official Timer keyword help, 3.9).
   {
     const auto t = gma2port::parse_command("Timer 1");
-    CHECK(t.kind == gma2port::CommandKind::Invalid);
-    CHECK(t.error.find("Timer") != std::string::npos);
-    CHECK(t.error.find("not implemented") != std::string::npos);
+    CHECK(t.kind == gma2port::CommandKind::Timer);
+    CHECK(t.target.kind == gma2port::ObjectKind::Timer);
+    CHECK(t.target.ranges.size() == 1 && t.target.ranges[0].from == 1);
+    CHECK(gma2port::parse_command("Timer").kind == gma2port::CommandKind::Invalid);
+
+    const auto go = gma2port::parse_command("Go Timer 1");
+    CHECK(go.kind == gma2port::CommandKind::Go);
+    CHECK(go.target.kind == gma2port::ObjectKind::Timer);
+    CHECK(gma2port::parse_command("Goto Timer 1").error.find("no cue list") != std::string::npos);
+    CHECK(gma2port::parse_command("Pause Timer 1").kind == gma2port::CommandKind::Pause);
+    const auto pon = gma2port::parse_command("Pause On Timer 1");
+    CHECK(pon.kind == gma2port::CommandKind::Pause && pon.pause_explicit && pon.pause_on);
+    const auto poff = gma2port::parse_command("Pause Off Timer 1");
+    CHECK(poff.kind == gma2port::CommandKind::Pause && poff.pause_explicit && !poff.pause_on);
+    CHECK(gma2port::parse_command("Pause").kind == gma2port::CommandKind::Invalid);
+    CHECK(gma2port::parse_command("Pause Executor 3").error.find("Pause Executor") != std::string::npos);
+    CHECK(gma2port::parse_command("Top Timer 1").kind == gma2port::CommandKind::Top);
+    CHECK(gma2port::parse_command("Restart Timer 1").kind == gma2port::CommandKind::Restart);
+    CHECK(gma2port::parse_command("Restart").kind == gma2port::CommandKind::Invalid);
+    CHECK(gma2port::parse_command("Off Timer 1").kind == gma2port::CommandKind::Off);
+    CHECK(gma2port::parse_command("Off Timer 1").target.kind == gma2port::ObjectKind::Timer);
+
+    const auto assign = gma2port::parse_command("Assign Timer 4 /countdowntime = 20 /name = Tea");
+    CHECK(assign.kind == gma2port::CommandKind::Assign);
+    CHECK(assign.target.kind == gma2port::ObjectKind::Timer);
+    CHECK(assign.target.ranges.size() == 1 && assign.target.ranges[0].from == 4);
+    CHECK(assign.timer_params.size() == 2);
+    CHECK(assign.timer_params[0].first == "countdowntime" && assign.timer_params[0].second == "20");
+    CHECK(assign.timer_params[1].first == "name" && assign.timer_params[1].second == "Tea");
+    // `/param=value` in one token and `=` as its own token both parse.
+    const auto inline_eq = gma2port::parse_command("Assign Timer 4 /timermode=countdown");
+    CHECK(inline_eq.kind == gma2port::CommandKind::Assign);
+    CHECK(inline_eq.timer_params.size() == 1 && inline_eq.timer_params[0].second == "countdown");
+    CHECK(gma2port::parse_command("Assign Timer 4 countdowntime 20").kind ==
+          gma2port::CommandKind::Invalid);
+    CHECK(gma2port::parse_command("Assign Timer 4").kind == gma2port::CommandKind::Invalid);
+    CHECK(gma2port::parse_command("Edit Timer 4").error.find("Edit Timer") != std::string::npos);
   }
   // Preview: `Preview [Cue n|Executor n]` loads a cue into the Preview editor; `Prvw Prvw`
   // (PreviewEdit) toggles the editor; `Off Prvw` closes it. The desk's options are named refusals.

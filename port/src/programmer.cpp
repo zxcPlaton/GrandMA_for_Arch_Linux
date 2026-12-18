@@ -851,6 +851,13 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // the console, which owns both the store and the programmer it drives.
     r = {false, "Macro needs the console: run it through Console"};
     break;
+  case CommandKind::Timer:
+  case CommandKind::Pause:
+  case CommandKind::Top:
+  case CommandKind::Restart:
+    // Timers live in the Console beside the playback state; the programmer has no timer store.
+    r = {false, "Timers need the console: run it through Console"};
+    break;
   case CommandKind::Invalid:
     r = {false, cmd.error.empty() ? "invalid command" : cmd.error};
     break;
