@@ -1084,3 +1084,16 @@ MIT. Проект не содержит и не распространяет ф�
     diff 1 102 px (фильтр `All` — 580 px; `Dimmer` без proven маски — 0). Сборка
     без предупреждений, `ctest` 60/60. `Save`/`Save Always` по-прежнему отказ:
     запись DB_FILTER не декодирована.
+11. **Уточнение отказов `Save Mask Always` и `Link Faders` (19.12.2026).** Тексты
+    причин переписаны по официальной справке:
+    `key_of_sheet_options_layer_mask.html` («If the sheet has a local mask loaded
+    from the mask pool and this mask is not locked, then you can activate the Save
+    Mask Always function if you want changes made in the local settings to be saved
+    back into the mask in the pool») → «saves the local mask back into the mask
+    object in the pool; DB_FILTER write bytes are not decoded here»;
+    `key_of_sheet_options_title_buttons.html` («When Link Faders are active, the
+    selected fixtures and the currently selected feature is used for the Dynamic
+    Channel Pages») + `ch_pages.html` (ChannelFaders, Channel Pool, dynamic pages) →
+    «needs Dynamic Channel Pages: the port's fader row always shows executors 201..,
+    with no ChannelFader page model». Оба остаются именованным отказом; сборка без
+    предупреждений, `ctest` 60/60, offscreen exit=0.

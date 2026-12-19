@@ -456,3 +456,12 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   `theatre_demo_show`, `Fixture 1 At 50`: `GMA2_OFFSCREEN_LOCAL_MASK=Minus`
   diff 1 102 px, `All` 580 px, `Dimmer` 0 (маска не proven). `Save`/`Save Always`
   остаются именованным отказом (запись DB_FILTER не декодирована). `ctest` 60/60.
+
+- **Уточнение отказов Save Mask Always / Link Faders (19.12.2026)**: по
+  `key_of_sheet_options_layer_mask.html` (Save Mask Always пишет локальные правки
+  обратно в маску пула; DB_FILTER write не декодирован) и
+  `key_of_sheet_options_title_buttons.html` + `ch_pages.html` (Link Faders использует
+  выбранные приборы и активный feature для Dynamic Channel Pages / ChannelFaders;
+  в порте нижний ряд всегда показывает исполнителей 201.., модели страницы нет).
+  Причины в `sheet_options.cpp` переписаны; поведение — прежний именованный отказ.
+  Сборка без предупреждений, `ctest` 60/60, offscreen exit=0.

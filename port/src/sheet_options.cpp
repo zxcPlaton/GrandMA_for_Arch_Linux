@@ -555,8 +555,23 @@ const char* control_unsupported_reason(const char* label) {
 // below refuse by name because DB_FILTER write layout is not decoded).
         {"Save", "filter objects are read-only here; writing one back into a show is not implemented"},
         {"Save Always", "filter objects are read-only here; writing one back into a show is not implemented"},
-        {"Save Mask Always", "needs somewhere to save a mask; none is modelled"},
-        {"Link Faders", "fader pages are not modelled as a linkable unit here"},
+        // Manual key_of_sheet_options_layer_mask.html: "If the sheet has a local mask loaded from
+        // the mask pool and this mask is not locked, then you can activate the Save Mask Always
+        // function if you want changes made in the local settings to be saved back into the mask in
+        // the pool." Mask (Local) edits are in-memory (LocalMaskRules); DB_FILTER write bytes are
+        // not decoded, so there is no pool object to write back into.
+        {"Save Mask Always",
+         "saves the local mask back into the mask object in the pool; DB_FILTER write bytes are not "
+         "decoded here, so filter objects stay read-only"},
+        // Manual key_of_sheet_options_title_buttons.html: "Link Faders is available in Channel and
+        // Fixture Sheets. When Link Faders are active, the selected fixtures and the currently
+        // selected feature is used for the Dynamic Channel Pages." Manual ch_pages.html: the fader
+        // row is switched to ChannelFaders (static pages from a Channel Pool / dynamic pages filled
+        // by selected fixtures and attributes). The port's bottom row always draws executors
+        // 201.. and has no channel-page or fader reassignment model.
+        {"Link Faders",
+         "needs Dynamic Channel Pages: the port's fader row always shows executors 201.., with no "
+         "ChannelFader page model to repopulate from the selected fixtures and feature"},
         // §A2 Title Buttons: the desk's own 17 cells include these, and each needs a piece of model this
         // port does not have. Named individually because "not supported" without the missing piece is
         // indistinguishable from a bug -- and because the measured defect this replaces was exactly that:
