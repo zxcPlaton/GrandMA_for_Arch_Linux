@@ -1,6 +1,7 @@
 #include "gma2port/channel_sheet.hpp"
 
 #include <algorithm>
+#include <unordered_set>
 
 namespace gma2port {
 
@@ -74,6 +75,31 @@ std::vector<std::size_t> channel_visible_indices(const ChannelDisplay& d,
     out.push_back(i);
   }
   return out;
+}
+
+std::vector<std::size_t> channel_row_filter(std::vector<std::size_t> order,
+                                            const std::vector<ChannelRow>& rows,
+                                            const std::vector<int>& active,
+                                            const std::vector<int>& released,
+                                            bool active_only, bool prog_only) {
+  if (!active_only && !prog_only)
+    return order;
+  std::unordered_set<int> live(active.begin(), active.end());
+  std::unordered_set<int> prog = live;
+  prog.insert(released.begin(), released.end());
+  std::vector<std::size_t> kept;
+  kept.reserve(order.size());
+  for (const std::size_t idx : order) {
+    if (idx >= rows.size())
+      continue;
+    const int f = rows[idx].fixture;
+    if (f <= 0)
+      continue;
+    const bool hit = active_only ? live.find(f) != live.end() : prog.find(f) != prog.end();
+    if (hit)
+      kept.push_back(idx);
+  }
+  return kept;
 }
 
 std::string channel_sheet_heading(const ChannelDisplay& d) {

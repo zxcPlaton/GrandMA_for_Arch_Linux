@@ -429,6 +429,11 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
         "Feature Sort", "Prog Only", "Active Only", "Merge Same Values", "Preset Readout",
         "Symbol Feature", "Channel ID", "Fixture ID",
+        // §A2 Title Buttons: the manual assigns Prog Only / Active Only as the default masks of the
+        // Set1 / Set2 title buttons on Channel and Fixture sheets. Set1/Set2 are therefore aliases
+        // of that same row-filter backend (they read/write the same mask state). Set3..Set5 keep
+        // their default Parked / Seq+ / Seq- masks, which this port has no data for.
+        "Set1", "Set2",
         "Readout", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask", "Follow Mask",
         "Select Mask", "Select Layer", "Marker",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
@@ -448,7 +453,10 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         // §A3 Display: Namefield (fixture name from the patch table), Cue Colors (cue_color_role),
         // Symbol Output (intensity square), Preset Readout (attribute_preset_of) are all wired in
         // the Channel Sheet renderer and click handler -- documented for Channel by the manual.
-        "Namefield", "Cue Colors", "Symbol Output", "Preset Readout", "Symbol Feature"
+        "Namefield", "Cue Colors", "Symbol Output", "Preset Readout", "Symbol Feature",
+        // Channel title buttons expose the masks through Set1/Set2 directly (Prog Only / Active
+        // Only are the defaults of those buttons on the Channel Sheet).
+        "Set1", "Set2"
     };
     // §A4 Set1-Set5, read by the cue sheet's column filter (ui.cpp reads cue_column_in_set with
     // session.cue_column_set). The set buttons on the FIXTURE and CHANNEL sheets are deliberately NOT
@@ -595,8 +603,8 @@ const char* control_unsupported_reason(const char* label) {
         // Only / Parked / Seq+ / Seq- buttons already listed. Reassigning an arbitrary show mask to a
         // Set button needs mask storage per title button, which this port does not model; on the
         // Sequence Executor sheet Set1..Set5 are live column sets.
-        {"Set1", "Title Button Set1: default Prog Only mask is live as its own named button; arbitrary per-Set mask assignment is not modelled"},
-        {"Set2", "Title Button Set2: default Active Only mask is live as its own named button; arbitrary per-Set mask assignment is not modelled"},
+        // Set1/Set2 are live on Fixture and Channel as the default Prog Only / Active Only masks
+        // (and on Sequence Executor as column sets), so no sheet refuses them by name any more.
         {"Set3", "Title Button Set3: default Parked mask is not modelled (no parked values); arbitrary per-Set mask assignment is not modelled"},
         {"Set4", "Title Button Set4: default Seq+ mask is not modelled (no sequence context); arbitrary per-Set mask assignment is not modelled"},
         {"Set5", "Title Button Set5: default Seq- mask is not modelled (no sequence context); arbitrary per-Set mask assignment is not modelled"},

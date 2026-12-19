@@ -2311,8 +2311,33 @@ int main(int argc, char** argv) {
                                  ctl.label);
                   } else {
                     const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
-                    (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), cur ? 0 : 1);
-                    std::fprintf(stderr, "sheet: '%s' -> %d\n", ctl.label, cur ? 0 : 1);
+                    const int next = cur ? 0 : 1;
+                    (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
+                    // §A2/A3 Title Buttons: on Fixture and Channel sheets Set1/Prog Only and
+                    // Set2/Active Only are the same default mask (official
+                    // key_of_sheet_options_title_buttons.html: "Prog Only - This is the Set1
+                    // button with a default assigned mask"). Toggling either row must move the
+                    // other too, or the dialog would show one state and the sheet the other.
+                    if (sk == gma2port::SheetKind::Fixture ||
+                        sk == gma2port::SheetKind::Channel) {
+                      const char* alias = nullptr;
+                      if (std::strcmp(ctl.label, "Prog Only") == 0 ||
+                          std::strcmp(ctl.label, "Set1") == 0)
+                        alias = std::strcmp(ctl.label, "Set1") == 0 ? "Prog Only" : "Set1";
+                      else if (std::strcmp(ctl.label, "Active Only") == 0 ||
+                               std::strcmp(ctl.label, "Set2") == 0)
+                        alias = std::strcmp(ctl.label, "Set2") == 0 ? "Active Only" : "Set2";
+                      if (alias != nullptr) {
+                        std::size_t tn_a = 0;
+                        const auto* tabs_a = gma2port::sheet_tabs(sk, tn_a);
+                        for (std::size_t t = 0; t < tn_a; ++t) {
+                          for (std::size_t c = 0; c < tabs_a[t].control_count; ++c)
+                            if (std::strcmp(tabs_a[t].controls[c].label, alias) == 0)
+                              (void)st.set_value(t, c, next);
+                        }
+                      }
+                    }
+                    std::fprintf(stderr, "sheet: '%s' -> %d\n", ctl.label, next);
                   }
                 } else if (ctl.kind == gma2port::ControlKind::Choice) {
                   // §A2/A3 Select Mask: the show's DB_FILTER labels ARE the dropdown. Cycling
@@ -3497,6 +3522,28 @@ int main(int argc, char** argv) {
                                 session.channel_rows[vi2].attribute))
                           kept.push_back(vi2);
                       visible_rows.swap(kept);
+                    }
+                  }
+                  // §A2/A3 Title Buttons: Set1 == Prog Only, Set2 == Active Only on the Channel
+                  // Sheet. Same channel_row_filter() the renderer applies, so the row a click
+                  // resolves to is the row that was painted.
+                  {
+                    const bool active_only =
+                        gma2port::sheet_title_button_on(session, gma2port::SheetKind::Channel, "Set2");
+                    const bool prog_only =
+                        gma2port::sheet_title_button_on(session, gma2port::SheetKind::Channel, "Set1");
+                    if (active_only || prog_only) {
+                      std::vector<int> live;
+                      live.reserve(programmer.raw_values().size());
+                      for (const auto& kv : programmer.raw_values())
+                        live.push_back(kv.first);
+                      std::vector<int> released;
+                      released.reserve(programmer.released_values().size());
+                      for (const auto& kv : programmer.released_values())
+                        released.push_back(kv.first);
+                      visible_rows = gma2port::channel_row_filter(std::move(visible_rows),
+                                                                  session.channel_rows, live,
+                                                                  released, active_only, prog_only);
                     }
                   }
                   // §A3 Hide Empty Cells: the renderer skips empty rows and compacts the grid, so

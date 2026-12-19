@@ -829,6 +829,80 @@ int main() {
       assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Feature Sort") == nullptr);
     }
 
+    // §A2/A3 Title Buttons: Set1/Set2 are the default Prog Only / Active Only masks on the Fixture
+    // and Channel sheets (official key_of_sheet_options_title_buttons.html). Both are live and
+    // title_button_on answers for either row being on; Set3..Set5 remain refused by name.
+    {
+      using gma2port::SheetKind;
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Set1"));
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "Set2"));
+      assert(gma2port::control_has_backend(SheetKind::Channel, "Set1"));
+      assert(gma2port::control_has_backend(SheetKind::Channel, "Set2"));
+      assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Set1") == nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::Channel, "Set2") == nullptr);
+      assert(gma2port::control_unsupported_reason("Set1") == nullptr);
+      assert(gma2port::control_unsupported_reason("Set2") == nullptr);
+      for (const char* l : {"Set3", "Set4", "Set5"}) {
+        assert(gma2port::control_unsupported_reason(SheetKind::Fixture, l) != nullptr);
+        assert(gma2port::control_unsupported_reason(SheetKind::Channel, l) != nullptr);
+      }
+      // Clicking either alias row moves both; the alias reader follows.
+      SessionState st;
+      st.sheet_options[0].reset(SheetKind::Fixture);
+      st.sheet_options_window = 0;
+      std::size_t tn = 0;
+      const auto* tabs = sheet_tabs(SheetKind::Fixture, tn);
+      std::size_t tbi = tn, prog_i = 0, set1_i = 0, act_i = 0;
+      for (std::size_t t = 0; t < tn; ++t)
+        if (std::string(tabs[t].name) == "Title Buttons")
+          tbi = t;
+      assert(tbi < tn);
+      for (std::size_t c = 0; c < tabs[tbi].control_count; ++c) {
+        const std::string l = tabs[tbi].controls[c].label;
+        if (l == "Prog Only") prog_i = c;
+        if (l == "Set1") set1_i = c;
+        if (l == "Active Only") act_i = c;
+      }
+      // Fixture default seeds Prog Only / Active Only on; Set1 / Set2 rows start off and the
+      // alias reader still answers true for both names.
+      assert(st.sheet_options[0].value(tbi, prog_i) == 1);
+      assert(st.sheet_options[0].value(tbi, set1_i) == 0);
+      assert(sheet_title_button_on(st, SheetKind::Fixture, "Set1"));
+      assert(sheet_title_button_on(st, SheetKind::Fixture, "Prog Only"));
+      assert(sheet_title_button_on(st, SheetKind::Fixture, "Set2"));
+      assert(sheet_title_button_on(st, SheetKind::Fixture, "Active Only"));
+      // Clear both rows through their own entries -> neither alias answers on.
+      assert(st.sheet_options[0].set_value(tbi, prog_i, 0));
+      assert(st.sheet_options[0].set_value(tbi, act_i, 0));
+      assert(!sheet_title_button_on(st, SheetKind::Fixture, "Set1"));
+      assert(!sheet_title_button_on(st, SheetKind::Fixture, "Prog Only"));
+      // Turning Set1 on answers true for Prog Only (the alias is an OR, not a copy).
+      assert(st.sheet_options[0].set_value(tbi, set1_i, 1));
+      assert(sheet_title_button_on(st, SheetKind::Fixture, "Prog Only"));
+      // Channel sheet: Set1/Set2 are the rows; defaults off; alias reader follows them.
+      SessionState cs;
+      cs.sheet_options[1].reset(SheetKind::Channel);
+      cs.windows[1] = SessionState::WindowType::ChannelSheet;
+      cs.sheet_options_window = 1;
+      assert(!sheet_title_button_on(cs, SheetKind::Channel, "Set1"));
+      assert(!sheet_title_button_on(cs, SheetKind::Channel, "Set2"));
+      std::size_t cn = 0;
+      const auto* ctabs = sheet_tabs(SheetKind::Channel, cn);
+      std::size_t ctbi = cn;
+      for (std::size_t t = 0; t < cn; ++t)
+        if (std::string(ctabs[t].name) == "Title Buttons")
+          ctbi = t;
+      assert(ctbi < cn);
+      for (std::size_t c = 0; c < ctabs[ctbi].control_count; ++c) {
+        const std::string l = ctabs[ctbi].controls[c].label;
+        if (l == "Set1") assert(cs.sheet_options[1].set_value(ctbi, c, 1));
+        if (l == "Set2") assert(cs.sheet_options[1].set_value(ctbi, c, 1));
+      }
+      assert(sheet_title_button_on(cs, SheetKind::Channel, "Set1"));
+      assert(sheet_title_button_on(cs, SheetKind::Channel, "Set2"));
+      std::printf("ok: Set1/Set2 Title Buttons are the default Prog Only / Active Only masks\n");
+    }
+
     // §A2 Display RDM Info (row 58): the manual documents a four-way pop-up (None / Warning / Alert
     // / Warning & Alert), not a checkbox. The control is modelled as that Choice on the Fixture and
     // Channel Display tabs; the icon backend stays refused by name because the real shows' class-320

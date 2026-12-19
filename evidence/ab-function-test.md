@@ -473,3 +473,16 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   (нет Dynamic Channel Pages), MixColor Readout отказ (нет RGB/CMY модели),
   Parked/Seq± отказы, Set1/Set2 — live default-маски. Строка 42: Select Layer в
   LayerMask реализован через `active_value_layer`.
+
+- **Title Buttons Set1/Set2 (19.12.2026)**: по официальной
+  `key_of_sheet_options_title_buttons.html` `Set1` = `Prog Only`, `Set2` = `Active Only`
+  (Channel/Fixture). Оба ряда переведены в honoured на Fixture и Channel; клик
+  синхронизирует парный ряд; `sheet_title_button_on(session, kind, label)` учитывает
+  вид листа ячейки и алиас (Fixture: Prog Only/Set1, Active Only/Set2). На Channel Sheet
+  фильтр строк реально работает: `channel_row_filter` (активные/прог+отпущенные по
+  фикстуре строки; Active побеждает; unpatched `fixture==0` отбрасывается) применён в
+  рендере и в hit-test до Hide Empty Cells. Offscreen `mean girls`, `Window 1 Channel`,
+  `Fixture 4 At 50`: `GMA2_OFFSCREEN_SETMASK=channel_set1` — `prog-only kept 1 rows`,
+  `channel_set2` — `active-only kept 1 rows`, diff 49 818 байт. `Set3..Set5`
+  (Parked/Seq+/Seq−) остаются именованным отказом (нет парковок и sequence-флагов на
+  каналах). `ctest` 60/60, сборка без предупреждений.

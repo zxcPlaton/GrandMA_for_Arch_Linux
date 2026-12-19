@@ -132,6 +132,20 @@ void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort)
     const ChannelDisplay& d, const std::vector<ChannelRow>& rows,
     const std::vector<int>& selected_fixtures);
 
+// §A2/A3 Title Buttons: `Prog Only` / `Active Only` are the default masks assigned to the Set1 /
+// Set2 title buttons (official key_of_sheet_options_title_buttons.html: "Prog Only - This is the Set1
+// button with a default assigned mask", "Active Only - This is the Set2 button..."). A channel's
+// fixture holds an active level when it is in `active` (Programmer::raw_values) and a released
+// (still printed, no longer driving output) level when it is in `released`. With `active_only` on
+// only live fixtures survive; with `prog_only` on live or released fixtures survive; Active wins when
+// both are set (the intersection of the two sets is the active set, as on the Fixture Sheet). A row
+// with no patched fixture (fixture 0) holds no programmer value and is dropped when either is on.
+[[nodiscard]] std::vector<std::size_t> channel_row_filter(std::vector<std::size_t> order,
+                                                          const std::vector<ChannelRow>& rows,
+                                                          const std::vector<int>& active,
+                                                          const std::vector<int>& released,
+                                                          bool active_only, bool prog_only);
+
 // The heading the sheet draws, built from the SAME flags as the rows, so a hidden column cannot keep
 // its label -- a heading over no data is a lie about what is shown.
 [[nodiscard]] std::string channel_sheet_heading(const ChannelDisplay& d);

@@ -211,20 +211,75 @@ std::string fixture_id_cell(const SessionState& session, const std::string& numb
   return gma2port::fixture_sheet_id_text(fno, fid, cid, disp.fixture_id, disp.channel_id);
 }
 
-bool title_button_on(const SessionState& session, const char* want) {
-  std::size_t n = 0;
-  const auto* tabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, n);
-  const std::size_t cell = session.sheet_options_window != SessionState::kNoWindow
-                               ? static_cast<std::size_t>(session.sheet_options_window)
-                               : 0;
-  for (std::size_t t = 0; t < n; ++t) {
-    if (std::string(tabs[t].name) != "Title Buttons")
-      continue;
-    for (std::size_t c = 0; c < tabs[t].control_count; ++c)
-      if (std::string(tabs[t].controls[c].label) == want)
-        return session.sheet_options[cell].value(t, c) != 0;
+// §A2/A3 Title Buttons on the sheet `kind`: is the button labelled `want` on? Aliases per the
+// official key_of_sheet_options_title_buttons.html: "Prog Only - This is the Set1 button with a
+// default assigned mask", "Active Only - This is the Set2 button with a default assigned mask".
+// The alias is an OR of the two rows: the click handler keeps them in sync, and reading only one of
+// them would let a Set1 toggle on the options row paint nothing on the sheet.
+bool title_button_on_impl(const SessionState& session, gma2port::SheetKind kind, const char* want) {
+  // Which window cell holds this sheet kind: the currently open options dialog when it belongs to
+  // this sheet, otherwise the first cell whose window is this sheet kind (cell 0 is the Fixture
+  // Sheet by default, cell 1 the Channel Sheet).
+  // A cell's options belong to the KIND they were reset for. Reading a Channel label at its
+  // positional index in a Fixture options array would hit a DIFFERENT control (Channel "Set2" is
+  // index 6, and Fixture index 6 is "Active Only"), so a cell is only a candidate when its stored
+  // options kind matches -- which is exactly what the dialog draws with, too.
+  const auto cell_ok = [&](std::size_t i) {
+    return session.sheet_options[i].kind() == kind;
+  };
+  std::size_t cell = SessionState::kWindowCells;
+  if (session.sheet_options_window != SessionState::kNoWindow &&
+      session.sheet_options_window < SessionState::kWindowCells) {
+    gma2port::SheetKind sk_open;
+    if (gma2port::sheet_kind_of_window(
+            static_cast<int>(session.windows[session.sheet_options_window]), sk_open) &&
+        sk_open == kind && cell_ok(session.sheet_options_window))
+      cell = session.sheet_options_window;
   }
-  return false;
+  if (cell == SessionState::kWindowCells) {
+    for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+      gma2port::SheetKind sk_i;
+      if (gma2port::sheet_kind_of_window(static_cast<int>(session.windows[i]), sk_i) &&
+          sk_i == kind && cell_ok(i)) {
+        cell = i;
+        break;
+      }
+    }
+  }
+  if (cell == SessionState::kWindowCells)
+    cell = 0;
+  std::size_t n = 0;
+  const auto* tabs = gma2port::sheet_tabs(kind, n);
+  std::size_t tbi = n;
+  for (std::size_t t = 0; t < n; ++t)
+    if (std::string(tabs[t].name) == "Title Buttons")
+      tbi = t;
+  if (tbi >= n)
+    return false;
+  const auto read = [&](const char* label) {
+    for (std::size_t c = 0; c < tabs[tbi].control_count; ++c)
+      if (std::string(tabs[tbi].controls[c].label) == label)
+        return session.sheet_options[cell].value(tbi, c) != 0;
+    return false;
+  };
+  bool on = read(want);
+  if (kind == gma2port::SheetKind::Fixture) {
+    if (std::strcmp(want, "Prog Only") == 0) on = on || read("Set1");
+    else if (std::strcmp(want, "Active Only") == 0) on = on || read("Set2");
+    else if (std::strcmp(want, "Set1") == 0) on = on || read("Prog Only");
+    else if (std::strcmp(want, "Set2") == 0) on = on || read("Active Only");
+  }
+  return on;
+}
+} // namespace
+
+bool sheet_title_button_on(const SessionState& session, SheetKind kind, const char* want) {
+  return title_button_on_impl(session, kind, want);
+}
+
+namespace {
+bool title_button_on(const SessionState& session, gma2port::SheetKind kind, const char* want) {
+  return title_button_on_impl(session, kind, want);
 }
 } // namespace
 
@@ -2757,7 +2812,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       for (std::size_t k = 0; k < vorder.size(); ++k)
         vorder[k] = k;
       const bool vsort = session.fixture_display.fixture_sort ||
-                         title_button_on(session, "Fixture Sort");
+                         title_button_on(session, gma2port::SheetKind::Fixture, "Fixture Sort");
       if (vsort && session.programmer != nullptr) {
         std::vector<int> nums;
         nums.reserve(patch_items.size());
@@ -2991,7 +3046,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // options state, which is what the checkbox in the dialog and the header both come from, and keeping
     // `fixture_display` as the CLICK-time override for the command path.
     const bool sort_on =
-        session.fixture_display.fixture_sort || title_button_on(session, "Fixture Sort");
+        session.fixture_display.fixture_sort || title_button_on(session, gma2port::SheetKind::Fixture, "Fixture Sort");
     if (sort_on && session.programmer != nullptr) {
       std::vector<int> nums;
       nums.reserve(patch_items.size());
@@ -3012,7 +3067,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // operator's selection would be the wrong answer to the wrong question. With both on, the selected
     // fixtures still lead; within them the feature order decides.
     const bool feature_on = session.fixture_display.feature_sort ||
-                            title_button_on(session, "Feature Sort");
+                            title_button_on(session, gma2port::SheetKind::Fixture, "Feature Sort");
     if (feature_on && !attr_cols.empty()) {
       // A fixture's inventory is the attributes its patched channels drive, read through the SAME accessor
       // that built `attr_cols` two hundred lines up. Re-reading it here rather than caching is deliberate:
@@ -3062,8 +3117,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // already says, so Active Only wins when both are set -- the desk draws them as independent toggles
     // but the intersection of the two sets IS the active one.
     if (session.programmer != nullptr) {
-      const bool active_only = title_button_on(session, "Active Only");
-      const bool prog_only = title_button_on(session, "Prog Only");
+      const bool active_only = title_button_on(session, gma2port::SheetKind::Fixture, "Active Only");
+      const bool prog_only = title_button_on(session, gma2port::SheetKind::Fixture, "Prog Only");
       if (active_only || prog_only) {
         const auto& live = session.programmer->raw_values();
         const auto& released = session.programmer->released_values();
@@ -3481,6 +3536,31 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         std::fprintf(stderr, "channel: mask '%s' kept %zu of %zu rows\n",
                      chosen->name.c_str(), kept.size(), visible_rows.size());
         visible_rows.swap(kept);
+      }
+    }
+    // §A2/A3 Title Buttons: Set1 / Set2 are the default Prog Only / Active Only masks of the
+    // Channel Sheet's title buttons (Set1 == Prog Only, Set2 == Active Only per the official
+    // key_of_sheet_options_title_buttons.html). Same row-filter model the Fixture Sheet uses,
+    // keyed by the channel's patched fixture: active = live programmer values, prog = active or
+    // released. Active wins when both are on.
+    if (session.programmer != nullptr) {
+      const bool active_only = title_button_on(session, gma2port::SheetKind::Channel, "Set2");
+      const bool prog_only = title_button_on(session, gma2port::SheetKind::Channel, "Set1");
+      if (active_only || prog_only) {
+        const auto& live_map = session.programmer->raw_values();
+        const auto& rel_map = session.programmer->released_values();
+        std::vector<int> live;
+        live.reserve(live_map.size());
+        for (const auto& kv : live_map)
+          live.push_back(kv.first);
+        std::vector<int> released;
+        released.reserve(rel_map.size());
+        for (const auto& kv : rel_map)
+          released.push_back(kv.first);
+        visible_rows = gma2port::channel_row_filter(std::move(visible_rows), session.channel_rows,
+                                                    live, released, active_only, prog_only);
+        std::fprintf(stderr, "channel: %s kept %zu rows\n",
+                     active_only ? "active-only" : "prog-only", visible_rows.size());
       }
     }
     {

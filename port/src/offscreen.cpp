@@ -473,6 +473,14 @@ int main(int argc, char** argv) {
           if (gma2port::Ui::window_type_from_name(cmd.window_type, type)) {
             session.windows[cell] = type;
             session.focus_window = cell;
+            // Same reset the live window does when `Window n Type` creates a sheet, so the cell's
+            // options belong to the NEW kind (otherwise a stale Fixture options array would answer
+            // Channel title-button indices).
+            {
+              gma2port::SheetKind sk_new;
+              if (gma2port::sheet_kind_of_window(static_cast<int>(type), sk_new))
+                session.sheet_options[cell].reset(sk_new);
+            }
             if (type == gma2port::SessionState::WindowType::Pool) {
               gma2port::PoolKind kind;
               if (gma2port::pool_kind_from_name(cmd.window_type, kind)) {
@@ -507,6 +515,41 @@ int main(int argc, char** argv) {
   // which would make the panel impossible to verify.
   static_cast<void>(console.tick(0.0, false));
 
+  // §A2/A3 Title Buttons Set1/Set2 (default Prog Only / Active Only masks): applied AFTER the
+  // command replay, because `Window 1 Channel` resets that cell's Sheet Options to the new kind's
+  // defaults -- applying it earlier got wiped by the reset. `set1` = Prog Only, `set2` = Active
+  // Only; `fixture` / `channel` restrict to that sheet.
+  if (const char* sset = std::getenv("GMA2_OFFSCREEN_SETMASK")) {
+    const bool want1 = std::strstr(sset, "set1") != nullptr || std::strstr(sset, "prog") != nullptr;
+    const bool want2 = std::strstr(sset, "set2") != nullptr || std::strstr(sset, "active") != nullptr;
+    const bool only_fixture = std::strstr(sset, "fixture") != nullptr;
+    const bool only_channel = std::strstr(sset, "channel") != nullptr;
+    for (std::size_t wc = 0; wc < gma2port::SessionState::kWindowCells; ++wc) {
+      gma2port::SheetKind sk_w;
+      if (!gma2port::sheet_kind_of_window(static_cast<int>(session.windows[wc]), sk_w))
+        continue;
+      if (sk_w != gma2port::SheetKind::Fixture && sk_w != gma2port::SheetKind::Channel)
+        continue;
+      const bool fixture = sk_w == gma2port::SheetKind::Fixture;
+      if (only_fixture && !fixture)
+        continue;
+      if (only_channel && fixture)
+        continue;
+      std::size_t tn = 0;
+      const auto* tabs = gma2port::sheet_tabs(sk_w, tn);
+      for (std::size_t t = 0; t < tn; ++t) {
+        if (std::string(tabs[t].name) != "Title Buttons")
+          continue;
+        for (std::size_t c = 0; c < tabs[t].control_count; ++c) {
+          const std::string lbl = tabs[t].controls[c].label;
+          if (want1 && (lbl == "Set1" || lbl == "Prog Only"))
+            (void)session.sheet_options[wc].set_value(t, c, 1);
+          if (want2 && (lbl == "Set2" || lbl == "Active Only"))
+            (void)session.sheet_options[wc].set_value(t, c, 1);
+        }
+      }
+    }
+  }
   // Text proof that colour is listed in the programmer panel, not only drawn.
   for (const auto& v : programmer.values())
     std::printf("prog: fixture=%d attr=%s pct=%.0f\n", v.number,

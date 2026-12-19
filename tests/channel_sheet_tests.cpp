@@ -213,6 +213,34 @@ int main() {
     std::printf("ok: Enable Mask filters to the selected fixtures and fails closed\n");
   }
 
+  // --- Title Buttons Set1/Set2 (default Prog Only / Active Only masks) ----------------------
+  {
+    std::vector<ChannelRow> r;
+    ChannelRow a{9001, 1, 101, "DIM"};
+    ChannelRow b{9002, 2, 102, "RED"};
+    ChannelRow c{9003, 3, 0, ""};
+    ChannelRow e{9004, 4, 103, "DIM"};
+    r = {a, b, c, e};
+    std::vector<std::size_t> order = {0, 1, 2, 3};
+    // Both off: every row, in order.
+    assert(channel_row_filter(order, r, {101}, {101}, false, false) == order);
+    // Active Only: live programmer values only; unpatched row (fixture 0) never qualifies.
+    const auto act = channel_row_filter(order, r, {101}, {103}, true, false);
+    assert(act.size() == 1 && act[0] == 0);
+    // Prog Only: live OR released values.
+    const auto prog = channel_row_filter(order, r, {101}, {103}, false, true);
+    assert(prog.size() == 2 && prog[0] == 0 && prog[1] == 3);
+    // Both on: Active wins (the intersection of the two sets is the active set).
+    const auto both = channel_row_filter(order, r, {101}, {103}, true, true);
+    assert(both.size() == 1 && both[0] == 0);
+    // Empty programmer with a filter on shows nothing (fails closed).
+    assert(channel_row_filter(order, r, {}, {}, true, false).empty());
+    // Indices out of range are skipped, not invented.
+    const auto bad = channel_row_filter({99, 1}, r, {102}, {}, false, true);
+    assert(bad.size() == 1 && bad[0] == 1);
+    std::printf("ok: channel_row_filter (Set1/Prog Only, Set2/Active Only) filters by patched fixture\n");
+  }
+
   // --- Display Columns (§A3) ---------------------------------------------------------------
   {
     // 20 columns requested in a 700px-wide window: 20 cells of 35px each, row-major hit test.

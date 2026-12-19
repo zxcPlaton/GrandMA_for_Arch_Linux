@@ -1097,3 +1097,29 @@ MIT. Проект не содержит и не распространяет ф�
     «needs Dynamic Channel Pages: the port's fader row always shows executors 201..,
     with no ChannelFader page model». Оба остаются именованным отказом; сборка без
     предупреждений, `ctest` 60/60, offscreen exit=0.
+
+12. **Title Buttons Set1/Set2 — реальные алиасы Prog Only / Active Only (19.12.2026).**
+    По официальной `key_of_sheet_options_title_buttons.html`: «Prog Only — This is the
+    Set1 button with a default assigned mask... Active Only — This is the Set2 button
+    with a default assigned mask» (Channel и Fixture Sheet). `Set1`/`Set2` переведены
+    из отказа в honoured на Fixture и Channel; `sheet_title_button_on(session, kind,
+    label)` читает строку Title Buttons той ячейки, чей `SheetOptionsState::kind()`
+    совпадает с листом (открытый диалог либо первая ячейка этого вида), и для
+    Fixture/Channel считает `Prog Only`/`Set1` и `Active Only`/`Set2` одной маской
+    (OR). Клик по любому из двух рядов синхронизирует парный ряд
+    (`main.cpp`, Toggle handler). Channel Sheet получил реальный фильтр строк
+    `channel_row_filter(order, rows, active, released, active_only, prog_only)` в
+    `channel_sheet.cpp` (активные — `Programmer::raw_values`, живые+отпущенные —
+    `+released_values`; непропатченные строки `fixture == 0` отбрасываются; Active
+    побеждает при обоих). Тот же фильтр применён в рендере (`ui.cpp`, ChannelSheet) и
+    в hit-test (`main.cpp`, channel-click) до Hide Empty Cells; заголовок листа
+    отражает состояние. Offscreen: `GMA2_OFFSCREEN_SETMASK=channel_set1|channel_set2`
+    (применяется после replay команд — `Window n Channel` сбрасывает опции ячейки);
+    `mean girls` + `Fixture 4 At 50`: `prog-only kept 1 rows` / `active-only kept 1 rows`,
+    diff 49 818 байт против несфильтрованного листа. `Set3..Set5` (Parked / Seq+ / Seq−)
+    по-прежнему именованный отказ: нет парковок и флагов start/stop последовательностей
+    на каналах, произвольное переназначение маски на `Set` не моделируется. Тесты:
+    `sheet_options_tests` (Set1/Set2 honoured на Fixture и Channel, `Set3..Set5` всё ещё
+    отказ, алиас-чтение, дефолт Fixture), `channel_sheet_tests` (`channel_row_filter`:
+    off / Active / Prog / оба / пустой программатор / out-of-range индексы). Сборка без
+    предупреждений, `ctest` 60/60.

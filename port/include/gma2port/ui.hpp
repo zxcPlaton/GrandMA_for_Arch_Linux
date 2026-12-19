@@ -1015,6 +1015,15 @@ private:
 // answer, so the caller can say "not linked" instead of silently showing the first sequence.
 [[nodiscard]] int cue_sheet_sequence(const SessionState& session);
 
+// §A2/A3/A4/A5 Title Buttons: whether the title button `want` is switched on for the sheet `kind`.
+// Looks the flag up in the Sheet Options state of the window cell that holds `kind` (preferring the
+// cell whose options dialog is open). On the Fixture Sheet `Prog Only`/`Set1` and `Active Only`/`Set2`
+// are the same mask (the manual: "Prog Only - This is the Set1 button with a default assigned
+// mask"), so either row being on answers true for the other. One reader for the renderer and the
+// click handler, so a click and a painted row cannot disagree.
+[[nodiscard]] bool sheet_title_button_on(const SessionState& session, SheetKind kind,
+                                         const char* want);
+
 // §A1 header actions of the Sheet Options dialog, as one function the window's click handler and
 // the tests both call. `message` receives the operator-facing outcome (also printed to the log by
 // the live window). Close keeps the window; DeleteWindow empties its cell; Save/Load act on the
