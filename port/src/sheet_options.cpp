@@ -48,6 +48,13 @@ const char* const kReadout[] = {"Natural", "Percent",  "Decimal", "Hex",
 const char* const kPresetReadout[] = {"Names", "Numbers", "Numbers & Names"};
 const char* const kSymbolOutput[] = {"None", "Auto", "Value Layer", "Output Layer", "DMX Layer"};
 const char* const kCueColors[] = {"Off", "On", "My Exec"};
+// Official key_of_sheet_options_display.html ("MixColor Readout"): the small Select MixColor Readout
+// pop-up offers RGB / CMY / Default ("the default selected in the setup — User Settings"). A
+// three-way Choice, not a Toggle. The readout itself stays refused by name: the port groups
+// COLORMIX*/COLORHSBO* into the MixColor column but has no decoded RGB<->CMY conversion model and
+// no decoded Default MixColor Readout setting in DB_USER_SETTINGS (property-schema.tsv has no such
+// field), so switching the choice cannot change a cell truthfully.
+const char* const kMixColorReadout[] = {"RGB", "CMY", "Default"};
 const char* const kSheetStyle[] = {"Horizontal", "Vertical"};
 
 const SheetControl kFixtureTools[] = {
@@ -111,7 +118,7 @@ const SheetControl kFixtureDisplay[] = {
     {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
     {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
     {"Merge Same Values", ControlKind::Toggle, nullptr, 0, false},
-    {"MixColor Readout", ControlKind::Toggle, nullptr, 0, true},
+    {"MixColor Readout", ControlKind::Choice, kMixColorReadout, 3, true},
     // Display: RDM Info is the documented four-way pop-up (None/Warning/Alert/Warning & Alert).
     {"RDM Info", ControlKind::Choice, kRdmInfo, 4, true},
 };
@@ -145,7 +152,7 @@ const SheetControl kFixtureTitleButtons[] = {
     {"Seq+", ControlKind::Button, nullptr, 0, false},
     {"Seq-", ControlKind::Button, nullptr, 0, false},
     {"Readout", ControlKind::Toggle, nullptr, 0, false},
-    {"MixColor Readout", ControlKind::Toggle, nullptr, 0, true},
+    {"MixColor Readout", ControlKind::Choice, kMixColorReadout, 3, true},
     {"Set1", ControlKind::Toggle, nullptr, 0, false},
     {"Set2", ControlKind::Toggle, nullptr, 0, false},
     {"Set3", ControlKind::Toggle, nullptr, 0, false},
@@ -555,8 +562,9 @@ const char* control_unsupported_reason(const char* label) {
         // the MixColor column), but there is no RGB<->CMY conversion model or user-setting default in
         // this port, so the readout choice cannot change a cell truthfully.
         {"MixColor Readout",
-         "needs an RGB/CMY MixColor conversion model and the user-setting default; the port groups "
-         "MixColor attributes for display but has no colour-system readout to switch between"},
+         "the manual's RGB/CMY/Default choice is listed, but changing it is refused by name: the "
+         "port has no RGB<->CMY MixColor conversion model and DB_USER_SETTINGS has no decoded "
+         "Default MixColor Readout field in evidence/property-schema.tsv"},
         // Manual key_of_sheet_options_display.html: "Cue Color Columns is an option in Executor and
         // Tracking sheets. The Appearance keyword can be used to give a color to individual cues.
         // This option changes how this color is displayed in the sheets." The port decodes cue level

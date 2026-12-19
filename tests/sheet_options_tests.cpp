@@ -531,6 +531,18 @@ int main() {
         assert(sym != nullptr && !sym->unsupported);
         const auto* mixr = find_control(SheetKind::Fixture, "Display", "MixColor Readout");
         assert(mixr != nullptr && mixr->unsupported);
+        // Official key_of_sheet_options_display.html: the Select MixColor Readout pop-up offers
+        // RGB / CMY / Default, so the control is that three-way Choice on Fixture Display and
+        // Fixture Title Buttons; switching it is still refused because no RGB<->CMY model and no
+        // decoded Default setting exist.
+        assert(mixr->kind == ControlKind::Choice && mixr->choice_count == 3);
+        assert(std::string(mixr->choices[0]) == "RGB");
+        assert(std::string(mixr->choices[1]) == "CMY");
+        assert(std::string(mixr->choices[2]) == "Default");
+        {
+          const auto* tb = find_control(SheetKind::Fixture, "Title Buttons", "MixColor Readout");
+          assert(tb != nullptr && tb->kind == ControlKind::Choice && tb->choice_count == 3);
+        }
         // Locate the unsupported control's row and verify set_value refuses it.
         std::size_t tn = 0;
         const auto* tabs = sheet_tabs(SheetKind::Fixture, tn);

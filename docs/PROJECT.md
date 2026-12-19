@@ -228,17 +228,16 @@ DMX, Network, Empty, Pool, …, Stage View. Сетка окон с фокусо�
 
 | Вердикт | Сколько |
 |---|---|
-| СОВПАДАЕТ | 12 |
-| РАСХОЖДЕНИЕ | 7 |
-| ПОРТ ОТКАЗЫВАЕТ | 10 |
-| **НЕ ПРОВЕРЕНО** | **37** |
+| СОВПАДАЕТ | 11 |
+| ИСПРАВЛЕНО | 30 |
+| РЕАЛИЗОВАНО | 17 (включая 1 «РАСШИРЕНО») |
+| ПОРТ ОТКАЗЫВАЕТ | 1 (иконка RDM Info — именованный отказ) |
+| РАСХОЖДЕНИЕ | 0 |
+| **НЕ ПРОВЕРЕНО** | **0** |
 
-**37 из 60 функций ещё не сравнены.** Это и есть главное незакрытое.
-
-Не проверены: Store/Update/Delete cue, пулы Preset/Group/Sequence/Macro/Timer,
-адреса патча, Fixture Types, Save/Load round-trip с onPC, Sheet Style, Readout,
-Effect Layers, ScrollBar, Save to Default, и большинство окон (Channel Sheet,
-Cue Sheet, Playback, Setup, Patch, DMX, Network, Pool).
+Все 60 строк имеют вердикт; строки 38/39 закрыты именованными отказами там, где
+эталона onPC в репозитории нет. «РЕАЛИЗОВАНО» — наличие backend-а и тестов порта,
+а не сверка с onPC: полная эквивалентность не заявлена.
 
 Отчёт: [`evidence/ab-function-test.md`](ab-function-test.md).
 
@@ -1146,7 +1145,7 @@ MIT. Проект не содержит и не распространяет ф�
     колонки в ширину, горизонтального переполнения нет (текст причины уточнён и
     привязан к Sequence Executor). Channel Sheet `ScrollBar horizontal` не содержит.
     Тесты: `sheet_options_tests` (honoured на Fixture, отсутствие на Channel,
-    отказ на SequenceExec; horizontal geometry/hit/drag; `fixture_hscroll_layout`:
+    отказ на Channel; horizontal geometry/hit/drag; `fixture_hscroll_layout`:
     total=4, 900px visible==total, 238px visible==2, 120px cell==0; bar только при
     overflow; порог `checked >= 7` после перевода опции в honoured). Сборка без
     предупреждений, `ctest` 60/60, offscreen exit=0.
@@ -1175,7 +1174,8 @@ MIT. Проект не содержит и не распространяет ф�
     ячейки, выделение и рамка активного cue обрезаются по телу листа. Offscreen
     `mean girls`, `Window 1 Cue`: `GMA2_OFFSCREEN_CUEHS=100` → 11 колонок
     (Number|Name|Trig|Trig Time|Fade|Out Fade|Delay|Out Delay|CMD|Info|Mode) против
-    5 fitted, diff 6 582 байта. Channel Sheet `ScrollBar horizontal` остаётся
-    именованным отказом (сетка вписана по ширине). Тесты: `sheet_options_tests`
+    5 fitted, diff 6 582 байта. Channel Sheet `ScrollBar horizontal` в списке контролов вообще не имеет —
+    по официальной справке `title buttons` горизонтальная полоса есть у Fixture,
+    Content, Executor и Tracking Sheets, но не у Channel. Тесты: `sheet_options_tests`
     (honoured на Fixture и SequenceExec, Channel — отказ); сборка без предупреждений,
     `ctest` 60/60, offscreen exit=0.
