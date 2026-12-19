@@ -77,6 +77,31 @@ PlaybackSetResult playback_set_channel_faders(PlaybackWindowKind kind, PlaybackW
 PlaybackSetResult playback_set_direct_action(PlaybackWindowKind kind, PlaybackWindowSettings& s,
                                              bool on);
 
+// §A8/#20-22: the cell grid the THREE playback windows draw and the click handler hit-tests. One
+// geometry source: the renderer paints playback_cell_rect(), and a press resolves through
+// playback_cell_at() which inverts the SAME rows, including the 3 px gap between blocks of five.
+struct PlaybackCellGrid {
+    int cols = 1;
+    int cell_w = 70;
+    int pitch_x = 74;
+    int cell_h = 30;
+    int top = 16; // y offset of the first row below the window heading
+};
+[[nodiscard]] PlaybackCellGrid playback_cell_grid(int body_w, PlaybackWindowKind kind);
+struct PlaybackCellRect {
+    int x = 0, y = 0, w = 0, h = 0;
+};
+// Absolute rect of cell `index` inside a body at (body_x, body_y, body_w). Empty (w=0) when the
+// cell falls outside body_h.
+[[nodiscard]] PlaybackCellRect playback_cell_rect(int body_x, int body_y, int body_w, int body_h,
+                                                  PlaybackWindowKind kind, std::size_t index);
+// Index of the cell under (px, py), or -1 outside every drawn cell.
+[[nodiscard]] int playback_cell_at(int body_x, int body_y, int body_w, int body_h,
+                                   PlaybackWindowKind kind, std::size_t count, int px, int py);
+// True when px lies in the middle third of a cell body (the documented way into the executor
+// editor on the desk, §B1).
+[[nodiscard]] bool playback_cell_middle(const PlaybackCellRect& r, int px);
+
 } // namespace gma2port
 
 #endif

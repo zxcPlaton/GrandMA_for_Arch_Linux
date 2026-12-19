@@ -3178,7 +3178,12 @@ int main(int argc, char** argv) {
           if (cell_idx != SessionState::kNoWindow &&
               (session.windows[cell_idx] == SessionState::WindowType::Pool ||
                session.windows[cell_idx] == SessionState::WindowType::ChannelSheet ||
-               session.windows[cell_idx] == SessionState::WindowType::Setup)) {
+               session.windows[cell_idx] == SessionState::WindowType::Setup ||
+               session.windows[cell_idx] == SessionState::WindowType::PlaybackBig ||
+               session.windows[cell_idx] == SessionState::WindowType::PlaybackSmall ||
+               session.windows[cell_idx] == SessionState::WindowType::ActionButtons)) {
+            // Playback Big/Small/Action Buttons (#20-22) were unreachable: this guard admitted only
+            // Pool/ChannelSheet/Setup while the branch below waited for the three playback types.
             // A POOL window, or a CHANNEL SHEET. The Channel Sheet was missing from this guard, so
             // its click handler below could never run: every click on a channel row fell through to
             // the focus branch and only focused the window. Measured: four clicks on channel rows
@@ -3462,6 +3467,32 @@ int main(int argc, char** argv) {
                   redraw();
                   break;
                 }
+                // §B1: the MIDDLE of a Mini Executor opens the editor REGARDLESS of Direct Action --
+                // it is the documented way into settings when a cell is only a status readout. This
+                // check used to sit AFTER the Direct Action refusal, so with the default OFF the
+                // refusal swallowed every press and the editor could never be opened by mouse.
+                int idx_hit = -1;
+                if (session.executors != nullptr) {
+                  // ONE cell geometry for the renderer and the press (playback_cell_at), including
+                  // the 3 px gap between blocks of five. The old arithmetic divided by the cell
+                  // height and ignored the gap, so row 2 and below hit the wrong executor.
+                  idx_hit = gma2port::playback_cell_at(body.x, body.y, body.w, body.h, kind,
+                                                       session.executors->size(), mx, my);
+                  if (idx_hit >= 0 &&
+                      playback_cell_middle(gma2port::playback_cell_rect(
+                                               body.x, body.y, body.w, body.h, kind,
+                                               static_cast<std::size_t>(idx_hit)),
+                                           mx)) {
+                    session.executor_editor = idx_hit;
+                    session.selected_executor = idx_hit;
+                    response_text = "Edit Executor " + std::to_string(idx_hit + 1);
+                    session.set_response(response_text);
+                    session.response_ok = true;
+                    std::fprintf(stderr, "executor-editor: open on %d\n", idx_hit);
+                    redraw();
+                    break;
+                  }
+                }
                 const auto& st = session.playback_settings.at(
                     static_cast<std::size_t>(kind));
                 if (!gma2port::playback_press_runs(kind, st)) {
@@ -3474,37 +3505,43 @@ int main(int argc, char** argv) {
                   redraw();
                   break;
                 }
-                // §B1: the MIDDLE of a Mini Executor opens the editor. With no direct action this is
-                // the only way in, which is exactly why the spec names it: a cell that only reads
-                // state still has to be able to reach its settings.
-                if (session.executors != nullptr) {
-                  const int cols_hit = std::max(1, (body.w - 8) / 74);
-                  const int cell_h_hit =
-                      kind == gma2port::PlaybackWindowKind::PlaybackBig
-                          ? 48
-                          : (kind == gma2port::PlaybackWindowKind::PlaybackSmall ? 26 : 30);
-                  const int lx = mx - body.x - 5;
-                  const int ly = my - body.y - 16;
-                  if (lx >= 0 && ly >= 0) {
-                    const int col_hit = lx / 74;
-                    const int row_hit = ly / cell_h_hit;
-                    const int idx_hit = row_hit * cols_hit + col_hit;
-                    if (col_hit < cols_hit && idx_hit >= 0 &&
-                        static_cast<std::size_t>(idx_hit) < session.executors->size()) {
-                      const int cx = body.x + 5 + col_hit * 74;
-                      // The middle third of the cell body, as §B1 says "средняя часть Mini Executor".
-                      if (mx >= cx + 23 && mx < cx + 47) {
-                        session.executor_editor = idx_hit;
-                        session.selected_executor = idx_hit;
-                        response_text = "Edit Executor " + std::to_string(idx_hit + 1);
-                        session.set_response(response_text);
-                        session.response_ok = true;
-                        std::fprintf(stderr, "executor-editor: open on %d\n", idx_hit);
-                        redraw();
-                        break;
-                      }
-                    }
-                  }
+                // A press that runs starts the executor's assigned sequence -- the branch allowed
+                // the press and then returned success without calling Go, so a cell answered
+                // "pressed" while the playhead never moved.
+                if (idx_hit < 0) {
+                  response_text = std::string(gma2port::playback_window_name(kind)) +
+                                  ": no executor under the pointer";
+                  session.set_response(response_text);
+                  session.response_ok = false;
+                  redraw();
+                  break;
+                }
+                session.selected_executor = idx_hit;
+                const int run_seq = session.executors != nullptr
+                                        ? session.executors->sequence_of(static_cast<std::size_t>(idx_hit))
+                                        : 0;
+                if (run_seq <= 0 || session.console == nullptr) {
+                  response_text = "Executor " + std::to_string(idx_hit + 1) +
+                                  ": no assigned sequence to run";
+                  session.set_response(response_text);
+                  session.response_ok = false;
+                  std::fprintf(stderr, "playback-window: executor %d has no sequence\n", idx_hit + 1);
+                  redraw();
+                  break;
+                }
+                {
+                  const auto go = gma2port::parse_command(
+                      "Go Sequence " + std::to_string(run_seq), summary.attribute_names);
+                  const auto gr = console.apply(go, programmer);
+                  response_text = gr.message.empty()
+                                      ? "Executor " + std::to_string(idx_hit + 1) + ": Go"
+                                      : gr.message;
+                  session.set_response(response_text);
+                  session.response_ok = gr.ok;
+                  std::fprintf(stderr, "playback-window: executor %d Go seq=%d ok=%d\n",
+                               idx_hit + 1, run_seq, gr.ok ? 1 : 0);
+                  redraw();
+                  break;
                 }
               }
              if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {

@@ -1233,3 +1233,15 @@ MIT. Проект не содержит и не распространяет ф�
     `channel_visible_rows shares masks and Hide Empty with the click handler`). Сборка без
     предупреждений, `ctest` 60/60, offscreen exit=0.
 
+18. **Аудит P1-2: Playback Big/Small/Action Buttons достижимы и нажимаются по общей сетке (19.12.2026).**
+    Обработчик клика пропускал три типа Playback-окон (охранное условие содержало только
+    Pool/ChannelSheet/Setup), поэтому ни открытие редактора экзекьютора, ни Direct Action не
+    вызывались. Введена одна геометрия ячеек `playback_cell_grid` / `playback_cell_rect` /
+    `playback_cell_at` / `playback_cell_middle` (`playback_window.hpp/.cpp`); рендер (`ui.cpp`) и
+    клик (`main.cpp`) используют её. Промежуток 3 px относится к ряду (блоки по пять), а не к
+    каждой ячейке. Средняя треть ячейки открывает редактор экзекьютора ДО проверки Direct Action;
+    нажатие вне средней трети выполняет `Go Sequence N` (или отказывает по имени, если Direct
+    Action off / нет назначенной последовательности / нет экзекьютора под курсором). Тесты:
+    `playback-window` (round-trip геометрии, промежуток, граница тела, средняя треть). Сборка без
+    предупреждений, `ctest` 60/60, offscreen `Window 1 PlaybackBig` exit=0.
+

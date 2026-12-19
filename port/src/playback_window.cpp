@@ -89,4 +89,53 @@ PlaybackSetResult playback_set_direct_action(PlaybackWindowKind kind, PlaybackWi
     return {true, std::string("Direct Action ") + (on ? "On" : "Off")};
 }
 
+PlaybackCellGrid playback_cell_grid(int body_w, PlaybackWindowKind kind) {
+    PlaybackCellGrid g;
+    g.cell_h = kind == PlaybackWindowKind::PlaybackBig
+                   ? 48
+                   : (kind == PlaybackWindowKind::PlaybackSmall ? 26 : 30);
+    g.cols = (body_w - 8) / 74;
+    if (g.cols < 1)
+        g.cols = 1;
+    return g;
+}
+
+PlaybackCellRect playback_cell_rect(int body_x, int body_y, int body_w, int body_h,
+                                    PlaybackWindowKind kind, std::size_t index) {
+    const PlaybackCellGrid g = playback_cell_grid(body_w, kind);
+    const int col = static_cast<int>(index) % g.cols;
+    const int row = static_cast<int>(index) / g.cols;
+    // Blocks of five: a visible gap between groups, as the desk draws them. The gap is per ROW
+    // (every row that begins in a later block is shifted 3 px), so all cells of one row share one
+    // baseline instead of a per-item gap splitting the row.
+    const int row_first = row * g.cols;
+    const int block_gap = (row_first / static_cast<int>(kExecutorBlockSize)) * 3;
+    const int cx = body_x + 5 + col * g.pitch_x;
+    const int cy = body_y + g.top + row * g.cell_h + block_gap;
+    if (cy + g.cell_h - 4 > body_y + body_h)
+        return PlaybackCellRect{};
+    return PlaybackCellRect{cx, cy, g.cell_w, g.cell_h - 4};
+}
+
+int playback_cell_at(int body_x, int body_y, int body_w, int body_h, PlaybackWindowKind kind,
+                     std::size_t count, int px, int py) {
+    // Linear over the same rects the renderer paints: count is the executor count (15), so this is
+    // exact even where the block gap shifts a row and no inversion can drift from the renderer.
+    for (std::size_t i = 0; i < count; ++i) {
+        const PlaybackCellRect r = playback_cell_rect(body_x, body_y, body_w, body_h, kind, i);
+        if (r.w <= 0)
+            continue;
+        if (px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool playback_cell_middle(const PlaybackCellRect& r, int px) {
+    // Middle third of the cell body, as §B1 says "средняя часть Mini Executor".
+    const int a = r.x + r.w / 3;
+    const int b = r.x + (2 * r.w) / 3;
+    return px >= a && px < b;
+}
+
 } // namespace gma2port

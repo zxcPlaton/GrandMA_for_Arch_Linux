@@ -532,3 +532,8 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   Channel renderer and both click handlers (`main.cpp`). Tests in `channel-sheet`; `ctest` 60/60,
   build warning-free, offscreen exit=0.
 
+
+- **Аудит P1-2 (19.12.2026):** Playback Big/Small/Action Buttons admitted by the window click guard;
+  one cell geometry (`playback_cell_grid/rect/at/middle`) shared by renderer and click; middle third
+  opens executor editor before the Direct Action refusal; press outside middle runs `Go Sequence N`
+  or refuses by name. Tests in `playback-window`; `ctest` 60/60, build warning-free, offscreen exit=0.

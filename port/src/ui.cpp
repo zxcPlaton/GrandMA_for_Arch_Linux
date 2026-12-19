@@ -2992,24 +2992,18 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                           : gma2port::PlaybackWindowKind::ActionButtons;
     const int th = std::max(8, std::min(Theme::kLabelH, h / 8));
     s.stroke_text_line(x + 6, y + 4, gma2port::playback_window_name(kind), t_.accent, th);
-    // The cell size is what actually differs between Big and Small. A single size for both would
-    // make the two window types identical pictures, which is the merge the spec forbids.
-    const int cell_h = kind == gma2port::PlaybackWindowKind::PlaybackBig
-                           ? 48
-                           : (kind == gma2port::PlaybackWindowKind::PlaybackSmall ? 26 : 30);
-    const int cols = std::max(1, (w - 8) / 74);
+    // ONE cell geometry shared with the click handler (playback_cell_rect): the block gap belongs to
+    // the block, so every cell of block k sits on one baseline and a press resolves the painted cell.
+    const int cell_h = gma2port::playback_cell_grid(w, kind).cell_h;
     const std::size_t total = session.executors != nullptr ? 15 : 0;
     std::size_t drawn = 0;
     for (std::size_t i = 0; i < total; ++i) {
-      // Blocks of five: a visible gap between groups, as the desk draws them.
-      const int col = static_cast<int>(i) % cols;
-      const int row = static_cast<int>(i) / cols;
-      const int block_gap = static_cast<int>(i / gma2port::kExecutorBlockSize) * 3;
-      const int cx = x + 5 + col * 74;
-      const int cy = y + 16 + row * cell_h + block_gap;
-      if (cy + cell_h - 4 > y + h)
+      const auto cr = gma2port::playback_cell_rect(x, y, w, h, kind, i);
+      if (cr.w <= 0)
         break;
-      s.frame_rect(cx, cy, 70, cell_h - 4, t_.frame);
+      const int cx = cr.x;
+      const int cy = cr.y;
+      s.frame_rect(cr.x, cr.y, cr.w, cr.h, t_.frame);
       // §A8: the settings must be OBSERVABLE, not just stored. An Action Buttons window with
       // Direct Action ON is armed -- a press would run the assigned action -- so it is marked; with
       // Direct Action OFF the same cell is a status readout. Colouring it from the same
@@ -3019,7 +3013,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           gma2port::playback_press_runs(kind, session.playback_settings.at(
                                                   static_cast<std::size_t>(kind)));
       if (armed && kind == gma2port::PlaybackWindowKind::ActionButtons)
-        s.frame_rect(cx, cy, 70, cell_h - 4, t_.warn);
+        s.frame_rect(cr.x, cr.y, cr.w, cr.h, t_.warn);
       // A fader window draws a level bar; Action Buttons has NO fader -- it draws a button body.
       if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
         const int bar_h = cell_h - 12;

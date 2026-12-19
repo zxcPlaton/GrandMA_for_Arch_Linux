@@ -151,6 +151,42 @@ int main() {
         std::printf("ok: the executor editor is painted when open (%ld px)\n", changed);
     }
 
+    // --- #20-22: the cell grid is ONE geometry for the renderer and the press -----------------
+    {
+        // 400px wide: 5 columns ( (400-8)/74 = 5 ). 15 executors = 3 rows, one block each row.
+        const auto big = gma2port::PlaybackWindowKind::PlaybackBig;
+        const auto small = gma2port::PlaybackWindowKind::PlaybackSmall;
+        const auto act = gma2port::PlaybackWindowKind::ActionButtons;
+        assert(gma2port::playback_cell_grid(400, big).cols == 5);
+        assert(gma2port::playback_cell_grid(400, big).cell_h == 48);
+        assert(gma2port::playback_cell_grid(400, small).cell_h == 26);
+        assert(gma2port::playback_cell_grid(400, act).cell_h == 30);
+        // Every painted cell round-trips through playback_cell_at, including rows below the block
+        // gap: the old handler divided by cell height and missed the 3px gap per block.
+        for (std::size_t i = 0; i < 15; ++i) {
+            const auto r = gma2port::playback_cell_rect(0, 0, 400, 320, act, i);
+            assert(r.w == 70 && r.h == 26);
+            assert(gma2port::playback_cell_at(0, 0, 400, 320, act, 15, r.x + 5, r.y + 5) ==
+                   static_cast<int>(i));
+            assert(gma2port::playback_cell_at(0, 0, 400, 320, act, 15, r.x + r.w - 1,
+                                              r.y + r.h - 1) == static_cast<int>(i));
+        }
+        // Block gap: cell 0 starts at y=16, cell 5 (second row, second block) at y=16+30+3.
+        const auto r0 = gma2port::playback_cell_rect(0, 0, 400, 320, act, 0);
+        const auto r5 = gma2port::playback_cell_rect(0, 0, 400, 320, act, 5);
+        assert(r0.y == 16 && r5.y == 16 + 30 + 3);
+        // The gap band itself hits no cell.
+        assert(gma2port::playback_cell_at(0, 0, 400, 320, act, 15, 10, 16 + 28) == -1);
+        // A cell below the body is not painted and not clickable.
+        assert(gma2port::playback_cell_rect(0, 0, 400, 60, act, 12).w == 0);
+        assert(gma2port::playback_cell_at(0, 0, 400, 60, act, 15, 10, 16 + 30 * 2 + 10) == -1);
+        // Middle third is the documented way into the executor editor.
+        assert(gma2port::playback_cell_middle(r0, r0.x + 23));
+        assert(!gma2port::playback_cell_middle(r0, r0.x + 5));
+        assert(!gma2port::playback_cell_middle(r0, r0.x + 60));
+        std::printf("ok: playback cell grid round-trips through one geometry (block gap included)\n");
+    }
+
     std::printf("all playback window tests passed\n");
     return 0;
 }
