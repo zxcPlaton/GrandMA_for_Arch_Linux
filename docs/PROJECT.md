@@ -1220,3 +1220,16 @@ MIT. Проект не содержит и не распространяет ф�
       верными уровнями; на `rpu demo show` fixture-значение отказывается до записи и
       файл не создаётся.
     Сборка без предупреждений, `ctest` 60/60, offscreen exit=0.
+
+17. **Аудит P1-1: единая карта видимых строк Fixture/Channel Sheet (19.12.2026).**
+    Рендер сортировал и фильтровал строки, а клик брал `fitems[frow]` напрямую (`main.cpp`), и
+    Channel-клик пропускал Mask (Local)/Follow; Vertical пропускал Feature Sort и фильтры. Введены
+    два публичных входа в `ui.hpp`: `fixture_visible_rows(session, show)` (Fixture Sort → Feature
+    Sort → Active/Prog Only → Mask (Local) → Layer Mask) и `channel_visible_rows(session, show)`
+    (Layer Mask → Mask (Local) → Layer Mask filter → Title Buttons Set1/Set2 → Hide Empty Cells).
+    Их используют оба стиля рендера, рендер Channel и оба обработчика клика; клик Fixture
+    индексирует `vrows[slot]` (а не позицию в патче) в обоих стилях. Тесты: `channel-sheet`
+    (`fixture_visible_rows shares sort, filters, masks and title buttons`,
+    `channel_visible_rows shares masks and Hide Empty with the click handler`). Сборка без
+    предупреждений, `ctest` 60/60, offscreen exit=0.
+

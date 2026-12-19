@@ -4,6 +4,9 @@
 // identifiers and must not be treated as interchangeable. These assertions exist to make that
 // conflation impossible to introduce by accident.
 #include "gma2port/channel_sheet.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/programmer.hpp"
+#include "gma2port/ui.hpp"
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -268,6 +271,118 @@ int main() {
     assert(gma2port::channel_sheet_grid(700, 400, 0).columns == 1);
     assert(gma2port::channel_sheet_grid(700, 400, 10000).columns <= 700);
     std::printf("ok: Channel Sheet Columns grid maps painted cells to hit tests\n");
+  }
+
+  // --- shared visible-row maps (#42/44/45/51/54/59) --------------------------------------
+  {
+    using namespace gma2port;
+    Console con{std::shared_ptr<OutputSink>{}};
+    PatchTable& pt = con.patch();
+    for (int f = 1; f <= 3; ++f) {
+      PatchEntry e;
+      e.fixture = f;
+      e.universe = 1;
+      e.address = static_cast<std::uint16_t>(f == 1 ? 1 : f == 2 ? 10 : 20);
+      e.footprint = 1;
+      assert(pt.set(e));
+    }
+    pt.set_channel_attribute(1, 0, "DIM");
+    pt.set_channel_attribute(2, 0, "PAN");
+    pt.set_channel_attribute(3, 0, "DIM");
+    ShowSummary show;
+    show.attribute_names = {"DIM", "PAN"};
+    show.attribute_indices = {0u, 1u};
+    ShowFilter dim;
+    dim.name = "Dimmer";
+    dim.attribute_count = 2;
+    dim.mask_words = {0x1u};
+    dim.attr_mask_proven = true;
+    show.filters.push_back(dim);
+    SessionState st;
+    st.console = &con;
+    // Unfiltered order is patch order.
+    auto rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 3 && rows[0] == 0 && rows[1] == 1 && rows[2] == 2);
+    // Layer Mask (Enable Mask + selected filter) keeps only DIM fixtures (1, 3).
+    st.fixture_display.enable_mask = true;
+    st.mask_filter_name = "Dimmer";
+    rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 2 && rows[0] == 0 && rows[1] == 2);
+    st.fixture_display.enable_mask = false;
+    st.mask_filter_name.clear();
+    // Mask (Local) hide-if on the same filter leaves the non-matching PAN fixture only.
+    st.local_mask.fixture_mask = true;
+    st.local_mask.fixture_hide_if = true;
+    st.local_mask_filter_name = "Dimmer";
+    rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 1 && rows[0] == 1);
+    st.local_mask = LocalMaskRules{};
+    st.local_mask_filter_name.clear();
+    // Fixture Sort moves selected fixture 2 first; it stays FIRST when filtered, proving the click
+    // mapping (rows[0]==1) differs from the raw patch index that the old handler used.
+    Programmer prog;
+    assert(prog.apply(parse_command("Fixture 2 At 50", show.attribute_names)).ok);
+    st.programmer = &prog;
+    st.fixture_display.fixture_sort = true;
+    rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 3 && rows[0] == 1 && rows[1] == 0 && rows[2] == 2);
+    st.fixture_display.fixture_sort = false;
+    // Active Only (Title Button Set2 alias) keeps only the fixture holding a live programmer value.
+    st.windows[0] = SessionState::WindowType::FixtureSheet;
+    st.sheet_options[0].reset(SheetKind::Fixture);
+    st.sheet_options_window = 0;
+    std::size_t tn = 0;
+    const auto* tabs = sheet_tabs(SheetKind::Fixture, tn);
+    for (std::size_t t = 0; t < tn; ++t)
+      for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+        if (std::string(tabs[t].controls[c].label) == "Active Only")
+          assert(st.sheet_options[0].set_value(t, c, 1));
+    rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 1 && rows[0] == 1);
+    std::printf("ok: fixture_visible_rows shares sort, filters, masks and title buttons\n");
+  }
+  // Channel Sheet: one visible list for renderer and click (Layer Mask -> Mask (Local) -> Layer
+  // Mask filter -> Set1/Set2 -> Hide Empty Cells).
+  {
+    using namespace gma2port;
+    Console con{std::shared_ptr<OutputSink>{}};
+    SessionState st;
+    st.console = &con;
+    st.channel_rows = {
+        ChannelRow{10, 1, 101, "DIM"},
+        ChannelRow{11, 10, 202, "PAN"},
+    };
+    ShowSummary show;
+    show.attribute_names = {"DIM", "PAN"};
+    show.attribute_indices = {0u, 1u};
+    ShowFilter dim;
+    dim.name = "Dimmer";
+    dim.attribute_count = 2;
+    dim.mask_words = {0x1u};
+    dim.attr_mask_proven = true;
+    show.filters.push_back(dim);
+    auto rows = channel_visible_rows(st, show);
+    assert(rows.size() == 2 && rows[0] == 0 && rows[1] == 1);
+    // Mask (Local) fixture show-if with filter Dimmer keeps the DIM row only -- the click handler
+    // used to ignore Mask (Local), so it selected the wrong fixture from a masked Channel Sheet.
+    st.local_mask.fixture_mask = true;
+    st.local_mask.fixture_show_if = true;
+    st.local_mask_filter_name = "Dimmer";
+    rows = channel_visible_rows(st, show);
+    assert(rows.size() == 1 && rows[0] == 0);
+    st.local_mask = LocalMaskRules{};
+    st.local_mask_filter_name.clear();
+    // Layer Mask with an empty selection shows nothing (fail-closed).
+    st.channel_display.enable_mask = true;
+    rows = channel_visible_rows(st, show);
+    assert(rows.empty());
+    st.channel_display.enable_mask = false;
+    // Hide Empty Cells hides both zero-level channels.
+    st.channel_display.hide_empty = true;
+    rows = channel_visible_rows(st, show);
+    assert(rows.empty());
+    st.channel_display.hide_empty = false;
+    std::printf("ok: channel_visible_rows shares masks and Hide Empty with the click handler\n");
   }
 
   std::printf("all channel sheet tests passed\n");

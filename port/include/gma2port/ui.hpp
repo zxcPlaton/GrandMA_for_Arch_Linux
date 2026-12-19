@@ -1049,6 +1049,19 @@ struct FixtureHScrollLayout {
 [[nodiscard]] bool sheet_title_button_on(const SessionState& session, SheetKind kind,
                                          const char* want);
 
+// §A2/A3 shared visible-row maps (#42, 44, 45, 51, 54, 59): the Fixture Sheet renderer, the
+// Fixture Sheet click handler, and the Vertical style all read ONE ordered list of patch-entry
+// indices (Fixture Sort -> Feature Sort -> Active/Prog Only -> Mask (Local) -> Layer Mask).
+// `show` supplies the filter table and attribute names. Indexes patch entries (console.patch()).
+[[nodiscard]] std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
+                                                            const ShowSummary& show);
+
+// The Channel Sheet's ONE visible row list: channel_visible_indices (Layer Mask) -> Mask (Local)
+// -> Layer Mask filter (Enable/Follow) -> Title Buttons Set1/Set2 -> Hide Empty Cells. Indexes
+// session.channel_rows.
+[[nodiscard]] std::vector<std::size_t> channel_visible_rows(const SessionState& session,
+                                                            const ShowSummary& show);
+
 // §A1 header actions of the Sheet Options dialog, as one function the window's click handler and
 // the tests both call. `message` receives the operator-facing outcome (also printed to the log by
 // the live window). Close keeps the window; DeleteWindow empties its cell; Save/Load act on the

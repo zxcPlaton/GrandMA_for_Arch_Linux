@@ -277,6 +277,227 @@ bool sheet_title_button_on(const SessionState& session, SheetKind kind, const ch
   return title_button_on_impl(session, kind, want);
 }
 
+std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
+                                              const ShowSummary& show) {
+  std::vector<std::size_t> order;
+  if (session.console == nullptr)
+    return order;
+  const auto& entries = session.console->patch().entries();
+  const std::size_t count = entries.size();
+  order.resize(count);
+  for (std::size_t k = 0; k < count; ++k)
+    order[k] = k;
+  std::vector<int> nums;
+  nums.reserve(count);
+  for (const auto& e : entries)
+    nums.push_back(e.fixture);
+  // §A2 Attribute columns: built before either style branch so the Vertical transpose and the
+  // Feature Sort read the same column list.
+  std::vector<AttributeColumn> attr_cols;
+  {
+    std::vector<std::string> inventory;
+    for (const auto& e : entries)
+      for (int off = 0; off < static_cast<int>(e.footprint); ++off) {
+        const auto name = session.console->patch().channel_attribute_of(e.fixture, off);
+        if (!name.empty())
+          inventory.push_back(name);
+      }
+    attr_cols = build_attribute_columns(inventory);
+  }
+  // Fixture Sort.
+  const bool sort_on = session.fixture_display.fixture_sort ||
+                       title_button_on_impl(session, SheetKind::Fixture, "Fixture Sort");
+  if (sort_on && session.programmer != nullptr)
+    order = fixture_sort_order(count, session.programmer->selection(), nums);
+  // Feature Sort, applied AFTER Fixture Sort.
+  const bool feature_on = session.fixture_display.feature_sort ||
+                          title_button_on_impl(session, SheetKind::Fixture, "Feature Sort");
+  if (feature_on && !attr_cols.empty()) {
+    std::vector<std::string> inventories(order.size());
+    for (std::size_t k = 0; k < order.size(); ++k) {
+      const auto* entry = session.console->patch().find(nums[order[k]]);
+      if (entry == nullptr)
+        continue;
+      for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
+        const auto name = session.console->patch().channel_attribute_of(nums[order[k]], off);
+        if (name.empty())
+          continue;
+        if (!inventories[k].empty())
+          inventories[k] += ' ';
+        inventories[k] += name;
+      }
+    }
+    const auto sorted = feature_sort_order(inventories, attr_cols);
+    std::vector<std::size_t> reordered;
+    reordered.reserve(sorted.size());
+    for (const std::size_t s : sorted)
+      reordered.push_back(order[s]);
+    order.swap(reordered);
+    std::fprintf(stderr, "fixture: feature-sort order applied (%zu rows, %zu columns)\n",
+                 order.size(), attr_cols.size());
+  }
+  // Active Only / Prog Only.
+  if (session.programmer != nullptr) {
+    const bool active_only = title_button_on_impl(session, SheetKind::Fixture, "Active Only");
+    const bool prog_only = title_button_on_impl(session, SheetKind::Fixture, "Prog Only");
+    if (active_only || prog_only) {
+      const auto& live = session.programmer->raw_values();
+      const auto& released = session.programmer->released_values();
+      std::vector<std::size_t> kept;
+      kept.reserve(order.size());
+      for (const std::size_t idx : order) {
+        const int fno = nums[idx];
+        const bool is_active = live.find(fno) != live.end();
+        const bool is_prog = is_active || released.find(fno) != released.end();
+        if (active_only ? is_active : is_prog)
+          kept.push_back(idx);
+      }
+      std::fprintf(stderr, "fixture: %s kept %zu of %zu rows\n",
+                   active_only ? "active-only" : "prog-only", kept.size(), order.size());
+      order.swap(kept);
+    }
+  }
+  const auto fixture_attributes = [&](std::size_t idx) {
+    std::vector<std::string> attrs;
+    const auto* entry = session.console->patch().find(nums[idx]);
+    if (entry == nullptr)
+      return attrs;
+    for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
+      auto name = session.console->patch().channel_attribute_of(nums[idx], off);
+      if (!name.empty())
+        attrs.push_back(std::move(name));
+    }
+    return attrs;
+  };
+  // Mask (Local).
+  {
+    const std::string local_name = !session.local_mask_filter_name.empty()
+                                       ? session.local_mask_filter_name
+                                       : session.mask_filter_name;
+    if (!local_name.empty() &&
+        (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
+      const ShowFilter* chosen = nullptr;
+      for (const auto& f : show.filters)
+        if (f.name == local_name) {
+          chosen = &f;
+          break;
+        }
+      if (chosen != nullptr && chosen->applicable()) {
+        std::vector<std::vector<std::string>> row_attrs(count);
+        for (const std::size_t idx : order)
+          row_attrs[idx] = fixture_attributes(idx);
+        order = local_mask_kept_rows(session.local_mask, *chosen, show.attribute_names,
+                                     show.attribute_indices, row_attrs, order);
+        std::fprintf(stderr, "fixture: local mask kept %zu rows\n", order.size());
+      }
+    }
+  }
+  // Layer Mask.
+  if (session.fixture_display.mask_active() && !session.mask_filter_name.empty()) {
+    const ShowFilter* chosen = nullptr;
+    for (const auto& f : show.filters)
+      if (f.name == session.mask_filter_name) {
+        chosen = &f;
+        break;
+      }
+    if (chosen != nullptr && chosen->applicable()) {
+      std::vector<std::vector<std::string>> row_attrs(count);
+      for (const std::size_t idx : order)
+        row_attrs[idx] = fixture_attributes(idx);
+      const auto kept =
+          filter_kept_rows(*chosen, show.attribute_names, show.attribute_indices, row_attrs, order);
+      std::fprintf(stderr, "fixture: mask '%s' kept %zu of %zu rows\n", chosen->name.c_str(),
+                   kept.size(), order.size());
+      order = kept;
+    }
+  }
+  return order;
+}
+
+std::vector<std::size_t> channel_visible_rows(const SessionState& session,
+                                              const ShowSummary& show) {
+  std::vector<std::size_t> visible_rows = channel_visible_indices(
+      session.channel_display, session.channel_rows,
+      session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{});
+  const std::string local_name = !session.local_mask_filter_name.empty()
+                                     ? session.local_mask_filter_name
+                                     : session.mask_filter_name;
+  if (!local_name.empty() &&
+      (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
+    const ShowFilter* chosen = nullptr;
+    for (const auto& f : show.filters)
+      if (f.name == local_name) {
+        chosen = &f;
+        break;
+      }
+    if (chosen != nullptr && chosen->applicable()) {
+      std::vector<std::vector<std::string>> row_attrs(session.channel_rows.size());
+      for (std::size_t ri = 0; ri < session.channel_rows.size(); ++ri)
+        if (!session.channel_rows[ri].attribute.empty())
+          row_attrs[ri].push_back(session.channel_rows[ri].attribute);
+      visible_rows = local_mask_kept_rows(session.local_mask, *chosen, show.attribute_names,
+                                          show.attribute_indices, row_attrs, visible_rows);
+    }
+  }
+  if (session.channel_display.mask_active() && !session.mask_filter_name.empty()) {
+    const ShowFilter* chosen = nullptr;
+    for (const auto& f : show.filters)
+      if (f.name == session.mask_filter_name) {
+        chosen = &f;
+        break;
+      }
+    if (chosen != nullptr && chosen->applicable()) {
+      std::vector<std::size_t> kept;
+      kept.reserve(visible_rows.size());
+      for (const std::size_t idx : visible_rows) {
+        if (filter_passes_attribute_name(*chosen, show.attribute_names, show.attribute_indices,
+                                         session.channel_rows[idx].attribute))
+          kept.push_back(idx);
+      }
+      std::fprintf(stderr, "channel: mask '%s' kept %zu of %zu rows\n", chosen->name.c_str(),
+                   kept.size(), visible_rows.size());
+      visible_rows.swap(kept);
+    }
+  }
+  if (session.programmer != nullptr) {
+    const bool active_only = title_button_on_impl(session, SheetKind::Channel, "Set2");
+    const bool prog_only = title_button_on_impl(session, SheetKind::Channel, "Set1");
+    if (active_only || prog_only) {
+      const auto& live_map = session.programmer->raw_values();
+      const auto& rel_map = session.programmer->released_values();
+      std::vector<int> live;
+      live.reserve(live_map.size());
+      for (const auto& kv : live_map)
+        live.push_back(kv.first);
+      std::vector<int> released;
+      released.reserve(rel_map.size());
+      for (const auto& kv : rel_map)
+        released.push_back(kv.first);
+      visible_rows = channel_row_filter(std::move(visible_rows), session.channel_rows, live,
+                                        released, active_only, prog_only);
+      std::fprintf(stderr, "channel: %s kept %zu rows\n",
+                   active_only ? "active-only" : "prog-only", visible_rows.size());
+    }
+  }
+  if (session.channel_display.hide_empty) {
+    std::vector<std::size_t> kept;
+    kept.reserve(visible_rows.size());
+    const std::vector<std::uint8_t> frame =
+        session.console != nullptr ? session.console->dmx_frame(session.universe)
+                                   : std::vector<std::uint8_t>{};
+    for (const std::size_t idx : visible_rows) {
+      const auto& r = session.channel_rows[idx];
+      int v = 0;
+      if (r.address >= 1 && r.address <= frame.size())
+        v = static_cast<int>(frame[r.address - 1]);
+      if (channel_row_visible(session.channel_display, v))
+        kept.push_back(idx);
+    }
+    visible_rows.swap(kept);
+  }
+  return visible_rows;
+}
+
 FixtureHScrollLayout fixture_hscroll_layout(const SessionState& session, int body_w) {
   FixtureHScrollLayout l;
   std::size_t n = 0;
@@ -316,11 +537,6 @@ FixtureHScrollLayout fixture_hscroll_layout(const SessionState& session, int bod
   return l;
 }
 
-namespace {
-bool title_button_on(const SessionState& session, gma2port::SheetKind kind, const char* want) {
-  return title_button_on_impl(session, kind, want);
-}
-} // namespace
 
 Ui::Rect Ui::patch_panel_rect(int width, int height, const ShowSummary& show,
                               std::size_t row_count) const {
@@ -2870,28 +3086,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         s.stroke_text_line(x + 6, y + 3, "no room for fixture columns", t_.text_dim, vth);
         break;
       }
-      // Build the same ordered fixture list as the horizontal sheet, so the two styles show the same
-      // fixtures in the same order.
-      std::vector<std::size_t> vorder(patch_items.size());
-      for (std::size_t k = 0; k < vorder.size(); ++k)
-        vorder[k] = k;
-      const bool vsort = session.fixture_display.fixture_sort ||
-                         title_button_on(session, gma2port::SheetKind::Fixture, "Fixture Sort");
-      if (vsort && session.programmer != nullptr) {
-        std::vector<int> nums;
-        nums.reserve(patch_items.size());
-        for (const auto& e : patch_items) {
-          int fno = 0;
-          for (char c : e.number) {
-            if (c < '0' || c > '9')
-              break;
-            fno = fno * 10 + (c - '0');
-          }
-          nums.push_back(fno);
-        }
-        vorder = gma2port::fixture_sort_order(patch_items.size(),
-                                              session.programmer->selection(), nums);
-      }
+      // ONE ordered fixture list for both styles and the click handler: Fixture Sort -> Feature
+      // Sort -> Active/Prog Only -> Mask (Local) -> Layer Mask. Vertical used to skip Feature Sort
+      // and every filter, so it drew rows the horizontal sheet hid and a click hit the wrong column.
+      const std::vector<std::size_t> vorder = gma2port::fixture_visible_rows(session, show);
       const std::size_t vscroll = scroll;
       // Fixture id strip: one heading per visible fixture column.
       for (int c = 0; c < v.max_cols; ++c) {
@@ -3145,192 +3343,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // computed once per frame through the same pure function a test uses, so "the row that is drawn"
     // and "the row a click hits" cannot disagree -- sel_row keeps indexing the UNSORTED list, which is
     // why the mapping below is explicit rather than implied.
-    std::vector<std::size_t> order(patch_items.size());
-    for (std::size_t k = 0; k < order.size(); ++k)
-      order[k] = k;
-    // The switch the header DRAWS and the switch this code READS must be the same one. They were not:
-    // the per-type default wrote `sheet_options`, the click handler wrote `fixture_display`, and the
-    // renderer read only the latter -- so a fresh sheet drew "[Fixture Sort]" while its rows were not
-    // sorted, and the header was telling the operator something false. Resolved here by asking the
-    // options state, which is what the checkbox in the dialog and the header both come from, and keeping
-    // `fixture_display` as the CLICK-time override for the command path.
-    const bool sort_on =
-        session.fixture_display.fixture_sort || title_button_on(session, gma2port::SheetKind::Fixture, "Fixture Sort");
-    if (sort_on && session.programmer != nullptr) {
-      std::vector<int> nums;
-      nums.reserve(patch_items.size());
-      for (const auto& e : patch_items) {
-        int fno = 0;
-        for (char c : e.number) {
-          if (c < '0' || c > '9')
-            break;
-          fno = fno * 10 + (c - '0');
-        }
-        nums.push_back(fno);
-      }
-      order = gma2port::fixture_sort_order(patch_items.size(),
-                                           session.programmer->selection(), nums);
-    }
-    // §A2 Feature Sort. Applied AFTER Fixture Sort, deliberately: the desk's Fixture Sort is about the
-    // operator's selection and Feature Sort is about what the rig can do, and a sheet that reordered the
-    // operator's selection would be the wrong answer to the wrong question. With both on, the selected
-    // fixtures still lead; within them the feature order decides.
-    const bool feature_on = session.fixture_display.feature_sort ||
-                            title_button_on(session, gma2port::SheetKind::Fixture, "Feature Sort");
-    if (feature_on && !attr_cols.empty()) {
-      // A fixture's inventory is the attributes its patched channels drive, read through the SAME accessor
-      // that built `attr_cols` two hundred lines up. Re-reading it here rather than caching is deliberate:
-      // a cache keyed by row would go stale the moment a patch change moved a channel, and the sheet would
-      // then draw its columns from one patch and order them by another.
-      std::vector<std::string> inventories(order.size());
-      if (session.console != nullptr) {
-        for (std::size_t k = 0; k < order.size(); ++k) {
-          int fno = 0;
-          for (char c : patch_items[order[k]].number) {
-            if (c < '0' || c > '9')
-              break;
-            fno = fno * 10 + (c - '0');
-          }
-          const auto* entry = session.console->patch().find(fno);
-          if (entry == nullptr)
-            continue;
-          for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
-            const auto name = session.console->patch().channel_attribute_of(fno, off);
-            if (name.empty())
-              continue;
-            if (!inventories[k].empty())
-              inventories[k] += ' ';
-            inventories[k] += name;
-          }
-        }
-      }
-      const auto sorted = gma2port::feature_sort_order(inventories, attr_cols);
-      std::vector<std::size_t> reordered;
-      reordered.reserve(sorted.size());
-      for (const std::size_t s : sorted)
-        reordered.push_back(order[s]);
-      order.swap(reordered);
-      std::fprintf(stderr, "fixture: feature-sort order applied (%zu rows, %zu columns)\n",
-                   order.size(), attr_cols.size());
-    }
-    // §A2 Active Only / Prog Only. These are the two title buttons that change WHICH ROWS EXIST, not how
-    // they are ordered, so they run after the ordering passes and before the draw loop -- `order` is what
-    // both the drawing and the hit-test index, so a filtered-out row cannot be clicked either.
-    //
-    // The port already keeps the two sets apart for the desk's three-step Clear (`raw_values` is what
-    // drives output, `released_values` is what is still printed but no longer active), which is exactly
-    // the distinction these buttons make:
-    //   Active Only -> only fixtures holding a LIVE programmer value
-    //   Prog Only   -> fixtures anywhere in the programmer, live OR released
-    // Both off is the plain sheet. Both on is "what the programmer is doing", which is what Active Only
-    // already says, so Active Only wins when both are set -- the desk draws them as independent toggles
-    // but the intersection of the two sets IS the active one.
-    if (session.programmer != nullptr) {
-      const bool active_only = title_button_on(session, gma2port::SheetKind::Fixture, "Active Only");
-      const bool prog_only = title_button_on(session, gma2port::SheetKind::Fixture, "Prog Only");
-      if (active_only || prog_only) {
-        const auto& live = session.programmer->raw_values();
-        const auto& released = session.programmer->released_values();
-        std::vector<std::size_t> kept;
-        kept.reserve(order.size());
-        for (const std::size_t idx : order) {
-          int fno = 0;
-          for (char c : patch_items[idx].number) {
-            if (c < '0' || c > '9')
-              break;
-            fno = fno * 10 + (c - '0');
-          }
-          const bool is_active = live.find(fno) != live.end();
-          const bool is_prog = is_active || released.find(fno) != released.end();
-          if (active_only ? is_active : is_prog)
-            kept.push_back(idx);
-        }
-        std::fprintf(stderr, "fixture: %s kept %zu of %zu rows\n",
-                     active_only ? "active-only" : "prog-only", kept.size(), order.size());
-        order.swap(kept);
-      }
-    }
-
-    // §A2 Mask (Local): the rule matrix applies to the same rows when its subject is enabled and
-    // a show-if/hide-if rule is set. It reads the filter loaded with Mask (Local) "Load from"
-    // (local_mask_filter_name); with none loaded it falls back to the pool mask name, keeping the
-    // earlier single-filter path working.
-    {
-      const std::string local_name = !session.local_mask_filter_name.empty()
-                                         ? session.local_mask_filter_name
-                                         : session.mask_filter_name;
-      if (!local_name.empty() &&
-          (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
-      const gma2port::ShowFilter* chosen = nullptr;
-      for (const auto& f : show.filters)
-        if (f.name == local_name) {
-          chosen = &f;
-          break;
-        }
-      if (chosen != nullptr && chosen->applicable() && session.console != nullptr) {
-        std::vector<std::vector<std::string>> row_attrs(patch_items.size());
-        for (const std::size_t idx : order) {
-          if (idx >= patch_items.size())
-            continue;
-          int fno = 0;
-          for (char c : patch_items[idx].number) {
-            if (c < '0' || c > '9')
-              break;
-            fno = fno * 10 + (c - '0');
-          }
-          const auto* entry = session.console->patch().find(fno);
-          if (entry == nullptr)
-            continue;
-          for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
-            auto name = session.console->patch().channel_attribute_of(fno, off);
-            if (!name.empty())
-              row_attrs[idx].push_back(std::move(name));
-          }
-        }
-        order = gma2port::local_mask_kept_rows(session.local_mask, *chosen, show.attribute_names,
-                                               show.attribute_indices, row_attrs, order);
-        std::fprintf(stderr, "fixture: local mask kept %zu rows\n", order.size());
-      }
-      }
-    }
-    // §A2 Layer Mask: Enable Mask + the DB_FILTER picked in Select Mask restrict WHICH rows exist,
-    // by attribute_index (the same bit order DB_FILTER uses). Runs after Active/Prog Only so the
-    // filter composes with the title buttons; built-ins pass all; an unproven/no-filter state
-    // leaves rows and says so on stderr rather than silently hiding the sheet.
-    if (session.fixture_display.mask_active() && !session.mask_filter_name.empty()) {
-      const gma2port::ShowFilter* chosen = nullptr;
-      for (const auto& f : show.filters)
-        if (f.name == session.mask_filter_name) {
-          chosen = &f;
-          break;
-        }
-      if (chosen != nullptr && chosen->applicable() && session.console != nullptr) {
-        std::vector<std::vector<std::string>> row_attrs(patch_items.size());
-        for (const std::size_t idx : order) {
-          if (idx >= patch_items.size())
-            continue;
-          int fno = 0;
-          for (char c : patch_items[idx].number) {
-            if (c < '0' || c > '9')
-              break;
-            fno = fno * 10 + (c - '0');
-          }
-          const auto* entry = session.console->patch().find(fno);
-          if (entry == nullptr)
-            continue;
-          for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
-            auto name = session.console->patch().channel_attribute_of(fno, off);
-            if (!name.empty())
-              row_attrs[idx].push_back(std::move(name));
-          }
-        }
-        const auto kept = gma2port::filter_kept_rows(
-            *chosen, show.attribute_names, show.attribute_indices, row_attrs, order);
-        std::fprintf(stderr, "fixture: mask '%s' kept %zu of %zu rows\n",
-                     chosen->name.c_str(), kept.size(), order.size());
-        order = kept;
-      }
-    }
+    // ONE ordered row list, shared with the click handler (fixture_visible_rows): Fixture Sort ->
+    // Feature Sort -> Active/Prog Only -> Mask (Local) -> Layer Mask. Computing the order and
+    // filters separately at the click site is what made a click select fitems[frow] -- the
+    // UNSORTED entry -- when the picture showed only one sorted/filtered fixture.
+    const std::vector<std::size_t> order = fixture_visible_rows(session, show);
 
     for (int i = 0; i < flay.max_rows; ++i) {
       const std::size_t slot = scroll + static_cast<std::size_t>(i);
@@ -3600,78 +3617,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     int line = 0;
     // §A3: ONE visible-row list, the same one the click handler indexes. Skipping rows inline here
     // while the handler counted them always was how a masked sheet clicked the wrong channel.
-    auto visible_rows = gma2port::channel_visible_indices(
-        session.channel_display, session.channel_rows,
-        session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{});
-    {
-      const std::string local_name = !session.local_mask_filter_name.empty()
-                                         ? session.local_mask_filter_name
-                                         : session.mask_filter_name;
-      if (!local_name.empty() &&
-          (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
-      const gma2port::ShowFilter* chosen = nullptr;
-      for (const auto& f : show.filters)
-        if (f.name == local_name) {
-          chosen = &f;
-          break;
-        }
-      if (chosen != nullptr && chosen->applicable()) {
-        std::vector<std::vector<std::string>> row_attrs(session.channel_rows.size());
-        for (std::size_t ri = 0; ri < session.channel_rows.size(); ++ri)
-          if (!session.channel_rows[ri].attribute.empty())
-            row_attrs[ri].push_back(session.channel_rows[ri].attribute);
-        visible_rows = gma2port::local_mask_kept_rows(
-            session.local_mask, *chosen, show.attribute_names, show.attribute_indices, row_attrs,
-            visible_rows);
-      }
-      }
-    }
-    if (session.channel_display.mask_active() && !session.mask_filter_name.empty()) {
-      const gma2port::ShowFilter* chosen = nullptr;
-      for (const auto& f : show.filters)
-        if (f.name == session.mask_filter_name) {
-          chosen = &f;
-          break;
-        }
-      if (chosen != nullptr && chosen->applicable()) {
-        std::vector<std::size_t> kept;
-        kept.reserve(visible_rows.size());
-        for (const std::size_t idx : visible_rows) {
-          if (gma2port::filter_passes_attribute_name(*chosen, show.attribute_names,
-                                                     show.attribute_indices,
-                                                     session.channel_rows[idx].attribute))
-            kept.push_back(idx);
-        }
-        std::fprintf(stderr, "channel: mask '%s' kept %zu of %zu rows\n",
-                     chosen->name.c_str(), kept.size(), visible_rows.size());
-        visible_rows.swap(kept);
-      }
-    }
-    // §A2/A3 Title Buttons: Set1 / Set2 are the default Prog Only / Active Only masks of the
-    // Channel Sheet's title buttons (Set1 == Prog Only, Set2 == Active Only per the official
-    // key_of_sheet_options_title_buttons.html). Same row-filter model the Fixture Sheet uses,
-    // keyed by the channel's patched fixture: active = live programmer values, prog = active or
-    // released. Active wins when both are on.
-    if (session.programmer != nullptr) {
-      const bool active_only = title_button_on(session, gma2port::SheetKind::Channel, "Set2");
-      const bool prog_only = title_button_on(session, gma2port::SheetKind::Channel, "Set1");
-      if (active_only || prog_only) {
-        const auto& live_map = session.programmer->raw_values();
-        const auto& rel_map = session.programmer->released_values();
-        std::vector<int> live;
-        live.reserve(live_map.size());
-        for (const auto& kv : live_map)
-          live.push_back(kv.first);
-        std::vector<int> released;
-        released.reserve(rel_map.size());
-        for (const auto& kv : rel_map)
-          released.push_back(kv.first);
-        visible_rows = gma2port::channel_row_filter(std::move(visible_rows), session.channel_rows,
-                                                    live, released, active_only, prog_only);
-        std::fprintf(stderr, "channel: %s kept %zu rows\n",
-                     active_only ? "active-only" : "prog-only", visible_rows.size());
-      }
-    }
+    // ONE visible-row list, shared with the click handler (channel_visible_rows): Layer Mask ->
+    // Mask (Local) -> Layer Mask filter -> Title Buttons Set1/Set2 -> Hide Empty Cells.
+    auto visible_rows = channel_visible_rows(session, show);
     {
       // Direct evidence that the filter reached the PICTURE, not just the model: the same numbers the
       // loop below will walk. A screenshot cannot show this while the options dialog covers the sheet.

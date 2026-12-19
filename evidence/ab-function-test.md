@@ -526,3 +526,9 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   байт-в-байт, пустой список cue — отказ). `save_show_native`: temp-файл + семантическая
   проверка всех ожидаемых значений до `rename`; `dmx_frame()` читает кэш `tick()`. 
   `ctest` 60/60, сборка без предупреждений.
+
+- **Аудит P1-1 (19.12.2026):** shared visible-row maps `fixture_visible_rows` /
+  `channel_visible_rows` (`ui.hpp`/`ui.cpp`) used by Fixture horizontal/vertical renderer,
+  Channel renderer and both click handlers (`main.cpp`). Tests in `channel-sheet`; `ctest` 60/60,
+  build warning-free, offscreen exit=0.
+

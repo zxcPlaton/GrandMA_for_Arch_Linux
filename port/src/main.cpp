@@ -3564,66 +3564,11 @@ int main(int argc, char** argv) {
                     body.w, body.h, session.channel_display.columns, session.sheet_font_size);
                 const int visual = gma2port::channel_cell_at(cgrid, mx - body.x, my - body.y);
                 if (visual >= 0) {
-                  // The SAME visible-row list the renderer walked, so the n-th painted row is the n-th
-                  // clickable row even with a mask on or Hide Empty Cells set.
-                  auto visible_rows = gma2port::channel_visible_indices(
-                      session.channel_display, session.channel_rows, programmer.selection());
-                  if (session.channel_display.enable_mask && !session.mask_filter_name.empty()) {
-                    const gma2port::ShowFilter* chosen = nullptr;
-                    for (const auto& f : summary.filters)
-                      if (f.name == session.mask_filter_name) {
-                        chosen = &f;
-                        break;
-                      }
-                    if (chosen != nullptr && chosen->applicable()) {
-                      std::vector<std::size_t> kept;
-                      for (const std::size_t vi2 : visible_rows)
-                        if (gma2port::filter_passes_attribute_name(
-                                *chosen, summary.attribute_names, summary.attribute_indices,
-                                session.channel_rows[vi2].attribute))
-                          kept.push_back(vi2);
-                      visible_rows.swap(kept);
-                    }
-                  }
-                  // §A2/A3 Title Buttons: Set1 == Prog Only, Set2 == Active Only on the Channel
-                  // Sheet. Same channel_row_filter() the renderer applies, so the row a click
-                  // resolves to is the row that was painted.
-                  {
-                    const bool active_only =
-                        gma2port::sheet_title_button_on(session, gma2port::SheetKind::Channel, "Set2");
-                    const bool prog_only =
-                        gma2port::sheet_title_button_on(session, gma2port::SheetKind::Channel, "Set1");
-                    if (active_only || prog_only) {
-                      std::vector<int> live;
-                      live.reserve(programmer.raw_values().size());
-                      for (const auto& kv : programmer.raw_values())
-                        live.push_back(kv.first);
-                      std::vector<int> released;
-                      released.reserve(programmer.released_values().size());
-                      for (const auto& kv : programmer.released_values())
-                        released.push_back(kv.first);
-                      visible_rows = gma2port::channel_row_filter(std::move(visible_rows),
-                                                                  session.channel_rows, live,
-                                                                  released, active_only, prog_only);
-                    }
-                  }
-                  // §A3 Hide Empty Cells: the renderer skips empty rows and compacts the grid, so
-                  // the clickable row list must drop them too -- otherwise a click on cell n selects
-                  // a hidden row's neighbour.
-                  if (session.channel_display.hide_empty) {
-                    std::vector<std::size_t> kept;
-                    kept.reserve(visible_rows.size());
-                    const auto frame = console.dmx_frame(session.universe);
-                    for (const std::size_t vi2 : visible_rows) {
-                      const auto& r2 = session.channel_rows[vi2];
-                      int v2 = 0;
-                      if (r2.address >= 1 && r2.address <= frame.size())
-                        v2 = static_cast<int>(frame[r2.address - 1]);
-                      if (gma2port::channel_row_visible(session.channel_display, v2))
-                        kept.push_back(vi2);
-                    }
-                    visible_rows.swap(kept);
-                  }
+                  // ONE visible-row list shared with the renderer (channel_visible_rows): Layer
+                  // Mask -> Mask (Local) -> Layer Mask filter -> Title Buttons Set1/Set2 -> Hide
+                  // Empty Cells. The handler used to drop Mask (Local) and Follow, so a click hit a
+                  // row the picture had hidden.
+                  auto visible_rows = gma2port::channel_visible_rows(session, summary);
                   // §A3 Tools ScrollBar vertical: the renderer skips `channel_scroll` rows, so the
                   // clicked cell is the visible index plus the scroll offset -- same rule as the
                   // Fixture Sheet.
@@ -4517,31 +4462,31 @@ int main(int argc, char** argv) {
                 }
               }
               const auto fitems = console.patch().entries();
-              // §A2 Sheet Style: the click resolves the same layout the renderer drew. Vertical
-              // arranges fixtures as COLUMNS (attributes as rows), so the fixture under the pointer
-              // is a column index; Horizontal keeps the row mapping below untouched.
-              int frow = -1;
+              // §A2 Sheet Style / sorting / masks (#42,44,45,51,54,59): the renderer walks
+              // fixture_visible_rows() -- sorted and filtered -- and the click resolves the SAME list,
+              // and then the entry's OWN index. Indexing fitems[frow] directly selected the unfiltered
+              // entry behind a sorted or masked row.
+              const std::vector<std::size_t> vrows = gma2port::fixture_visible_rows(session, summary);
+              // Visible row/column under the pointer for the style the renderer drew.
+              int visible_slot = -1;
               if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Vertical) {
                 const auto vlay = gma2port::fixture_vertical_layout(
                     body.x, body.y, body.w, body.h, session.fixture_display.columns,
                     session.sheet_font_size);
-                const int col = gma2port::fixture_column_at_point(
+                visible_slot = gma2port::fixture_column_at_point(
                     vlay, body.x, body.y, body.w, body.h, mx, my,
-                    static_cast<int>(fitems.size()));
-                if (col >= 0)
-                  frow = col + std::max(0, session.fixture_scroll);
+                    static_cast<int>(vrows.size()));
               } else {
                 const auto flay =
                     gma2port::fixture_sheet_layout(body.y, body.h, session.sheet_font_size);
-                // fixture_row_at_point() answers the VISIBLE row. The list may be scrolled, so the absolute
-                // entry is the visible row plus the offset -- the same rule the pool click needed. Without
-                // this, clicking the first visible row after scrolling selected whatever fixture happened to
-                // be at index 0 of the patch, not the one under the pointer.
-                const int visible_row = gma2port::fixture_row_at_point(flay, body.y, mx, my);
-                frow = visible_row < 0
-                           ? -1
-                           : visible_row + std::max(0, session.fixture_scroll);
+                visible_slot = gma2port::fixture_row_at_point(flay, body.y, mx, my);
               }
+              const std::size_t slot =
+                  visible_slot < 0 ? vrows.size()
+                                   : static_cast<std::size_t>(visible_slot) +
+                                         static_cast<std::size_t>(std::max(0, session.fixture_scroll));
+              const int frow =
+                  slot < vrows.size() ? static_cast<int>(vrows[slot]) : -1;
               if (frow >= 0 && static_cast<std::size_t>(frow) < fitems.size()) {
                 // The renderer lists patch entries in console order, so the row index is the entry
                 // index. Using the entry's OWN fixture id (not the row number) is what makes a
