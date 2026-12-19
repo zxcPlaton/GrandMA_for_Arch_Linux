@@ -191,6 +191,26 @@ const char* executor_editor_action_name(std::size_t i) {
 
 bool fixture_sheet_click_selects(int fixture_id) { return fixture_id > 0; }
 
+std::string fixture_sheet_id_text(int row_number, std::uint32_t fixture_id,
+                                  std::uint32_t channel_id, bool show_fixture_id,
+                                  bool show_channel_id) {
+    if (!show_fixture_id && !show_channel_id)
+        return std::to_string(row_number);
+    if (show_fixture_id && show_channel_id) {
+        if (fixture_id != 0 && channel_id != 0)
+            return fixture_id == channel_id ? std::to_string(fixture_id)
+                                            : std::to_string(fixture_id) + ":" +
+                                                  std::to_string(channel_id);
+        if (fixture_id != 0)
+            return std::to_string(fixture_id);
+        if (channel_id != 0)
+            return std::to_string(channel_id);
+        return "-";
+    }
+    const std::uint32_t want = show_fixture_id ? fixture_id : channel_id;
+    return want != 0 ? std::to_string(want) : std::string("-");
+}
+
 const char* patch_column_heading(PatchColumn c) {
     switch (c) {
     case PatchColumn::FixID:

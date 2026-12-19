@@ -188,6 +188,29 @@ std::vector<PoolItem> patch_pool_items(const SessionState& session) {
 // first. A fresh sheet therefore drew "[Fixture Sort]" from the defaults while its rows were unsorted:
 // the header said on and the picture said off. Asking the options state here means the header and the
 // rows answer from one place.
+// §A2 Display Fixture ID / Channel ID: the ID text a fixture row prints, looked up from the console's
+// patch table by fixture number. With both switches off this is the dense row number (unchanged);
+// otherwise the show's own ids through fixture_sheet_id_text(), shared with the unit test.
+std::string fixture_id_cell(const SessionState& session, const std::string& number) {
+  int fno = 0;
+  for (char c : number) {
+    if (c < '0' || c > '9')
+      break;
+    fno = fno * 10 + (c - '0');
+  }
+  const auto& disp = session.fixture_display;
+  if (!disp.fixture_id && !disp.channel_id)
+    return number;
+  std::uint32_t fid = 0;
+  std::uint32_t cid = 0;
+  if (session.console != nullptr)
+    if (const auto* pe = session.console->patch().find(fno)) {
+      fid = pe->fixture_id;
+      cid = pe->channel_id;
+    }
+  return gma2port::fixture_sheet_id_text(fno, fid, cid, disp.fixture_id, disp.channel_id);
+}
+
 bool title_button_on(const SessionState& session, const char* want) {
   std::size_t n = 0;
   const auto* tabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, n);
@@ -2757,7 +2780,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (slot >= vorder.size())
           break;
         const int cx = gma2port::fixture_vertical_column_x(v, x, c);
-        s.stroke_text_line(cx + 2, y + 3, patch_items[vorder[slot]].number, t_.text, vth);
+        s.stroke_text_line(cx + 2, y + 3,
+                           fixture_id_cell(session, patch_items[vorder[slot]].number), t_.text, vth);
       }
       // Value rows: Dimmer, then each attribute column of the horizontal sheet as a row.
       std::vector<std::string> row_labels;
@@ -3152,7 +3176,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       if (selected)
         s.fill_rect(x + 2, ry, w - 4, lh, t_.tab_selected);
       const auto& e = patch_items[idx];
-      std::string row = e.number;
+      // §A2 Display Fixture ID / Channel ID: the ID column prints the show's stored ids when either
+      // switch is on (manual: same number once, differing numbers as "FixtureID:ChannelID"), the dense
+      // row number when both are off.
+      std::string row = fixture_id_cell(session, e.number);
       while (row.size() < 10) row += ' ';
       // §A2 Namefield: the fixture's NAME is its own display switch. Off leaves the row to the
       // number and columns, which is what an operator reading a rig by number wants.

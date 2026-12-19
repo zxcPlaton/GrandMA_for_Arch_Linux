@@ -274,7 +274,14 @@ struct FixtureDisplay {
     Style style = Style::Horizontal;
     bool hide_empty = false; // hide fixtures whose dimmer level is 0
     bool namefield = true;    // draw the fixture's name
-    bool channel_id = false;  // draw the channel id column (a DIFFERENT identifier from fixture number)
+    // §A2 Display: Fixture ID / Channel ID (manual key_of_sheet_options_display): both are separate
+    // identifiers read from the show (PatchEntry::fixture_id / channel_id), distinct from the dense
+    // row number. "If the fixture has both a Channel ID and Fixture ID and the ID number is the same,
+    // then there is only displayed one number even if both Channel ID and Fixture ID is On. If the
+    // fixture has two different ID numbers and both are set to On, then they are shown separated by a
+    // colon. The Fixture ID is on the left side of the colon and the Channel ID is on the right side."
+    bool fixture_id = false;  // draw the show's Fixture ID
+    bool channel_id = false;  // draw the show's Channel ID
 
     // Fixture Sort (the manual: "The selected fixtures are displayed first in the sheets and they
     // are displayed in the selection order"). This port CAN honour that exactly: the programmer holds
@@ -348,6 +355,14 @@ struct FixtureDisplay {
     // Applied to the Vertical fixture layout as a cap on fixture columns; Horizontal ignores it.
     int columns = 20;
 };
+
+// §A2 Display Fixture ID / Channel ID: the ID text the Fixture Sheet prints for one row, from the
+// manual's own rule (key_of_sheet_options_display). With both switches off the dense row number is
+// shown (previous behaviour); with either on, the show's stored id is printed, combined with a colon
+// ("FixtureID:ChannelID") when the two differ, and "-" when the show carried no id to print.
+[[nodiscard]] std::string fixture_sheet_id_text(int row_number, std::uint32_t fixture_id,
+                                                std::uint32_t channel_id,
+                                                bool show_fixture_id, bool show_channel_id);
 
 // The documented names of the Symbol Output choices, in the manual's order. A name function rather
 // than a table in the renderer, so the dialog, the handler and the test agree on the same strings.

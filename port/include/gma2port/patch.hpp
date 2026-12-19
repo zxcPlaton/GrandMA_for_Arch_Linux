@@ -36,6 +36,14 @@ struct PatchEntry {
     // to one file.
     std::string name;
 
+    // The show's own Fixture ID and Channel ID, stored in class 45 immediately after the name:
+    // [u32 0x30][u32 fixture_id][u32 channel_id]. Measured on the real shows: mean girls 170/170
+    // patched records carry the pair (Balc WASH 1 -> 101/101, LEDRGB18 1 -> 667/91, i.e. the two
+    // identifiers differ), theatre 70/70, deepseek 83/83, vpu 7/7 (channel_id 0 there). Zero means
+    // the show carried no id for this record (templates `[Preset] ...`), never "fixture zero".
+    std::uint32_t fixture_id = 0;
+    std::uint32_t channel_id = 0;
+
     // Brace-initialisable from the four positional fields alone, so the twenty-odd call sites that say
     // `PatchEntry{n, u, addr, fp}` keep compiling AND keep warning-free: a plain aggregate would report
     // "missing initializer for member 'name'" at every one of them. The name is show data that most call

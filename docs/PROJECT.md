@@ -1024,3 +1024,21 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
 ## Лицензия
 
 MIT. Проект не содержит и не распространяет файлы MA Lighting.
+
+8. **Fixture Sheet Display: Fixture ID / Channel ID (19.12.2026).** Строка 52:
+   `Fixture ID` и `Channel ID` на Fixture Sheet были отказом («строки несут
+   номер, а не ID шоу»). В class-45 сразу после имени лежит пара
+   `[u32 0x30][u32 fixture_id][u32 channel_id]`; замерено по всем
+   патченным записям: mean girls 159/170 (11 шаблонов `[Preset] …` = 0),
+   theatre 57/70, deepseek 72/83, vpu 3/7 (`channel_id=0` на vpu).
+   `PatchEntry::fixture_id` / `channel_id` заполняются в `load_patch_from`
+   (маркер `0x30` — защита от чтения соседних байтов). ST-проверка совпала с
+   onPC-скриншотом: `Balc WASH 1` — 101/101, `LEDRGB18 1` — 667/91 (ID
+   различаются). Текст ячейки — `fixture_sheet_id_text()` по правилу
+   официальной `key_of_sheet_options_display`: одинаковые ID — одно число
+   даже при обоих On, разные — `FixtureID:ChannelID`, по одному — один ID,
+   без ID — `-`, оба Off — прежний плотный номер. Клик пишет
+   `fixture_display.fixture_id`/`channel_id`; оба листа в honoured списке.
+   Unit: `cell_edit_tests` (11 случаев правила). Offscreen на mean girls
+   (`Fixture 20 At 50` — 101/101) diff 407 px; `Fixture 61 At 50` печатает
+   `667:91`. Старая заметка «101 нигде в файле нет» опровергнута.

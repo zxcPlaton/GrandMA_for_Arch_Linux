@@ -412,3 +412,15 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   возвращает 0. `Highlt`/`Black`/`Preview` в offscreen теперь синхронизируют `session.highlight_on`,
   `session.grand_master`, `session.preview_on` с консолью.
 
+- **Sheet Options Display: Fixture ID / Channel ID на Fixture Sheet (19.12.2026)**:
+  class-45 хранит после имени `[u32 0x30][u32 fixture_id][u32 channel_id]`
+  (замер: mean girls 159/170 ненулевых, theatre 57/70, deepseek 72/83,
+  vpu 3/7; нули — шаблоны `[Preset] …`). `PatchEntry` получил поля
+  `fixture_id`/`channel_id`, загрузчик их читает (маркер `0x30`).
+  `fixture_sheet_id_text()` реализует правило официальной
+  `key_of_sheet_options_display` (одинаковые -> одно число, разные ->
+  `FixtureID:ChannelID`, один -> один, нет -> `-`, оба Off -> номер строки).
+  `Fixture 20` (Balc WASH 1) = `101/101` — совпало с onPC-скриншотом;
+  `Fixture 61` (LEDRGB18 1) = `667:91`. Отказы сняты, оба контрола в
+  honoured списке Fixture; offscreen mean girls `GMA2_OFFSCREEN_FIXTURE_ID=both`
+  diff 407 px (Fixture 20 At 50). Unit: `cell_edit_tests` — 11 случаев.

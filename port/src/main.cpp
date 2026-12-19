@@ -2843,12 +2843,19 @@ int main(int argc, char** argv) {
                     session.response_ok = true;
                     std::fprintf(stderr, "mask-local: attribute hide-if -> %d\n", fv != 0 ? 1 : 0);
                   } else if (flbl == "Channel ID") {
-                    // DELIBERATELY NOT WIRED. A probe rendered the sheet with this on and measured
-                    // diff=0 pixels: the renderer has no channel-id column to draw, because a
-                    // fixture's channel id is a DIFFERENT identifier from its number and this sheet
-                    // reads a PoolItem that carries only number/name/active. Wiring it to a value
-                    // nothing paints would be the exact lie this project refuses, so it falls through
-                    // to the refusal below instead.
+                    // §A2 Display Channel ID: the show's own Channel ID from class 45
+                    // (PatchEntry::channel_id), painted by the Fixture Sheet through
+                    // fixture_sheet_id_text().
+                    session.fixture_display.channel_id = fv != 0;
+                    response_text = std::string("Fixture Sheet: Channel ID ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: channel id -> %d\n", fv != 0 ? 1 : 0);
+                  } else if (flbl == "Fixture ID") {
+                    // §A2 Display Fixture ID: the show's own Fixture ID (PatchEntry::fixture_id).
+                    session.fixture_display.fixture_id = fv != 0;
+                    response_text = std::string("Fixture Sheet: Fixture ID ") + (fv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "fixture: fixture id -> %d\n", fv != 0 ? 1 : 0);
                   }
                 }
                 if (sk == gma2port::SheetKind::SequenceExec) {

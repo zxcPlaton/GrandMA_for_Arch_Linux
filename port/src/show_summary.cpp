@@ -764,6 +764,34 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
   std::vector<PatchEntry> collected;
   // Start address -> resolved fixture type; applied to the table after the numbering pass.
   std::map<std::uint32_t, std::string> type_by_address;
+  // The show's own Fixture ID and Channel ID, read from class 45 right after the name:
+  // [u32 0x30][u32 fixture_id][u32 channel_id]. Measured against every PATCHED class-45 record in the
+  // real shows: mean girls 159/170 non-zero (templates and one blank-named dimmer carry 0), theatre
+  // 57/70, deepseek 72/83, vpu 3/7 (channel_id 0 throughout). Mean girls `Balc WASH 1` -> 101/101,
+  // matching the onPC screenshot's fixture 101; `LEDRGB18 1` -> 667/91, the two identifiers differ.
+  // The marker word guards the read: a record whose name is followed by anything else keeps 0/0
+  // rather than taking neighbouring bytes as ids.
+  auto read_ids_after_name = [&](const gma2::TreeNode& n, const std::string& name,
+                                 std::uint32_t& fid, std::uint32_t& cid) {
+    fid = 0;
+    cid = 0;
+    if (name.empty())
+      return;
+    const std::size_t begin = n.record.payload_offset;
+    const std::size_t end = n.record.end_offset;
+    if (name.size() + 12 > end - begin)
+      return;
+    for (std::size_t at = begin; at + name.size() + 12 <= end; ++at) {
+      if (std::memcmp(container.bytes.data() + at, name.data(), name.size()) != 0)
+        continue;
+      const std::size_t after = at + name.size();
+      if (word_at(container.bytes, after) != 0x30u)
+        continue;
+      fid = word_at(container.bytes, after + 4);
+      cid = word_at(container.bytes, after + 8);
+      return;
+    }
+  };
   std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
     if (n.record.class_id != kFixtureClass) {
       for (const auto& child : n.children)
@@ -779,6 +807,9 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     std::string fixture_name;
     if (const auto nm = gma2::read_object_name(container, n.record))
       fixture_name = *nm;
+    std::uint32_t show_fixture_id = 0;
+    std::uint32_t show_channel_id = 0;
+    read_ids_after_name(n, fixture_name, show_fixture_id, show_channel_id);
     // THE ADDRESS COMES FROM THE CHANNELS, NOT THE SUBFIXTURE. Reading it from a subfixture at +32 was
     // wrong, and measurably so: on mean girls the subfixture payload has 177 at +32 and 177 at +36, which
     // is the fixture NUMBER (fixture 177 is the 177th record), not a DMX address -- the real address 144
@@ -882,6 +913,8 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     entry.address = static_cast<std::uint16_t>(base);
     entry.footprint = static_cast<std::uint16_t>(channels > 512 ? 512 : channels);
     entry.name = fixture_name;
+    entry.fixture_id = show_fixture_id;
+    entry.channel_id = show_channel_id;
     // The fixture's type, resolved from the show itself (see the template scan above): a
     // "[Preset] <short>" fixture IS the type's template, an operator fixture matches a template
     // by its channel-attribute signature. Unresolved stays EMPTY rather than defaulting to

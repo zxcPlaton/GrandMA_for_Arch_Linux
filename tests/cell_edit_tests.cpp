@@ -538,6 +538,26 @@ int main() {
         std::printf("ok: Fixture Sort is selection order and the choice names match the manual\n");
     }
 
+    // §A2 Display Fixture ID / Channel ID: the manual's own combination rule
+    // (key_of_sheet_options_display). Same id -> one number even with both switches on; two different
+    // ids with both on -> "FixtureID:ChannelID"; either alone prints that id; an id the show did not
+    // carry is "-", never a fabricated number; both switches off keep the dense row number.
+    {
+        using gma2port::fixture_sheet_id_text;
+        assert(fixture_sheet_id_text(101, 101, 101, false, false) == "101");
+        assert(fixture_sheet_id_text(3, 667, 91, false, false) == "3");
+        assert(fixture_sheet_id_text(3, 667, 91, true, true) == "667:91");
+        assert(fixture_sheet_id_text(3, 101, 101, true, true) == "101");
+        assert(fixture_sheet_id_text(3, 667, 91, true, false) == "667");
+        assert(fixture_sheet_id_text(3, 667, 91, false, true) == "91");
+        assert(fixture_sheet_id_text(3, 0, 0, true, true) == "-");
+        assert(fixture_sheet_id_text(3, 0, 0, true, false) == "-");
+        assert(fixture_sheet_id_text(3, 0, 0, false, true) == "-");
+        assert(fixture_sheet_id_text(3, 667, 0, true, true) == "667");
+        assert(fixture_sheet_id_text(3, 0, 91, true, true) == "91");
+        std::printf("ok: Fixture ID/Channel ID text follows the manual's colon rule\n");
+    }
+
     std::printf("all cell edit tests passed\n");
     return 0;
 }

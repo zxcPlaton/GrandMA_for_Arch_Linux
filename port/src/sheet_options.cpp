@@ -428,7 +428,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
     static const char* const kFixture[] = {
         "Sheet Style", "Namefield", "Fixture Sort", "Cue Colors", "Symbol Output",
         "Feature Sort", "Prog Only", "Active Only", "Merge Same Values", "Preset Readout",
-        "Symbol Feature",
+        "Symbol Feature", "Channel ID", "Fixture ID",
         "Readout", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask", "Follow Mask",
         "Select Mask", "Select Layer", "Marker",
         "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
@@ -586,13 +586,6 @@ const char* control_unsupported_reason(SheetKind sheet, const char* label) {
         const char* reason;
     };
     static const Entry kPerSheet[] = {
-        // Fixture Sheet draws fixture number and Name; the show's separate Channel ID is not carried
-        // on the fixture rows, so Channel ID/Fixture ID columns stay refused here.
-        {"Channel ID",
-         "Fixture Sheet rows carry the fixture number, not the show's Channel ID"},
-        {"Fixture ID",
-         "Fixture Sheet rows carry the fixture number, not a separate Fixture ID column; the toggle "
-         "is wired on the Channel Sheet only"},
         {"Link Encoders",
          "the Sequence Executor has no encoder toolbar of its own; Link Encoders is wired on the DMX "
          "Sheet (DMX tester encoders)"},

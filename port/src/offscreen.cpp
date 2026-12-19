@@ -342,6 +342,18 @@ int main(int argc, char** argv) {
       session.channel_display.symbol_output =
           static_cast<gma2port::FixtureDisplay::SymbolOutput>(sv);
   }
+  // §A2 Display Fixture ID / Channel ID: same state the Fixture Sheet Display toggles set, so the
+  // ID column can be pixel-diffed against the dense-number default.
+  if (const char* fid = std::getenv("GMA2_OFFSCREEN_FIXTURE_ID")) {
+    if (std::strcmp(fid, "both") == 0 || std::strcmp(fid, "1") == 0) {
+      session.fixture_display.fixture_id = true;
+      session.fixture_display.channel_id = true;
+    } else if (std::strcmp(fid, "fixture") == 0) {
+      session.fixture_display.fixture_id = true;
+    } else if (std::strcmp(fid, "channel") == 0) {
+      session.fixture_display.channel_id = true;
+    }
+  }
   // §A2/A3 Marker: same state the Display toggle sets (default on), so the red/yellow source bar
   // can be pixel-diffed on a row with a programmer value.
   if (const char* mk = std::getenv("GMA2_OFFSCREEN_MARKER")) {
