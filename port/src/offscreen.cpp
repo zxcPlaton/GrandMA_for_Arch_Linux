@@ -506,6 +506,7 @@ int main(int argc, char** argv) {
             if (type == gma2port::SessionState::WindowType::Pool) {
               gma2port::PoolKind kind;
               if (gma2port::pool_kind_from_name(cmd.window_type, kind)) {
+                session.window_pool_kind[cell] = kind;
                 session.pool_kind = kind;
                 session.pool_scroll = 0;
                 session.pool_selected_row = -1;

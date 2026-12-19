@@ -677,6 +677,19 @@ struct SessionState {
     // a sequence cell has Go. The kind is state so the renderer and the click handler cannot disagree
     // about what a row means.
     PoolKind pool_kind = PoolKind::Preset;
+    // §B4/#23: WHICH pool EACH Pool WINDOW shows. One session-wide kind made `Window 1 Group`
+    // followed by `Window 2 Macro` paint the SAME macro list in both windows (diff = 0). The
+    // per-cell kind is what the renderer and the click handler both read; `pool_kind` above stays
+    // as the fallback for a render call with no cell context (tests, legacy path) and is kept in
+    // sync with the window the operator last configured.
+    std::array<PoolKind, kWindowCells> window_pool_kind = {
+        PoolKind::Preset, PoolKind::Preset, PoolKind::Preset,
+        PoolKind::Preset, PoolKind::Preset, PoolKind::Preset};
+    // The pool kind a window cell shows: per-cell when the cell is known, the session fallback
+    // otherwise. One function so renderer, click handler and tests cannot disagree.
+    [[nodiscard]] PoolKind pool_kind_for(std::size_t cell) const {
+        return cell < kWindowCells ? window_pool_kind[cell] : pool_kind;
+    }
 
     // ---- window move/resize drag (§A2) --------------------------------------------------
     //
@@ -938,7 +951,8 @@ public:
     // showing eight of ninety-five cues is a window you can navigate, not a truncated one.
     void render_window(Surface& s, int x, int y, int w, int h, SessionState::WindowType type,
                        const ShowSummary& show, const Browser& browser,
-                       const SessionState& session, std::size_t scroll = 0) const;
+                       const SessionState& session, std::size_t scroll = 0,
+                       std::size_t window_cell = SessionState::kNoWindow) const;
     // How many content rows a window body shows at this size, and of what unit. The window code
     // needs it for scrolling, and deriving it in two places is how a scroll by page and a drawn
     // page end up different sizes.

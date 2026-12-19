@@ -2771,7 +2771,8 @@ int Ui::window_rows(int h, SessionState::WindowType type) const {
 
 void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::WindowType type,
                        const ShowSummary& show, const Browser& browser,
-                       const SessionState& session, std::size_t scroll) const {
+                       const SessionState& session, std::size_t scroll,
+                       std::size_t window_cell) const {
   if (w <= 4 || h <= 4)
     return;
 
@@ -4121,7 +4122,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     const std::vector<PoolItem>* pool_items = nullptr;
     const char* pool_title = "";
     const char* pool_prefix = "";
-    switch (session.pool_kind) {
+    const PoolKind pool_kind = session.pool_kind_for(window_cell);
+    // §B4/#23: the KIND comes from THIS window cell (pool_kind_for), not from one session-wide
+    // field: two Pool windows showing different kinds used to paint the same list.
+    switch (pool_kind) {
     case gma2port::PoolKind::Preset:
       pool_items = &show.presets;
       pool_title = "PRESET POOL";
@@ -4168,7 +4172,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     {
       const char* first = items > 0 ? (*pool_items)[0].name.c_str() : "-";
       std::fprintf(stderr, "pool-render: kind=%s title=%s items=%zu first='%s'\n",
-                   gma2port::pool_kind_keyword(session.pool_kind), pool_title, items, first);
+                   gma2port::pool_kind_keyword(pool_kind), pool_title, items, first);
     }
     if (items == 0) {
       s.stroke_text_line(x + 6, y + 2, std::string(pool_title) + "  (empty)", t_.text_dim, 9);
@@ -4196,7 +4200,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // `Label Group 1 "Front"` succeeded and the pool went on saying the old name, which is the
       // "stored and never read" defect in its most misleading form: the command reported success.
       std::string shown_name = entry.name;
-      if (session.pool_kind == gma2port::PoolKind::Group && session.programmer != nullptr) {
+      if (pool_kind == gma2port::PoolKind::Group && session.programmer != nullptr) {
         int num = 0;
         bool digits = !entry.number.empty();
         for (char ch : entry.number) {
@@ -4215,7 +4219,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // §A1: a preset the operator labelled must show its NEW name here. Same defect the group case
       // documents: `Label Preset 1.2 "red"` would report success and the pool would keep showing the
       // name from the file, so the label would live nowhere the eye could reach.
-      if (session.pool_kind == gma2port::PoolKind::Preset && session.programmer != nullptr) {
+      if (pool_kind == gma2port::PoolKind::Preset && session.programmer != nullptr) {
         const auto dot = entry.number.find('.');
         const int ptype = dot == std::string::npos
                               ? 0

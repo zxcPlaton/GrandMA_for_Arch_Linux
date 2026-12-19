@@ -198,6 +198,65 @@ int main() {
         std::printf("ok: a labelled preset changes the pool's pixels (%ld px)\n", changed);
     }
 
+    // --- #23: two Pool WINDOWS of different kinds must NOT show the same content -------------
+    {
+        gma2port::ShowSummary show;
+        gma2port::PoolItem g;
+        g.number = "1";
+        g.name = "All";
+        show.groups.push_back(g);
+        gma2port::PoolItem m;
+        m.number = "1";
+        m.name = "Setup";
+        show.macros.push_back(m);
+        gma2port::Browser br;
+        gma2port::Ui ui;
+        gma2port::SessionState st;
+        // Window cell 0 = Group pool, cell 1 = Macro pool. Before per-cell kinds both showed
+        // whichever session-wide kind was set last, so the two surfaces were pixel-identical.
+        st.window_pool_kind[0] = gma2port::PoolKind::Group;
+        st.window_pool_kind[1] = gma2port::PoolKind::Macro;
+        st.pool_kind = gma2port::PoolKind::Macro;
+        assert(st.pool_kind_for(0) == gma2port::PoolKind::Group);
+        assert(st.pool_kind_for(1) == gma2port::PoolKind::Macro);
+        assert(st.pool_kind_for(gma2port::SessionState::kNoWindow) == gma2port::PoolKind::Macro);
+        gma2port::Surface s0(400, 300), s1(400, 300);
+        ui.render_window(s0, 0, 0, 400, 300, gma2port::SessionState::WindowType::Pool, show, br,
+                         st, 0, 0);
+        ui.render_window(s1, 0, 0, 400, 300, gma2port::SessionState::WindowType::Pool, show, br,
+                         st, 0, 1);
+        long diff = 0;
+        for (int y = 0; y < 300; ++y)
+            for (int x = 0; x < 400; ++x)
+                if (s0.at(x, y) != s1.at(x, y))
+                    ++diff;
+        assert(diff > 0);
+        std::printf("ok: two pool windows of different kinds differ (%ld px)\n", diff);
+    }
+    // --- #35: a show-defined macro that the port cannot run refuses by name; a stored one runs -
+    {
+        gma2port::Console con{std::shared_ptr<gma2port::OutputSink>{}};
+        gma2port::Programmer prog;
+        gma2port::ShowSummary show;
+        // Class-89 macros from the show are listed in the pool but carry no commands the port
+        // can execute: running one must refuse, never answer success without running.
+        const auto r0 = con.run_macro(1, prog);
+        assert(!r0.ok);
+        assert(r0.message.find("does not exist") != std::string::npos);
+        // A macro stored through the command line runs its body.
+        const auto store = con.apply(
+            gma2port::parse_command("Macro 5 \"Fixture 1 At 50\"", show.attribute_names), prog);
+        assert(store.ok);
+        const auto run = con.run_macro(5, prog);
+        assert(run.ok);
+        assert(run.message.find("ran 1 command") != std::string::npos);
+        // An empty macro cell is not clickable.
+        const auto click = gma2port::pool_click(gma2port::PoolKind::Macro, gma2port::PendingVerb::None,
+                                                false);
+        assert(click.action == gma2port::PoolAction::Refused);
+        std::printf("ok: macro click refuses when unrun and runs a stored macro\n");
+    }
+
     std::printf("all pool tests passed\n");
     return 0;
 }

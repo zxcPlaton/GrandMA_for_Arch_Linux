@@ -1245,3 +1245,17 @@ MIT. Проект не содержит и не распространяет ф�
     `playback-window` (round-trip геометрии, промежуток, граница тела, средняя треть). Сборка без
     предупреждений, `ctest` 60/60, offscreen `Window 1 PlaybackBig` exit=0.
 
+19. **Аудит P1-3/P1-4: пул на окно, перечитывание шоу при Load, честный Macro-клик (19.12.2026).**
+    Вид пула был один на сессию: `Window 1 Group` + `Window 2 Macro` рисовали один список. В
+    `SessionState` добавлено `window_pool_kind[kWindowCells]` и `pool_kind_for(cell)`; рендер
+    (`render_window(..., window_cell)`, вызов из `console_view.cpp` передаёт `i`) и клик
+    (`main.cpp`) читают вид своей ячейки; `Window n Group/Macro` пишет его в обе стороны
+    (`main.cpp` и `offscreen.cpp`). `Load другого.show.gz` обновляет только консоль, поэтому
+    `main.cpp` после команд сравнивает `console.source_show()` с путём, из которого собран
+    `ShowSummary`, и перечитывает summary/browser/executor bank/Channel Sheet (`refresh_show_if_loaded`
+    в `redraw`). Macro-клик раньше отвечал success без исполнения; теперь пустой слот (пустое имя)
+    не кликабелен, а непустой идёт через `Macro N` (`Console::run_macro`) и честно отказывает, если
+    тело показа не декодировано. Тесты: `pool-tests` (`two pool windows of different kinds differ`
+    350 px, `macro click refuses when unrun and runs a stored macro`). Сборка без предупреждений,
+    `ctest` 60/60, offscreen `Window 1 Group` + `Window 2 Macro` exit=0 (GROUP 32 items, MACRO 0).
+

@@ -537,3 +537,10 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   one cell geometry (`playback_cell_grid/rect/at/middle`) shared by renderer and click; middle third
   opens executor editor before the Direct Action refusal; press outside middle runs `Go Sequence N`
   or refuses by name. Tests in `playback-window`; `ctest` 60/60, build warning-free, offscreen exit=0.
+
+- **Аудит P1-3/P1-4 (19.12.2026):** per-window pool kind (`SessionState::window_pool_kind`,
+  `pool_kind_for(cell)`) used by Pool renderer and click handler; `Window n Group/Macro` sets the
+  cell kind in `main.cpp` and `offscreen.cpp`; `redraw()` re-reads `ShowSummary`/browser/executors/
+  Channel Sheet when `Console::source_show()` changes after `Load`. Macro pool click: empty slot
+  refused, non-empty runs `Macro N` and refuses by name if the show macro has no decoded body.
+  Tests in `pool-tests`; `ctest` 60/60, build warning-free, offscreen exit=0.

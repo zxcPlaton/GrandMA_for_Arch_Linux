@@ -505,9 +505,74 @@ int main(int argc, char** argv) {
   // stray ButtonRelease cannot restore the wrong executor.
   int flashing_executor = -1;
 
+  // #23: `Load other.show.gz` goes through the console, which replaces the patch, cues and
+  // presets -- but the ShowSummary, browser, executor bank and Channel Sheet were built once at
+  // startup and never re-read, so after a Load every pool window still showed the OLD show. The
+  // console records the loaded path in source_show(); remember which path the summary was built
+  // from and rebuild from it when it changes, on any command path (Enter, Please, keys).
+  std::string summary_path = path;
+  const auto refresh_show_if_loaded = [&]() {
+    const std::string& now_source = console.source_show();
+    if (now_source.empty() || now_source == summary_path)
+      return;
+    try {
+      summary = gma2port::load_summary(now_source);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "load-refresh: %s failed: %s\n", now_source.c_str(), e.what());
+      summary_path = now_source; // do not retry every frame
+      return;
+    }
+    summary_path = now_source;
+    browser.load(summary.hierarchy);
+    std::vector<std::string> labels;
+    labels.reserve(summary.sequences.size());
+    for (const auto& it : summary.sequences)
+      labels.push_back(it.name);
+    bank.assign_sequences(labels);
+    // Channel Sheet rows belong to the show's cue levels and the console's newly loaded patch.
+    std::map<std::uint16_t, std::uint32_t> id_of_address;
+    for (const auto& [seq, cues] : summary.levels) {
+      static_cast<void>(seq);
+      for (const auto& cue : cues) {
+        if (!cue.trusted)
+          continue;
+        for (const auto& level : cue.levels) {
+          if (level.address == 0)
+            continue;
+          id_of_address.emplace(level.address, level.id);
+        }
+      }
+    }
+    std::vector<std::pair<std::uint16_t, std::uint32_t>> pairs(id_of_address.begin(),
+                                                             id_of_address.end());
+    gma2port::ChannelPatchLookup lookup;
+    lookup.ctx = &console.patch();
+    lookup.fixture_at = [](void* ctx, std::uint16_t universe, std::uint16_t address) -> int {
+      auto* table = static_cast<gma2port::PatchTable*>(ctx);
+      for (const auto& e : table->entries())
+        if (e.universe == universe && address >= e.address &&
+            address < static_cast<std::uint16_t>(e.address + e.footprint))
+          return e.fixture;
+      return 0;
+    };
+    lookup.attribute_at = [](void* ctx, std::uint16_t, std::uint16_t address) -> std::string {
+      auto* table = static_cast<gma2port::PatchTable*>(ctx);
+      for (const auto& e : table->entries())
+        if (address >= e.address &&
+            address < static_cast<std::uint16_t>(e.address + e.footprint))
+          return table->channel_attribute_of(e.fixture,
+                                             static_cast<int>(address - e.address));
+      return std::string();
+    };
+    session.channel_rows = gma2port::build_channel_rows(pairs, lookup);
+    std::fprintf(stderr, "load-refresh: summary re-read from %s (%zu fixtures, %zu presets)\n",
+                 now_source.c_str(), summary.fixtures.size(), summary.presets.size());
+  };
+
   // Redraws the whole frame. Every state change funnels through here so the
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
+    refresh_show_if_loaded();
     // The drawn grand master must be the Console's master, whichever key moved it: a
     // typed `Black` changes `Console::master` without touching `session.grand_master`,
     // so the panel showed 100% over a blackout and the next B.O. click re-zeroed it.
@@ -1090,6 +1155,9 @@ int main(int argc, char** argv) {
                 // same kind as the live window instead of leaving both at the default.
                 gma2port::PoolKind kind;
                 if (gma2port::pool_kind_from_name(t, kind)) {
+                  // Per-cell kind (#23): `Window 1 Group` + `Window 2 Macro` must show different
+                  // pools. `pool_kind` stays in sync as the session fallback.
+                  session.window_pool_kind[cell] = kind;
                   session.pool_kind = kind;
                   session.pool_scroll = 0;
                   session.pool_selected_row = -1;
@@ -3654,13 +3722,16 @@ int main(int argc, char** argv) {
               if (channel_handled)
                 break;
 
+              // §B4/#23: the pool KIND of THIS window cell (per-cell), so two Pool windows show
+              // and click different pools instead of both using one session-wide kind.
+              const auto kind_this = session.pool_kind_for(cell_idx);
               const auto playout = gma2port::pool_layout(body.y, body.h);
               // §B4: the rows belong to the pool KIND this window shows, so the item count, the
               // entry and the semantics all come from that one choice. The old code always used
               // presets+fixtures and inferred the kind from the row's position, which meant a
               // Sequence pool could not exist at all.
               const std::vector<gma2port::PoolItem>* pool_src = nullptr;
-              switch (session.pool_kind) {
+              switch (kind_this) {
               case gma2port::PoolKind::Preset: pool_src = &summary.presets; break;
               case gma2port::PoolKind::Fixture: pool_src = &summary.fixtures; break;
               case gma2port::PoolKind::Sequence: pool_src = &summary.sequences; break;
@@ -3680,14 +3751,14 @@ int main(int argc, char** argv) {
                     static_cast<std::size_t>(prow) + static_cast<std::size_t>(session.pool_scroll);
                 if (idx >= pitems)
                   break;
-                const bool is_fixture = session.pool_kind == gma2port::PoolKind::Fixture;
+                const bool is_fixture = kind_this == gma2port::PoolKind::Fixture;
                 const auto& entry = (*pool_src)[idx];
                 // §A1: a right click edits the ELEMENT instead of acting on it. The pool had no
                 // button distinction at all, so a right click applied a preset exactly like a left click.
                 // Refused BY NAME for kinds whose label nothing can store: an editor that wrote nowhere
                 // would be a switch that lies.
                 if (ev.xbutton.button == Button3) {
-                  if (session.pool_kind == gma2port::PoolKind::Group) {
+                  if (kind_this == gma2port::PoolKind::Group) {
                     const int gnum = std::atoi(entry.number.c_str());
                     session.pool_edit_row = static_cast<int>(idx);
                     session.pool_edit_buffer = session.programmer != nullptr
@@ -3700,7 +3771,7 @@ int main(int argc, char** argv) {
                     session.response_ok = true;
                     std::fprintf(stderr, "pool-edit: group %s buffer='%s'\n", entry.number.c_str(),
                                  session.pool_edit_buffer.c_str());
-                  } else if (session.pool_kind == gma2port::PoolKind::Preset) {
+                  } else if (kind_this == gma2port::PoolKind::Preset) {
                     // §A1: a preset can now be named (Programmer::label_preset), so the pool editor must
                     // reach it instead of refusing. The element's `number` is already the typed address
                     // "<type>.<slot>", which is exactly what preset_key() packs -- so a typed preset and a
@@ -3728,11 +3799,11 @@ int main(int argc, char** argv) {
                                  entry.number.c_str(), pkey, session.pool_edit_buffer.c_str());
                   } else {
                     response_text = std::string("this port cannot relabel a ") +
-                                    gma2port::pool_kind_keyword(session.pool_kind) + " element";
+                                    gma2port::pool_kind_keyword(kind_this) + " element";
                     session.set_response(response_text);
                     session.response_ok = false;
                     std::fprintf(stderr, "pool-edit: refused for kind=%s\n",
-                                 gma2port::pool_kind_keyword(session.pool_kind));
+                                 gma2port::pool_kind_keyword(kind_this));
                   }
                   redraw();
                   break;
@@ -3745,8 +3816,14 @@ int main(int argc, char** argv) {
                 const auto verb = gma2port::pending_verb_from_word(first_word);
                 // §B4: the kind comes from the WINDOW, not from a preset/fixture binary. A group cell
                 // used to be labelled "Preset N" because only two kinds existed in this branch.
-                const auto kind = session.pool_kind;
-                const auto pc = gma2port::pool_click(kind, verb, true);
+                const auto kind = kind_this;
+                // §B4/#35: an empty macro slot (class 0 in the macro pool chain, decoded with an
+                // empty name) is NOT a clickable macro. Passing true here presented it as occupied
+                // and a click answered success without running anything.
+                const bool has_objects = kind == gma2port::PoolKind::Macro
+                                             ? !entry.name.empty()
+                                             : true;
+                const auto pc = gma2port::pool_click(kind, verb, has_objects);
                 std::fprintf(stderr, "pool-click: row %d (%s %s) verb=%d action=%d\n", prow,
                              gma2port::pool_kind_keyword(kind), entry.number.c_str(),
                              static_cast<int>(verb), static_cast<int>(pc.action));
@@ -3902,6 +3979,18 @@ int main(int argc, char** argv) {
                     // uses instead of a second implementation that could disagree with it.
                     const auto r = programmer.apply(gma2port::parse_command(
                         "Preset " + entry.number, summary.attribute_names));
+                    response_text = r.message;
+                    session.response_ok = r.ok;
+                  } else if (kind == gma2port::PoolKind::Macro) {
+                    // §B4/#35: a macro cell RUNS the macro through the SAME `Macro N` command the
+                    // command line uses. The old branch printed "Macro N <name>" and answered
+                    // ok=true while executing nothing -- a click that claimed a result it did not
+                    // produce. The console refuses by name when the macro does not exist (e.g. a
+                    // show-defined class-89 macro whose body this port cannot decode), so a click
+                    // never invents a run.
+                    const auto r = console.apply(
+                        gma2port::parse_command(kw + " " + entry.number, summary.attribute_names),
+                        programmer);
                     response_text = r.message;
                     session.response_ok = r.ok;
                   } else {
