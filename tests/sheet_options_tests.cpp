@@ -15,6 +15,9 @@
 #include "gma2port/ui.hpp"
 #include "gma2port/workspace.hpp"
 #include <cassert>
+#include <cstdlib>
+#include <filesystem>
+#include <unistd.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -179,6 +182,17 @@ void test_sheet_control_bars() {
 }
 
 int main() {
+    // #60: the defaults are persisted under XDG_CONFIG_HOME/HOME, so a previous run's saved default
+    // made the "nothing was ever saved for Sequence Executor" assertion fail on the next run. Point
+    // the whole binary at a private, empty directory and remove it at exit.
+    const std::string test_cfg = std::string("/tmp/gma2-sheet-options-test-") +
+                                 std::to_string(static_cast<long>(::getpid()));
+    std::filesystem::remove_all(test_cfg);
+    setenv("XDG_CONFIG_HOME", test_cfg.c_str(), 1);
+    struct Cleanup {
+        std::string dir;
+        ~Cleanup() { std::filesystem::remove_all(dir); }
+    } cleanup{test_cfg};
     test_sheet_control_bars();
     // --- the spec's own names ---------------------------------------------------------------
     assert(std::string(sheet_kind_name(SheetKind::Fixture)) == "Fixture Sheet");

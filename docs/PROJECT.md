@@ -41,10 +41,10 @@
 | Метрика | Значение |
 |---|---|
 | Версия пакета | **1.33.0** (`packaging/PKGBUILD`) |
-| Коммитов в истории | **418** |
-| Строк C/C++ | **47 306** |
-| Файлов `port/src` | 45 |
-| Заголовков `port/include/gma2port` | **45** |
+| Коммитов в истории | **479** |
+| Строк C/C++ | **56 023** |
+| Файлов `port/src` | 47 |
+| Заголовков `port/include/gma2port` | **47** |
 | Тестовых бинарников | **60** (`ctest`: 60/60) |
 | Целей `add_test` | 61 |
 | Типов окон | **14** |
@@ -54,9 +54,9 @@
 | Теги | `v1.16.0`, `v1.27.0`…`v1.33.0` |
 
 ```bash
-git rev-list --count HEAD            # 413
+git rev-list --count HEAD            # 479
 find port include src tests -name '*.cpp' -o -name '*.hpp' | xargs wc -l | tail -1
-ls port/include/gma2port/*.hpp | wc -l          # 43
+ls port/include/gma2port/*.hpp | wc -l          # 47
 grep -oE 'add_test\(NAME [a-z0-9-]+' CMakeLists.txt | wc -l
 ls evidence/*.md | wc -l
 ```
@@ -230,7 +230,7 @@ DMX, Network, Empty, Pool, …, Stage View. Сетка окон с фокусо�
 |---|---|
 | СОВПАДАЕТ | 11 |
 | ИСПРАВЛЕНО | 30 |
-| РЕАЛИЗОВАНО | 17 (включая 1 «РАСШИРЕНО») |
+| РЕАЛИЗОВАНО | 18 (включая 1 «РАСШИРЕНО») |
 | ПОРТ ОТКАЗЫВАЕТ | 1 (иконка RDM Info — именованный отказ) |
 | РАСХОЖДЕНИЕ | 0 |
 | **НЕ ПРОВЕРЕНО** | **0** |
@@ -1011,7 +1011,7 @@ Stage View (панель + **баг координат 11/13 в нуле**). К�
    и `cell_edit_tests.cpp`; из `sheet_options_tests` убрано требование
    причины отказа для Font.
 
-**Не проверено:** 37 из 60 функций A/B; реальное оборудование.
+**Не проверено:** 0 строк A/B из 60 (все 60 имеют вердикт); реальное оборудование.
 
 **Не сделано по решению оператора:** MA-Net2, CITP, timecode, USB-крылья, 3D.
 
@@ -1271,3 +1271,13 @@ MIT. Проект не содержит и не распространяет ф�
     Тест `sheet-options`: `Defaults restore working sheet options and survive a later save of
     another kind`. Сборка без предупреждений, `ctest` 60/60, offscreen `Window 1 StageView` exit=0.
 
+21. **Аудит P2: сверка счётчиков в документации (19.12.2026).** `docs/PROJECT.md` приведён к
+    измеренным значениям: коммитов 479, строк C/C++ 56 023 (`find port include src tests -name
+    '*.cpp' -o -name '*.hpp' | xargs wc -l`), `port/src` 47 файлов, `port/include/gma2port` 47
+    заголовков, 37 файлов `evidence/*.md`, 32 инструмента `tools/`, 61 цель `add_test`;
+    арифметика A/B исправлена: 11 СОВПАДАЕТ + 30 ИСПРАВЛЕНО + 18 РЕАЛИЗОВАНО (17 «РЕАЛИЗОВАНО»
+    + 1 «РАСШИРЕНО», строка 32) + 1 ПОРТ ОТКАЗЫВАЕТ = 60, НЕ ПРОВЕРЕНО 0. В `README.md`
+    строка `evidence/*.md` — 37, а не 49. `tests/sheet_options_tests.cpp` изолирован через
+    собственный `XDG_CONFIG_HOME` (повторный прогон больше не падает на сохранённом в
+    `~/.config` default из предыдущего запуска). Сборка без предупреждений, `ctest` 60/60
+    (дважды подряд), offscreen exit=0.

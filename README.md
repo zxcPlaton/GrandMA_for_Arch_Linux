@@ -88,7 +88,7 @@ MA Lighting, без Qt/GTK/SDL. Своё окно, свой рендерер, т
 | [`AGENTS.md`](AGENTS.md) | правила работы над проектом |
 | [`evidence/ab-function-test.md`](evidence/ab-function-test.md) | сравнение с настоящей onPC по 60 функциям |
 | [`evidence/ui-diff-report.md`](evidence/ui-diff-report.md) | аудит интерфейса: 30 находок |
-| `evidence/*.md` | 49 файлов измерений, включая негативные результаты |
+| `evidence/*.md` | 37 файлов измерений, включая негативные результаты |
 
 ## Чего это не умеет
 
