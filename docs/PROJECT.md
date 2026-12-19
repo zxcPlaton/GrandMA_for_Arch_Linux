@@ -1150,3 +1150,17 @@ MIT. Проект не содержит и не распространяет ф�
     total=4, 900px visible==total, 238px visible==2, 120px cell==0; bar только при
     overflow; порог `checked >= 7` после перевода опции в honoured). Сборка без
     предупреждений, `ctest` 60/60, offscreen exit=0.
+
+14. **Mask (Local) на Channel Sheet (19.12.2026).** Официальный `key_mask_local.html`:
+    «This tab is available in the Channel, Fixture, Content, and Tracking Sheets».
+    Вкладка `Mask (Local)` добавлена в `kChannelTabs` с тем же набором контролов
+    `kFixtureMaskLocal` (2×4 правила + Clear Fixture/Attribute Mask + Save/Save Always +
+    Load from). Клик-обработчик для Channel пишет `LocalMaskRules`
+    (`fixture_mask/invert/show_if/hide_if`, `attribute_*`), `Clear Fixture/Attribute Mask`
+    расширены на Channel, `Load from` и рендерер (`local_mask_kept_rows`) уже работали
+    для Channel. `Save`/`Save Always` остаются именованным отказом (запись DB_FILTER не
+    декодирована). Offscreen `theatre_demo_show`, `Window 1 Channel`,
+    `GMA2_OFFSCREEN_LOCAL_MASK=Minus`: diff 6 612 байт против несфильтрованного листа.
+    Тесты: `sheet_options_tests` (Channel теперь 5 вкладок: Tools/Layer Mask/Display/
+    Title Buttons/Mask (Local); контролы Channel Mask (Local) honoured; Save/Save Always
+    — отказ по имени). Сборка без предупреждений, `ctest` 60/60, offscreen exit=0.

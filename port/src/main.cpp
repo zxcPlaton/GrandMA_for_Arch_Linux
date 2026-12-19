@@ -2518,7 +2518,8 @@ int main(int argc, char** argv) {
                     session.response_ok = true;
                     std::fprintf(stderr, "channel: sort -> %s (%zu rows)\n", sn,
                                  session.channel_rows.size());
-                  } else if (sk == gma2port::SheetKind::Fixture &&
+                  } else if ((sk == gma2port::SheetKind::Fixture ||
+                              sk == gma2port::SheetKind::Channel) &&
                       (std::string(ctl.label) == "Clear Fixture Mask" ||
                        std::string(ctl.label) == "Clear Attribute Mask")) {
                     const bool fixture = std::string(ctl.label) == "Clear Fixture Mask";
@@ -2795,6 +2796,47 @@ int main(int argc, char** argv) {
                 //
                 // Only the switches this sheet can actually honour are wired. The rest keep refusing
                 // by name, which is honest; wiring one to a value nothing paints would be worse.
+                // §A3 Mask (Local) on the Channel Sheet: the same rule matrix the Fixture Sheet
+                // handles below writes LocalMaskRules, which channel renderer's
+                // local_mask_kept_rows() pass reads. Kept separate from the Fixture branch because
+                // the Fixture branch also owns Fixture-only Display labels.
+                if (sk == gma2port::SheetKind::Channel) {
+                  const std::string mlbl = ctl.label;
+                  const int mv = st.value(st.active_tab, static_cast<std::size_t>(row));
+                  if (mlbl == "Fixture Mask") {
+                    session.local_mask.fixture_mask = mv != 0;
+                    std::fprintf(stderr, "mask-local(channel): fixture mask -> %d\n", mv != 0 ? 1 : 0);
+                  } else if (mlbl == "Fixture Invert") {
+                    session.local_mask.fixture_invert = mv != 0;
+                    std::fprintf(stderr, "mask-local(channel): fixture invert -> %d\n", mv != 0 ? 1 : 0);
+                  } else if (mlbl == "Fixture Rule Show if") {
+                    session.local_mask.fixture_show_if = mv != 0;
+                    if (mv != 0)
+                      session.local_mask.fixture_hide_if = false;
+                    std::fprintf(stderr, "mask-local(channel): fixture show-if -> %d\n", mv != 0 ? 1 : 0);
+                  } else if (mlbl == "Fixture Rule Hide if") {
+                    session.local_mask.fixture_hide_if = mv != 0;
+                    if (mv != 0)
+                      session.local_mask.fixture_show_if = false;
+                    std::fprintf(stderr, "mask-local(channel): fixture hide-if -> %d\n", mv != 0 ? 1 : 0);
+                  } else if (mlbl == "Attribute Mask") {
+                    session.local_mask.attribute_mask = mv != 0;
+                    std::fprintf(stderr, "mask-local(channel): attribute mask -> %d\n", mv != 0 ? 1 : 0);
+                  } else if (mlbl == "Attribute Invert") {
+                    session.local_mask.attribute_invert = mv != 0;
+                    std::fprintf(stderr, "mask-local(channel): attribute invert -> %d\n", mv != 0 ? 1 : 0);
+                  } else if (mlbl == "Attribute Rule Show if") {
+                    session.local_mask.attribute_show_if = mv != 0;
+                    if (mv != 0)
+                      session.local_mask.attribute_hide_if = false;
+                    std::fprintf(stderr, "mask-local(channel): attribute show-if -> %d\n", mv != 0 ? 1 : 0);
+                  } else if (mlbl == "Attribute Rule Hide if") {
+                    session.local_mask.attribute_hide_if = mv != 0;
+                    if (mv != 0)
+                      session.local_mask.attribute_show_if = false;
+                    std::fprintf(stderr, "mask-local(channel): attribute hide-if -> %d\n", mv != 0 ? 1 : 0);
+                  }
+                }
                 if (sk == gma2port::SheetKind::Fixture) {
                   const std::string flbl = ctl.label;
                   const int fv = st.value(st.active_tab, static_cast<std::size_t>(row));

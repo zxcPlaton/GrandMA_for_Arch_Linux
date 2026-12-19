@@ -497,3 +497,11 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   `fixture-hscroll: first=0 shown=2 cell=56 total=10/2`, `FIXHS=2` →
   `Gob02|Gob03`, diff 6 834 / 2 877 байт. Sequence Executor — именованный отказ
   (`cue_column_layout` вписывает колонки в ширину; горизонтального переполнения нет).
+
+- **Mask (Local) на Channel Sheet (19.12.2026)**: `key_mask_local.html` — вкладка доступна
+  в Channel, Fixture, Content и Tracking Sheets. В `kChannelTabs` добавлена вкладка
+  `Mask (Local)` (тот же набор `kFixtureMaskLocal`), клики Channel пишут `LocalMaskRules`,
+  Clear Fixture/Attribute Mask и Load from работают на Channel (рендерер уже применял
+  `local_mask_kept_rows`). Offscreen `theatre_demo_show` + `GMA2_OFFSCREEN_LOCAL_MASK=Minus`:
+  diff 6 612 байт. `Save`/`Save Always` — именованный отказ (запись DB_FILTER не декодирована).
+  `ctest` 60/60, сборка без предупреждений.

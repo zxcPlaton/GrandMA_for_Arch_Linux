@@ -252,11 +252,17 @@ const SheetControl kChannelTitleButtons[] = {
     {"Set5", ControlKind::Toggle, nullptr, 0, false},
 };
 
+// §A3 Mask (Local): official key_mask_local.html -- "Mask (local) ... This tab is available in the
+// Channel, Fixture, Content, and Tracking Sheets. It is used to define a local mask for a specific
+// sheet." Same rule matrix and actions as the Fixture Sheet's tab (kFixtureMaskLocal); the Channel
+// renderer applies LocalMaskRules via local_mask_kept_rows() and the click handler accepts
+// Load from / Clear / rule toggles for the Channel sheet.
 const SheetTab kChannelTabs[] = {
     {"Tools", kChannelTools, std::size(kChannelTools)},
     {"Layer Mask", kChannelLayerMask, std::size(kChannelLayerMask)},
     {"Display", kChannelDisplay, std::size(kChannelDisplay)},
     {"Title Buttons", kChannelTitleButtons, std::size(kChannelTitleButtons)},
+    {"Mask (Local)", kFixtureMaskLocal, std::size(kFixtureMaskLocal)},
 };
 
 // ---- A4: Sequence Executor Sheet --------------------------------------------------------------
@@ -459,7 +465,14 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Namefield", "Cue Colors", "Symbol Output", "Preset Readout", "Symbol Feature",
         // Channel title buttons expose the masks through Set1/Set2 directly (Prog Only / Active
         // Only are the defaults of those buttons on the Channel Sheet).
-        "Set1", "Set2"
+        "Set1", "Set2",
+        // §A3 Mask (Local): the Channel Sheet has the same local-mask rule matrix as the Fixture
+        // Sheet (official key_mask_local.html names Channel first), and the renderer/click handler
+        // already apply LocalMaskRules and Load from on Channel. Save/Save Always stay refused by
+        // name (DB_FILTER write not decoded) through the reason table.
+        "Fixture Mask", "Fixture Invert", "Fixture Rule Show if", "Fixture Rule Hide if",
+        "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
+        "Clear Fixture Mask", "Clear Attribute Mask", "Load from"
     };
     // §A4 Set1-Set5, read by the cue sheet's column filter (ui.cpp reads cue_column_in_set with
     // session.cue_column_set). The set buttons on the FIXTURE and CHANNEL sheets are deliberately NOT

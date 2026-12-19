@@ -208,7 +208,7 @@ int main() {
         (void)sheet_tabs(SheetKind::Fixture, n);
         assert(n == 5); // Tools, Layer Mask, Display, Title Buttons, Mask (Local)
         (void)sheet_tabs(SheetKind::Channel, n);
-        assert(n == 4); // no Mask (Local) documented for Channel
+        assert(n == 5); // Tools, Layer Mask, Display, Title Buttons, Mask (Local)
         (void)sheet_tabs(SheetKind::SequenceExec, n);
         assert(n == 4);
         (void)sheet_tabs(SheetKind::Dmx, n);
@@ -336,6 +336,21 @@ int main() {
         assert(has_control(SheetKind::Fixture, "Mask (Local)", "Clear Attribute Mask"));
         // The four display choices that used to sit here belong to Display, and they are still there.
         assert(!has_control(SheetKind::Fixture, "Mask (Local)", "Symbol Output"));
+        // Official key_mask_local.html: "This tab is available in the Channel, Fixture, Content,
+        // and Tracking Sheets." Channel carries the same local-mask editor; the rule controls and
+        // Load from are live, while Save/Save Always stay refused by name (DB_FILTER write not
+        // decoded).
+        assert(has_control(SheetKind::Channel, "Mask (Local)", "Fixture Mask"));
+        assert(has_control(SheetKind::Channel, "Mask (Local)", "Attribute Mask"));
+        assert(has_control(SheetKind::Channel, "Mask (Local)", "Clear Fixture Mask"));
+        assert(has_control(SheetKind::Channel, "Mask (Local)", "Load from"));
+        assert(!gma2port::control_has_backend(SheetKind::Channel, "Save"));
+        assert(!gma2port::control_has_backend(SheetKind::Channel, "Save Always"));
+        assert(gma2port::control_unsupported_reason(SheetKind::Channel, "Save") != nullptr);
+        assert(gma2port::control_unsupported_reason(SheetKind::Channel, "Load from") == nullptr);
+        assert(gma2port::control_has_backend(SheetKind::Channel, "Fixture Mask"));
+        assert(gma2port::control_has_backend(SheetKind::Channel, "Attribute Rule Show if"));
+        assert(gma2port::control_has_backend(SheetKind::Channel, "Clear Attribute Mask"));
         std::printf("ok: Fixture Sheet lists every documented control with the documented choices\n");
     }
 
