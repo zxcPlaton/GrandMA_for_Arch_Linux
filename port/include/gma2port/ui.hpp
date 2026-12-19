@@ -237,6 +237,9 @@ struct SessionState {
     // first visible attribute column; the bar is drawn only when the columns overflow the body.
     bool sheet_scrollbar_horizontal = false;
     int fixture_hscroll = 0;
+    // §A4 Tools ScrollBar horizontal: Sequence Executor horizontal offset in PIXELS over the
+    // natural-width cue table (cue_column_layout(..., scroll_px, true)).
+    int cue_hscroll = 0;
     // §A5 Tools ScrollBar vertical: the DMX grid is a fixed 512-channel wall with a vertical bar
     // when it overflows. The offset is in GRID ROWS; dmx_monitor/dmx_cell_rect/dmx_channel_at read it.
     int dmx_scroll = 0;

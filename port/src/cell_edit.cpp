@@ -282,8 +282,31 @@ int dmx_first_collision(const DmxRange& probe, const std::vector<DmxRange>& exis
     return -1;
 }
 
+namespace {
+// Natural (unfitted) column widths: the same proportional weights scaled by a font-dependent unit
+// so a 12 pt sheet gives Number 56 px and Name 140 px, and the whole 11-column table is 756 px.
+// Sum of kWeight is 108.
+constexpr int kCueWeight[kCueColumnCount] = {8, 20, 7, 8, 8, 8, 8, 8, 15, 10, 8};
+int cue_natural_unit(int font_h) {
+    const int f = (font_h >= 8 && font_h <= 32) ? font_h : 12;
+    return std::max(6, (f + 2) / 2);
+}
+} // namespace
+
+int cue_hscroll_content_width(int font_h) {
+    const int unit = cue_natural_unit(font_h);
+    int total = 0;
+    for (int i = 0; i < static_cast<int>(kCueColumnCount); ++i)
+        total += std::max(24, kCueWeight[i] * unit);
+    return total;
+}
+
+int cue_hscroll_max(int body_w, int font_h) {
+    return std::max(0, cue_hscroll_content_width(font_h) - std::max(0, body_w));
+}
+
 CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h,
-                                  int font_h) {
+                                  int font_h, int scroll_px, bool natural_width) {
     CueColumnLayout l;
     l.header_h = 14;
     // §A4 Display Font: header and row height track the font size (12 -> 14, the previous fixed
@@ -302,15 +325,33 @@ CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int she
     // table says -- it was hardcoded as "100" in a comment while the entries summed to 100 for ten
     // columns, and adding Mode made the table eleven long. The divisor is computed from the table, so a
     // column can never be added to the enum and forgotten here.
-    static const int kWeight[kCueColumnCount] = {8, 20, 7, 8, 8, 8, 8, 8, 15, 10, 8};
+    if (natural_width) {
+        // Natural widths, table shifted left by scroll_px (clamped to the content so a stale
+        // offset cannot blank the sheet).
+        const int unit = cue_natural_unit(font_h);
+        const int content = cue_hscroll_content_width(font_h);
+        const int max_scroll = std::max(0, content - std::max(0, sheet_w));
+        const int sc = std::max(0, std::min(scroll_px, max_scroll));
+        int cx = sheet_x + 1 - sc;
+        for (std::size_t i = 0; i < kCueColumnCount; ++i) {
+            const int w = std::max(24, kCueWeight[i] * unit);
+            l.x[i] = cx;
+            l.w[i] = w;
+            cx += w;
+        }
+        static_cast<void>(sheet_y);
+        return l;
+    }
+    // Fitted layout (default): proportional widths that fill the sheet exactly, using the shared
+    // kCueWeight table (the old local kWeight of the same values is gone).
     int total = 0;
     for (int i = 0; i < static_cast<int>(kCueColumnCount); ++i)
-        total += kWeight[i];
+        total += kCueWeight[i];
     int cx = sheet_x + 1;
     const int usable = std::max(0, sheet_w - 2);
     int acc = 0;
     for (std::size_t i = 0; i < kCueColumnCount; ++i) {
-        acc += kWeight[i];
+        acc += kCueWeight[i];
         const int next = sheet_x + 1 + static_cast<int>(static_cast<long long>(usable) * acc / total);
         l.x[i] = cx;
         l.w[i] = std::max(0, next - cx);

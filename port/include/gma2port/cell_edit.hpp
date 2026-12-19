@@ -187,8 +187,21 @@ struct CueColumnLayout {
 // `font_h` is the Sequence Executor Sheet's Display Font size (10..22; <=0 keeps 12): the header
 // and row heights grow with it so a larger font is not clipped (manual: Font is an option in all
 // sheets).
+//
+// §A4 Tools ScrollBar horizontal (manual h_key_of_sheet_options_tools.html: "turn on or off the
+// horizontal scroll bar at the bottom of the sheet. The scroll bar is only visible if it is
+// needed"): with `natural_width` true the columns keep a readable width derived from their weight
+// (the total exceeds a normal window, so the sheet really overflows) and the whole table is shifted
+// left by `scroll_px`. With it false the previous behaviour is unchanged: proportional widths that
+// fit exactly in `sheet_w`. ONE function for renderer, hit test and scroll metrics.
 CueColumnLayout cue_column_layout(int sheet_x, int sheet_y, int sheet_w, int sheet_h,
-                                  int font_h = 12);
+                                  int font_h = 12, int scroll_px = 0,
+                                  bool natural_width = false);
+
+// Content width of the natural-width cue table, and the horizontal scroll range for a body of
+// `body_w` px. Shared by the renderer's bar and the click/drag handler so they cannot disagree.
+[[nodiscard]] int cue_hscroll_content_width(int font_h);
+[[nodiscard]] int cue_hscroll_max(int body_w, int font_h);
 
 // Which column a point hits, or -1. Points in the header or past the last row are refused.
 int cue_column_at_point(const CueColumnLayout& layout, int sheet_y, int px, int py);

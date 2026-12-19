@@ -1164,3 +1164,18 @@ MIT. Проект не содержит и не распространяет ф�
     Тесты: `sheet_options_tests` (Channel теперь 5 вкладок: Tools/Layer Mask/Display/
     Title Buttons/Mask (Local); контролы Channel Mask (Local) honoured; Save/Save Always
     — отказ по имени). Сборка без предупреждений, `ctest` 60/60, offscreen exit=0.
+
+15. **ScrollBar horizontal на Sequence Executor Sheet (19.12.2026).** `cue_column_layout`
+    получил параметры `scroll_px` и `natural_width`: при включённой опции колонки
+    сохраняют читаемую естественную ширину (`cue_hscroll_content_width` — 756 px при
+    шрифте 12, таблица весов `kCueWeight`), таблица сдвигается на `session.cue_hscroll`
+    пикселей, предел — `cue_hscroll_max`; полоса рисуется только при переполнении
+    (мануал: «only visible if it is needed»). Hit-test: полоса горизонтального скролла
+    проверяется до вертикальной и до ячеек в `main.cpp` (клик по треку/драг по X);
+    ячейки, выделение и рамка активного cue обрезаются по телу листа. Offscreen
+    `mean girls`, `Window 1 Cue`: `GMA2_OFFSCREEN_CUEHS=100` → 11 колонок
+    (Number|Name|Trig|Trig Time|Fade|Out Fade|Delay|Out Delay|CMD|Info|Mode) против
+    5 fitted, diff 6 582 байта. Channel Sheet `ScrollBar horizontal` остаётся
+    именованным отказом (сетка вписана по ширине). Тесты: `sheet_options_tests`
+    (honoured на Fixture и SequenceExec, Channel — отказ); сборка без предупреждений,
+    `ctest` 60/60, offscreen exit=0.

@@ -2453,6 +2453,12 @@ int main(int argc, char** argv) {
                     (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
                     if (std::strcmp(ctl.label, "ScrollBar horizontal") == 0) {
                       session.sheet_scrollbar_horizontal = next != 0;
+                      // One option switch drives both sheets' horizontal bars; each bar keeps its
+                      // own offset (fixture_hscroll in columns, cue_hscroll in pixels).
+                      if (next == 0) {
+                        session.fixture_hscroll = 0;
+                        session.cue_hscroll = 0;
+                      }
                       response_text = std::string(ctl.label) + ": " + (next ? "On" : "Off");
                       session.set_response(response_text);
                       session.response_ok = true;
@@ -3982,8 +3988,50 @@ int main(int argc, char** argv) {
                   break;
                 }
               }
-              const auto lay = gma2port::cue_column_layout(body.x, body.y, body.w, body.h,
-                                                           session.sheet_font_size);
+              const auto lay =
+                  session.sheet_scrollbar_horizontal
+                      ? gma2port::cue_column_layout(body.x, body.y, body.w, body.h,
+                                                    session.sheet_font_size, session.cue_hscroll,
+                                                    true)
+                      : gma2port::cue_column_layout(body.x, body.y, body.w, body.h,
+                                                    session.sheet_font_size);
+              // §A4 Tools ScrollBar horizontal (Sequence Executor sheet): same hit-test/drag
+              // protocol as the vertical bar, over the bar scrollbar_horizontal_rect() drew.
+              if (session.sheet_scrollbar_horizontal) {
+                const int content =
+                    gma2port::cue_hscroll_content_width(session.sheet_font_size);
+                const int cue_bar_h = gma2port::sheet_bars_height(
+                    session, static_cast<int>(SessionState::WindowType::CueSheet));
+                const int cue_eff_h =
+                    (cue_bar_h > 0 && body.h > cue_bar_h) ? body.h - cue_bar_h : body.h;
+                if (content > body.w) {
+                  const auto bar = gma2port::scrollbar_horizontal_rect(
+                      body.x, body.y, body.w, cue_eff_h, content, body.w, session.cue_hscroll);
+                  const auto hit = gma2port::scrollbar_hit(bar, false, mx, my);
+                  if (hit == gma2port::ScrollBarHit::Thumb) {
+                    session.scrollbar_dragging = true;
+                    session.scrollbar_drag_window = static_cast<int>(cell_idx);
+                    session.scrollbar_drag_horizontal = true;
+                    session.scrollbar_drag_press_x = mx;
+                    session.scrollbar_drag_press_y = my;
+                    session.scrollbar_drag_start = session.cue_hscroll;
+                    std::fprintf(stderr, "scrollbar: cue horizontal thumb press scroll=%d\n",
+                                 session.cue_hscroll);
+                    redraw();
+                    break;
+                  } else if (hit == gma2port::ScrollBarHit::BeforeThumb ||
+                             hit == gma2port::ScrollBarHit::AfterThumb) {
+                    const int delta = gma2port::scrollbar_click_scroll(bar, hit, false);
+                    const int max_scroll = gma2port::cue_hscroll_max(body.w, session.sheet_font_size);
+                    session.cue_hscroll =
+                        std::max(0, std::min(session.cue_hscroll + delta, max_scroll));
+                    std::fprintf(stderr, "scrollbar: cue horizontal track click scroll=%d\n",
+                                 session.cue_hscroll);
+                    redraw();
+                    break;
+                  }
+                }
+              }
               // §A3 Tools ScrollBar vertical (Sequence Executor sheet): hit-test before row
               // mapping through the same scrollbar_vertical_rect() the renderer drew with.
               if (session.sheet_scrollbar_vertical) {
@@ -4021,13 +4069,22 @@ int main(int argc, char** argv) {
                   break;
                 }
               }
-              const int col = gma2port::cue_column_at_point(lay, body.y, mx, my);
+              // A point must be inside the sheet body horizontally: with the natural-width table
+              // shifted left, lay.x[c] can sit outside [body.x, body.x + body.w) and a click on the
+              // neighbouring window must not select that off-screen cell.
+              const int col = (mx < body.x + 1 || mx >= body.x + body.w - 1)
+                                  ? -1
+                                  : gma2port::cue_column_at_point(lay, body.y, mx, my);
               const int row =
                   gma2port::cue_row_at_point(lay, body.x, body.y, mx, my) < 0
                       ? -1
                       : gma2port::cue_row_at_point(lay, body.x, body.y, mx, my) +
                             std::max(0, session.cue_scroll);
-              const std::size_t shown_cols = gma2port::cue_visible_columns(body.w);
+              // With horizontal scrolling ON every column is reachable; the clipped point check
+              // above takes care of the off-screen ones instead of dropping columns by index.
+              const std::size_t shown_cols = session.sheet_scrollbar_horizontal
+                                                 ? gma2port::kCueColumnCount
+                                                 : gma2port::cue_visible_columns(body.w);
               if (col >= 0 && static_cast<std::size_t>(col) < shown_cols && row >= 0 &&
                   static_cast<std::size_t>(row) < summary.cues.size() &&
                   // §A4 Set1-Set5: a column the active set does not show is not clickable. Without
@@ -5357,6 +5414,28 @@ int main(int argc, char** argv) {
                 if (next != session.fixture_hscroll) {
                   session.fixture_hscroll = next;
                   std::fprintf(stderr, "scrollbar: fixture horizontal drag scroll=%d\n", next);
+                  redraw();
+                }
+              }
+              break;
+            }
+            // §A4 Tools ScrollBar horizontal drag (Sequence Executor Sheet): same protocol with the
+            // pixel-wide table; the bar is scrollbar_horizontal_rect over the content width.
+            if (session.scrollbar_drag_horizontal &&
+                wtype == gma2port::SessionState::WindowType::CueSheet) {
+              const int content =
+                  gma2port::cue_hscroll_content_width(session.sheet_font_size);
+              if (content > body.w) {
+                const auto bar = gma2port::scrollbar_horizontal_rect(
+                    body.x, body.y, body.w, eff_h, content, body.w,
+                    session.scrollbar_drag_start);
+                const int delta_x = ev.xmotion.x - session.scrollbar_drag_press_x;
+                const int next = gma2port::scrollbar_drag_scroll(bar, false,
+                                                                 session.scrollbar_drag_start,
+                                                                 delta_x);
+                if (next != session.cue_hscroll) {
+                  session.cue_hscroll = next;
+                  std::fprintf(stderr, "scrollbar: cue horizontal drag scroll=%d\n", next);
                   redraw();
                 }
               }

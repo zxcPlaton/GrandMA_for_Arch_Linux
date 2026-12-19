@@ -378,14 +378,18 @@ int main() {
       assert(gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar vertical"));
       assert(gma2port::control_has_backend(SheetKind::Channel, "ScrollBar vertical"));
       assert(gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar vertical"));
-      // §A2 Tools ScrollBar horizontal is live on the Fixture Sheet (attribute columns overflow and
-      // scroll); the Sequence Executor's cue columns still fit the width, so it stays refused there
-      // and the Channel sheet has no horizontal bar at all.
+      // §A2/A4 Tools ScrollBar horizontal is live on the Fixture Sheet (attribute columns overflow
+      // and scroll) and on the Sequence Executor Sheet (natural-width cue table scrolled in
+      // pixels); the Channel Sheet fits its grid to the width, so it has no horizontal bar.
       assert(gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar horizontal"));
       assert(!gma2port::control_has_backend(SheetKind::Channel, "ScrollBar horizontal"));
-      assert(!gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar horizontal"));
+      assert(gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar horizontal"));
       assert(gma2port::control_has_backend(SheetKind::Dmx, "ScrollBar vertical"));
       assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "ScrollBar horizontal") ==
+             nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::SequenceExec, "ScrollBar horizontal") ==
+             nullptr);
+      assert(gma2port::control_unsupported_reason(SheetKind::Channel, "ScrollBar horizontal") !=
              nullptr);
       assert(gma2port::control_unsupported_reason("ScrollBar horizontal") != nullptr);
       // Vertical is live on all four signed sheets; horizontal stays refused by name.

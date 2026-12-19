@@ -269,7 +269,9 @@ const SheetTab kChannelTabs[] = {
 const char* const kLinkMode[] = {"Link Selected", "Not Linked", "Link Last Go"};
 
 const SheetControl kSeqTools[] = {
-    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, true},
+    // §A4 Tools ScrollBar horizontal: live on the Sequence Executor Sheet (natural-width cue table
+    // scrolled in pixels by cue_hscroll + scrollbar_horizontal_rect in ui.cpp / main.cpp).
+    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, false},
     // §A3 Tools: vertical scrollbar widget on the Sequence Executor Sheet when cue rows overflow.
     {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
 };
@@ -484,7 +486,10 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Font",
         "Set1", "Set2", "Set3", "Set4", "Set5",
         "Link Encoders",
-        "ScrollBar vertical"
+        "ScrollBar vertical",
+        // §A4 Tools ScrollBar horizontal: the cue table keeps natural column widths and scrolls in
+        // pixels (cue_column_layout(..., scroll_px, true), cue_hscroll_content_width, cue_hscroll).
+        "ScrollBar horizontal"
     };
     static const char* const kDmx[] = {
         // Columns sets the DMX monitor's grid width (SessionState::dmx_columns, read by
@@ -570,9 +575,9 @@ const char* control_unsupported_reason(const char* label) {
         // (fixture_hscroll_layout). The Sequence Executor's cue columns are still fitted to the
         // sheet width by cue_column_layout, so on that sheet there is no overflow to scroll.
         {"ScrollBar horizontal",
-         "on the Sequence Executor Sheet horizontal overflow is not modelled: cue columns are "
-         "fitted to the sheet width by cue_column_layout, so there is no scrolled content for a "
-         "horizontal bar to move (the Fixture Sheet's bar is live)"},
+         "the Channel Sheet fits its columns to the sheet width (channel_sheet_grid), so there is "
+         "no scrolled content for a horizontal bar to move; the Fixture and Sequence Executor "
+         "sheets have live horizontal bars"},
         // Font has a real size backend on all four sheets (sheet_font_size in SessionState, read by
         // fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid, dmx_cell_rect and
         // cue_column_layout).

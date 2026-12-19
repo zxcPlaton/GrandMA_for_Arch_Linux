@@ -495,8 +495,20 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   по X, track-клик; полоса рисуется только при `total > visible`. Клик Fixture Sheet
   проверяет полосу до вертикальной и до строки. Offscreen `mean girls`:
   `fixture-hscroll: first=0 shown=2 cell=56 total=10/2`, `FIXHS=2` →
-  `Gob02|Gob03`, diff 6 834 / 2 877 байт. Sequence Executor — именованный отказ
-  (`cue_column_layout` вписывает колонки в ширину; горизонтального переполнения нет).
+  `Gob02|Gob03`, diff 6 834 / 2 877 байт.
+
+- **ScrollBar horizontal (Sequence Executor Sheet, 19.12.2026)**: `cue_column_layout(...,
+  scroll_px, natural_width=true)` держит читаемую ширину колонок по таблице весов
+  (`cue_hscroll_content_width`: 756 px при шрифте 12), таблица сдвигается на
+  `session.cue_hscroll` пикселей; `cue_hscroll_max` — общий предел; полоса
+  `scrollbar_horizontal_rect(body, content, body_w, cue_hscroll)` рисуется только при
+  `content > body_w`, клик/драг по X обрабатываются до hit-test ячеек; каждая ячейка и
+  рамка активного cue обрезаются по телу листа. Offscreen `mean girls`, `Window 1 Cue`:
+  `GMA2_OFFSCREEN_CUEHS=0` — 5 колонок (fitted), `CUEHS=100` — 11 колонок
+  (Number|Name|Trig|TrigTime|Fade|OutFade|Delay|OutDelay|CMD|Info|Mode), diff 6 582
+  байта. Channel Sheet `ScrollBar horizontal` не имеет (сетка вписана по ширине) —
+  именованный отказ. Тесты: `sheet_options_tests` (honoured на Fixture и SequenceExec,
+  Channel — отказ); `ctest` 60/60, сборка без предупреждений.
 
 - **Mask (Local) на Channel Sheet (19.12.2026)**: `key_mask_local.html` — вкладка доступна
   в Channel, Fixture, Content и Tracking Sheets. В `kChannelTabs` добавлена вкладка

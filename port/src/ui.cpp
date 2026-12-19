@@ -2595,6 +2595,16 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       hbar_visible = !hbar.thumb.empty();
     }
   }
+  // §A4 Tools ScrollBar horizontal (Sequence Executor Sheet): with the option on, the cue table
+  // keeps natural column widths (cue_hscroll_content_width) and scrolls in PIXELS; the bar is
+  // visible only when the content is wider than the sheet (manual: "only visible if it is needed").
+  if (session.sheet_scrollbar_horizontal && is_cue_sheet) {
+    const int content = gma2port::cue_hscroll_content_width(session.sheet_font_size);
+    if (content > w) {
+      hbar = gma2port::scrollbar_horizontal_rect(x, y, w, h, content, w, session.cue_hscroll);
+      hbar_visible = !hbar.thumb.empty();
+    }
+  }
   // The Fixture Sheet's vertical scrollbar applies to the HORIZONTAL style: its rows are the fixture
   // list, so overflow is vertical. Vertical style lays fixtures side by side as columns, where this
   // port's scroll model (a row offset) does not apply.
@@ -3840,11 +3850,29 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // cell_edit -- the same function the click handler uses -- so an editor can never open on a
     // different cell than the one drawn. Columns that do not fit are dropped rather than drawn two
     // pixels wide.
-    const auto lay = gma2port::cue_column_layout(x, y, w, h, session.sheet_font_size);
+    // §A4 Tools ScrollBar horizontal: with the option on, the cue table keeps NATURAL column widths
+    // and is shifted left by session.cue_hscroll pixels; the bar at the bottom scrolls it. Off keeps
+    // the fitted layout (columns divided across the width, dropped below 420 px).
+    const bool cue_hscroll_on = session.sheet_scrollbar_horizontal;
+    const auto lay = cue_hscroll_on
+                         ? gma2port::cue_column_layout(x, y, w, h, session.sheet_font_size,
+                                                       session.cue_hscroll, true)
+                         : gma2port::cue_column_layout(x, y, w, h, session.sheet_font_size);
     // §A4 Set1-Set5: the SET decides which columns exist. Filtering here (rather than re-laying the
     // columns narrower) keeps every column's x/w fixed, so a click aimed at Name lands on Name whatever
     // set is active -- a re-laid table would move cells out from under the operator.
-    const std::size_t shown_cols = gma2port::cue_visible_columns(w);
+    // With horizontal scrolling ON every admitted column is drawn; columns off-screen are simply
+    // outside the body and are culled by the clip below, because the bar exists to bring them in.
+    const std::size_t shown_cols =
+        cue_hscroll_on ? gma2port::kCueColumnCount : gma2port::cue_visible_columns(w);
+    // Clip helper: text and cells are cut to the body [x+1, x+w-1] so a shifted cell cannot paint
+    // into a neighbouring window. Returns the visible intersection of column c with the body.
+    const auto cue_clip = [&](std::size_t c, int& vx0, int& vw) {
+      vx0 = std::max(lay.x[c], x + 1);
+      const int vx1 = std::min(lay.x[c] + lay.w[c], x + w - 1);
+      vw = vx1 - vx0;
+      return vw > 0;
+    };
     const int th = std::max(7, std::min(Theme::kLabelH, lay.row_h - 2));
     {
       // Direct evidence that the SET reached the picture: the headings actually drawn, in order. A
@@ -3878,7 +3906,14 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // a blank column.
       if (!gma2port::cue_cell_visible(session.cue_hide_timing, col))
         continue;
-      s.stroke_text_line(lay.x[c] + 2, y + 2, gma2port::cue_column_heading(col), t_.text_dim, th);
+      int hvx0 = 0, hvw = 0;
+      if (!cue_clip(c, hvx0, hvw))
+        continue;
+      std::string htext = gma2port::cue_column_heading(col);
+      while (!htext.empty() && gma2port::stroke_text_width(htext, th) > hvw - 3)
+        htext.pop_back();
+      if (!htext.empty())
+        s.stroke_text_line(hvx0 + 2, y + 2, htext, t_.text_dim, th);
     }
 
     int line = 0;
@@ -3988,13 +4023,18 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       if (is_active) {
         // A FRAME, not a fill: a filled row would hide the values it is marking. Four thin edges in
         // the theme's warning colour, which is the palette's yellow.
-        s.fill_rect(lay.x[0], ry, lay.x[kCueColumnCount - 1] + lay.w[kCueColumnCount - 1] - lay.x[0],
-                    1, t_.warn);
-        s.fill_rect(lay.x[0], ry + lay.row_h - 1,
-                    lay.x[kCueColumnCount - 1] + lay.w[kCueColumnCount - 1] - lay.x[0], 1, t_.warn);
-        s.fill_rect(lay.x[0], ry, 1, lay.row_h, t_.warn);
-        s.fill_rect(lay.x[kCueColumnCount - 1] + lay.w[kCueColumnCount - 1] - 1, ry, 1, lay.row_h,
-                    t_.warn);
+        // §A4 Tools ScrollBar horizontal: the frame spans the table, which may be wider than the
+        // body when scrolled; clip it to the body so it cannot cross a window border.
+        const int fx0 = cue_hscroll_on ? std::max(lay.x[0], x + 1) : lay.x[0];
+        const int fx1 = cue_hscroll_on
+                            ? std::min(lay.x[kCueColumnCount - 1] + lay.w[kCueColumnCount - 1],
+                                       x + w - 1)
+                            : lay.x[kCueColumnCount - 1] + lay.w[kCueColumnCount - 1];
+        const int fw = std::max(0, fx1 - fx0);
+        s.fill_rect(fx0, ry, fw, 1, t_.warn);
+        s.fill_rect(fx0, ry + lay.row_h - 1, fw, 1, t_.warn);
+        s.fill_rect(fx0, ry, 1, lay.row_h, t_.warn);
+        s.fill_rect(fx1 - 1, ry, 1, lay.row_h, t_.warn);
         static std::size_t last_active = static_cast<std::size_t>(-1);
         if (last_active != i) {
           std::fprintf(stderr, "cue-active: row=%d number='%s'\n", static_cast<int>(i),
@@ -4058,8 +4098,19 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         const bool selected = session.sel_row == static_cast<int>(i) &&
                               static_cast<std::size_t>(session.sel_column) == c &&
                               session.sel_window != SessionState::kNoWindow;
-        if (selected)
-          s.fill_rect(lay.x[c], ry, lay.w[c], lay.row_h, t_.tab_selected);
+        // §A4 Tools ScrollBar horizontal: with the natural-width table shifted left by cue_hscroll,
+        // a column can be partly or wholly outside the body. Clip its fill and its text to the body
+        // so a scrolled cell cannot paint over the neighbouring window.
+        int cvx0 = 0, cvw = 0;
+        if (cue_hscroll_on && !cue_clip(c, cvx0, cvw))
+          continue;
+        if (selected) {
+          if (cue_hscroll_on) {
+            s.fill_rect(cvx0, ry, cvw, lay.row_h, t_.tab_selected);
+          } else {
+            s.fill_rect(lay.x[c], ry, lay.w[c], lay.row_h, t_.tab_selected);
+          }
+        }
         // Logged BEFORE the empty check, because an empty Trig cell is exactly the case that has to be
         // visible in the evidence. Putting this after `continue` would hide the one state it describes --
         // a mistake I made twice now.
@@ -4074,12 +4125,19 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
         if (cell.text.empty())
           continue;
-        // Clip to the column so a long name cannot run over its neighbour's value.
+        // Clip to the column so a long name cannot run over its neighbour's value. When the sheet is
+        // shifted by horizontal scrolling the visible part of the column is the body window.
         std::string text = cell.text;
-        while (!text.empty() && gma2port::stroke_text_width(text, th) > lay.w[c] - 3)
+        const int avail_w = cue_hscroll_on ? cvw : lay.w[c];
+        if (avail_w <= 3)
+          continue;
+        while (!text.empty() && gma2port::stroke_text_width(text, th) > avail_w - 3)
           text.pop_back();
+        if (text.empty())
+          continue;
         const std::uint32_t colour = (col == gma2port::CueColumn::Number) ? t_.accent : t_.text;
-        s.stroke_text_line(lay.x[c] + 2, ry + 1, text, colour, th);
+        const int tx = cue_hscroll_on ? cvx0 : lay.x[c];
+        s.stroke_text_line(tx + 2, ry + 1, text, colour, th);
       }
       ++line;
     }

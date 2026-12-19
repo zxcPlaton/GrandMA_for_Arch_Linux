@@ -447,6 +447,15 @@ int main(int argc, char** argv) {
     if (col >= 0)
       session.fixture_hscroll = col;
   }
+  // §A4 Tools ScrollBar horizontal (Sequence Executor Sheet): pixel offset of the natural-width
+  // cue table, the value a thumb drag sets on session.cue_hscroll.
+  if (const char* chs = std::getenv("GMA2_OFFSCREEN_CUEHS")) {
+    const int px = static_cast<int>(std::strtol(chs, nullptr, 10));
+    if (px >= 0) {
+      session.cue_hscroll = px;
+      session.sheet_scrollbar_horizontal = true;
+    }
+  }
   // §A5 Tools ScrollBar vertical (DMX): the starting row offset, same value a thumb drag sets.
   if (const char* ds = std::getenv("GMA2_OFFSCREEN_DMX_SCROLL")) {
     const int row = static_cast<int>(std::strtol(ds, nullptr, 10));
