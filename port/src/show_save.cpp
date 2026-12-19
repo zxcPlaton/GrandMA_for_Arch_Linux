@@ -60,8 +60,11 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       f << " trigger_time=" << *c.timing.trigger_time;
     if (c.block)
       f << " block=1";
-    f << "\n";    for (const auto& [fx, pct] : c.values)
+    f << "\n";
+    for (const auto& [fx, pct] : c.values)
       f << "v " << fx << " " << pct << "\n";
+    for (const auto& [address, pct] : c.channels)
+      f << "ch " << address << " " << pct << "\n";
     // Cue name as its own record, like `glabel` for groups: the `cue` line is
     // whitespace-tokenised, so a label with spaces in it would break the parse.
     if (!c.label.empty())
@@ -258,6 +261,22 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         return false;
       }
       cur_cue->values[fx] = pct;
+    } else if (kind == "ch") {
+      if (cur_cue == nullptr) {
+        error = "line " + std::to_string(line_no) + ": raw channel outside a cue";
+        return false;
+      }
+      int address = 0;
+      double pct = 0.0;
+      if (!(is >> address >> pct)) {
+        error = "line " + std::to_string(line_no) + ": bad raw channel";
+        return false;
+      }
+      if (address < 1 || pct < 0.0 || pct > 100.0) {
+        error = "line " + std::to_string(line_no) + ": raw channel out of range";
+        return false;
+      }
+      cur_cue->channels[address] = pct;
     } else if (kind == "a") {
       if (cur_cue == nullptr) {
         error = "line " + std::to_string(line_no) + ": attribute outside a cue";

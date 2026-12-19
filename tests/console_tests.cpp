@@ -13,6 +13,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #ifndef GMA2_DEMO_DIR
 #define GMA2_DEMO_DIR "vendor/gma2/demoshows"
 #endif
@@ -1334,6 +1335,182 @@ void test_native_show_gz_round_trip() {
   std::remove(work.c_str());
   std::remove(out.c_str());
   std::cout << "ok: native .show.gz save writes a real container and load decodes it back\n";
+}
+
+
+// P0-1: a typed raw channel is part of the show output and must respect the grand master,
+// and `Off Channel N` must clear the console's copy instead of only clearing the programmer's.
+// Also separates the three layers: manual channel (master-scaled), cue tracking (master-scaled),
+// and the DMX Tester (a local override layered last, deliberately outside the grand master).
+void test_manual_channel_follows_master_and_off_clears_it() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line, {});
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+  auto dmx1 = [&] {
+    const auto frame = console.dmx_frame(1);
+    return frame.empty() ? -1 : static_cast<int>(frame[0]);
+  };
+  assert(run("Channel 1 At 50").ok);
+  console.tick(0.0, false);
+  assert(dmx1() == 128);
+  assert(run("Store Cue 1").ok);
+  assert(run("Black").ok);
+  assert(console.master() == 0.0);
+  console.tick(1.0, false);
+  assert(dmx1() == 0);
+  // Off Channel clears the programmer's raw copy, so restoring the master does not bring it back.
+  assert(run("Off Channel 1").ok);
+  console.tick(2.0, false);
+  assert(dmx1() == 0);
+  assert(run("Black").ok);
+  assert(console.master() == 1.0);
+  console.tick(3.0, false);
+  assert(dmx1() == 0);
+
+  // The tester is a separate layer: it is applied last and stays independent of the grand master.
+  console.set_tester_level(1, 42.0);
+  assert(run("Black").ok);
+  console.tick(4.0, false);
+  assert(console.master() == 0.0);
+  assert(dmx1() > 100 && dmx1() < 116);
+  console.clear_tester();
+  console.tick(5.0, false);
+  assert(dmx1() == 0);
+
+  // Control case from the audit: a patched fixture goes 94 -> 0 under Black.
+  gma2port::Console f;
+  gma2port::Programmer fp;
+  auto frun = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line, {});
+    static_cast<void>(fp.apply(cmd));
+    return f.apply(cmd, fp);
+  };
+  auto fdmx1 = [&] {
+    const auto frame = f.dmx_frame(1);
+    return frame.empty() ? -1 : static_cast<int>(frame[0]);
+  };
+  assert(frun("Patch Fixture 1 At Universe 1 Address 1").ok);
+  assert(frun("Fixture 1 At 37").ok);
+  f.tick(0.0, false);
+  assert(fdmx1() == 94);
+  assert(frun("Black").ok);
+  f.tick(1.0, false);
+  assert(fdmx1() == 0);
+  std::cout << "ok: manual channels follow the master and Off clears them\n";
+}
+
+// P0-2: Store used to copy only fixture levels, so `Channel 1 At 50 -> Store Cue 1`
+// replied "Stored 1 cue(s)" with an empty cue. The roadmap map is cue data and must be
+// stored, played back from tracking, and merged on Update.
+void test_store_captures_raw_channel_values() {
+  gma2port::Console console;
+  gma2port::Programmer p;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line, {});
+    static_cast<void>(p.apply(cmd));
+    return console.apply(cmd, p);
+  };
+  assert(run("Channel 1 At 50").ok);
+  assert(run("Store Cue 1").ok);
+  assert(console.cues().size() == 1);
+  assert(console.cues()[0].channels.at(1) == 50.0);
+  assert(console.cues()[0].values.empty());
+  // Drop the programmer's copy and play only the stored cue.
+  assert(run("Off Channel 1").ok);
+  assert(run("Go Cue 1").ok);
+  console.tick(0.0, false);
+  const auto frame = console.dmx_frame(1);
+  assert(!frame.empty() && frame[0] == 128);
+  std::cout << "ok: Store captures raw channel values and plays them back\n";
+}
+
+// P0-3: native save must refuse before touching the target when console data cannot be
+// written natively, must leave the source show byte-identical, and must refuse an empty
+// cue list instead of "saving" a file with all cues deleted.
+void test_native_save_refuses_unrepresentable_and_preserves_source() {
+  const std::string demo = std::string(GMA2_DEMO_DIR) + "/rpu demo show.show.gz";
+  const std::string work = "/tmp/gma2port_native_refuse_in.show.gz";
+  const std::string out = "/tmp/gma2port_native_refuse_out.show.gz";
+  auto read_all = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+  };
+  const std::string original = read_all(demo);
+  {
+    std::ofstream w(work, std::ios::binary);
+    w << original;
+  }
+  std::remove(out.c_str());
+
+  // Fixture-keyed levels have no recovered native representation: refuse BEFORE writing.
+  {
+    gma2port::Console console;
+    gma2port::Programmer p;
+    console.set_source_show(work);
+    auto run = [&](const std::string& line) {
+      const auto cmd = gma2port::parse_command(line, {});
+      static_cast<void>(p.apply(cmd));
+      return console.apply(cmd, p);
+    };
+    assert(run("Load " + work).ok);
+    assert(run("Fixture 1 At 37").ok);
+    assert(run("Store Cue 1").ok);
+    const auto saved = run("Save " + out);
+    assert(!saved.ok);
+    assert(saved.message.find("fixture level") != std::string::npos);
+    std::ifstream created(out, std::ios::binary);
+    assert(!created.good());
+    assert(read_all(work) == original);
+  }
+
+  // Deleting the last cue leaves an empty set: refuse, and do not write anything.
+  {
+    gma2port::Console console;
+    gma2port::Programmer p;
+    console.set_source_show(work);
+    auto run = [&](const std::string& line) {
+      const auto cmd = gma2port::parse_command(line, {});
+      static_cast<void>(p.apply(cmd));
+      return console.apply(cmd, p);
+    };
+    assert(run("Load " + work).ok);
+    assert(run("Delete Cue 1").ok);
+    assert(console.cues().empty());
+    const auto saved = run("Save " + out);
+    assert(!saved.ok);
+    assert(saved.message.find("empty cue list") != std::string::npos);
+    std::ifstream created(out, std::ios::binary);
+    assert(!created.good());
+    assert(read_all(work) == original);
+  }
+
+  // A representable, unchanged show saves and leaves the source byte-identical.
+  {
+    gma2port::Console console;
+    gma2port::Programmer p;
+    console.set_source_show(work);
+    auto run = [&](const std::string& line) {
+      const auto cmd = gma2port::parse_command(line, {});
+      static_cast<void>(p.apply(cmd));
+      return console.apply(cmd, p);
+    };
+    assert(run("Load " + work).ok);
+    const auto saved = run("Save " + out);
+    assert(saved.ok);
+    assert(saved.message.find("verified") != std::string::npos);
+    assert(read_all(work) == original);
+    std::ifstream out_file(out, std::ios::binary);
+    assert(out_file.good());
+    std::remove(out.c_str());
+  }
+  std::remove(work.c_str());
+  std::cout << "ok: native save refuses unrepresentable data before writing\n";
 }
 
 // The speed master multiplies effect time. The clock is accumulated from frame
@@ -2707,6 +2884,9 @@ int main() {
   test_groups_and_presets_survive_save_and_load();
   test_executor_assignment_survives_save_and_load();
   test_native_show_gz_round_trip();
+  test_manual_channel_follows_master_and_off_clears_it();
+  test_store_captures_raw_channel_values();
+  test_native_save_refuses_unrepresentable_and_preserves_source();
   test_speed_master_changes_the_effect_rate();
   test_cues_track_what_they_do_not_mention();
   test_store_go_off_delete_round_trip();

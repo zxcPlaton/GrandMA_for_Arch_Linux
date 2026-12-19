@@ -33,6 +33,9 @@ struct SavedCue {
     int number = 1;
     FadeTiming timing;
     std::map<int, double> values;
+    // Raw DMX addresses (1-based), bypassing the patch table. Leaving them out meant a cue
+    // stored from `Channel 1 At 50` reloaded empty even though Store reported it.
+    std::map<int, double> channels;
     // Colour/position levels. Saving only `values` would drop every colour a cue
     // holds, so a reloaded show would play intensity from memory and colour from
     // nothing.

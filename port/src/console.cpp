@@ -263,7 +263,10 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   const bool needs_programmer = cmd.store_method == Command::StoreMethod::Overwrite ||
                                cmd.store_method == Command::StoreMethod::Merge ||
                                cmd.store_method == Command::StoreMethod::StatusMerge;
-  if (needs_programmer && programmer.empty() && !(cmd.block && !tracked_[sequence].empty()))
+  const bool has_tracked = !tracked_[sequence].empty() ||
+                           !tracked_channels_[sequence].empty() ||
+                           !tracked_attrs_[sequence].empty();
+  if (needs_programmer && programmer.empty() && !(cmd.block && has_tracked))
     return {false, "Store: programmer is empty, nothing to store"};
 
   int stored = 0;
@@ -282,11 +285,17 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
       if (cmd.store_method == Command::StoreMethod::Remove) {
         existing->values.clear();
         existing->attributes.clear();
+        existing->channels.clear();
       } else {
         for (const auto& [fixture, percent] : programmer.raw_values()) {
           const auto it = existing->values.find(fixture);
           if (it != existing->values.end() && it->second == percent)
             existing->values.erase(it);
+        }
+        for (const auto& [address, percent] : programmer.raw_channels()) {
+          const auto it = existing->channels.find(address);
+          if (it != existing->channels.end() && it->second == percent)
+            existing->channels.erase(it);
         }
       }
       ++stored;
@@ -299,10 +308,15 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
     // Merge keeps what the cue already holds and writes the programmer over it, instead of
     // replacing the cue wholesale. A cue with no previous values merges as well as overwrites,
     // which is correct: there was nothing to merge with.
+    // Store replaces values, never the cue's name: dropping the existing label on an
+    // overwrite also made native save refuse the cue ("label differs from the show").
+    if (existing != cues_.end())
+      cue.label = existing->label;
     if (cmd.store_method == Command::StoreMethod::Merge ||
         cmd.store_method == Command::StoreMethod::StatusMerge) {
       if (existing != cues_.end()) {
         cue.values = existing->values;
+        cue.channels = existing->channels;
         cue.attributes = existing->attributes;
         cue.timing = existing->timing;
       }
@@ -313,10 +327,15 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
     // break the tracking chain it exists to start.
     if (cmd.block) {
       cue.values = tracked_[sequence];
+      cue.channels = tracked_channels_[sequence];
       cue.attributes = tracked_attrs_[sequence];
     }
     for (const auto& [fixture, percent] : programmer.raw_values())
       cue.values[fixture] = percent;
+    // Raw channels are stored in their own address-keyed map. Skipping them made
+    // `Channel 1 At 50 -> Store Cue 1` answer "Stored 1 cue(s)" with an empty cue.
+    for (const auto& [address, percent] : programmer.raw_channels())
+      cue.channels[address] = percent;
     for (const auto& [key, percent] : programmer.attributes())
       cue.attributes[key] = percent;
     // Merge keeps the cue's own timing, as the desk does: merging values must not silently
@@ -375,13 +394,8 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
 
   // Updating with nothing staged would be a no-op that reports success, which is
   // worse than an error: the user would believe the cue changed.
-  if (programmer.empty()) {
-    if (!programmer.raw_channels().empty())
-      return {false, "Update: only fixtures are merged into a cue, not raw channels"};
+  if (programmer.empty())
     return {false, "Update: programmer is empty, nothing to merge"};
-  }
-  if (!programmer.raw_channels().empty())
-    return {false, "Update: only fixtures are merged into a cue, not raw channels"};
 
   int updated = 0;
   int missing = 0;
@@ -397,6 +411,8 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
     }
     for (const auto& [fixture, percent] : programmer.raw_values())
       it->values[fixture] = percent;
+    for (const auto& [address, percent] : programmer.raw_channels())
+      it->channels[address] = percent;
     for (const auto& [key, percent] : programmer.attributes())
       it->attributes[key] = percent;
     // Timing deliberately untouched: that is what the cue already owns.
@@ -1595,6 +1611,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         sc.number = c.number;
         sc.timing = c.timing;
         sc.values = c.values;
+        sc.channels = c.channels;
         // Colour, position and block flag are cue data. Omitting them here meant a
         // saved show reloaded with every colour gone -- the attributes line existed in
         // the format but this path never filled it in.
@@ -1661,6 +1678,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           cmd.path.compare(cmd.path.size() - kNativeSuffix.size(), kNativeSuffix.size(),
                            kNativeSuffix) == 0;
       if (wants_native && !source_show_.empty()) {
+        if (!effects_.effects().empty())
+          return {false,
+                  "Save: the native format does not carry effects; refusing rather than dropping " +
+                      std::to_string(effects_.effects().size()) + " effect(s)"};
         NativeSaveReport report;
         // delete_missing = true: the console holds the WHOLE show (measured on mean girls --
         // 314 installed, 314 decoded in file, 0 sequences short), so a cue the console does not
@@ -1716,6 +1737,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const std::size_t presets = load_presets_into(programmer, summary, patch_);
       source_show_ = cmd.path;
       tracked_.clear();
+      tracked_channels_.clear();
       tracked_attrs_.clear();
       seats_.clear();
       attr_seats_.clear();
@@ -1735,6 +1757,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       c.number = sc.number;
       c.timing = sc.timing;
       c.values = sc.values;
+      c.channels = sc.channels;
       c.attributes = sc.attributes;
       c.block = sc.block;
       c.label = sc.label;
@@ -1778,6 +1801,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // would make the first Go in the new show fade from the old show's picture,
     // lighting fixtures the loaded show never mentions.
     tracked_.clear();
+    tracked_channels_.clear();
     tracked_attrs_.clear();
     seats_.clear();
     attr_seats_.clear();
@@ -1831,6 +1855,28 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       preview_channels_.clear();
       preview_attributes_.clear();
       last_message_ = was ? "Preview closed" : "Preview: not active";
+      return {true, last_message_};
+    }
+    // `Off Channel N` / `Off Fixture N` acts on the programmer's own contribution. The
+    // programmer has already removed the entry (see Programmer::off); the console keeps its
+    // own copy `channels_`, and without this branch `Off Channel 1` fell through to the
+    // sequence branch, answered "Off Sequence 1" and left the typed channel on the wire.
+    //
+    // The map the programmer edits is the only authority on WHICH namespace the command
+    // targets: `Channel 1` is a raw address, `Fixture 1` is a patched fixture. The worker
+    // deletes the matching entries from that map and refreshes both.
+    if (cmd.target.kind == ObjectKind::Fixture || cmd.target.kind == ObjectKind::Channel) {
+      // The programmer's own answer is 0 when nothing was staged, which is legal. The
+      // console's copies must nevertheless be refreshed: the programmer just removed the
+      // entries, and the wire still carried them from `channels_` / `attributes_`.
+      channels_ = programmer.raw_channels();
+      attributes_ = programmer.attributes();
+      seats_[1].set_values(programmer.raw_values());
+      dirty_ = true;
+      last_message_ = std::string("Off ") +
+                      (cmd.target.kind == ObjectKind::Channel ? "Channel " : "Fixture ") +
+                      std::to_string(cmd.target.ranges.empty() ? 0 : cmd.target.ranges.front().from) +
+                      " (programmer)";
       return {true, last_message_};
     }
     // `Off Executor N` releases that executor's sequence and nothing else. It used to fall
@@ -1904,35 +1950,14 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
 }
 
 std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
-  // Same function the sinks call, so the monitor shows what the wire carries. With
-  // no patch the identity mapping still applies, which is what a bare universe
-  // means.
+  // Same conversion the sinks call, over the SAME cached frame that tick() handed the
+  // sink: one calculation, two readers. Converting live maps here instead made the
+  // monitor disagree with the wire whenever a fade, a master or a cue changed values
+  // between ticks.
   auto levels = patch_.size() == 0
                     ? percent_to_dmx(last_output_)
-                    : percent_to_dmx_patched(last_output_, patch_, universe, attributes_);
-  // Raw channels are the show's own levels: a show file stores DMX addresses, not
-  // fixture numbers, so they never travel through the patch. Leaving them out of the
-  // monitor meant the monitor and the wire could disagree -- the monitor showed the
-  // fixture layer only. The sink is given the same overlay, so both agree.
-  std::map<int, double> raw = channels_;
-  for (const auto& [seq, ch] : tracked_channels_) {
-    double level = 1.0;
-    const auto m = masters_.find(seq);
-    if (m != masters_.end())
-      level = m->second;
-    for (const auto& [address, percent] : ch) {
-      const double v = std::clamp(percent * level * master_, 0.0, 100.0);
-      auto out_it = raw.find(address);
-      if (out_it == raw.end() || v > out_it->second)
-        raw[address] = v;
-    }
-  }
-  // §A5 DMX Tester: the monitor must show the tester too, or the monitor and the wire disagree about
-  // a channel the operator is deliberately overriding by hand -- and the DMX Sheet is exactly where
-  // they would look to check it. Layered last, same rule as tick().
-  for (const auto& [address, percent] : tester_)
-    raw[address] = percent;
-  apply_raw_channels(levels, raw);
+                    : percent_to_dmx_patched(last_output_, patch_, universe, last_attrs_);
+  apply_raw_channels(levels, last_raw_);
   return levels;
 }
 
@@ -2091,7 +2116,13 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // same rule the fixture side uses. These are addresses, so they bypass the patch
   // and go straight to the sink. The programmer's own raw channels are the base, so
   // a typed channel still wins over anything the show stored.
-  std::map<int, double> raw = channels_;
+  //
+  // The grand master scales this layer too. Leaving `channels_` uncopied through the
+  // master made a manual channel ignore Black (measured: Channel 1 At 50, Black ->
+  // dmx[1] stayed 128 with master at 0).
+  std::map<int, double> raw;
+  for (const auto& [address, percent] : channels_)
+    raw[address] = std::clamp(percent * master_, 0.0, 100.0);
   for (const auto& [seq, ch] : tracked_channels_) {
     double level = 1.0;
     const auto m = masters_.find(seq);
@@ -2107,8 +2138,12 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // §A5 DMX Tester: layered LAST, over the show AND the programmer, because the tester is a manual
   // override an operator parks on a channel to find it -- not another contributor competing HTP.
   // A tester at 0 must be able to darken a channel the show holds at 100, which HTP could not do.
+  // The tester is a local test output, deliberately outside the grand master.
   for (const auto& [address, percent] : tester_)
     raw[address] = percent;
+  // Cache the exact picture handed to the sink so dmx_frame() converts the same values.
+  last_attrs_ = attrs;
+  last_raw_ = raw;
   if (emit) {
     if (output_)
       // The patch table is always supplied; an empty table falls back to the
@@ -2124,6 +2159,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // The frame just sent reflects the current state, so nothing is pending.
   dirty_ = false;
   last_output_ = scaled;
+  last_raw_ = std::move(raw);
   return scaled;
 }
 

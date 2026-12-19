@@ -1179,3 +1179,44 @@ MIT. Проект не содержит и не распространяет ф�
     Content, Executor и Tracking Sheets, но не у Channel. Тесты: `sheet_options_tests`
     (honoured на Fixture и SequenceExec, Channel — отказ); сборка без предупреждений,
     `ctest` 60/60, offscreen exit=0.
+
+16. **Аудит P0: Black/Off, потеря Channel при Store, потеря значений при Native Save (19.12.2026).**
+    Внешний аудит (`~/ASTRA_AUDIT_FULL.md`) нашёл три P0-дефекта; все воспроизведены тестами
+    без сети и исправлены:
+    - **P0-1 (единый кадр, Black/Off/tester).** `Console::tick` теперь применяет grand master
+      к карте ручных каналов `channels_` (раньше масштабировался только tracked-слой, поэтому
+      `Channel 1 At 50 → Black` оставлял DMX[1]=128 при master=0). `tick` кэширует кадр
+      (`last_output_`, `last_raw_`, `last_attrs_`), а `dmx_frame()` конвертирует ИМЕННО его —
+      монитор и sink больше не считают кадр двумя разными путями. Три слоя разделены явно:
+      ручной канал (`channels_`, под grand master), cue-трекинг (`tracked_channels_`, под
+      `master_` и мастером последовательности) и DMX Tester (накладывается последним и
+      намеренно вне grand master — локальная проверка адреса, не защита). `Off Channel N`
+      и `Off Fixture N` больше не проваливаются в ветку `Off Sequence` («Off Sequence 1»):
+      ветка обновляет копии `channels_`, `attributes_`, `seats_[1]` из programmer. B.O. в UI
+      синхронизирует `session.grand_master` с `Console::master` на каждом redraw и в offscreen
+      после команды. B.O. — мастер, не аварийная защита. Тесты: `console_tests`
+      `test_manual_channel_follows_master_and_off_clears_it` (128→0, Off→0, tester 42 при
+      master=0, контроль `Fixture 1 At 37 → 94 → 0`), `test_master_scales_sent_frame`,
+      `test_dmx_monitor_frame_matches_the_wire`, `test_release_all_clears_the_tester_not_the_show`.
+    - **P0-2 (Store терял Channel).** `Console::store` копирует `programmer.raw_channels()`
+      в `StoredCue::channels` (overwrite/merge/block/release/remove и `Update`), а не только
+      fixture-значения. Репродьюсер из аудита: `Channel 1 At 50 → Store Cue 1` → `channels={1:50}`,
+      Go Cue 1 после Off Channel даёт DMX[1]=128. Тест: `test_store_captures_raw_channel_values`.
+    - **P0-3 (Native Save терял значения).** `save_show_native` переписан: предварительная
+      проверка ДО записи отказывает по имени при fixture/attribute-значениях, block-флагах,
+      изменённых label/таймингах, отсутствующем/untracked cue, адресе без level-записи,
+      исчезающих из console уровнях; пустой список cue — отказ (раньше `!cues.empty()` вообще
+      не было защиты). Запись идёт во временный `.tmp`, затем семантическое перечитывание
+      (`decode_cue_levels`/`read_sequences_from`) сверяет `cues_written`, `levels_verified`,
+      `levels_wrong_after_write`, тайминги и отсутствие удалённых, и только потом `rename`.
+      Удаление cue (позиционного) чинит позиции выживших cue при сверке; при удалении
+      исходный файл остаётся байт-в-байт. Эффекты — отказ по имени. `Load` очищает
+      `tracked_channels_` (раньше оставался чужой трекинг). Текстовый формат получил строку
+      `ch <address> <percent>`; `Store`-перезапись сохраняет `label` существующего cue.
+      Тесты: `test_native_save_refuses_unrepresentable_and_preserves_source`,
+      `test_native_show_gz_round_trip` (обновлён: Save обязан ответить `verified`).
+      Проверено вручную на копии `theatre_demo_show`: `Delete Cue 2 → Save` даёт
+      `Saved 13 cue(s), 148 level(s) verified, 1 deleted`, повторный Load — 13 cue с
+      верными уровнями; на `rpu demo show` fixture-значение отказывается до записи и
+      файл не создаётся.
+    Сборка без предупреждений, `ctest` 60/60, offscreen exit=0.

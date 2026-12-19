@@ -508,6 +508,10 @@ int main(int argc, char** argv) {
   // Redraws the whole frame. Every state change funnels through here so the
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
+    // The drawn grand master must be the Console's master, whichever key moved it: a
+    // typed `Black` changes `Console::master` without touching `session.grand_master`,
+    // so the panel showed 100% over a blackout and the next B.O. click re-zeroed it.
+    session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
     browser.ensure_visible(ui.browser_rows(win.width, win.height));
     // Keep the frames in step with the visible window count. A new window, a `Window n DMX` or a
     // deleted one changes the count, and the default layout is a grid over that count.

@@ -363,6 +363,11 @@ private:
     std::map<int, double> masters_;
     // Last frame handed to the caller, for output_values().
     std::map<int, double> last_output_;
+    // Raw channel levels and attribute levels of the same last ticked frame. dmx_frame()
+    // converts these instead of rebuilding a second picture from live maps, so the monitor
+    // and the sink can never disagree about what was sent.
+    std::map<int, double> last_raw_;
+    AttributeLevels last_attrs_;
     EffectEngine effects_;
    int selected_effect_ = 0;
     // Optional executor bank, used only by Assign. Null when the front end shows no

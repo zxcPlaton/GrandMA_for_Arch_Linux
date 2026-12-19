@@ -517,3 +517,12 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   `local_mask_kept_rows`). Offscreen `theatre_demo_show` + `GMA2_OFFSCREEN_LOCAL_MASK=Minus`:
   diff 6 612 байт. `Save`/`Save Always` — именованный отказ (запись DB_FILTER не декодирована).
   `ctest` 60/60, сборка без предупреждений.
+
+- **Аудит P0 (19.12.2026):** `console_tests` добавлены три репродьюсера аудита без сети:
+  `test_manual_channel_follows_master_and_off_clears_it` (Channel 1 At 50 → Store Cue 1 →
+  Black → Off Channel 1: master=0, DMX1=0; tester 42 при master=0; контроль Fixture 1 At 37:
+  94→0), `test_store_captures_raw_channel_values` (Store сохраняет `channels`), 
+  `test_native_save_refuses_unrepresentable_and_preserves_source` (отказ до записи, исходник
+  байт-в-байт, пустой список cue — отказ). `save_show_native`: temp-файл + семантическая
+  проверка всех ожидаемых значений до `rename`; `dmx_frame()` читает кэш `tick()`. 
+  `ctest` 60/60, сборка без предупреждений.
