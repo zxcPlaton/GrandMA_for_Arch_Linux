@@ -2319,6 +2319,42 @@ int main(int argc, char** argv) {
                   // `mask_filter_name` through the show's filters makes Select Mask + Enable Mask a
                   // real filter over the Fixture and Channel sheets (see `filter_kept_rows` and
                   // `channel_row_in_mask`). No hardcoded presets: the list comes from the file.
+                  // §A2 Mask (Local) "Load from": manual key_wfm_create_mask.html ("Load From: ...
+                  // allows you to load a set of mask criterions from the mask pool. Tapping this also
+                  // opens a Select Mask pop-up"). The list is the show's own DB_FILTER labels; cycling
+                  // sets local_mask_filter_name, the filter the LOCAL rule matrix applies (distinct
+                  // from mask_filter_name, which is the pool mask Enable/Follow Selected Mask use).
+                  if (std::string(ctl.label) == "Load from" &&
+                      (sk == gma2port::SheetKind::Fixture ||
+                       sk == gma2port::SheetKind::Channel)) {
+                    const std::size_t n = summary.filters.size();
+                    if (n == 0) {
+                      response_text = "Load from: this show carries no mask objects";
+                      session.set_response(response_text);
+                      session.response_ok = false;
+                      redraw();
+                      break;
+                    } else {
+                      std::size_t cur = n;
+                      for (std::size_t fi = 0; fi < n; ++fi)
+                        if (summary.filters[fi].name == session.local_mask_filter_name)
+                          cur = fi;
+                      const std::size_t next = (cur + 1) % n;
+                      session.local_mask_filter_name = summary.filters[next].name;
+                      session.local_mask_loaded = true;
+                      (void)st;
+                      const auto& f = summary.filters[next];
+                      const auto gap = gma2port::filter_application_gap(f);
+                      response_text = "Load from: " + f.name +
+                                      (gap.empty() ? "" : " (" + gap + ")");
+                      session.set_response(response_text);
+                      session.response_ok = gap.empty();
+                      std::fprintf(stderr, "mask-local: Load from -> '%s' applicable=%d\n",
+                                   f.name.c_str(), gap.empty() ? 1 : 0);
+                    }
+                    redraw();
+                    break;
+                  }
                   if (std::string(ctl.label) == "Select Mask" &&
                       (sk == gma2port::SheetKind::Fixture ||
                        sk == gma2port::SheetKind::Channel)) {

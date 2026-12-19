@@ -443,3 +443,16 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   RGB/CMY и default-настройки), `Cue Color Columns` (нет Appearance-поля
   cue в class-53/property-schema), `ScrollBar horizontal` (нет горизонт.
   переполнения: колонки вписаны в ширину).
+
+- **Mask (Local) → Load from (19.12.2026)**: `key_wfm_create_mask.html` («Load From …
+  load a set of mask criterions from the mask pool») и
+  `key_of_sheet_options_mask_local.html` («The mask is applied when "Enable Mask" is
+  On. If "Follow Selected Mask" is also on, then the local mask is not applied»).
+  Добавлены `SessionState::local_mask_filter_name`/`local_mask_loaded`; клик
+  `Load from` на Fixture Sheet (Mask (Local)) циклит реальные имена
+  `summary.filters`, диалог показывает выбранное имя; `LocalMaskRules` применяет
+  загруженный фильтр (fallback — прежний `mask_filter_name`). `Load from` — в
+  honoured списке Fixture (`control_unsupported_reason` → `nullptr`). Offscreen
+  `theatre_demo_show`, `Fixture 1 At 50`: `GMA2_OFFSCREEN_LOCAL_MASK=Minus`
+  diff 1 102 px, `All` 580 px, `Dimmer` 0 (маска не proven). `Save`/`Save Always`
+  остаются именованным отказом (запись DB_FILTER не декодирована). `ctest` 60/60.

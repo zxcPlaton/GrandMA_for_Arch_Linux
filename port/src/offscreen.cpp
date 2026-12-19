@@ -399,6 +399,17 @@ int main(int argc, char** argv) {
           break;
         }
     }
+    const char* local_mask = std::getenv("GMA2_OFFSCREEN_LOCAL_MASK");
+    if (local_mask != nullptr) {
+      for (const auto& f : summary.filters)
+        if (f.name == local_mask || f.name.rfind(local_mask, 0) == 0) {
+          session.local_mask_filter_name = f.name;
+          session.local_mask_loaded = true;
+          session.local_mask.fixture_mask = true;
+          session.local_mask.fixture_show_if = true;
+          break;
+        }
+    }
     const char* follow = std::getenv("GMA2_OFFSCREEN_FOLLOW");
     if (follow != nullptr && (std::strcmp(follow, "1") == 0 || std::strcmp(follow, "on") == 0)) {
       session.fixture_display.follow_mask = true;

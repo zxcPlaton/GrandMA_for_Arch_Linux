@@ -3088,12 +3088,18 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
 
     // §A2 Mask (Local): the rule matrix applies to the same rows when its subject is enabled and
-    // a show-if/hide-if rule is set, using the selected mask filter. No filter selected leaves rows.
-    if (!session.mask_filter_name.empty() &&
-        (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
+    // a show-if/hide-if rule is set. It reads the filter loaded with Mask (Local) "Load from"
+    // (local_mask_filter_name); with none loaded it falls back to the pool mask name, keeping the
+    // earlier single-filter path working.
+    {
+      const std::string local_name = !session.local_mask_filter_name.empty()
+                                         ? session.local_mask_filter_name
+                                         : session.mask_filter_name;
+      if (!local_name.empty() &&
+          (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
       const gma2port::ShowFilter* chosen = nullptr;
       for (const auto& f : show.filters)
-        if (f.name == session.mask_filter_name) {
+        if (f.name == local_name) {
           chosen = &f;
           break;
         }
@@ -3120,6 +3126,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         order = gma2port::local_mask_kept_rows(session.local_mask, *chosen, show.attribute_names,
                                                show.attribute_indices, row_attrs, order);
         std::fprintf(stderr, "fixture: local mask kept %zu rows\n", order.size());
+      }
       }
     }
     // §A2 Layer Mask: Enable Mask + the DB_FILTER picked in Select Mask restrict WHICH rows exist,
@@ -3432,11 +3439,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     auto visible_rows = gma2port::channel_visible_indices(
         session.channel_display, session.channel_rows,
         session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{});
-    if (!session.mask_filter_name.empty() &&
-        (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
+    {
+      const std::string local_name = !session.local_mask_filter_name.empty()
+                                         ? session.local_mask_filter_name
+                                         : session.mask_filter_name;
+      if (!local_name.empty() &&
+          (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
       const gma2port::ShowFilter* chosen = nullptr;
       for (const auto& f : show.filters)
-        if (f.name == session.mask_filter_name) {
+        if (f.name == local_name) {
           chosen = &f;
           break;
         }
@@ -3448,6 +3459,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         visible_rows = gma2port::local_mask_kept_rows(
             session.local_mask, *chosen, show.attribute_names, show.attribute_indices, row_attrs,
             visible_rows);
+      }
       }
     }
     if (session.channel_display.mask_active() && !session.mask_filter_name.empty()) {

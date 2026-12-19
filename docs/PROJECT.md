@@ -1067,3 +1067,20 @@ MIT. Проект не содержит и не распространяет ф�
    Cue Color Columns — нет декодированного поля Appearance у cue;
    ScrollBar horizontal — у листов нет горизонтального переполнения
    (колонки вписываются в ширину).
+
+10. **Mask (Local) → Load from (19.12.2026).** Справка
+    `key_wfm_create_mask.html`: «Load From: This button is available when you edit a
+    mask from a sheet. This allows you to load a set of mask criterions from the mask
+    pool», а `key_of_sheet_options_mask_local.html`: «The mask is applied when "Enable
+    Mask" is On. If "Follow Selected Mask" is also on, then the local mask is not
+    applied». Реализовано: `SessionState::local_mask_filter_name` +
+    `local_mask_loaded`, отдельный от `mask_filter_name` (пуловая маска для
+    Enable/Follow Selected Mask). Клик `Load from` в Fixture Sheet → Mask (Local)
+    циклит по именам `summary.filters` (реальные DB_FILTER шоу), диалог печатает
+    выбранное имя; локальная матрица правил (`LocalMaskRules`) читает именно
+    загруженный фильтр (с прежним fallback на `mask_filter_name`, если ничего не
+    загружено). `Load from` переведён из отказа в honoured (Fixture). Offscreen на
+    `theatre_demo_show`: `Fixture 1 At 50` + `GMA2_OFFSCREEN_LOCAL_MASK=Minus` —
+    diff 1 102 px (фильтр `All` — 580 px; `Dimmer` без proven маски — 0). Сборка
+    без предупреждений, `ctest` 60/60. `Save`/`Save Always` по-прежнему отказ:
+    запись DB_FILTER не декодирована.

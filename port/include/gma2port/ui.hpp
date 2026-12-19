@@ -255,6 +255,14 @@ struct SessionState {
     // §A2 Mask (Local): in-memory rule matrix applied by Fixture/Channel sheets when the subject
     // is enabled and a rule (show-if/hide-if) is set; Save/Load remain named refusals.
     LocalMaskRules local_mask;
+    // §A2 Mask (Local) "Load from": manual key_wfm_create_mask.html ("Load From: ... allows you to
+    // load a set of mask criterions from the mask pool"), key_of_sheet_options_mask_local.html
+    // ("The mask is applied when 'Enable Mask' is On. If 'Follow Selected Mask' is also on, then
+    // the local mask is not applied, but instead the mask selected in the mask pool is applied").
+    // This is the filter the LOCAL rule matrix reads, separate from mask_filter_name (the pool mask
+    // used by Enable/Follow Selected Mask): the two are distinct pools of state on the desk.
+    std::string local_mask_filter_name;
+    bool local_mask_loaded = false;
     //
     // A vector of rows rather than (address -> id) pairs, because the sheet needs the fixture each
     // channel is patched to and that is a lookup the patch table can only answer once it is filled.

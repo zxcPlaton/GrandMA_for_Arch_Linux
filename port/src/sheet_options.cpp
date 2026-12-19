@@ -184,7 +184,7 @@ const SheetControl kFixtureMaskLocal[] = {
     {"Clear Attribute Mask", ControlKind::Button, nullptr, 0, false},
     {"Save", ControlKind::Button, nullptr, 0, true},
     {"Save Always", ControlKind::Toggle, nullptr, 0, true},
-    {"Load from", ControlKind::Choice, nullptr, 0, true},
+    {"Load from", ControlKind::Choice, nullptr, 0, false},
 };
 
 const SheetTab kFixtureTabs[] = {
@@ -435,7 +435,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
         "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
         "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
-        "ScrollBar vertical"
+        "ScrollBar vertical", "Load from"
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask",
@@ -555,7 +555,6 @@ const char* control_unsupported_reason(const char* label) {
 // below refuse by name because DB_FILTER write layout is not decoded).
         {"Save", "filter objects are read-only here; writing one back into a show is not implemented"},
         {"Save Always", "filter objects are read-only here; writing one back into a show is not implemented"},
-        {"Load from", "loading a filter into the programmer mask is not implemented"},
         {"Save Mask Always", "needs somewhere to save a mask; none is modelled"},
         {"Link Faders", "fader pages are not modelled as a linkable unit here"},
         // §A2 Title Buttons: the desk's own 17 cells include these, and each needs a piece of model this

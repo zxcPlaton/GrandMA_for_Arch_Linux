@@ -546,9 +546,17 @@ void draw_console_layout(Surface& s, Ui& ui,
           if (dead) {
             val = "unsupported";
           } else if (ctl.kind == ControlKind::Choice) {
-            const int v = state.value(state.active_tab, c);
-            if (v >= 0 && static_cast<std::size_t>(v) < ctl.choice_count)
-              val = ctl.choices[v];
+            // The two show-driven Choice rows have no fixed choice table (the labels come from the
+            // loaded show's DB_FILTER objects), so the dialog prints the selected filter's own name.
+            if (std::string(ctl.label) == "Load from") {
+              val = session.local_mask_filter_name.empty() ? "-" : session.local_mask_filter_name;
+            } else if (std::string(ctl.label) == "Select Mask") {
+              val = session.mask_filter_name.empty() ? "-" : session.mask_filter_name;
+            } else {
+              const int v = state.value(state.active_tab, c);
+              if (v >= 0 && static_cast<std::size_t>(v) < ctl.choice_count)
+                val = ctl.choices[v];
+            }
           } else if (ctl.kind == ControlKind::Toggle || ctl.kind == ControlKind::Slider) {
             val = state.value(state.active_tab, c) != 0 ? "On" : "Off";
           } else if (ctl.kind == ControlKind::Number) {
