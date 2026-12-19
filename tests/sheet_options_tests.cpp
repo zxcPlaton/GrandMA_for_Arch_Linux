@@ -1237,6 +1237,46 @@ int main() {
       std::printf("ok: Columns numeric backend stores per-sheet values and refuses out of range\n");
     }
 
+    // #60: Load from Default must restore WORKING options, not only the dialog's array, and saving
+    // one kind's default must not truncate another kind's default.
+    {
+        using gma2port::SheetKind;
+        std::string msg;
+        // Save a Fixture default with Sheet Style = Vertical.
+        SessionState a;
+        a.windows[0] = SessionState::WindowType::FixtureSheet;
+        a.sheet_options[0].reset(SheetKind::Fixture);
+        assert(a.sheet_options[0].set_value(2, 0, 1));
+        apply_sheet_action(a, 0, SheetAction::SaveToDefault, msg);
+        assert(msg.find("saved Fixture Sheet defaults") != std::string::npos);
+        // Save a Sequence Executor default, then re-save Fixture: the first must survive.
+        SessionState b;
+        b.windows[1] = SessionState::WindowType::CueSheet;
+        b.sheet_options[1].reset(SheetKind::SequenceExec);
+        assert(b.sheet_options[1].set_value(0, 0, 1));
+        apply_sheet_action(b, 1, SheetAction::SaveToDefault, msg);
+        assert(msg.find("saved") != std::string::npos);
+        apply_sheet_action(a, 0, SheetAction::SaveToDefault, msg);
+        // Load Fixture default into a fresh session: the dialog value AND the working session state
+        // the renderer reads (fixture_display.style) must both become Vertical.
+        SessionState c;
+        c.windows[2] = SessionState::WindowType::FixtureSheet;
+        c.sheet_options[2].reset(SheetKind::Fixture);
+        assert(c.fixture_display.style == FixtureDisplay::Style::Horizontal);
+        apply_sheet_action(c, 2, SheetAction::LoadFromDefault, msg);
+        assert(msg.find("loaded Fixture Sheet defaults") != std::string::npos);
+        assert(c.sheet_options[2].value(2, 0) == 1);
+        assert(c.fixture_display.style == FixtureDisplay::Style::Vertical);
+        // The Sequence Executor default saved before the Fixture re-save still loads.
+        SessionState d;
+        d.windows[3] = SessionState::WindowType::CueSheet;
+        d.sheet_options[3].reset(SheetKind::SequenceExec);
+        apply_sheet_action(d, 3, SheetAction::LoadFromDefault, msg);
+        assert(msg.find("loaded Sequence Executor Sheet defaults") != std::string::npos);
+        assert(d.sheet_options[3].value(0, 0) == 1);
+        std::printf("ok: Defaults restore working sheet options and survive a later save of another kind\n");
+    }
+
     test_every_unsupported_control_has_a_named_reason();
     std::printf("all sheet options tests passed\n");
 

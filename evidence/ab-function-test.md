@@ -544,3 +544,9 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   Channel Sheet when `Console::source_show()` changes after `Load`. Macro pool click: empty slot
   refused, non-empty runs `Macro N` and refuses by name if the show macro has no decoded body.
   Tests in `pool-tests`; `ctest` 60/60, build warning-free, offscreen exit=0.
+
+- **Аудит P1-5/P1-6 (19.12.2026):** Stage wireframe drawn inside `Surface::push_viewport(body)`,
+  so edges/points/labels cannot paint outside the window body; `apply_sheet_options_to_session`
+  restores working session fields on `Load from Default`; `save_to_default` reads existing defaults
+  before writing so another kind's default survives. Test in `sheet-options-tests`; `ctest` 60/60,
+  build warning-free, offscreen exit=0.

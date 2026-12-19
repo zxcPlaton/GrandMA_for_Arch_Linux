@@ -949,6 +949,10 @@ void read_defaults_once() {
 bool SheetOptionsState::save_to_default() {
     if (tab_count_ == 0)
         return false; // nothing to save; a caller must not report success
+    // #60: read the file BEFORE writing. write_defaults() writes every kind that is `present`, so
+    // saving Fixture defaults before any Load/read truncated the defaults other kinds had saved in
+    // an earlier run (and in this process, the in-memory cache of other kinds stayed empty too).
+    read_defaults_once();
     SavedDefault& d = saved(kind_);
     d.present = true;
     d.tab_count = tab_count_;

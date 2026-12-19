@@ -1259,3 +1259,15 @@ MIT. Проект не содержит и не распространяет ф�
     350 px, `macro click refuses when unrun and runs a stored macro`). Сборка без предупреждений,
     `ctest` 60/60, offscreen `Window 1 Group` + `Window 2 Macro` exit=0 (GROUP 32 items, MACRO 0).
 
+20. **Аудит P1-5/P1-6: клип Stage wireframe по телу окна и Defaults восстанавливают рабочие опции (19.12.2026).**
+    Ребра меша и точки/подписи Stage View рисовались в абсолютных координатах, без клипа, и линии
+    выходили за тело окна (поверх заголовка). Рисование переведено в `Surface::push_viewport(x, y,
+    w, h)` с локальными координатами и `pop_viewport` после цикла items (`ui.cpp`). `Load from
+    Default` восстанавливал только массив диалога; добавлена `apply_sheet_options_to_session()`
+    (`ui.hpp/ui.cpp`), копирующая значения всех поддержанных контролов в рабочие поля сессии
+    (стиль/сортировки/маски/Readout/Font/Columns/ScrollBar/DMX/Link Mode/Set1..5), и вызываемая
+    из `SheetAction::LoadFromDefault`. `save_to_default()` теперь читает файл до записи
+    (`read_defaults_once()`), чтобы сохранение одного типа не затирало defaults других типов.
+    Тест `sheet-options`: `Defaults restore working sheet options and survive a later save of
+    another kind`. Сборка без предупреждений, `ctest` 60/60, offscreen `Window 1 StageView` exit=0.
+

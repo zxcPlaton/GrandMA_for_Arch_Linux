@@ -4275,6 +4275,12 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                       static_cast<float>(plot_h) * 0.5f;
     int drawn = 0;
     int wire_items = 0;
+    // #24: clip every mesh edge (and point/label) to the window BODY. A thick_line drew its full
+    // span in absolute coordinates, so a fixture outside the plotted extent painted across the
+    // window title and the neighbour window. The viewport clips every primitive; coordinates are
+    // shifted into viewport space here, so the picture is unchanged inside the body and cannot
+    // escape it.
+    s.push_viewport(x, y, w, h);
     for (const auto& it : geo.items) {
       if (!it.mesh.empty()) {
         std::vector<std::pair<int, int>> edges;
@@ -4299,8 +4305,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           const float wy = it.y + it.mesh.vertices[v * 3 + 1] * it.scale;
           const float wz = it.z + it.mesh.vertices[v * 3 + 2] * it.scale;
           const auto p = gma2port::stage_project(wx, wy, wz, scale, cx, cy, px0, py0);
-          sxv[v] = static_cast<int>(p.sx);
-          syv[v] = static_cast<int>(p.sy);
+          sxv[v] = static_cast<int>(p.sx) - x;
+          syv[v] = static_cast<int>(p.sy) - y;
         }
         for (const auto& [a, b2] : edges)
           s.thick_line(static_cast<float>(sxv[a]), static_cast<float>(syv[a]),
@@ -4310,9 +4316,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         ++drawn;
         continue;
       }
-      const int sx = static_cast<int>(px0 + (it.x - cx) * scale);
-      const int sy = static_cast<int>(py0 - (it.y - cy) * scale);
-      if (sx < x || sx >= x + w || sy < y || sy >= y + h)
+      const int sx = static_cast<int>(px0 + (it.x - cx) * scale) - x;
+      const int sy = static_cast<int>(py0 - (it.y - cy) * scale) - y;
+      if (sx < 0 || sx >= w || sy < 0 || sy >= h)
         continue;
       // Follow marks the selected fixtures' positions in the accent colour, the same rule the
       // offscreen path uses: one state, two renderers, one visible difference.
@@ -4327,6 +4333,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
       ++drawn;
     }
+    s.pop_viewport(x, y, w, h);
     char hdr[112];
     std::snprintf(hdr, sizeof hdr, "STAGE  %d items", static_cast<int>(geo.items.size()));
     s.stroke_text_line(x + 4, y + bar_h + 2, hdr, t_.text_dim, 9);
@@ -4461,11 +4468,201 @@ void gma2port::apply_sheet_action(SessionState& session, std::size_t cell, Sheet
   }
   case SheetAction::LoadFromDefault: {
     auto& opts = session.sheet_options[cell];
-    if (opts.load_from_default())
+    if (opts.load_from_default()) {
       message = std::string("loaded ") + sheet_kind_name(opts.kind()) + " defaults";
-    else
+      // #60: a restored dialog must also restore the WORKING options the renderers read. Restoring
+      // only the dialog's own array left the sheet unchanged until each control was clicked again.
+      apply_sheet_options_to_session(session, opts.kind(), opts);
+    } else {
       message = std::string("no ") + sheet_kind_name(opts.kind()) + " default was ever saved";
+    }
     break;
   }
+  }
+}
+
+void gma2port::apply_sheet_options_to_session(SessionState& session, SheetKind kind,
+                                              const SheetOptionsState& opts) {
+  std::size_t tn = 0;
+  const SheetTab* tabs = sheet_tabs(kind, tn);
+  for (std::size_t t = 0; t < tn; ++t) {
+    for (std::size_t c = 0; c < tabs[t].control_count; ++c) {
+      const char* label = tabs[t].controls[c].label;
+      const int v = opts.value(t, c);
+      const std::string lbl = label;
+      std::string ignored;
+      if (!control_has_backend(kind, label))
+        continue;
+      if (lbl == "Columns") {
+        (void)apply_sheet_number(session, kind, label, v, ignored);
+      } else if (lbl == "Font") {
+        const auto idx = static_cast<std::size_t>(v < 0 ? 0 : v) % kFontSizeCount;
+        session.sheet_font_size = std::atoi(kFontSizes[idx]);
+      } else if (lbl == "Readout") {
+        session.readout = readout_at(static_cast<std::size_t>(v < 0 ? 0 : v) % kReadoutCount);
+      } else if (lbl == "ScrollBar vertical") {
+        session.sheet_scrollbar_vertical = v != 0;
+      } else if (lbl == "ScrollBar horizontal") {
+        session.sheet_scrollbar_horizontal = v != 0;
+        if (v == 0) {
+          session.fixture_hscroll = 0;
+          session.cue_hscroll = 0;
+        }
+      } else if (lbl == "Select Layer") {
+        session.active_value_layer =
+            static_cast<std::size_t>(v < 0 ? 0 : v) % kSheetLayerCount;
+      } else if (kind == SheetKind::Fixture) {
+        auto& d = session.fixture_display;
+        if (lbl == "Sheet Style") {
+          d.style = v == 1 ? FixtureDisplay::Style::Vertical : FixtureDisplay::Style::Horizontal;
+        } else if (lbl == "Hide Empty Cells") d.hide_empty = v != 0;
+        else if (lbl == "Namefield") d.namefield = v != 0;
+        else if (lbl == "Fixture Sort") d.fixture_sort = v != 0;
+        else if (lbl == "Layer Control") session.layer_control = v != 0;
+        else if (lbl == "Preset Control") session.preset_control = v != 0;
+        else if (lbl == "Mask Control") session.mask_control = v != 0;
+        else if (lbl == "Multi Control") session.multi_control = v != 0;
+        else if (lbl == "Feature Sort") d.feature_sort = v != 0;
+        else if (lbl == "Cue Colors") {
+          const int clamped = (v < 0 || v > 2) ? 0 : v;
+          d.cue_colors = clamped == 1 ? FixtureDisplay::CueColors::On
+                        : clamped == 2 ? FixtureDisplay::CueColors::MyExec
+                                       : FixtureDisplay::CueColors::Off;
+        } else if (lbl == "Symbol Feature") d.symbol_feature = v != 0;
+        else if (lbl == "Symbol Output")
+          d.symbol_output =
+              static_cast<FixtureDisplay::SymbolOutput>((v < 0 || v > 4) ? 0 : v);
+        else if (lbl == "Preset Readout") {
+          const int clamped = (v < 0 || v > 2) ? 1 : v;
+          d.preset_readout = clamped == 0 ? FixtureDisplay::PresetReadout::Names
+                             : clamped == 2 ? FixtureDisplay::PresetReadout::NumbersAndNames
+                                            : FixtureDisplay::PresetReadout::Numbers;
+        } else if (lbl == "Follow Selected Mask" || lbl == "Follow Mask") d.follow_mask = v != 0;
+        else if (lbl == "Marker") d.markers = v != 0;
+        else if (lbl == "Merge Same Values") d.merge_same_values = v != 0;
+        else if (lbl == "Enable Mask") d.enable_mask = v != 0;
+        else if (lbl == "Channel ID") d.channel_id = v != 0;
+        else if (lbl == "Fixture ID") d.fixture_id = v != 0;
+        else if (lbl == "Fixture Mask") session.local_mask.fixture_mask = v != 0;
+        else if (lbl == "Fixture Invert") session.local_mask.fixture_invert = v != 0;
+        else if (lbl == "Fixture Rule Show if") {
+          session.local_mask.fixture_show_if = v != 0;
+          if (v != 0) session.local_mask.fixture_hide_if = false;
+        } else if (lbl == "Fixture Rule Hide if") {
+          session.local_mask.fixture_hide_if = v != 0;
+          if (v != 0) session.local_mask.fixture_show_if = false;
+        } else if (lbl == "Attribute Mask") session.local_mask.attribute_mask = v != 0;
+        else if (lbl == "Attribute Invert") session.local_mask.attribute_invert = v != 0;
+        else if (lbl == "Attribute Rule Show if") {
+          session.local_mask.attribute_show_if = v != 0;
+          if (v != 0) session.local_mask.attribute_hide_if = false;
+        } else if (lbl == "Attribute Rule Hide if") {
+          session.local_mask.attribute_hide_if = v != 0;
+          if (v != 0) session.local_mask.attribute_show_if = false;
+        } else if (lbl == "Clear Fixture Mask") {
+          if (v != 0) {
+            session.local_mask.fixture_mask = false;
+            session.local_mask.fixture_invert = false;
+            session.local_mask.fixture_show_if = false;
+            session.local_mask.fixture_hide_if = false;
+            session.local_mask_filter_name.clear();
+          }
+        } else if (lbl == "Clear Attribute Mask") {
+          if (v != 0) {
+            session.local_mask.attribute_mask = false;
+            session.local_mask.attribute_invert = false;
+            session.local_mask.attribute_show_if = false;
+            session.local_mask.attribute_hide_if = false;
+          }
+        }
+      } else if (kind == SheetKind::Channel) {
+        auto& d = session.channel_display;
+        if (lbl == "Channel ID") d.channel_id = v != 0;
+        else if (lbl == "Fixture ID") d.fixture_id = v != 0;
+        else if (lbl == "Hide Empty Cells") d.hide_empty = v != 0;
+        else if (lbl == "Enable Mask") d.enable_mask = v != 0;
+        else if (lbl == "Follow Selected Mask" || lbl == "Follow Mask") d.follow_mask = v != 0;
+        else if (lbl == "Marker") d.markers = v != 0;
+        else if (lbl == "Layer Control") session.layer_control = v != 0;
+        else if (lbl == "Preset Control") session.preset_control = v != 0;
+        else if (lbl == "Mask Control") session.mask_control = v != 0;
+        else if (lbl == "Multi Control") session.multi_control = v != 0;
+        else if (lbl == "Namefield") d.namefield = v != 0;
+        else if (lbl == "Cue Colors") {
+          const int clamped = (v < 0 || v > 2) ? 0 : v;
+          d.cue_colors = clamped == 1 ? FixtureDisplay::CueColors::On
+                        : clamped == 2 ? FixtureDisplay::CueColors::MyExec
+                                       : FixtureDisplay::CueColors::Off;
+        } else if (lbl == "Symbol Output")
+          d.symbol_output =
+              static_cast<FixtureDisplay::SymbolOutput>((v < 0 || v > 4) ? 0 : v);
+        else if (lbl == "Preset Readout") {
+          const int clamped = (v < 0 || v > 2) ? 1 : v;
+          d.preset_readout = clamped == 0 ? FixtureDisplay::PresetReadout::Names
+                             : clamped == 2 ? FixtureDisplay::PresetReadout::NumbersAndNames
+                                            : FixtureDisplay::PresetReadout::Numbers;
+        } else if (lbl == "Symbol Feature") d.symbol_feature = v != 0;
+        else if (lbl == "Channel Sort") {
+          d.sort = v == 1 ? ChannelDisplay::Sort::Address
+                   : v == 2 ? ChannelDisplay::Sort::Fixture
+                            : ChannelDisplay::Sort::ChannelId;
+          sort_channel_rows(session.channel_rows, d.sort);
+        } else if (lbl == "Fixture Mask") session.local_mask.fixture_mask = v != 0;
+        else if (lbl == "Fixture Invert") session.local_mask.fixture_invert = v != 0;
+        else if (lbl == "Fixture Rule Show if") {
+          session.local_mask.fixture_show_if = v != 0;
+          if (v != 0) session.local_mask.fixture_hide_if = false;
+        } else if (lbl == "Fixture Rule Hide if") {
+          session.local_mask.fixture_hide_if = v != 0;
+          if (v != 0) session.local_mask.fixture_show_if = false;
+        } else if (lbl == "Attribute Mask") session.local_mask.attribute_mask = v != 0;
+        else if (lbl == "Attribute Invert") session.local_mask.attribute_invert = v != 0;
+        else if (lbl == "Attribute Rule Show if") {
+          session.local_mask.attribute_show_if = v != 0;
+          if (v != 0) session.local_mask.attribute_hide_if = false;
+        } else if (lbl == "Attribute Rule Hide if") {
+          session.local_mask.attribute_hide_if = v != 0;
+          if (v != 0) session.local_mask.attribute_show_if = false;
+        } else if (lbl == "Clear Fixture Mask") {
+          if (v != 0) {
+            session.local_mask.fixture_mask = false;
+            session.local_mask.fixture_invert = false;
+            session.local_mask.fixture_show_if = false;
+            session.local_mask.fixture_hide_if = false;
+            session.local_mask_filter_name.clear();
+          }
+        } else if (lbl == "Clear Attribute Mask") {
+          if (v != 0) {
+            session.local_mask.attribute_mask = false;
+            session.local_mask.attribute_invert = false;
+            session.local_mask.attribute_show_if = false;
+            session.local_mask.attribute_hide_if = false;
+          }
+        }
+      } else if (kind == SheetKind::Dmx) {
+        if (lbl == "Show Additional") {
+          const auto count = static_cast<int>(kDmxAdditionalCount);
+          session.dmx_additional =
+              static_cast<DmxAdditional>((v < 0 || v >= count) ? 0 : v);
+        } else if (lbl == "DMX Readout Absolute") session.dmx_readout_absolute = v != 0;
+        else if (lbl == "Show Only Selected") session.dmx_only_selected = v != 0;
+        else if (lbl == "Programmer Colors") session.dmx_programmer_colors = v != 0;
+        else if (lbl == "Link Encoders") session.dmx_link_encoders = v != 0;
+      } else if (kind == SheetKind::SequenceExec) {
+        if (lbl == "Hide Timing Countdown") session.cue_hide_timing = v != 0;
+        else if (lbl == "Autoscroll" || lbl == "Auto Scroll") session.cue_autoscroll = v != 0;
+        else if (lbl == "Link Mode")
+          session.cue_sheet_link =
+              v == 1 ? SessionState::CueSheetLink::Selected
+              : v == 2 ? SessionState::CueSheetLink::LastGo
+                       : SessionState::CueSheetLink::NotLinked;
+        else if (lbl == "Link Encoders") session.cue_link_encoders = v != 0;
+        else if (lbl == "Set1") session.cue_column_set = 0;
+        else if (lbl == "Set2") session.cue_column_set = 1;
+        else if (lbl == "Set3") session.cue_column_set = 2;
+        else if (lbl == "Set4") session.cue_column_set = 3;
+        else if (lbl == "Set5") session.cue_column_set = 4;
+      }
+    }
   }
 }

@@ -1083,6 +1083,13 @@ struct FixtureHScrollLayout {
 void apply_sheet_action(SessionState& session, std::size_t cell, SheetAction action,
                         std::string& message);
 
+// #60: copy the dialog's stored option values (after Load from Default) into the WORKING session
+// fields the renderers read (fixture_display/channel_display/dmx_*/sheet_font_size/readout/...).
+// "Load from Default" used to restore only the dialog's own array, so the sheet looked unchanged
+// until each control was clicked again.
+void apply_sheet_options_to_session(SessionState& session, SheetKind kind,
+                                    const SheetOptionsState& opts);
+
 // §A2 Display Columns: commit a numeric control value into the session state that the renderers
 // read. `label` is the control's own label; only "Columns" has a numeric backend today, and any
 // other label refuses by name instead of storing a value nothing paints. Returns false on
