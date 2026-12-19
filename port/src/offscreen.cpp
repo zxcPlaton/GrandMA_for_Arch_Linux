@@ -433,6 +433,19 @@ int main(int argc, char** argv) {
   if (const char* sb = std::getenv("GMA2_OFFSCREEN_SCROLLBAR")) {
     if (std::strcmp(sb, "vertical") == 0 || std::strcmp(sb, "on") == 0 || std::strcmp(sb, "1") == 0)
       session.sheet_scrollbar_vertical = true;
+    if (std::strcmp(sb, "horizontal") == 0) {
+      session.sheet_scrollbar_horizontal = true;
+    }
+    if (std::strcmp(sb, "both") == 0) {
+      session.sheet_scrollbar_vertical = true;
+      session.sheet_scrollbar_horizontal = true;
+    }
+  }
+  // §A2 Tools ScrollBar horizontal: the column offset a thumb drag/click sets on the Fixture Sheet.
+  if (const char* fh = std::getenv("GMA2_OFFSCREEN_FIXHS")) {
+    const int col = static_cast<int>(std::strtol(fh, nullptr, 10));
+    if (col >= 0)
+      session.fixture_hscroll = col;
   }
   // §A5 Tools ScrollBar vertical (DMX): the starting row offset, same value a thumb drag sets.
   if (const char* ds = std::getenv("GMA2_OFFSCREEN_DMX_SCROLL")) {

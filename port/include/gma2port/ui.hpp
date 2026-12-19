@@ -231,6 +231,12 @@ struct SessionState {
     // its thumb can be clicked/dragged/wheeled — the manual: "at the right side of the sheet. The
     // scroll bar is only visible if it is needed."
     bool sheet_scrollbar_vertical = false;
+    // §A2 Tools ScrollBar horizontal: Fixture Sheet horizontal style scrolls its attribute columns
+    // (manual h_key_of_sheet_options_tools: "turn on or off the horizontal scroll bar at the bottom
+    // of the sheet. The scroll bar is only visible if it is needed."). `fixture_hscroll` is the
+    // first visible attribute column; the bar is drawn only when the columns overflow the body.
+    bool sheet_scrollbar_horizontal = false;
+    int fixture_hscroll = 0;
     // §A5 Tools ScrollBar vertical: the DMX grid is a fixed 512-channel wall with a vertical bar
     // when it overflows. The offset is in GRID ROWS; dmx_monitor/dmx_cell_rect/dmx_channel_at read it.
     int dmx_scroll = 0;
@@ -242,6 +248,8 @@ struct SessionState {
     int scrollbar_drag_press_x = 0;
     int scrollbar_drag_press_y = 0;
     int scrollbar_drag_start = 0;
+    // True while the drag is on the horizontal Fixture Sheet bar (the drag delta then comes from X).
+    bool scrollbar_drag_horizontal = false;
 
     // §A3: the Channel Sheet's display switches, read by the renderer so a hidden column cannot keep
     // its heading and a hidden row cannot leave a gap in what the sheet claims to list.
@@ -1014,6 +1022,20 @@ private:
 // executor, Last Go follows the last Go pressed. Returns 0 -- not sequence 1 -- when there is no
 // answer, so the caller can say "not linked" instead of silently showing the first sequence.
 [[nodiscard]] int cue_sheet_sequence(const SessionState& session);
+
+// (FixtureHScrollLayout is declared below next to cue_sheet_sequence, together with the other
+// sheet-geometry helpers; see the definition there.)
+// §A2 Tools ScrollBar horizontal: geometry shared by the Fixture Sheet renderer and the click/drag
+// handler. `total` is the number of attribute columns the show carries (ID/Name/Dimmer stay fixed),
+// `visible` how many of them fit at the readable cell width, `level_offset` the Dimmer column's x.
+// One struct, so the bar that is drawn and the bar that is hit cannot disagree.
+struct FixtureHScrollLayout {
+    std::size_t total = 0;
+    std::size_t visible = 0;
+    int cell_w = 56;
+    int level_offset = 200;
+};
+[[nodiscard]] FixtureHScrollLayout fixture_hscroll_layout(const SessionState& session, int body_w);
 
 // §A2/A3/A4/A5 Title Buttons: whether the title button `want` is switched on for the sheet `kind`.
 // Looks the flag up in the Sheet Options state of the window cell that holds `kind` (preferring the

@@ -76,7 +76,7 @@ static void test_every_unsupported_control_has_a_named_reason() {
     // The floor only guards against the test silently iterating nothing; it drops as real backends
     // land (Select Layer and Font used to sit in this set). Every entry that remains must carry a
     // reason of at least 20 characters, asserted above.
-    assert(checked >= 8);
+    assert(checked >= 7);
     // The audit's named example (Font now has a backend on all four sheets, so the example moved).
     assert(gma2port::control_unsupported_reason("RDM Info") != nullptr);
     assert(gma2port::control_unsupported_reason("Font") == nullptr);
@@ -363,9 +363,15 @@ int main() {
       assert(gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar vertical"));
       assert(gma2port::control_has_backend(SheetKind::Channel, "ScrollBar vertical"));
       assert(gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar vertical"));
-      assert(!gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar horizontal"));
+      // §A2 Tools ScrollBar horizontal is live on the Fixture Sheet (attribute columns overflow and
+      // scroll); the Sequence Executor's cue columns still fit the width, so it stays refused there
+      // and the Channel sheet has no horizontal bar at all.
+      assert(gma2port::control_has_backend(SheetKind::Fixture, "ScrollBar horizontal"));
       assert(!gma2port::control_has_backend(SheetKind::Channel, "ScrollBar horizontal"));
+      assert(!gma2port::control_has_backend(SheetKind::SequenceExec, "ScrollBar horizontal"));
       assert(gma2port::control_has_backend(SheetKind::Dmx, "ScrollBar vertical"));
+      assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "ScrollBar horizontal") ==
+             nullptr);
       assert(gma2port::control_unsupported_reason("ScrollBar horizontal") != nullptr);
       // Vertical is live on all four signed sheets; horizontal stays refused by name.
       assert(gma2port::control_unsupported_reason(SheetKind::Dmx, "ScrollBar vertical") == nullptr);
@@ -431,7 +437,21 @@ int main() {
       assert(half > 0 && half <= 80);
       assert(gma2port::scrollbar_drag_scroll(top, true, 80, 10000) == 80);
       assert(gma2port::scrollbar_drag_scroll(top, true, 40, -10000) == 0);
-      std::printf("ok: ScrollBar vertical geometry/hit/drag; horizontal refused by name\n");
+      // Horizontal bar geometry: track along the bottom, thumb travels in X, arrows are left/right.
+      const auto htop = gma2port::scrollbar_horizontal_rect(100, 50, 300, 200, 10, 4, 0);
+      const auto hbot = gma2port::scrollbar_horizontal_rect(100, 50, 300, 200, 10, 4, 6);
+      assert(htop.track.x == 100 && htop.track.y == 50 + 200 - gma2port::kScrollBarThickness);
+      assert(htop.track.w == 300 && htop.track.h == gma2port::kScrollBarThickness);
+      assert(htop.thumb.x == 100 && hbot.thumb.x + hbot.thumb.w == 100 + 300);
+      assert(gma2port::scrollbar_hit(htop, false, htop.thumb.x + 2, htop.thumb.y + 3) ==
+             gma2port::ScrollBarHit::Thumb);
+      assert(gma2port::scrollbar_hit(htop, false, htop.track.x + 300 - 2, htop.track.y + 3) ==
+             gma2port::ScrollBarHit::AfterThumb);
+      assert(gma2port::scrollbar_hit(hbot, false, hbot.track.x + 2, hbot.track.y + 3) ==
+             gma2port::ScrollBarHit::BeforeThumb);
+      assert(gma2port::scrollbar_drag_scroll(htop, false, 0, 10000) == 6);
+      assert(gma2port::scrollbar_drag_scroll(htop, false, 6, -10000) == 0);
+      std::printf("ok: ScrollBar vertical/horizontal geometry/hit/drag; SeqExec horizontal refused by name\n");
     }
 
     // --- A4: Sequence Executor Sheet ------------------------------------------------------
@@ -820,6 +840,42 @@ int main() {
       assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Readout") == nullptr);
       assert(gma2port::control_unsupported_reason(SheetKind::Channel, "Readout") == nullptr);
       assert(gma2port::control_unsupported_reason(SheetKind::Dmx, "Readout") == nullptr);
+      // §A2 Tools ScrollBar horizontal: the Fixture Sheet's horizontal style overflows once the
+      // attribute columns keep their readable width; the layout reports a visible slice smaller
+      // than the total on a show with several features (and a zero-width slice on a tiny window).
+      {
+        gma2port::Console con{std::shared_ptr<gma2port::OutputSink>{}};
+        gma2port::PatchEntry pe;
+        pe.fixture = 1;
+        pe.universe = 1;
+        pe.address = 1;
+        pe.footprint = 6;
+        assert(con.patch().set(pe));
+        const char* attrs[] = {"PAN", "TILT", "GOBO1", "GOBO2", "COLORRGB1", "COLORRGB2"};
+        for (int i = 0; i < 6; ++i)
+          con.patch().set_channel_attribute(1, i, attrs[i]);
+        gma2port::SessionState st;
+        st.console = &con;
+        st.sheet_scrollbar_horizontal = true;
+        const auto wide = gma2port::fixture_hscroll_layout(st, 900);
+        assert(wide.total == 4); // Position, Gob01, Gob02, Color1 (features, not attributes)
+        assert(wide.cell_w == 56);
+        assert(wide.visible == wide.total); // a wide body holds all four: no bar needed
+        // Default six-window cell width: overflow is real, so the bar is drawn.
+        const auto narrow = gma2port::fixture_hscroll_layout(st, 238);
+        assert(narrow.level_offset == 96 && narrow.cell_w == 56);
+        assert(narrow.visible == 2 && narrow.visible < narrow.total);
+        const auto tiny = gma2port::fixture_hscroll_layout(st, 120);
+        assert(tiny.cell_w == 0 && tiny.visible == 0);
+        // The bar is only drawn when the content overflows (manual: "only visible if it is needed").
+        const auto bar0 = gma2port::scrollbar_horizontal_rect(0, 0, 238, 200,
+                                                              static_cast<int>(narrow.total),
+                                                              static_cast<int>(narrow.visible), 0);
+        assert(!bar0.thumb.empty());
+        const auto bar1 = gma2port::scrollbar_horizontal_rect(
+            0, 0, 900, 200, static_cast<int>(wide.total), static_cast<int>(wide.total), 0);
+        assert(bar1.thumb.empty());
+      }
       // The live Title Button filters no longer carry stale reasons, and are honoured on Fixture.
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Active Only"));
       assert(gma2port::control_has_backend(SheetKind::Fixture, "Prog Only"));

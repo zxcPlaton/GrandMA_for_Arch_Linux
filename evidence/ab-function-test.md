@@ -486,3 +486,14 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   `channel_set2` — `active-only kept 1 rows`, diff 49 818 байт. `Set3..Set5`
   (Parked/Seq+/Seq−) остаются именованным отказом (нет парковок и sequence-флагов на
   каналах). `ctest` 60/60, сборка без предупреждений.
+
+- **ScrollBar horizontal (Fixture Sheet, 19.12.2026)**: по `h_key_of_sheet_options_tools.html`
+  опция включает горизонтальную полосу, видимую только при переполнении. В порте
+  Fixture Sheet (Horizontal style) теперь сохраняет колонки атрибутов на читаемой
+  ширине (56/34 px) и прокручивает их полосой: `fixture_hscroll_layout` (общая
+  геометрия рендера и hit-test), `scrollbar_horizontal_rect`, `fixture_hscroll`, drag
+  по X, track-клик; полоса рисуется только при `total > visible`. Клик Fixture Sheet
+  проверяет полосу до вертикальной и до строки. Offscreen `mean girls`:
+  `fixture-hscroll: first=0 shown=2 cell=56 total=10/2`, `FIXHS=2` →
+  `Gob02|Gob03`, diff 6 834 / 2 877 байт. Sequence Executor — именованный отказ
+  (`cue_column_layout` вписывает колонки в ширину; горизонтального переполнения нет).

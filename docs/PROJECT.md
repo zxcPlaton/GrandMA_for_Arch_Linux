@@ -1123,3 +1123,30 @@ MIT. Проект не содержит и не распространяет ф�
     отказ, алиас-чтение, дефолт Fixture), `channel_sheet_tests` (`channel_row_filter`:
     off / Active / Prog / оба / пустой программатор / out-of-range индексы). Сборка без
     предупреждений, `ctest` 60/60.
+
+13. **ScrollBar horizontal (Fixture Sheet, 19.12.2026).** `ScrollBar horizontal` на Tools
+    Fixture Sheet переведён в honoured: в горизонтальном Sheet Style колонки атрибутов
+    сохраняют читаемую ширину (56 px, если две помещаются; иначе 34 px; иначе 0), и
+    лишние колонки прокручиваются настоящей горизонтальной полосой
+    (`scrollbar_horizontal_rect`, `GMA2_OFFSCREEN_SCROLLBAR=horizontal`,
+    `GMA2_OFFSCREEN_FIXHS=n`). Геометрия одна: `fixture_hscroll_layout(session, body_w)`
+    (`ui.hpp/.cpp`) — total (число feature-колонок шоу), visible (`room / cell_w`),
+    `level_offset` (96 при узком теле, иначе 200), `cell_w`. Рендерер берёт срез
+    колонок `[first, first+shown)`, печатает заголовки и значения этого среза и рисует
+    полосу (`draw_scrollbar(..., false)`) только когда `total > visible` (руководство:
+    «only visible if it is needed»). Клик/перетаскивание (main.cpp) использует ту же
+    функцию и `scrollbar_horizontal_rect`: thumb, track-клик по странице, drag по X
+    (`scrollbar_drag_horizontal`), сброс на ButtonRelease. Клик-обработчик Fixture
+    Sheet проверяет полосу ДО вертикальной полосы и до row hit-test (трек лежит поверх
+    нижней строки). Offscreen `mean girls`, `Window 1 Fixture` (238 px, cell=56):
+    без опции колонки подгоняются (4 колонки по 34 px); с опцией — срез
+    `first=0 shown=2 cell=56 total=10/2`, заголовок `Dimmer|Position|Gob01`,
+    `FIXHS=2` — `Gob02|Gob03`; diff 6 834 байт (off→on) и 2 877 (scroll 0→2).
+    Sequence Executor остаётся именованным отказом: `cue_column_layout` вписывает
+    колонки в ширину, горизонтального переполнения нет (текст причины уточнён и
+    привязан к Sequence Executor). Channel Sheet `ScrollBar horizontal` не содержит.
+    Тесты: `sheet_options_tests` (honoured на Fixture, отсутствие на Channel,
+    отказ на SequenceExec; horizontal geometry/hit/drag; `fixture_hscroll_layout`:
+    total=4, 900px visible==total, 238px visible==2, 120px cell==0; bar только при
+    overflow; порог `checked >= 7` после перевода опции в honoured). Сборка без
+    предупреждений, `ctest` 60/60, offscreen exit=0.

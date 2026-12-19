@@ -277,6 +277,45 @@ bool sheet_title_button_on(const SessionState& session, SheetKind kind, const ch
   return title_button_on_impl(session, kind, want);
 }
 
+FixtureHScrollLayout fixture_hscroll_layout(const SessionState& session, int body_w) {
+  FixtureHScrollLayout l;
+  std::size_t n = 0;
+  const auto* tabs = sheet_tabs(SheetKind::Fixture, n);
+  (void)tabs;
+  if (session.console != nullptr) {
+    std::vector<std::string> inv;
+    for (const auto& e : session.console->patch().entries())
+      for (int off = 0; off < static_cast<int>(e.footprint); ++off) {
+        const auto name = session.console->patch().channel_attribute_of(e.fixture, off);
+        if (!name.empty())
+          inv.push_back(name);
+      }
+    l.total = build_attribute_columns(inv).size();
+  }
+  // Same layout rule the renderer applies: the Dimmer column narrows to 96 px when the preferred
+  // offset would leave less than one 34 px cell. With the horizontal bar on, attribute cells keep
+  // the readable 56 px width when two of them fit; otherwise the 34 px legible minimum; otherwise
+  // no attribute column fits at all and nothing is drawn (zero visible, zero cell width).
+  // Offsets start one cell right of the Dimmer column (attribute_column_offsets: first attribute at
+  // level_offset + cell_w), so the extent of `n` attribute cells is level_offset + cell_w*(n+1);
+  // the visible count is room / cell_w.
+  constexpr int kPreferred = 56;
+  constexpr int kMin = 34;
+  if (body_w - 200 - 6 < kMin && body_w - 96 - 6 >= kMin)
+    l.level_offset = 96;
+  const int room = body_w - l.level_offset - 6;
+  if (room < 2 * kMin || l.total == 0) {
+    l.cell_w = 0;
+    l.visible = 0;
+    return l;
+  }
+  l.cell_w = room >= 2 * kPreferred ? kPreferred : kMin;
+  l.visible = static_cast<std::size_t>(room / l.cell_w);
+  if (l.visible > l.total)
+    l.visible = l.total;
+  return l;
+}
+
 namespace {
 bool title_button_on(const SessionState& session, gma2port::SheetKind kind, const char* want) {
   return title_button_on_impl(session, kind, want);
@@ -2541,6 +2580,21 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   const bool is_dmx_sheet = type == SessionState::WindowType::Dmx;
   gma2port::ScrollBarRect vbar;
   bool vbar_visible = false;
+  gma2port::ScrollBarRect hbar;
+  bool hbar_visible = false;
+  // §A2 Tools ScrollBar horizontal: only Fixture Sheet horizontal style has horizontal overflow
+  // (attribute columns at readable width). The manual: "The scroll bar is only visible if it is
+  // needed" -- scrollbar_needed(total, visible).
+  if (session.sheet_scrollbar_horizontal && is_fixture_sheet &&
+      session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal) {
+    const auto hl = gma2port::fixture_hscroll_layout(session, w);
+    if (hl.total > hl.visible && hl.visible > 0) {
+      hbar = gma2port::scrollbar_horizontal_rect(
+          x, y, w, h, static_cast<int>(hl.total), static_cast<int>(hl.visible),
+          static_cast<int>(session.fixture_hscroll));
+      hbar_visible = !hbar.thumb.empty();
+    }
+  }
   // The Fixture Sheet's vertical scrollbar applies to the HORIZONTAL style: its rows are the fixture
   // list, so overflow is vertical. Vertical style lays fixtures side by side as columns, where this
   // port's scroll model (a row offset) does not apply.
@@ -2912,8 +2966,39 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     if (w - flay.level_offset - 6 < kMinCellW && w - kNarrowLevelOffset - 6 >= kMinCellW)
       flay.level_offset = kNarrowLevelOffset;
     const int room = w - flay.level_offset - 6;
+    // §A2 Tools ScrollBar horizontal: when the option is on, the attribute columns keep their
+    // readable width and the ones that do not fit are scrolled into view by the bar instead of
+    // being dropped. The table then really overflows, which is exactly what the manual describes
+    // ("The scroll bar is only visible if it is needed"). Off keeps the previous fitted layout.
+    const bool hscroll_on = session.sheet_scrollbar_horizontal;
+    std::size_t hfirst = 0;
+    std::size_t hshown = attr_cols.size();
     if (room < kMinCellW) {
       attr_cols.clear(); // not even one legible column: draw the sheet without them
+    } else if (hscroll_on) {
+      // Same layout the hit test uses (fixture_hscroll_layout), so the bar the sheet draws, the
+      // header it prints and the bar a click hits are one geometry.
+      const int saved_level = flay.level_offset;
+      (void)saved_level;
+      const auto hl = gma2port::fixture_hscroll_layout(session, w);
+      if (hl.cell_w <= 0 || hl.visible == 0) {
+        attr_cols.clear();
+      } else {
+        flay.attribute_width = hl.cell_w;
+        hshown = hl.visible;
+        hfirst = static_cast<std::size_t>(std::max(
+            0, std::min(session.fixture_hscroll,
+                        std::max(0, static_cast<int>(attr_cols.size()) -
+                                        static_cast<int>(hshown)))));
+        const std::size_t end =
+            std::min(attr_cols.size(), hfirst + hshown);
+        if (hfirst >= attr_cols.size())
+          attr_cols.clear();
+        else
+          attr_cols = std::vector<gma2port::AttributeColumn>(
+              attr_cols.begin() + static_cast<std::ptrdiff_t>(hfirst),
+              attr_cols.begin() + static_cast<std::ptrdiff_t>(end));
+      }
     } else {
       const auto max_cols = static_cast<std::size_t>(room / kMinCellW);
       if (attr_cols.size() > max_cols)
@@ -2929,6 +3014,20 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     flay.attribute_offsets = gma2port::attribute_column_offsets(
         flay.level_offset, static_cast<int>(attr_cols.size()), flay.attribute_width);
+    // Render-site evidence for the horizontal bar: which slice of attribute columns this frame
+    // actually draws, so a scroll of one column has an observable effect.
+    if (hscroll_on) {
+      static std::string last_hs;
+      const auto hl_log = gma2port::fixture_hscroll_layout(session, w);
+      const std::string hs = "first=" + std::to_string(hfirst) + " shown=" + std::to_string(hshown) +
+                             " cell=" + std::to_string(flay.attribute_width) +
+                             " total=" + std::to_string(hl_log.total) + "/" +
+                             std::to_string(hl_log.visible);
+      if (hs != last_hs) {
+        std::fprintf(stderr, "fixture-hscroll: %s\n", hs.c_str());
+        last_hs = hs;
+      }
+    }
     // The heading names the columns that are actually drawn, at the SAME coordinates as their data.
     // Before this it read "FIXTURE   ADDRESS" over rows that print the fixture NUMBER and NAME: there was
     // no address column and no "Dimmer" heading, so the header described a different table than the one
@@ -4247,6 +4346,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   // that ran to the edge, and only when scrollbar_needed() is true.
   if (vbar_visible)
     draw_scrollbar(s, t_, vbar, true);
+  if (hbar_visible)
+    draw_scrollbar(s, t_, hbar, false);
   // Bars last: they sit over the bottom rows of the sheet body.
   if (bar_h > 0)
     draw_sheet_bars(s, t_, session, show, window_type_int, x, y, w, full_h);

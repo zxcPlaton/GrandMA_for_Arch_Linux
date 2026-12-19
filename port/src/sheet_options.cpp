@@ -56,9 +56,9 @@ const SheetControl kFixtureTools[] = {
     {"Mask Control", ControlKind::Toggle, nullptr, 0, false},
     {"Multi Control", ControlKind::Toggle, nullptr, 0, false},
     // §A2 Tools: ScrollBar toggles. Vertical has a real widget (sheet_scroll.cpp) on the Fixture
-    // Sheet when rows overflow; horizontal stays refused by name because the fixture sheet's columns
-    // fit its width here — there is no horizontal overflow to scroll.
-    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, true},
+    // Sheet when rows overflow; horizontal scrolls the attribute columns that do not fit at the
+    // readable cell width (fixture_hscroll_layout + scrollbar_horizontal_rect).
+    {"ScrollBar horizontal", ControlKind::Slider, nullptr, 0, false},
     {"ScrollBar vertical", ControlKind::Slider, nullptr, 0, false},
 };
 
@@ -440,7 +440,10 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         "Attribute Mask", "Attribute Invert", "Attribute Rule Show if", "Attribute Rule Hide if",
         "Clear Fixture Mask", "Clear Attribute Mask", "Layer Control",
         "Preset Control", "Mask Control", "Multi Control", "Columns", "Font",
-        "ScrollBar vertical", "Load from"
+        "ScrollBar vertical", "Load from",
+        // §A2 Tools ScrollBar horizontal: horizontal style scrolls the attribute columns that do
+        // not fit (fixture_hscroll_layout + scrollbar_horizontal_rect in ui.cpp / main.cpp).
+        "ScrollBar horizontal"
     };
     static const char* const kChannel[] = {
         "Channel ID", "Fixture ID", "Hide Empty Cells", "Enable Mask", "Follow Selected Mask",
@@ -549,9 +552,14 @@ const char* control_unsupported_reason(const char* label) {
         // it is needed." Both Fixture and Sequence Executor layouts fit the sheet width (fixture
         // attribute columns are sized by attribute_fit_cell_width; cue_column_layout divides the
         // window width), so the port has no horizontal overflow for a bar to scroll.
+        // Manual h_key_of_sheet_options_tools.html: "The scroll bar is only visible if it is needed."
+        // On the Fixture Sheet the horizontal bar now scrolls overflow attribute columns
+        // (fixture_hscroll_layout). The Sequence Executor's cue columns are still fitted to the
+        // sheet width by cue_column_layout, so on that sheet there is no overflow to scroll.
         {"ScrollBar horizontal",
-         "horizontal overflow is not modelled: attribute columns and cue columns are fitted to the "
-         "sheet width, so there is no scrolled content for a horizontal bar to move"},
+         "on the Sequence Executor Sheet horizontal overflow is not modelled: cue columns are "
+         "fitted to the sheet width by cue_column_layout, so there is no scrolled content for a "
+         "horizontal bar to move (the Fixture Sheet's bar is live)"},
         // Font has a real size backend on all four sheets (sheet_font_size in SessionState, read by
         // fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid, dmx_cell_rect and
         // cue_column_layout).

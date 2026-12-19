@@ -2451,12 +2451,21 @@ int main(int argc, char** argv) {
                     const int cur = st.value(st.active_tab, static_cast<std::size_t>(row));
                     const int next = cur ? 0 : 1;
                     (void)st.set_value(st.active_tab, static_cast<std::size_t>(row), next);
-                    session.sheet_scrollbar_vertical = next != 0;
-                    response_text = std::string(ctl.label) + ": " + (next ? "On" : "Off");
-                    session.set_response(response_text);
-                    session.response_ok = true;
-                    std::fprintf(stderr, "sheet: '%s' -> %d (scrollbar vertical=%d)\n",
-                                 ctl.label, next, session.sheet_scrollbar_vertical ? 1 : 0);
+                    if (std::strcmp(ctl.label, "ScrollBar horizontal") == 0) {
+                      session.sheet_scrollbar_horizontal = next != 0;
+                      response_text = std::string(ctl.label) + ": " + (next ? "On" : "Off");
+                      session.set_response(response_text);
+                      session.response_ok = true;
+                      std::fprintf(stderr, "sheet: '%s' -> %d (scrollbar horizontal=%d)\n",
+                                   ctl.label, next, session.sheet_scrollbar_horizontal ? 1 : 0);
+                    } else {
+                      session.sheet_scrollbar_vertical = next != 0;
+                      response_text = std::string(ctl.label) + ": " + (next ? "On" : "Off");
+                      session.set_response(response_text);
+                      session.response_ok = true;
+                      std::fprintf(stderr, "sheet: '%s' -> %d (scrollbar vertical=%d)\n",
+                                   ctl.label, next, session.sheet_scrollbar_vertical ? 1 : 0);
+                    }
                   }
                 } else {
                   // §A5: a Button control is an ACTION. `Release All` was drawn and then only
@@ -4314,6 +4323,45 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
+              // §A2 Tools ScrollBar horizontal (Fixture sheet): same protocol as the vertical bar,
+              // with the scrollbar_horizontal_rect() the renderer drew. Checked BEFORE the vertical
+              // bar and the row mapping because the track lies over the bottom row of the sheet.
+              if (session.sheet_scrollbar_horizontal &&
+                  session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal) {
+                const auto hl = gma2port::fixture_hscroll_layout(session, body.w);
+                const int bar_h = gma2port::sheet_bars_height(
+                    session, static_cast<int>(SessionState::WindowType::FixtureSheet));
+                const int eff_h = (bar_h > 0 && body.h > bar_h) ? body.h - bar_h : body.h;
+                if (hl.total > hl.visible && hl.visible > 0) {
+                  const auto bar = gma2port::scrollbar_horizontal_rect(
+                      body.x, body.y, body.w, eff_h, static_cast<int>(hl.total),
+                      static_cast<int>(hl.visible), session.fixture_hscroll);
+                  const auto hit = gma2port::scrollbar_hit(bar, false, mx, my);
+                  if (hit == gma2port::ScrollBarHit::Thumb) {
+                    session.scrollbar_dragging = true;
+                    session.scrollbar_drag_window = static_cast<int>(cell_idx);
+                    session.scrollbar_drag_horizontal = true;
+                    session.scrollbar_drag_press_x = mx;
+                    session.scrollbar_drag_press_y = my;
+                    session.scrollbar_drag_start = session.fixture_hscroll;
+                    std::fprintf(stderr, "scrollbar: fixture horizontal thumb press scroll=%d\n",
+                                 session.fixture_hscroll);
+                    redraw();
+                    break;
+                  } else if (hit == gma2port::ScrollBarHit::BeforeThumb ||
+                             hit == gma2port::ScrollBarHit::AfterThumb) {
+                    const int delta = gma2port::scrollbar_click_scroll(bar, hit, false);
+                    const int max_scroll = std::max(
+                        0, static_cast<int>(hl.total) - static_cast<int>(hl.visible));
+                    session.fixture_hscroll =
+                        std::max(0, std::min(session.fixture_hscroll + delta, max_scroll));
+                    std::fprintf(stderr, "scrollbar: fixture horizontal track click scroll=%d\n",
+                                 session.fixture_hscroll);
+                    redraw();
+                    break;
+                  }
+                }
+              }
               // §A2/A3 Tools ScrollBar vertical (Fixture sheet): same hit-test and drag protocol as
               // the Channel sheet, with the scrollbar_vertical_rect() the renderer drew.
               if (session.sheet_scrollbar_vertical &&
@@ -5171,6 +5219,7 @@ int main(int argc, char** argv) {
       if (session.scrollbar_dragging) {
         session.scrollbar_dragging = false;
         session.scrollbar_drag_window = -1;
+        session.scrollbar_drag_horizontal = false;
         std::fprintf(stderr, "scrollbar: drag end\n");
       }
       // §E: the master drag ends with the button. Without this the fader stayed attached to the
@@ -5250,6 +5299,27 @@ int main(int argc, char** argv) {
             const int bar_h = gma2port::sheet_bars_height(
                 session, static_cast<int>(gma2port::SessionState::WindowType::FixtureSheet));
             const int eff_h = (bar_h > 0 && body.h > bar_h) ? body.h - bar_h : body.h;
+            // §A2 Tools ScrollBar horizontal drag: the pointer delta is X, on the same bar
+            // the renderer drew (fixture_hscroll_layout + scrollbar_horizontal_rect).
+            if (session.scrollbar_drag_horizontal &&
+                wtype == gma2port::SessionState::WindowType::FixtureSheet) {
+              const auto hl = gma2port::fixture_hscroll_layout(session, body.w);
+              if (hl.total > hl.visible && hl.visible > 0) {
+                const auto bar = gma2port::scrollbar_horizontal_rect(
+                    body.x, body.y, body.w, eff_h, static_cast<int>(hl.total),
+                    static_cast<int>(hl.visible), session.scrollbar_drag_start);
+                const int delta_x = ev.xmotion.x - session.scrollbar_drag_press_x;
+                const int next = gma2port::scrollbar_drag_scroll(bar, false,
+                                                                 session.scrollbar_drag_start,
+                                                                 delta_x);
+                if (next != session.fixture_hscroll) {
+                  session.fixture_hscroll = next;
+                  std::fprintf(stderr, "scrollbar: fixture horizontal drag scroll=%d\n", next);
+                  redraw();
+                }
+              }
+              break;
+            }
             const bool vertical = wtype == gma2port::SessionState::WindowType::FixtureSheet ||
                                   wtype == gma2port::SessionState::WindowType::ChannelSheet ||
                                   wtype == gma2port::SessionState::WindowType::CueSheet ||
