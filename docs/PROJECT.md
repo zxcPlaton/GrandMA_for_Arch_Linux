@@ -1042,3 +1042,28 @@ MIT. Проект не содержит и не распространяет ф�
    Unit: `cell_edit_tests` (11 случаев правила). Offscreen на mean girls
    (`Fixture 20 At 50` — 101/101) diff 407 px; `Fixture 61 At 50` печатает
    `667:91`. Старая заметка «101 нигде в файле нет» опровергнута.
+
+9. **Link Encoders на Sequence Executor + уточнение именованных отказов
+   (19.12.2026).** Официальная `h_key_of_sheet_options_tools.html`:
+   «Executor Sheet: … You need to add it as a title button to enable or
+   disable it. It also opens the Executor Toolbar», а `key_exec_what_are.html`
+   описывает нижний ряд энкодеров Executor Toolbar: **Master, Rate, Off
+   Time** для связанной последовательности. Реализовано:
+   `SessionState::cue_link_encoders` (Tools/Title Buttons, общий флаг);
+   при активном Sequence Executor и `Link Encoders` On панель энкодеров
+   показывает `Master / Rate / Off Time` вместо атрибутов программатора
+   (`console_view.cpp`). Поворот ручки 0 двигает фейдер исполнителя и
+   `Console::set_sequence_master` (реальный выход); Rate и Off Time
+   отказывают по имени (у `FadeTiming` нет out-fade, у `Console` нет
+   множителя скорости для cue-фейдов — только `effect_speed`).
+   Offscreen `GMA2_OFFSCREEN_SEQ_LINK=1` на `for_my_deepseek`:
+   diff 1 971 px (область панели энкодеров); сборка без предупреждений,
+   `ctest` 60/60. Контрол `Link Encoders` на Sequence Executor переведён
+   из отказа в honoured (`sheet_options_tests` обновлён). Тексты отказов
+   `MixColor Readout`, `Cue Color Columns`, `ScrollBar horizontal` уточнены
+   по официальной `key_of_sheet_options_display`/`h_key_of_sheet_options_tools`:
+   MixColor — реальные шоу несут MixColor-атрибуты (mean girls `MixColor=1`),
+   но нет модели преобразования RGB/CMY и пользовательской настройки;
+   Cue Color Columns — нет декодированного поля Appearance у cue;
+   ScrollBar horizontal — у листов нет горизонтального переполнения
+   (колонки вписываются в ширину).

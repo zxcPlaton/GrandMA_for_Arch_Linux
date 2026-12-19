@@ -374,6 +374,19 @@ int main(int argc, char** argv) {
         }
     }
   }
+  // §A4 Link Encoders (Sequence Executor): same state the toggle sets, and focuses the first
+  // Sequence Executor window so the encoder bar shows the Executor Toolbar (Master / Rate / Off
+  // Time) for the sheet's linked sequence.
+  if (const char* slink = std::getenv("GMA2_OFFSCREEN_SEQ_LINK")) {
+    if (std::strcmp(slink, "1") == 0 || std::strcmp(slink, "on") == 0) {
+      session.cue_link_encoders = true;
+      for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i)
+        if (session.windows[i] == gma2port::SessionState::WindowType::CueSheet) {
+          session.focus_window = i;
+          break;
+        }
+    }
+  }
   // §A2/A3 Layer Mask Follow Selected Mask: same state the toggle sets. `GMA2_OFFSCREEN_MASK`
   // selects a show filter (name or prefix match), `GMA2_OFFSCREEN_FOLLOW=1` turns Follow Mask on,
   // `ENABLE=1` turns Enable Mask on -- so the row-filtering path can be pixel-diffed.

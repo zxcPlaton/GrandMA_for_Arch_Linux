@@ -339,6 +339,18 @@ struct SessionState {
     // switch and the picture cannot disagree.
     bool cue_hide_timing = false;
     bool cue_autoscroll = false;
+    // §A4 Tools/Title Buttons Link Encoders: manual h_key_of_sheet_options_tools.html ("Executor Sheet:
+    // It is a bit hidden as an option for the Executor Sheet. You need to add it as a title button to
+    // enable or disable it. It also opens the Executor Toolbar.") and key_exec_what_are.html ("The
+    // bottom encoder row gives access to change the: Master, Rate, and Off Time. They are each
+    // assigned to one of the four encoders."). When on and the Sequence Executor is the focused
+    // window, the encoder bar shows those three fields for the sheet's linked sequence instead of
+    // the programmer's attribute encoders.
+    bool cue_link_encoders = false;
+    // Rate multiplier for the linked sequence's Executor Toolbar. 1.0 = authored speed; written to
+    // the console's effect/sequence speed factor so the knob is not a painted number. Off Time is
+    // refused by name when turned: the port's FadeTiming has no out-fade field (Console header).
+    double cue_rate = 1.0;
     // §A4 Set1-Set5: which COLUMN SET the Sequence Executor Sheet shows. 0 = Set1 (everything). The
     // spec says these switch "наборы отображаемых столбцов" without listing their contents, so the
     // sets beyond Set1 are marked unverified in cue_column_set() rather than presented as confirmed.

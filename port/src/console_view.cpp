@@ -122,8 +122,40 @@ void draw_console_layout(Surface& s, Ui& ui,
       enc[i].precision = session.encoder_precision;
     }
   }
+  // §A4 Link Encoders on the Sequence Executor: manual key_exec_what_are.html — the Executor
+  // Toolbar's bottom encoder row is Master, Rate, Off Time for the linked sequence. Master is a real
+  // control (the executor fader / console sequence master); Rate has a displayed value but no fade
+  // engine multiplier in this port and Off Time has no field in FadeTiming, so turning those two
+  // refuses by name in the click path instead of painting a knob that changes nothing.
+  const bool exec_toolbar =
+      session.cue_link_encoders && !dmx_tester_bar &&
+      session.focus_window < SessionState::kWindowCells &&
+      session.windows[session.focus_window] == SessionState::WindowType::CueSheet;
+  static char exec_master_buf[16];
+  static char exec_rate_buf[16];
+  if (exec_toolbar) {
+    double master_pct = 0.0;
+    const int seq = cue_sheet_sequence(session);
+    if (session.executors != nullptr && seq > 0) {
+      for (std::size_t i = 0; i < session.executors->size(); ++i)
+        if (session.executors->executors()[i].sequence == seq) {
+          master_pct = session.executors->executors()[i].fader * 100.0;
+          break;
+        }
+    }
+    std::snprintf(exec_master_buf, sizeof exec_master_buf, "%.0f", master_pct);
+    std::snprintf(exec_rate_buf, sizeof exec_rate_buf, "%.0f", session.cue_rate * 100.0);
+    static const char* const kExecEncNames[4] = {"Master", "Rate", "Off Time", ""};
+    const char* const exec_vals[4] = {exec_master_buf, exec_rate_buf, "0", ""};
+    for (int i = 0; i < 4; ++i) {
+      enc[i] = Workspace::EncoderView{};
+      enc[i].attribute = kExecEncNames[i];
+      enc[i].value = std::atoi(exec_vals[i]);
+      enc[i].precision = session.encoder_precision;
+    }
+  }
   for (int i = 0; i < 4; ++i) {
-    if (dmx_tester_bar)
+    if (dmx_tester_bar || exec_toolbar)
       break;
     if (eff_layer_effect != nullptr) {
       enc[i] = Workspace::EncoderView{};

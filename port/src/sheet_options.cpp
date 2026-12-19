@@ -459,6 +459,7 @@ bool control_has_backend(SheetKind sheet, const char* label) {
         // §A4 Display Font: cue_column_layout reads sheet_font_size for header and row heights.
         "Font",
         "Set1", "Set2", "Set3", "Set4", "Set5",
+        "Link Encoders",
         "ScrollBar vertical"
     };
     static const char* const kDmx[] = {
@@ -519,10 +520,30 @@ const char* control_unsupported_reason(const char* label) {
         // (None/Warning/Alert/Warning & Alert) are modelled, the icon backend is not.
         {"RDM Info",
          "RDM Info needs per-fixture RDM warning/alert flags; class 320 carries one 12420-byte record with 0 printable strings on the real shows checked, so no RDM icon backend exists"},
-        {"MixColor Readout", "needs a colour-mixing attribute model that this port does not decode"},
-        {"Cue Color Columns", "needs per-attribute cue values; only level is decoded"},
+        // Manual key_of_sheet_options_display.html: MixColor Readout selects how the MixColor
+        // attributes are presented (RGB / CMY / Default). Measured: the real shows do carry MixColor
+        // attributes (mean girls has `MixColor=1`; attribute_columns.cpp maps COLORMIX*/COLORHSBO* to
+        // the MixColor column), but there is no RGB<->CMY conversion model or user-setting default in
+        // this port, so the readout choice cannot change a cell truthfully.
+        {"MixColor Readout",
+         "needs an RGB/CMY MixColor conversion model and the user-setting default; the port groups "
+         "MixColor attributes for display but has no colour-system readout to switch between"},
+        // Manual key_of_sheet_options_display.html: "Cue Color Columns is an option in Executor and
+        // Tracking sheets. The Appearance keyword can be used to give a color to individual cues.
+        // This option changes how this color is displayed in the sheets." The port decodes cue level
+        // values (CueLevels) and has no Appearance / cue-colour field in evidence/property-schema.tsv
+        // or the class-53 decoder, so there is no cue colour to place in number/name/info columns.
+        {"Cue Color Columns",
+         "needs per-cue Appearance colour data; the show's cue records carry no decoded colour field "
+         "and the Appearance command is not modelled, so only level is decoded"},
+        // Manual h_key_of_sheet_options_tools.html: "With this option it is possible to turn on or
+        // off the horizontal scroll bar at the bottom of the sheet. The scroll bar is only visible if
+        // it is needed." Both Fixture and Sequence Executor layouts fit the sheet width (fixture
+        // attribute columns are sized by attribute_fit_cell_width; cue_column_layout divides the
+        // window width), so the port has no horizontal overflow for a bar to scroll.
         {"ScrollBar horizontal",
-         "the fixture sheet's columns fit its width, so it has no horizontal overflow to scroll"},
+         "horizontal overflow is not modelled: attribute columns and cue columns are fitted to the "
+         "sheet width, so there is no scrolled content for a horizontal bar to move"},
         // Font has a real size backend on all four sheets (sheet_font_size in SessionState, read by
         // fixture_sheet_layout/fixture_vertical_layout/channel_sheet_grid, dmx_cell_rect and
         // cue_column_layout).
@@ -579,25 +600,9 @@ const char* control_unsupported_reason(SheetKind sheet, const char* label) {
     // working switch is the contradiction this form exists to prevent.
     if (control_has_backend(sheet, label))
         return nullptr;
-    // Per-sheet gaps where the LABEL is live elsewhere: the reason must name THIS sheet's missing
-    // piece instead of reusing another sheet's answer.
-    struct Entry {
-        const char* label;
-        const char* reason;
-    };
-    static const Entry kPerSheet[] = {
-        {"Link Encoders",
-         "the Sequence Executor has no encoder toolbar of its own; Link Encoders is wired on the DMX "
-         "Sheet (DMX tester encoders)"},
-    };
-    for (const auto& e : kPerSheet)
-        if (std::strcmp(e.label, label) == 0) {
-            // Only relevant on the sheet where the label is actually refused; if the pair form says
-            // there is a backend, this reason must not be used.
-            if (control_has_backend(sheet, label))
-                return nullptr;
-            return e.reason;
-        }
+    // No per-sheet gap remains: the one override (Link Encoders on the Sequence Executor) is now a
+    // live control (Executor Toolbar: Master / Rate / Off Time), so the sheet-less reason table is
+    // the only source left. Kept as a function so future per-sheet gaps have one place to go.
     return control_unsupported_reason(label);
 }
 

@@ -757,12 +757,13 @@ int main() {
       assert(gma2port::control_has_backend(SheetKind::Channel, "Marker"));
       assert(gma2port::control_unsupported_reason(SheetKind::Fixture, "Marker") == nullptr);
       assert(gma2port::control_unsupported_reason(SheetKind::Channel, "Marker") == nullptr);
-      // Link Encoders is live on the DMX Sheet (encoder bar turns into the DMX tester) and named
-      // on Sequence Executor (no encoder toolbar there).
+      // Link Encoders is live on the DMX Sheet (encoder bar turns into the DMX tester) and on the
+      // Sequence Executor (focused sheet turns the encoder bar into the Executor Toolbar: Master /
+      // Rate / Off Time; manual h_key_of_sheet_options_tools.html + key_exec_what_are.html).
       assert(gma2port::control_has_backend(SheetKind::Dmx, "Link Encoders"));
-      assert(!gma2port::control_has_backend(SheetKind::SequenceExec, "Link Encoders"));
+      assert(gma2port::control_has_backend(SheetKind::SequenceExec, "Link Encoders"));
       assert(gma2port::control_unsupported_reason(SheetKind::Dmx, "Link Encoders") == nullptr);
-      assert(gma2port::control_unsupported_reason(SheetKind::SequenceExec, "Link Encoders") !=
+      assert(gma2port::control_unsupported_reason(SheetKind::SequenceExec, "Link Encoders") ==
              nullptr);
       // Preset Readout is live on Fixture and Channel (programmer records preset sources; the
       // Channel Sheet renderer prints attribute_preset_of()).

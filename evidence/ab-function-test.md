@@ -424,3 +424,22 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   `Fixture 61` (LEDRGB18 1) = `667:91`. Отказы сняты, оба контрола в
   honoured списке Fixture; offscreen mean girls `GMA2_OFFSCREEN_FIXTURE_ID=both`
   diff 407 px (Fixture 20 At 50). Unit: `cell_edit_tests` — 11 случаев.
+
+- **Link Encoders на Sequence Executor (19.12.2026)**: официальная
+  `h_key_of_sheet_options_tools.html` («Executor Sheet: … add it as a title
+  button … It also opens the Executor Toolbar») и `key_exec_what_are.html`
+  (энкодеры Executor Toolbar: Master, Rate, Off Time для связанной
+  последовательности). Добавлен `SessionState::cue_link_encoders`; при
+  активном Sequence Executor панель энкодеров показывает
+  `Master / Rate / Off Time` (`console_view.cpp`). Master-ручка двигает
+  фейдер исполнителя и `Console::set_sequence_master`; Rate/Off Time —
+  именованный отказ при повороте (нет множителя скорости cue-фейдов и
+  поля out-fade). Offscreen `GMA2_OFFSCREEN_SEQ_LINK=1` на
+  `for_my_deepseek`: diff 1 971 px; `ctest` 60/60, сборка без
+  предупреждений. Контрол `Link Encoders` (Sequence Executor) переведён
+  в honoured; `sheet_options_tests` проверяет `control_has_backend(SequenceExec,
+  "Link Encoders")` и `nullptr`-причину. Уточнены формулировки отказов:
+  `MixColor Readout` (реальные шоу имеют `MixColor=1`, но нет модели
+  RGB/CMY и default-настройки), `Cue Color Columns` (нет Appearance-поля
+  cue в class-53/property-schema), `ScrollBar horizontal` (нет горизонт.
+  переполнения: колонки вписаны в ширину).

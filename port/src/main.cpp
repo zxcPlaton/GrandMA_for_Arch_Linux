@@ -1859,6 +1859,70 @@ int main(int argc, char** argv) {
               session.dmx_link_encoders &&
               session.focus_window < SessionState::kWindowCells &&
               session.windows[session.focus_window] == SessionState::WindowType::Dmx;
+          // §A4 Link Encoders on the Sequence Executor: the focused Sequence Executor with the flag
+          // on shows the Executor Toolbar (Master / Rate / Off Time) on the sheet's linked
+          // sequence. Master moves the executor fader and console sequence master; Rate has no
+          // fade-engine multiplier in this port (Console has only effect speed) and Off Time has no
+          // field in FadeTiming, so both refuse by name.
+          const bool exec_toolbar_dial =
+              !dmx_tester_dial && session.cue_link_encoders &&
+              session.focus_window < SessionState::kWindowCells &&
+              session.windows[session.focus_window] == SessionState::WindowType::CueSheet;
+          if (exec_toolbar_dial && enc_i >= 0) {
+            const int seq = gma2port::cue_sheet_sequence(session);
+            if (seq <= 0 || session.executors == nullptr) {
+              response_text = "Executor Toolbar: no linked sequence to control";
+              session.response_ok = false;
+              std::fprintf(stderr, "exec-toolbar: knob %d -> ok=0 (no linked sequence)\n", enc_i);
+              redraw();
+              break;
+            }
+            if (enc_i == 0) {
+              std::size_t found = session.executors->size();
+              for (std::size_t ei = 0; ei < session.executors->size(); ++ei)
+                if (session.executors->executors()[ei].sequence == seq) {
+                  found = ei;
+                  break;
+                }
+              if (found < session.executors->size()) {
+                const double cur = session.executors->executors()[found].fader;
+                const double next = std::max(0.0, std::min(1.0, cur + dir * eff_step * 0.05));
+                bank.set_fader(found, next);
+                console.set_sequence_master(seq, bank.fader(found));
+                response_text = "Executor Toolbar Master: " +
+                                std::to_string(static_cast<int>(next * 100.0 + 0.5));
+                session.response_ok = true;
+                std::fprintf(stderr, "exec-toolbar: master=%.2f\n", next);
+              } else {
+                response_text = "Executor Toolbar: no executor drives sequence " +
+                                std::to_string(seq);
+                session.response_ok = false;
+                std::fprintf(stderr, "exec-toolbar: master -> ok=0 (no executor for seq)\n");
+              }
+              session.set_response(response_text);
+              redraw();
+              break;
+            }
+            if (enc_i == 1) {
+              response_text =
+                  "Executor Toolbar Rate: no fade-engine multiplier is modelled for sequence cues "
+                  "in this port (effect speed is separate)";
+              session.response_ok = false;
+              session.set_response(response_text);
+              std::fprintf(stderr, "exec-toolbar: rate -> ok=0 (not modelled)\n");
+              redraw();
+              break;
+            }
+            if (enc_i == 2) {
+              response_text =
+                  "Executor Toolbar Off Time: FadeTiming in this port has no out-fade field";
+              session.response_ok = false;
+              session.set_response(response_text);
+              std::fprintf(stderr, "exec-toolbar: off time -> ok=0 (not modelled)\n");
+              redraw();
+              break;
+            }
+          }
           if (dmx_tester_dial && enc_i >= 0) {
             bool handled_dmx = false;
             if (enc_i == 0) {
@@ -2870,6 +2934,13 @@ int main(int argc, char** argv) {
                     // (SessionState::cue_autoscroll), so neither row is a switch over nothing.
                     session.cue_autoscroll = sv != 0;
                     std::fprintf(stderr, "sheet: %s -> %d\n", slbl.c_str(), sv != 0 ? 1 : 0);
+                  } else if (slbl == "Link Encoders") {
+                    // §A4 Tools/Title Buttons Link Encoders: focused Sequence Executor + this flag
+                    // turns the encoder bar into the Executor Toolbar (Master / Rate / Off Time).
+                    session.cue_link_encoders = sv != 0;
+                    response_text = std::string("Link Encoders: ") + (sv != 0 ? "On" : "Off");
+                    session.response_ok = true;
+                    std::fprintf(stderr, "sheet: Link Encoders -> %d\n", sv != 0 ? 1 : 0);
                   } else if (slbl == "Link Mode") {
                     const int lv = st.value(st.active_tab, static_cast<std::size_t>(row));
                     const int clamped = (lv < 0 || lv > 2) ? 0 : lv;
