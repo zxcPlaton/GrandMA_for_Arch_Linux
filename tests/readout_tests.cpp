@@ -94,7 +94,7 @@ int main() {
         const Readout* why = nullptr;
         const auto text = readout_text(Readout::Natural, 200, &why);
         assert(why != nullptr);                     // the caller is TOLD a substitution happened
-        assert(*why == Readout::Natural);
+        assert(*why == Readout::Percent); // the SUBSTITUTED readout, not the one asked for
         assert(text == readout_text(Readout::Percent, 200)); // and the text really is Percent
         const Readout* none = nullptr;
         (void)readout_text(Readout::Hex, 200, &none);

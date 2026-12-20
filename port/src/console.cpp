@@ -64,6 +64,7 @@ std::size_t Console::release_sequence(int sequence) {
   std::size_t released = 0;
   released += seats_.erase(sequence);
   released += attr_seats_.erase(sequence);
+  released += channel_seats_.erase(sequence);
   released += tracked_.erase(sequence);
   released += tracked_channels_.erase(sequence);
   released += tracked_attrs_.erase(sequence);
@@ -103,9 +104,9 @@ void Console::clear_tester() {
 }
 
 bool Console::sequence_active(int sequence) const {
-  return seats_.count(sequence) != 0 || tracked_channels_.count(sequence) != 0 ||
-         tracked_.count(sequence) != 0 || attr_seats_.count(sequence) != 0 ||
-         tracked_attrs_.count(sequence) != 0;
+  return seats_.count(sequence) != 0 || channel_seats_.count(sequence) != 0 ||
+         tracked_channels_.count(sequence) != 0 || tracked_.count(sequence) != 0 ||
+         attr_seats_.count(sequence) != 0 || tracked_attrs_.count(sequence) != 0;
 }
 
 std::size_t Console::delete_cue(int sequence, int number) {  const auto before = cues_.size();
@@ -542,6 +543,12 @@ Console::Result Console::go(int sequence, int cue_number, double now, const char
   // The sequence's own engine starts, so another sequence already playing keeps
   // fading instead of being replaced by this Go.
   seats_[sequence].start(target, now);
+  // Raw DMX levels run through their own engine with the cue's own timing. Before this,
+  // `tracked_channels_` was merged straight into the frame, so a 4s native cue snapped at Go.
+  FadeTarget ch_target;
+  ch_target.timing = cue->timing;
+  ch_target.target = tracked_ch;
+  channel_seats_[sequence].start(ch_target, now);
   // Colour and position fade on the same timing as the dimmer, which is what a
   // cue means: one transition, not a snap plus a fade.
   auto& tracked_attr = tracked_attrs_[sequence];
@@ -1714,6 +1721,44 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           return {false,
                   "Save: the native format does not carry effects; refusing rather than dropping " +
                       std::to_string(effects_.effects().size()) + " effect(s)"};
+        // Groups, presets and their labels are show data the native writer cannot edit. Before
+        // this, Store Group -> native Save answered "Saved" and reloading the file lost the
+        // group. Compare against what the source show carried and refuse on any difference.
+        {
+          auto same_attrs = [](const AttributeLevels& a, const AttributeLevels& b) {
+            if (a.size() != b.size())
+              return false;
+            for (const auto& kv : a) {
+              const auto it = b.find(kv.first);
+              if (it == b.end() || it->second != kv.second)
+                return false;
+            }
+            return true;
+          };
+          auto same_presets = [&](const std::map<int, Programmer::Preset>& a,
+                                  const std::map<int, Programmer::Preset>& b) {
+            if (a.size() != b.size())
+              return false;
+            for (const auto& [number, pa] : a) {
+              const auto it = b.find(number);
+              if (it == b.end())
+                return false;
+              const auto& pb = it->second;
+              if (pa.values != pb.values || !same_attrs(pa.attributes, pb.attributes))
+                return false;
+            }
+            return true;
+          };
+          if (programmer.groups() != native_groups_ ||
+              programmer.group_labels() != native_group_labels_ ||
+              programmer.preset_labels() != native_preset_labels_ ||
+              !same_presets(programmer.presets(), native_presets_))
+            return {false,
+                    "Save: refusing native " + cmd.path +
+                        ": groups/presets changed since Load. The native writer edits cue "
+                        "levels only and cannot carry the pool objects; save to a port show "
+                        "file or use the port's own format instead"};
+        }
         NativeSaveReport report;
         // delete_missing = true: the console holds the WHOLE show (measured on mean girls --
         // 314 installed, 314 decoded in file, 0 sequences short), so a cue the console does not
@@ -1776,28 +1821,58 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         cmd.path.compare(cmd.path.size() - kNativeSuffix.size(), kNativeSuffix.size(),
                          kNativeSuffix) == 0;
     if (is_native) {
-      const ShowSummary summary = load_summary(cmd.path);
+      // Decode into a TEMPORARY model first. A missing or corrupt file throws inside
+      // load_summary(); before this the exception reached main() and killed the process (SIGABRT),
+      // and even a caught failure must not have erased the running session's cues/patch.
+      ShowSummary summary;
+      try {
+        summary = load_summary(cmd.path);
+      } catch (const std::exception& e) {
+        return {false, "Load: " + cmd.path + ": " + e.what()};
+      }
       if (summary.hierarchy.empty())
         return {false, "Load: " + cmd.path + " carries no readable sequence hierarchy"};
-      cues_.clear();
-      effects_.clear();
-      const std::size_t installed = load_cues_into(*this, summary);
+      Console staged;
+      const std::size_t installed = load_cues_into(staged, summary);
       if (installed == 0)
         return {false, "Load: " + cmd.path + " has a hierarchy but no cues were installed"};
-      patch_.clear();
-      std::size_t patched = load_patch_from(summary, patch_);
+      PatchTable staged_patch;
+      const std::size_t patched = load_patch_from(summary, staged_patch);
+      // Channel attribute map: rebuild from the new show's own table, keyed by the new patch.
+      {
+        std::map<std::pair<int, int>, std::string> chan_attrs;
+        static_cast<void>(load_channel_attributes(summary, staged_patch, chan_attrs));
+        for (const auto& [key, name] : chan_attrs)
+          staged_patch.set_channel_attribute(key.first, key.second, name);
+      }
       // Presets live in the programmer; replace its pool with the show's, never merge.
+      Programmer staged_prog;
+      const std::size_t presets = load_presets_into(staged_prog, summary, staged_patch);
+      // Everything decoded: now swap into the live session in one step.
+      cues_ = staged.cues_;
+      effects_.clear();
+      patch_ = std::move(staged_patch);
       {
         std::map<int, Programmer::Preset> empty;
         programmer.set_presets(empty);
       }
-      const std::size_t presets = load_presets_into(programmer, summary, patch_);
+      programmer.set_presets(staged_prog.presets());
+      programmer.set_preset_labels(staged_prog.preset_labels());
+      programmer.set_groups(staged_prog.groups());
+      programmer.set_group_labels(staged_prog.group_labels());
+      native_groups_ = programmer.groups();
+      native_group_labels_ = programmer.group_labels();
+      native_preset_labels_ = programmer.preset_labels();
+      native_presets_ = programmer.presets();
+      macros_.clear();
+      running_macros_.clear();
       source_show_ = cmd.path;
       tracked_.clear();
       tracked_channels_.clear();
       tracked_attrs_.clear();
       seats_.clear();
       attr_seats_.clear();
+      channel_seats_.clear();
       dirty_ = true;
       last_message_ = "Loaded " + std::to_string(installed) + " cue(s) from " + cmd.path +
                       " (native show, " + std::to_string(patched) + " patch entr(y/ies), " +
@@ -1839,6 +1914,17 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (!patch_.set(p))
         return {false, "Load: patch rejected: " + patch_.error()};
     }
+    // Macros belong to the show that defined them: a Macro 999 from the previous session
+    // answered "ran 1 command(s)" after a Load because nothing cleared this map.
+    macros_.clear();
+    running_macros_.clear();
+    native_groups_.clear();
+    native_group_labels_.clear();
+    native_preset_labels_.clear();
+    native_presets_.clear();
+    // The port-format show is not a native source: a later native Save must not edit the
+    // PREVIOUS native file with this show's cues.
+    source_show_.clear();
     // Groups and presets are replaced, not merged: a leftover group from the previous
     // show would resolve to fixtures the loaded show never had.
     programmer.set_groups(saved.groups);
@@ -1862,6 +1948,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     tracked_attrs_.clear();
     seats_.clear();
     attr_seats_.clear();
+    channel_seats_.clear();
     // Executor assignments are show data: without this a reloaded show put every
     // executor back on sequence N and the operator's layout was gone.
     if (executors_ != nullptr) {
@@ -1968,6 +2055,15 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (sequence <= 0)
         return {false, "Off Executor " + std::to_string(executor_number) +
                            ": no sequence assigned"};
+    }
+    // A bare Off also clears the programmer's own manual contribution. Programmer::off() with no
+    // target clears the programmer, but the console keeps its copies `channels_` / `attributes_`,
+    // and without this `Channel 1 At 50` then bare Off kept driving dmx[1] at 128 forever.
+    if (cmd.target.empty()) {
+      channels_ = programmer.raw_channels();
+      attributes_ = programmer.attributes();
+      seats_[1].set_values(programmer.raw_values());
+      dirty_ = true;
     }
     const std::size_t released = release_sequence(sequence);
     last_message_ = released == 0
@@ -2140,6 +2236,10 @@ std::map<int, double> Console::tick(double now, bool emit) {
           highlight_selection_.end();
       percent = selected ? 100.0 : 0.0;
     }
+    // A selected fixture with no level in the merged picture (e.g. `Fixture 1 At 50 -> Fixture 2
+    // -> Highlight`) must still light at full: zeroing only the existing keys left the selection dark.
+    for (const int fixture : highlight_selection_)
+      merged_view[fixture] = 100.0;
   }
 
   // Attribute fades combine by the same HTP rule as the dimmer: the highest level
@@ -2180,12 +2280,13 @@ std::map<int, double> Console::tick(double now, bool emit) {
   std::map<int, double> raw;
   for (const auto& [address, percent] : channels_)
     raw[address] = std::clamp(percent * master_, 0.0, 100.0);
-  for (const auto& [seq, ch] : tracked_channels_) {
+  for (auto& [seq, ch_fade] : channel_seats_) {
+    const auto seq_ch = ch_fade.tick(now);
     double level = 1.0;
     const auto m = masters_.find(seq);
     if (m != masters_.end())
       level = m->second;
-    for (const auto& [address, percent] : ch) {
+    for (const auto& [address, percent] : seq_ch) {
       const double v = std::clamp(percent * level * master_, 0.0, 100.0);
       auto out_it = raw.find(address);
       if (out_it == raw.end() || v > out_it->second)

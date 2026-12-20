@@ -169,11 +169,20 @@ public:
             if (f.running())
                 return true;
         }
+        for (const auto& [seq, f] : channel_seats_) {
+            static_cast<void>(seq);
+            if (f.running())
+                return true;
+        }
         return false;
     }
     [[nodiscard]] double fade_progress(double now) const {
         double best = 1.0;
         for (const auto& [seq, f] : seats_) {
+            static_cast<void>(seq);
+            best = std::min(best, f.progress(now));
+        }
+        for (const auto& [seq, f] : channel_seats_) {
             static_cast<void>(seq);
             best = std::min(best, f.progress(now));
         }
@@ -203,6 +212,15 @@ public:
     // nothing to edit and the save must fall back to the port's own format rather than pretend.
     void set_source_show(std::string path) { source_show_ = std::move(path); }
     [[nodiscard]] const std::string& source_show() const { return source_show_; }
+    // Snapshot the groups/presets that came with the source show. The native writer edits cue
+    // levels only; Save refuses when any of these changed since the snapshot. Startup loaders
+    // call this once after loading the show's pools into the programmer.
+    void record_native_pool_baseline(const Programmer& programmer) {
+        native_groups_ = programmer.groups();
+        native_group_labels_ = programmer.group_labels();
+        native_preset_labels_ = programmer.preset_labels();
+        native_presets_ = programmer.presets();
+    }
 
     // Timing the next Store will record, as set by Fade/Delay.
     [[nodiscard]] const FadeTiming& pending_timing() const { return pending_timing_; }
@@ -359,6 +377,9 @@ private:
     // Attribute fades, one per sequence, so colour moves over the cue's fade time
     // instead of snapping at the start while the dimmer creeps.
     std::map<int, AttributeFadeEngine> attr_seats_;
+    // Raw-channel fades, one per sequence. Native cues carry their timing (fade/delay), and
+    // `tracked_channels_` alone snapped every raw DMX cue at Go regardless of the cue's fade time.
+    std::map<int, FadeEngine> channel_seats_;
     // Per-sequence master from its executor fader, 0..1.
     std::map<int, double> masters_;
     // Last frame handed to the caller, for output_values().
@@ -379,6 +400,13 @@ private:
     // Separate from `channels_` (which IS the programmer's raw contribution) because the two are
     // cleared by different keys and one must never be mistaken for the other.
     std::map<int, double> tester_;
+    // Snapshot of the groups/presets/labels that came with the native source show. The native
+    // writer edits cue levels only; if the operator changed any of these since Load, Save must
+    // refuse instead of replying "Saved" over a file that silently kept the old pool objects.
+    std::map<int, std::vector<int>> native_groups_;
+    std::map<int, std::string> native_group_labels_;
+    std::map<int, std::string> native_preset_labels_;
+    std::map<int, Programmer::Preset> native_presets_;
     // Macros, keyed by number. Commands are kept as text.
     std::map<int, std::vector<std::string>> macros_;
     // Macros currently running, so a self-call is caught instead of recursing. A

@@ -45,8 +45,21 @@ Readout readout_effective(Readout requested) {
 
 std::string readout_text(Readout requested, int level_8bit, const Readout** fallback_from) {
   const Readout used = readout_effective(requested);
-  if (fallback_from != nullptr)
-    *fallback_from = (used == requested) ? nullptr : &requested;
+  if (fallback_from != nullptr) {
+    // Point at the SUBSTITUTED readout, not at the local parameter: returning &requested was
+    // both the wrong answer (it named what was asked for, not what was used) and a dangling
+    // pointer the moment this function returned. Static storage keeps the pointer valid.
+    static constexpr Readout kSupported[] = {
+        Readout::Percent, Readout::Decimal, Readout::Hex, Readout::Decimal16, Readout::Hex16,
+    };
+    *fallback_from = nullptr;
+    if (used != requested)
+      for (const Readout& r : kSupported)
+        if (r == used) {
+          *fallback_from = &r;
+          break;
+        }
+  }
 
   // Clamp once, so every format below agrees about the value being printed. A caller passing 300
   // gets 255 in Decimal and 100% in Percent rather than two different lies.

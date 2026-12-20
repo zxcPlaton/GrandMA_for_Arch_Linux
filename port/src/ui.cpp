@@ -370,11 +370,15 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
     return attrs;
   };
   // Mask (Local).
+  // Manual key_of_sheet_options_mask_local: "The mask is applied when 'Enable Mask' is On.
+  // If 'Follow Selected Mask' is also on, then the local mask is not applied". Before this the
+  // local rules ran whenever a filter name existed, ignoring both switches.
   {
     const std::string local_name = !session.local_mask_filter_name.empty()
                                        ? session.local_mask_filter_name
                                        : session.mask_filter_name;
-    if (!local_name.empty() &&
+    if (session.fixture_display.enable_mask && !session.fixture_display.follow_mask &&
+        !local_name.empty() &&
         (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
       const ShowFilter* chosen = nullptr;
       for (const auto& f : show.filters)
@@ -422,7 +426,8 @@ std::vector<std::size_t> channel_visible_rows(const SessionState& session,
   const std::string local_name = !session.local_mask_filter_name.empty()
                                      ? session.local_mask_filter_name
                                      : session.mask_filter_name;
-  if (!local_name.empty() &&
+  if (session.channel_display.enable_mask && !session.channel_display.follow_mask &&
+      !local_name.empty() &&
       (session.local_mask.fixture_mask || session.local_mask.attribute_mask)) {
     const ShowFilter* chosen = nullptr;
     for (const auto& f : show.filters)

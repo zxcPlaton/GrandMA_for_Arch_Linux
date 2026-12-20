@@ -254,6 +254,7 @@ int main(int argc, char** argv) {
     const std::size_t preset_count =
         gma2port::load_presets_into(programmer, summary, console.patch());
     std::printf("presets-loaded: %zu\n", preset_count);
+    console.record_native_pool_baseline(programmer);
     // Cues go in before commands replay, exactly as the live window loads them before any
     // command runs: without them `Preview Cue 1` (and `Go`) answered "cue 1 does not exist" in
     // the offscreen harness while the window had the show.

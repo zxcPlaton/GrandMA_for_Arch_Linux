@@ -311,11 +311,21 @@ int main() {
     st.fixture_display.enable_mask = false;
     st.mask_filter_name.clear();
     // Mask (Local) hide-if on the same filter leaves the non-matching PAN fixture only.
+    // Manual: the local mask applies while Enable Mask is On and Follow Selected Mask is Off.
+    st.fixture_display.enable_mask = true;
     st.local_mask.fixture_mask = true;
     st.local_mask.fixture_hide_if = true;
     st.local_mask_filter_name = "Dimmer";
     rows = fixture_visible_rows(st, show);
     assert(rows.size() == 1 && rows[0] == 1);
+    // Follow Selected Mask suppresses the local mask even when Enable Mask is On.
+    st.fixture_display.follow_mask = true;
+    rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 3);
+    st.fixture_display.follow_mask = false;
+    st.fixture_display.enable_mask = false;
+    rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 3);
     st.local_mask = LocalMaskRules{};
     st.local_mask_filter_name.clear();
     // Fixture Sort moves selected fixture 2 first; it stays FIRST when filtered, proving the click
@@ -365,11 +375,29 @@ int main() {
     assert(rows.size() == 2 && rows[0] == 0 && rows[1] == 1);
     // Mask (Local) fixture show-if with filter Dimmer keeps the DIM row only -- the click handler
     // used to ignore Mask (Local), so it selected the wrong fixture from a masked Channel Sheet.
+    // Manual: the local mask applies only while Enable Mask is On and Follow Selected Mask is Off.
     st.local_mask.fixture_mask = true;
     st.local_mask.fixture_show_if = true;
     st.local_mask_filter_name = "Dimmer";
     rows = channel_visible_rows(st, show);
+    assert(rows.size() == 2); // Enable Mask is off: the local mask must NOT apply
+    // Enable Mask On with a selection covering both fixtures: Layer Mask keeps both rows, then the
+    // local mask narrows them to the DIM row.
+    Programmer sel;
+    // ChannelRow fields: {channel_id, address, fixture, attribute} -> fixtures 101 and 202.
+    assert(sel.apply(parse_command("Fixture 101 + 202", show.attribute_names)).ok);
+    st.programmer = &sel;
+    st.channel_display.enable_mask = true;
+    st.channel_display.follow_mask = false;
+    rows = channel_visible_rows(st, show);
     assert(rows.size() == 1 && rows[0] == 0);
+    // Follow Selected Mask suppresses the local mask even while both fixtures are selected.
+    st.channel_display.follow_mask = true;
+    rows = channel_visible_rows(st, show);
+    assert(rows.size() == 2);
+    st.channel_display.follow_mask = false;
+    st.channel_display.enable_mask = false;
+    st.programmer = nullptr;
     st.local_mask = LocalMaskRules{};
     st.local_mask_filter_name.clear();
     // Layer Mask with an empty selection shows nothing (fail-closed).

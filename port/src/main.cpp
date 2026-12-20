@@ -403,6 +403,7 @@ int main(int argc, char** argv) {
         gma2port::load_presets_into(programmer, summary, console.patch());
     if (preset_count > 0)
       std::fprintf(stderr, "presets-loaded: %zu\n", preset_count);
+    console.record_native_pool_baseline(programmer);
   }
   // §A3: the Channel Sheet lists CHANNELS the show has an id for, read from the cue level records
   // (those records address channels by id, so the id is real show data and not a renumbering of the
@@ -1808,6 +1809,7 @@ int main(int argc, char** argv) {
               session.response_ok = true;
               std::fprintf(stderr, "console: B.O. -> grand master %d%% (output master %.2f)\n",
                            session.grand_master, console.master());
+            line.clear();
             } else if (!text.empty()) {
               for (char ch : text)
                 line.insert(std::string(1, ch));
@@ -1816,6 +1818,11 @@ int main(int argc, char** argv) {
                            label.c_str());
               break;
             }
+            // Clear and B.O. already ran their action above. Falling through submitted the
+            // STALE command buffer: after `Fixture 1 At 50` then B.O., B.O. ran the buffer's
+            // command again (the audit saw B.O. execute the buffer). An action key must not
+            // submit anything.
+            if (label != "Clear" && label != "B.O.") {
             const auto parsed = gma2port::parse_command(line.text(), summary.attribute_names);
             auto applied = programmer.apply(parsed);
             const auto console_result = console.apply(parsed, programmer);
@@ -1862,6 +1869,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "console: %s execute -> ok=%d %s\n", label.c_str(),
                          applied.ok ? 1 : 0, applied.message.c_str());
             line.clear();
+            }
           }
           redraw();
           handled = true;
