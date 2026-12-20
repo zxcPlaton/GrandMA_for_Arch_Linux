@@ -1231,7 +1231,8 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.container.kind = k;
     ++i;
-    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error, nullptr))
+    if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error,
+                           &cmd.container.preset_addresses))
       return cmd;
     if (cmd.container.ranges.empty()) {
       cmd.error = toks[0].text + " needs a source number";

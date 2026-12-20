@@ -1281,3 +1281,18 @@ MIT. Проект не содержит и не распространяет ф�
     собственный `XDG_CONFIG_HOME` (повторный прогон больше не падает на сохранённом в
     `~/.config` default из предыдущего запуска). Сборка без предупреждений, `ctest` 60/60
     (дважды подряд), offscreen exit=0.
+22. **Аудит раунд 3, P0: native Save без источника, адресный Delete/Copy Preset (20.12.2026).**
+    - **P0-1.** `Console` при `Save x.show.gz` без загруженного источника отказывает ДО открытия
+      файла («no source show is loaded to edit») — раньше `wants_native` был ложен и вызов
+      `save_show()` перезаписывал существующий `.show.gz` текстом `gma2port-show 1`, отвечая
+      «Saved N cue(s)». В `offscreen.cpp` источник выставляется (`set_source_show(summary.file)`),
+      как в `main.cpp`. Non-native запись идёт в `.tmp`, читается обратно (`load_show`) и только
+      потом `rename`. Тест `console-tests`: `test_native_save_without_source_keeps_target_bytes`
+      (байты/SHA цели неизменны, новый файл не создаётся).
+    - **P0-2.** `Delete Preset 5.1` удалял плоский Preset 5: обработчик использовал
+      `ranges.front().from`. Теперь `Delete` и `Copy/Move Preset` берут ключ из
+      `preset_addresses` (`preset_key(type, slot)`), а парсер заполняет `preset_addresses` и у
+      источника `Copy/Move`. Тест: `Delete/Copy Preset t.s address the typed slot, never flat
+      preset t` (плоский 5 и его значения остаются; `5.1` исчезает; копирование `5.1` отказывает).
+    Воспроизведение аудита на копии `for_my_deepseek`: `diff before/after` пуст, `Save` в
+    offscreen пишет настоящий gzip (`1f 8b`). Сборка без предупреждений, `ctest` 60/60.

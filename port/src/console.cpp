@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 
 namespace gma2port {
 
@@ -805,15 +806,28 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // and never be rid of it. Each branch names the object it deleted, so a success is not inferred from
     // the absence of an error.
     if (cmd.target.kind == ObjectKind::Preset) {
-      if (cmd.target.ranges.empty())
+      // A typed address (`Delete Preset 5.1`) names slot 1 of type 5, NOT flat preset 5. The
+      // parser keeps the address in preset_addresses; using ranges.front() here deleted an
+      // unrelated flat preset 5 (measured: preset 5 and pv 1 37 vanished).
+      std::vector<int> keys;
+      if (!cmd.target.preset_addresses.empty()) {
+        for (const auto& [type, slot] : cmd.target.preset_addresses)
+          keys.push_back(Programmer::preset_key(type, slot));
+      } else if (!cmd.target.ranges.empty()) {
+        keys = cmd.target.numbers();
+      }
+      if (keys.empty())
         return {false, "Delete: no preset number"};
       std::size_t removed = 0;
-      for (const int n : cmd.target.numbers())
+      for (const int n : keys)
         removed += programmer.delete_preset(n);
-      if (removed == 0)
+      if (removed == 0) {
         return {false, "Delete Preset: preset " +
-                           std::to_string(cmd.target.ranges.front().from) +
+                           std::to_string(cmd.target.ranges.empty()
+                                              ? 0
+                                              : cmd.target.ranges.front().from) +
                            " has no stored values in this port, so there is nothing to delete"};
+      }
       last_message_ = "Deleted " + std::to_string(removed) + " preset(s)";
       return {true, last_message_};
     }
@@ -980,8 +994,17 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
 
     // §C5/C6 for PRESETS.
     if (cmd.target.kind == ObjectKind::Preset) {
-      const int from = cmd.container.ranges.front().from;
-      const int to = cmd.target.ranges.front().from;
+      // Same address rule as Delete: `Copy Preset 5.1 At Preset 6.1` moves the typed address,
+      // never flat 5 -> 6.
+      const auto preset_sel_key = [](const Selector& sel) -> int {
+        if (!sel.preset_addresses.empty()) {
+          const auto& pa = sel.preset_addresses.front();
+          return Programmer::preset_key(pa.first, pa.second);
+        }
+        return sel.ranges.empty() ? 0 : sel.ranges.front().from;
+      };
+      const int from = preset_sel_key(cmd.container);
+      const int to = preset_sel_key(cmd.target);
       const std::size_t outcome = programmer.copy_preset(from, to, move);
       if (outcome == 0)
         // §C5/C6 honesty: this port decodes preset NUMBERS and NAMES from the show (they appear in the
@@ -1677,7 +1700,16 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           cmd.path.size() > kNativeSuffix.size() &&
           cmd.path.compare(cmd.path.size() - kNativeSuffix.size(), kNativeSuffix.size(),
                            kNativeSuffix) == 0;
-      if (wants_native && !source_show_.empty()) {
+      if (wants_native && source_show_.empty()) {
+        // A .show.gz target is the native container: the writer edits the source file's level
+        // records. With no source there is nothing to edit, and falling through to save_show()
+        // overwrote someone's real show with the port's text format ("gma2port-show 1") while
+        // answering "Saved N cue(s)". Refuse before opening the target.
+        return {false, "Save: refusing to write native " + cmd.path +
+                           ": no source show is loaded to edit (the port's own text format "
+                           "cannot be written to a .show.gz)"};
+      }
+      if (wants_native) {
         if (!effects_.effects().empty())
           return {false,
                   "Save: the native format does not carry effects; refusing rather than dropping " +
@@ -1704,8 +1736,33 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         return {true, last_message_};
       }
 
-      if (!save_show(cmd.path, saved, error))
-        return {false, "Save: " + error};
+      // Non-native targets: write the port's own text format to a temp file first, read it back,
+      // and only then replace the target. A failed write no longer truncates an existing show.
+      {
+        const std::string tmp = cmd.path + ".tmp";
+        std::string werr;
+        bool saved_ok = save_show(tmp, saved, werr);
+        SavedShow check;
+        if (saved_ok)
+          saved_ok = load_show(tmp, check, werr);
+        if (saved_ok && check.cues.size() != saved.cues.size()) {
+          werr = "read back " + std::to_string(check.cues.size()) + " cue(s), expected " +
+                 std::to_string(saved.cues.size());
+          saved_ok = false;
+        }
+        if (!saved_ok) {
+          std::error_code ec;
+          std::filesystem::remove(tmp, ec);
+          return {false, "Save: " + werr};
+        }
+        std::error_code ec;
+        std::filesystem::rename(tmp, cmd.path, ec);
+        if (ec) {
+          std::error_code ec2;
+          std::filesystem::remove(tmp, ec2);
+          return {false, "Save: cannot replace " + cmd.path + ": " + ec.message()};
+        }
+      }
       last_message_ = "Saved " + std::to_string(saved.cues.size()) + " cue(s) to " + cmd.path;
       return {true, last_message_};
     }

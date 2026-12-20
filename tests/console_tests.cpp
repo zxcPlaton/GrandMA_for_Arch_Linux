@@ -2783,6 +2783,48 @@ void test_copy_and_move_executor() {
   std::printf("ok: Copy/Move reach executors, clear the source on move, and report conflicts (§C5/C6)\n");
 }
 
+void test_native_save_without_source_keeps_target_bytes() {
+  // Round-3 P0-1: `Save x.show.gz` with NO source show must refuse BEFORE opening the target.
+  // The old fallthrough called save_show(), overwriting a real .show.gz with "gma2port-show 1"
+  // while answering "Saved N cue(s)". Target bytes (SHA) must stay identical.
+  const std::string demo = std::string(GMA2_DEMO_DIR) + "/rpu demo show.show.gz";
+  const std::string target = "/tmp/gma2port_nosource_target.show.gz";
+  const std::string absent = "/tmp/gma2port_nosource_absent.show.gz";
+  auto bytes_of = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+  };
+  const std::string original = bytes_of(demo);
+  assert(!original.empty());
+  {
+    std::ofstream w(target, std::ios::binary);
+    w << original;
+  }
+  std::remove(absent.c_str());
+
+  gma2port::Console console; // no set_source_show
+  gma2port::Programmer programmer;
+  const auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line, {});
+    static_cast<void>(programmer.apply(cmd));
+    return console.apply(cmd, programmer);
+  };
+  assert(run("Fixture 1 At 37").ok);
+  assert(run("Store Cue 1").ok);
+  const auto refused = run("Save " + target);
+  assert(!refused.ok);
+  assert(refused.message.find("no source show") != std::string::npos);
+  assert(bytes_of(target) == original); // SHA of the target is unchanged
+  const auto refused_new = run("Save " + absent);
+  assert(!refused_new.ok);
+  std::ifstream created(absent, std::ios::binary);
+  assert(!created.good()); // refusal happens before the file is opened
+  std::remove(target.c_str());
+  std::printf("ok: native Save without a source refuses and leaves target bytes untouched\n");
+}
+
 void test_delete_preset_and_sequence() {
   // §C5/C6: Delete must reach the same objects Copy/Move do. An operator who can duplicate a preset but
   // never remove it is stuck with it.
@@ -2836,6 +2878,30 @@ void test_delete_preset_and_sequence() {
   assert(!nomore.ok);
   assert(nomore.message.find("no sequence 2") != std::string::npos);
 
+  // Round-3 P0-2: an address `Delete Preset 5.1` must touch type 5 slot 1 (key packed),
+  // NEVER the flat preset 5. Measured by audit: flat preset 5 and its values vanished.
+  {
+    Harness q;
+    q.run("Fixture 1 At 37");
+    q.run("Store Preset 5");
+    q.run("Store Preset 5.1");
+    assert(q.programmer.presets().count(5) == 1);
+    assert(q.programmer.presets().count(gma2port::Programmer::preset_key(5, 1)) == 1);
+    const auto before = q.programmer.presets();
+    const auto d = q.console.apply(gma2port::parse_command("Delete Preset 5.1"), q.programmer);
+    assert(d.ok);
+    assert(q.programmer.presets().count(5) == 1); // the unrelated flat preset survived
+    assert(q.programmer.presets().count(gma2port::Programmer::preset_key(5, 1)) == 0);
+    // Copy/Move use the same address rule: 5.1 no longer exists, so copying it refuses and
+    // does not invent or overwrite flat 5.
+    const auto c = q.console.apply(gma2port::parse_command("Copy Preset 5.1 At Preset 6.1"),
+                                   q.programmer);
+    assert(!c.ok);
+    assert(q.programmer.presets().count(5) == 1);
+    assert(q.programmer.presets().count(gma2port::Programmer::preset_key(6, 1)) == 0);
+    (void)before;
+    std::printf("ok: Delete/Copy Preset t.s address the typed slot, never flat preset t\n");
+  }
   std::printf("ok: Delete reaches presets and sequences, and refuses what is not there\n");
 }
 
@@ -2859,6 +2925,7 @@ int main() {
   test_copy_and_move_preset_and_sequence();
   test_copy_and_move_executor();
   test_delete_preset_and_sequence();
+  test_native_save_without_source_keeps_target_bytes();
   test_copy_requires_at();
   test_label_cue();
   test_set_cue_timing();

@@ -554,3 +554,7 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
 - **Аудит P2 и устойчивость тестов (19.12.2026):** счётчики `docs/PROJECT.md`/`README.md`
   сверены с измерениями (479 коммитов, 56 023 строки, 47/47, 37 evidence, A/B 11+30+18+1=60);
   тест `sheet-options` использует собственный `XDG_CONFIG_HOME` и проходит повторно.
+
+- **Раунд 3 P0 (20.12.2026):** native `Save` без источника — именованный отказ до открытия
+  файла (SHA цели неизменен, тест `console-tests`); `Delete/Copy Preset t.s` работают с
+  адресом type.slot, а не с плоским номером (тест). `ctest` 60/60, сборка без предупреждений.

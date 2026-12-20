@@ -259,6 +259,10 @@ int main(int argc, char** argv) {
     // the offscreen harness while the window had the show.
     const std::size_t cue_count = gma2port::load_cues_into(console, summary);
     std::printf("cues-loaded: %zu\n", cue_count);
+    // The live window records the source file so `Save x.show.gz` edits the native container
+    // instead of overwriting it with the text format. The harness never set it, so a Save in
+    // offscreen destroyed the target .show.gz ("gma2port-show 1").
+    console.set_source_show(summary.file);
   }
   // Commands replay AFTER the patch and preset pools are loaded, so an offscreen command like
   // `Preset 4.1` recalls real show values rather than failing on an unloaded pool.
