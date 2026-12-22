@@ -3958,6 +3958,30 @@ int main(int argc, char** argv) {
               case gma2port::PoolKind::Effect: pool_src = &summary.effects; break;
               case gma2port::PoolKind::Timer: pool_src = &summary.timers; break;
               }
+              // Session timers (Assign Timer N, console.timers()) are not in the show summary; the
+              // Timer pool shows them too, so the click must hit the same merged list the renderer
+              // draws.
+              std::vector<gma2port::PoolItem> timer_click_merged;
+              if (kind_this == gma2port::PoolKind::Timer && session.console != nullptr &&
+                  !session.console->timers().empty()) {
+                timer_click_merged = *pool_src;
+                for (const auto& [num, ts] : session.console->timers()) {
+                  const std::string key = std::to_string(num);
+                  bool in_show = false;
+                  for (const auto& it : timer_click_merged)
+                    if (it.number == key) {
+                      in_show = true;
+                      break;
+                    }
+                  if (!in_show) {
+                    gma2port::PoolItem extra;
+                    extra.number = key;
+                    extra.name = ts.name.empty() ? ("Timer " + key) : ts.name;
+                    timer_click_merged.push_back(extra);
+                  }
+                }
+                pool_src = &timer_click_merged;
+              }
               const std::size_t pitems = pool_src != nullptr ? pool_src->size() : 0;
               const int prow = gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);
               if (prow >= 0) {

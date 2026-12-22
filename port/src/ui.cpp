@@ -4306,12 +4306,36 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       pool_prefix = "E ";
       break;
     case gma2port::PoolKind::Timer:
-      // DB_TIMER is class 297 (DB_TIMER_POOL is 296). `pool_items = nullptr` kept this pool
-      // permanently empty even on shows that define timers; the summary already carries them.
+      // DB_TIMER is class 297 (DB_TIMER_POOL is 296). The pool shows BOTH the timers decoded from
+      // the show (class 297) and the ones created in this session (`Assign Timer`, console.timers()).
+      // The session timers used to be invisible here: a timer the operator created never appeared.
       pool_items = &show.timers;
       pool_title = "TIMER POOL";
       pool_prefix = "T ";
       break;
+    }
+    // Session timers (`Assign Timer N`) have no class-297 record, so they are appended to the
+    // visible list the renderer walks.
+    std::vector<gma2port::PoolItem> timer_merged;
+    if (pool_kind == gma2port::PoolKind::Timer && session.console != nullptr &&
+        !session.console->timers().empty()) {
+      timer_merged = *pool_items;
+      for (const auto& [num, ts] : session.console->timers()) {
+        const std::string key = std::to_string(num);
+        bool in_show = false;
+        for (const auto& it : timer_merged)
+          if (it.number == key) {
+            in_show = true;
+            break;
+          }
+        if (!in_show) {
+          gma2port::PoolItem extra;
+          extra.number = key;
+          extra.name = ts.name.empty() ? ("Timer " + key) : ts.name;
+          timer_merged.push_back(extra);
+        }
+      }
+      pool_items = &timer_merged;
     }
     const std::size_t items = pool_items != nullptr ? pool_items->size() : 0;
     // Render-site evidence. A pool whose data source changed can look unchanged in a screenshot, so

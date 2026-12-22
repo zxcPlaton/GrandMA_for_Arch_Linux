@@ -534,7 +534,9 @@ struct SessionState {
     std::size_t active_value_layer = 0;
     // §A2 Layer Control: On shows the attribute/layer strip under the tabs; Off hides that row
     // (the desk's own measured On->Off removing the lower row). Set from Sheet Options Tools.
-    bool layer_control = true;
+    // The Sheet Options Tools row "Layer Control" has persisted value 0; the first click must turn
+    // it ON. Leaving this true made the first click a no-op while the bar was already visible.
+    bool layer_control = false;
     // §A2/A3 Tools: the three bottom bars of Fixture/Channel sheets. Preset Control shows the
     // show's preset types (selecting one switches the active attribute group / encoder toolbar);
     // Mask Control shows the show's DB_FILTER masks (selecting one sets mask_filter_name, the same
