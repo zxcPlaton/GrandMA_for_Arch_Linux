@@ -41,29 +41,29 @@
 | Метрика | Значение |
 |---|---|
 | Версия пакета | **1.33.0** (`packaging/PKGBUILD`) |
-| Коммитов в истории | **480** |
+| Коммитов в истории | **481** |
 | Строк C/C++ | **57 131** |
 | Файлов `port/src` | 47 |
 | Заголовков `port/include/gma2port` | **47** |
-| Тестовых бинарников | **60** (`ctest`: 60/60) |
-| Целей `add_test` | 61 |
+| Тестовых бинарников | **54** (`ctest`: 60/60 по умолчанию; `cli-args` включается `GMA2_TEST_SHOW`) |
+| Целей `add_test` | 61 (60 по умолчанию + `cli-args` при `GMA2_TEST_SHOW`) |
 | Типов окон | **14** |
-| Глаголов командной строки | **32** (`CommandKind` без `Invalid`/`Incomplete`/`Empty`) |
+| Глаголов командной строки | **38** (`CommandKind`: 41 значение без `Invalid`/`Incomplete`/`Empty`) |
 | Файлов доказательств `evidence/*.md` | 37 |
 | Инструментов `tools/` | 32 |
-| Теги | `v1.16.0`, `v1.27.0`…`v1.33.0` |
+| Теги | `v1.15.0`, `v1.16.0`, `v1.27.0`…`v1.33.0` |
 
 ```bash
-git rev-list --count HEAD            # 480
+git rev-list --count HEAD            # 481
 find port include src tests -name '*.cpp' -o -name '*.hpp' | xargs wc -l | tail -1
 ls port/include/gma2port/*.hpp | wc -l          # 47
 grep -oE 'add_test\(NAME [a-z0-9-]+' CMakeLists.txt | wc -l
 ls evidence/*.md | wc -l
 ```
 
-> Число глаголов в `README.md` (28) устарело: `enum class CommandKind` содержит 35
-> значений, из которых `Invalid`, `Incomplete` и `Empty` — служебные состояния, а не
-> команды. Реальных глаголов 32. Здесь указано измеренное значение, а не прежнее.
+> Число глаголов в `README.md` (28) устарело: `enum class CommandKind` содержит 41
+> значение, из которых `Invalid`, `Incomplete` и `Empty` — служебные состояния, а не
+> команды. Реальных глаголов 38. Здесь указано измеренное значение, а не прежнее.
 > README не правился, чтобы разница была видна, а не затёрта.
 
 ---
@@ -241,7 +241,7 @@ DMX, Network, Empty, Pool, …, Stage View. Сетка окон с фокусо�
 
 Отчёт: [`evidence/ab-function-test.md`](../evidence/ab-function-test.md).
 
-### Семь расхождений — перепроверка на одном шоу
+### Семь расхождений — перепроверка на одном шоу (в таблице 8 строк: добавлен №6)
 
 Исходное подозрение было, что часть расхождений вызвана разными шоу. Проверка
 на **одном** файле дала: **6 подтверждено, 1 опровергнуто, 0 списано на шоу.**
@@ -863,7 +863,7 @@ g++ -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Werror -fsyntax-only \
 
 ```
 evidence/
-  ab-function-test.md        A/B по 60 функциям: 12/7/10/37
+  ab-function-test.md        A/B по 60 функциям: 11 совпадает / 30 исправлено / 18 реализовано / 1 отказ
   ab-function-test/          сырые PNG, логи, JSON замеров
   ui-diff-report.md          аудит 30 находок + 7 CORRECTED
   native-console-slice.md    сквозной Store → Go → фейд → Art-Net
@@ -872,7 +872,7 @@ evidence/
   native-patch-structural-finding.md  две формы патча
   show-registry.tsv          карта классов объектов
   property-schema.tsv        схема свойств
-  …                          всего 49 .md
+  …                          всего 37 .md (замер `ls evidence/*.md | wc -l`)
 ```
 
 Отдельно: **негативные результаты сохранены**. Три кандидата на смещение
