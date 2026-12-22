@@ -41,7 +41,7 @@
 | Метрика | Значение |
 |---|---|
 | Версия пакета | **1.33.0** (`packaging/PKGBUILD`) |
-| Коммитов в истории | **481** |
+| Коммитов в истории | **486** |
 | Строк C/C++ | **57 131** |
 | Файлов `port/src` | 47 |
 | Заголовков `port/include/gma2port` | **47** |
@@ -54,7 +54,7 @@
 | Теги | `v1.15.0`, `v1.16.0`, `v1.27.0`…`v1.33.0` |
 
 ```bash
-git rev-list --count HEAD            # 481
+git rev-list --count HEAD            # 486
 find port include src tests -name '*.cpp' -o -name '*.hpp' | xargs wc -l | tail -1
 ls port/include/gma2port/*.hpp | wc -l          # 47
 grep -oE 'add_test\(NAME [a-z0-9-]+' CMakeLists.txt | wc -l
@@ -1318,3 +1318,14 @@ MIT. Проект не содержит и не распространяет ф�
       preset t` (плоский 5 и его значения остаются; `5.1` исчезает; копирование `5.1` отказывает).
     Воспроизведение аудита на копии `for_my_deepseek`: `diff before/after` пуст, `Save` в
     offscreen пишет настоящий gzip (`1f 8b`). Сборка без предупреждений, `ctest` 60/60.
+23. **Аудит раунд 3, P1 хвосты (20.12.2026).** Пресет-редактор пула (`pool_edit`) пишет
+    `label_preset` по ключу `type.slot` вместо `label_group(row+1)` (раньше правка имени
+    Preset переименовывала Group). Mask Control bar при неприменимой маске (битмаска не
+    прочитана) сохраняет прежнюю рабочую маску и отказывает с текстом «refused …; keeping
+    …» вместо подмены имени. Клик по Macro ячейке шоу-макроса без декодированного тела
+    отвечает «exists in the show but its commands are not decoded in this port». Timer pool
+    показывает и таймеры сессии (`Assign Timer`, `Console::timers()`), не только class-297
+    из шоу; клик использует тот же объединённый список. Layer Control в `SessionState`
+    стартует `false` (как значение Tools-галочки) — первый клик включает полосу. Тест:
+    `sheet-options-tests` (refused mask keeps working filter). Сборка без предупреждений,
+    `ctest` 60/60, offscreen exit=0.
