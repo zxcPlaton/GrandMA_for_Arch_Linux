@@ -1132,28 +1132,48 @@ int main() {
                        gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
       const long off = header_lit(off_surface);
 
-      // Find the control BY NAME, and pick one that is OFF in the default state. The old check used a
-      // hardcoded index 6 and called it "Set1": index 6 is actually "Active Only", which is now switched on
-      // by default, so turning it "on" again changed nothing and the pixel comparison saw on == off. A
-      // positional lookup plus an assumption about the defaults made this test fail for a good reason.
+      // The Sheet Options Title Buttons checkbox chooses whether the quick-access BUTTON is drawn
+      // in the window header (manual key_of_sheet_options_title_buttons); the button's press toggles
+      // the option. A fresh Fixture sheet draws Fixture Sort first (the default page-1 order), so
+      // switching it OFF must remove it from the header geometry and the pixels.
+      auto labels_at = [&](const gma2port::SessionState& s) {
+        const auto lay = gma2port::fixture_title_layout(s, 0, 0, 0, 400, 12, 250);
+        std::string out;
+        for (const auto& b : lay.buttons)
+          out += "[" + b.label + "]";
+        return out;
+      };
+      assert(labels_at(st).find("[Fixture Sort]") != std::string::npos);
+      std::size_t fsi = tabs[tbi].control_count;
+      for (std::size_t c = 0; c < tabs[tbi].control_count; ++c)
+        if (std::string(tabs[tbi].controls[c].label) == "Fixture Sort")
+          fsi = c;
+      assert(fsi < tabs[tbi].control_count);
+      assert(st.sheet_options[0].set_value(tbi, fsi, 0));
+      assert(labels_at(st).find("[Fixture Sort]") == std::string::npos);
+      // The action flag is untouched by the visibility checkbox: fresh sheets stay unfiltered.
+      assert(st.fixture_display.active_only == false && st.fixture_display.prog_only == false);
+      gma2port::Surface on_surface(400, 300);
+      ui.render_window(on_surface, 0, 0, 400, 300,
+                       gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
+      const long on = header_lit(on_surface);
+      // At 400 px the strip holds ONE button: with Fixture Sort off, Feature Sort takes its place,
+      // so the ink count can match while the PICTURE differs. Require the image to change.
+      assert(on != off);
+      std::printf("ok: a Title Button visibility reaches the header (lit %ld -> %ld, changed)\n", off,
+                  on);
+      // A button further down the strip fits once the earlier ones are off.
       std::size_t lfi = tabs[tbi].control_count;
       for (std::size_t c = 0; c < tabs[tbi].control_count; ++c)
         if (std::string(tabs[tbi].controls[c].label) == "Link Faders")
           lfi = c;
       assert(lfi < tabs[tbi].control_count);
-      assert(st.sheet_options[0].value(tbi, lfi) == 0);
       assert(st.sheet_options[0].set_value(tbi, lfi, 1));
-      gma2port::Surface on_surface(400, 300);
-      ui.render_window(on_surface, 0, 0, 400, 300,
-                       gma2port::SessionState::WindowType::FixtureSheet, show, br, st, 0);
-      const long on = header_lit(on_surface);
-
-      // NOT `on > off`: at 400 px the header fits four buttons, so switching one on can push another
-      // out and leave the ink count unchanged ('[Readout][Active Only][Prog Only][Feature Sort]' ->
-      // '...Link Faders'). The behaviour under test is that the header reflects the option, so compare
-      // the images themselves and require a difference -- and the log line below names the label.
-      assert(on != off);
-      std::printf("ok: a Title Button reaches the header (lit %ld -> %ld, changed)\n", off, on);
+      const auto wide = gma2port::fixture_title_layout(st, 0, 0, 0, 700, 12, 250);
+      std::string wide_labels;
+      for (const auto& b : wide.buttons)
+        wide_labels += "[" + b.label + "]";
+      assert(wide_labels.find("[Link Faders]") != std::string::npos);
     }
 
     // §A2 #53/#60: the four Sheet Options header actions, driven through the SAME helper the window's
@@ -1289,6 +1309,81 @@ int main() {
         assert(msg.find("loaded Sequence Executor Sheet defaults") != std::string::npos);
         assert(d.sheet_options[3].value(0, 0) == 1);
         std::printf("ok: Defaults restore working sheet options and survive a later save of another kind\n");
+    }
+
+    // --- Round-3 batch 2: Title Button press acts, visibility checkbox does not ------------------
+    {
+        using gma2port::SheetKind;
+        SessionState st;
+        st.fixture_display.active_only = false;
+        st.fixture_display.prog_only = false;
+        st.fixture_display.fixture_sort = false;
+        st.fixture_display.feature_sort = false;
+        std::string msg;
+        // The action flags start OFF (fresh sheet unfiltered) and only a BUTTON PRESS flips them.
+        assert(press_title_button(st, SheetKind::Fixture, "Active Only", msg));
+        assert(st.fixture_display.active_only && !st.fixture_display.prog_only);
+        assert(press_title_button(st, SheetKind::Fixture, "Prog Only", msg));
+        assert(st.fixture_display.prog_only);
+        assert(press_title_button(st, SheetKind::Fixture, "Active Only", msg));
+        assert(!st.fixture_display.active_only && st.fixture_display.prog_only);
+        assert(press_title_button(st, SheetKind::Fixture, "Set1", msg));
+        assert(!st.fixture_display.prog_only);
+        assert(press_title_button(st, SheetKind::Fixture, "Fixture Sort", msg));
+        assert(st.fixture_display.fixture_sort);
+        assert(press_title_button(st, SheetKind::Fixture, "Feature Sort", msg));
+        assert(st.fixture_display.feature_sort);
+        // Readout cycles through the SUPPORTED formats only (Natural/Physical stay refused).
+        const auto start = st.readout;
+        assert(press_title_button(st, SheetKind::Fixture, "Readout", msg));
+        assert(st.readout != start);
+        assert(readout_supported(st.readout));
+        // Link Faders has no linked-fader state: a named refusal, not a silent toggle.
+        assert(!press_title_button(st, SheetKind::Fixture, "Link Faders", msg));
+        assert(msg.find("Link Faders") != std::string::npos);
+        // Channel sheet uses its own struct: Channel Sort cycles the row order.
+        st.channel_rows.clear();
+        assert(press_title_button(st, SheetKind::Channel, "Active Only", msg));
+        assert(st.channel_display.active_only);
+        assert(press_title_button(st, SheetKind::Channel, "Active Only", msg));
+        assert(!st.channel_display.active_only);
+        assert(press_title_button(st, SheetKind::Channel, "Channel Sort", msg));
+        std::printf("ok: Title Button press toggles the option; fresh sheet unfiltered; refusals named\n");
+    }
+
+    // --- Round-3 batch 2: Load from Default must not overwrite working Readout with a Title Toggle -
+    {
+        using gma2port::SheetKind;
+        SessionState a;
+        a.windows[0] = SessionState::WindowType::FixtureSheet;
+        a.sheet_options[0].reset(SheetKind::Fixture);
+        // Display Readout = Hex (index 3 in kReadout: Natural, Percent, Decimal, Hex...).
+        assert(a.sheet_options[0].set_value(2, 2, 3));
+        // Title Buttons "Readout" toggle stays OFF; it only chooses header visibility.
+        assert(a.sheet_options[0].set_value(3, 10, 0));
+        std::string msg;
+        apply_sheet_action(a, 0, SheetAction::SaveToDefault, msg);
+        assert(msg.find("saved Fixture Sheet defaults") != std::string::npos);
+        SessionState b;
+        b.windows[1] = SessionState::WindowType::FixtureSheet;
+        b.sheet_options[1].reset(SheetKind::Fixture);
+        apply_sheet_action(b, 1, SheetAction::LoadFromDefault, msg);
+        assert(msg.find("loaded Fixture Sheet defaults") != std::string::npos);
+        assert(b.readout == Readout::Hex);
+        // Working display flags stay off: visibility of a Title Button is not a filter action.
+        assert(!b.fixture_display.active_only && !b.fixture_display.prog_only);
+        std::printf("ok: Load from Default restores Display Readout without Title Toggle overwrite\n");
+    }
+
+    // --- Round-3 batch 2: sheet list scroll clamps to the last full page ------------------------
+    {
+        // 3 controls shown 2 at a time: scroll 0 -> 0, 1 -> 1, 99 -> 1 (clamped).
+        assert(sheet_clamp_scroll(3, 0, 2) == 0);
+        assert(sheet_clamp_scroll(3, 1, 2) == 1);
+        assert(sheet_clamp_scroll(3, 99, 2) == 1);
+        assert(sheet_clamp_scroll(3, 2, 5) == 0);
+        assert(sheet_clamp_scroll(0, 4, 2) == 0);
+        std::printf("ok: sheet list scroll clamps to the last full page\n");
     }
 
     test_every_unsupported_control_has_a_named_reason();

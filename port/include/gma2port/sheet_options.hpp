@@ -208,5 +208,9 @@ int sheet_row_at(const SheetOptionsLayout& l, SheetKind kind, std::size_t tab, i
 // How many rows FIT in the dialog. A tab with more controls than this needs scrolling, otherwise its
 // tail is drawn nowhere and can never be clicked.
 int sheet_visible_rows(const SheetOptionsLayout& l, int host_h);
+// The first control row actually visible for `row_scroll`/`visible_rows`, clamped to the last full
+// page. The renderer and the click handler MUST use this same value, or an over-scrolled list paints
+// one row and activates another.
+int sheet_clamp_scroll(std::size_t control_count, std::size_t row_scroll, int visible_rows);
 
 } // namespace gma2port

@@ -525,6 +525,20 @@ int main(int argc, char** argv) {
     }
     summary_path = now_source;
     browser.load(summary.hierarchy);
+    // The console replaced its patch table on Load (patch_.clear() now also drops the attribute
+    // map). Reload the show's channel -> attribute table so the sheets and DMX writer use the NEW
+    // show's offsets, not an empty or stale map.
+    try {
+      std::map<std::pair<int, int>, std::string> chan_attrs;
+      const std::size_t linked =
+          gma2port::load_channel_attributes(summary, console.patch(), chan_attrs);
+      for (const auto& [key, name] : chan_attrs)
+        console.patch().set_channel_attribute(key.first, key.second, name);
+      if (linked > 0)
+        std::fprintf(stderr, "load-refresh: channel-attributes %zu linked\n", linked);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "load-refresh: attributes failed: %s\n", e.what());
+    }
     std::vector<std::string> labels;
     labels.reserve(summary.sequences.size());
     for (const auto& it : summary.sequences)
@@ -1354,8 +1368,34 @@ int main(int argc, char** argv) {
           const std::size_t cnt =
               sst.active_tab < tn ? stabs[sst.active_tab].control_count : 0;
           const int step = (ev.xbutton.button == Button4) ? -1 : 1;
-          const int next = std::max(0, static_cast<int>(sst.row_scroll) + step);
-          if (cnt > 0 && static_cast<std::size_t>(next) < cnt) {
+          // Clamp the wheel to the LAST FULL PAGE the renderer can show, using the same geometry:
+          // the old bound was cnt-1, so the list could scroll past its last page and paint rows
+          // that did not match the row a click would resolve.
+          const std::size_t shown_w = visible_window_count(session);
+          const gma2port::Theme th_w = ui.theme();
+          auto cr_w = gma2port::Workspace::window_body_rect(win.width, win.height, th_w, 0,
+                                                            shown_w);
+          {
+            std::size_t sl_w = 0;
+            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells && i <= scell; ++i) {
+              if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+                continue;
+              if (i == scell) {
+                cr_w = gma2port::Workspace::window_body_rect(win.width, win.height, th_w, sl_w,
+                                                             shown_w);
+                break;
+              }
+              ++sl_w;
+            }
+          }
+          const auto lay_w = gma2port::sheet_options_layout(cr_w.x, cr_w.y, cr_w.w, cr_w.h);
+          const int vis_w = gma2port::sheet_visible_rows(lay_w, cr_w.h);
+          const int max_scroll =
+              cnt > 0 && vis_w > 0
+                  ? std::max(0, static_cast<int>(cnt) - vis_w)
+                  : 0;
+          const int next = std::max(0, std::min(static_cast<int>(sst.row_scroll) + step, max_scroll));
+          if (cnt > 0 && next != static_cast<int>(sst.row_scroll)) {
             session.sheet_options[scell].row_scroll = static_cast<std::size_t>(next);
             std::fprintf(stderr, "sheet-wheel: scroll=%d\n", next);
             redraw();
@@ -1428,8 +1468,29 @@ int main(int argc, char** argv) {
             session.windows[static_cast<std::size_t>(session.focus_window)] ==
                 gma2port::SessionState::WindowType::ChannelSheet) {
           const int step = (ev.xbutton.button == Button4) ? -1 : 1;
-          const int rows = static_cast<int>(session.channel_rows.size());
-          const int next = std::max(0, std::min(session.channel_scroll + step, std::max(0, rows - 1)));
+          const int rows = static_cast<int>(gma2port::channel_visible_rows(session, summary).size());
+          std::size_t slotc = 0;
+          for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+            if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+              continue;
+            if (i == static_cast<std::size_t>(session.focus_window))
+              break;
+            ++slotc;
+          }
+          const auto cf = window_frames.frame(slotc);
+          gma2port::Rect cbody;
+          if (!cf.empty())
+            cbody = gma2port::Rect{cf.x, cf.y + 18, cf.w, cf.h - 18};
+          if (cbody.empty())
+            cbody = gma2port::Workspace::window_body_rect(win.width, win.height, ui.theme(),
+                                                          slotc, visible_window_count(session));
+          const int cbar = gma2port::sheet_bars_height(
+              session, static_cast<int>(gma2port::SessionState::WindowType::ChannelSheet));
+          const int ceff = (cbar > 0 && cbody.h > cbar) ? cbody.h - cbar : cbody.h;
+          const auto cgrid_w = gma2port::channel_sheet_grid(
+              cbody.w, ceff, session.channel_display.columns, session.sheet_font_size);
+          const int max_scroll = std::max(0, rows - cgrid_w.total_cells());
+          const int next = std::max(0, std::min(session.channel_scroll + step, max_scroll));
           if (next != session.channel_scroll) {
             session.channel_scroll = next;
             std::fprintf(stderr, "channel-wheel: scroll=%d\n", next);
@@ -1442,9 +1503,31 @@ int main(int argc, char** argv) {
             session.windows[static_cast<std::size_t>(session.focus_window)] ==
                 gma2port::SessionState::WindowType::FixtureSheet) {
           const int step = (ev.xbutton.button == Button4) ? -1 : 1;
-          const int patched = static_cast<int>(console.patch().entries().size());
-          const int next = session.fixture_scroll + step;
-          if (next >= 0 && next < std::max(1, patched)) {
+          // Clamp to the VISIBLE rows the sheet shows (sorted/filtered) and the rows its body can
+          // fit; the old bound was patched_count-1, so the wheel scrolled past the last page.
+          const int patched = static_cast<int>(gma2port::fixture_visible_rows(session, summary).size());
+          std::size_t slotf = 0;
+          for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+            if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+              continue;
+            if (i == static_cast<std::size_t>(session.focus_window))
+              break;
+            ++slotf;
+          }
+          const auto ff = window_frames.frame(slotf);
+          gma2port::Rect fbody;
+          if (!ff.empty())
+            fbody = gma2port::Rect{ff.x, ff.y + 18, ff.w, ff.h - 18};
+          if (fbody.empty())
+            fbody = gma2port::Workspace::window_body_rect(win.width, win.height, ui.theme(),
+                                                          slotf, visible_window_count(session));
+          const int fbar = gma2port::sheet_bars_height(
+              session, static_cast<int>(gma2port::SessionState::WindowType::FixtureSheet));
+          const int feff = (fbar > 0 && fbody.h > fbar) ? fbody.h - fbar : fbody.h;
+          const auto flay_w = gma2port::fixture_sheet_layout(fbody.y, feff, session.sheet_font_size);
+          const int max_scroll = std::max(0, patched - flay_w.max_rows);
+          const int next = std::max(0, std::min(session.fixture_scroll + step, max_scroll));
+          if (next != session.fixture_scroll) {
             session.fixture_scroll = next;
             std::fprintf(stderr, "fixture-wheel: scroll=%d\n", next);
             redraw();
@@ -2117,7 +2200,9 @@ int main(int argc, char** argv) {
                 }
                 gma2port::SheetKind sk2{};
                 if (t2 != nullptr && gma2port::sheet_kind_from_title(t2, sk2)) {
-                  session.sheet_options[i].reset(sk2);
+                  if (session.sheet_options[i].kind() != sk2 ||
+                      session.sheet_options[i].tab_count() == 0)
+                    session.sheet_options[i].reset(sk2);
                   session.sheet_options_window = i;
                   std::fprintf(stderr, "workspace: sheet options cell %zu (%s)\n", i,
                                gma2port::sheet_kind_name(sk2));
@@ -2310,12 +2395,20 @@ int main(int argc, char** argv) {
               std::string action_msg;
               gma2port::apply_sheet_action(session, cell,
                                            static_cast<gma2port::SheetAction>(act), action_msg);
-              std::fprintf(stderr, "sheet: %s\n", action_msg.c_str());
+              // The outcome is VISIBLE, not only on stderr: Load from Default with nothing saved
+              // used to look like a successful load.
+              const bool action_ok =
+                  !(static_cast<gma2port::SheetAction>(act) == gma2port::SheetAction::LoadFromDefault &&
+                    action_msg.rfind("no ", 0) == 0);
+              session.set_response(action_msg, action_ok);
+              std::fprintf(stderr, "sheet: %s (ok=%d)\n", action_msg.c_str(), action_ok ? 1 : 0);
               redraw();
               break;
             }
             const int tab_i = gma2port::sheet_tab_at(lay, sk, mx, my);
             if (tab_i >= 0) {
+              if (session.sheet_options[cell].active_tab != static_cast<std::size_t>(tab_i))
+                session.sheet_options[cell].row_scroll = 0; // a list starts at its top per tab
               session.sheet_options[cell].active_tab = static_cast<std::size_t>(tab_i);
               std::fprintf(stderr, "sheet: tab %d\n", tab_i);
               redraw();
@@ -2324,9 +2417,20 @@ int main(int argc, char** argv) {
             // §A3: the same scroll offset the renderer applied, so a row that is painted under the
             // pointer is the row that answers. Without it, a scrolled list would activate the row at
             // the same SCREEN position but a different LIST index -- a silent wrong control.
+            // The renderer clamps the first row to the last full page; the click MUST use the
+            // same clamped offset. Using the raw row_scroll let an over-scrolled list paint row
+            // (cnt-visible) while the click activated row cnt-1 or -1 depending on the tab.
+            std::size_t tn_vis = 0;
+            const auto* tabs_vis = gma2port::sheet_tabs(sk, tn_vis);
+            const std::size_t tab_i_now = session.sheet_options[cell].active_tab;
+            const int visible_rows = gma2port::sheet_visible_rows(lay, cr.h);
+            const int clamped_scroll = tab_i_now < tn_vis
+                ? gma2port::sheet_clamp_scroll(
+                      tabs_vis[tab_i_now].control_count, session.sheet_options[cell].row_scroll,
+                      visible_rows)
+                : 0;
             const int row = gma2port::sheet_row_at(
-                lay, sk, session.sheet_options[cell].active_tab, mx, my,
-                static_cast<int>(session.sheet_options[cell].row_scroll));
+                lay, sk, tab_i_now, mx, my, clamped_scroll);
             if (row >= 0) {
               auto& st = session.sheet_options[cell];
               std::size_t tn = 0;
@@ -2568,10 +2672,15 @@ int main(int argc, char** argv) {
                     const bool fs = std::string(ctl.label) == "Fixture Sort";
                     bool& flag = fs ? session.fixture_display.fixture_sort
                                     : session.fixture_display.feature_sort;
-                    // The renderer ORs the session flag with the Title Buttons toggle row; syncing
-                    // BOTH means clicking either of the two rows named for the same setting changes
-                    // the picture, and neither can resurrect an "off" the other just cleared.
-                    flag = !flag;
+                    // The renderer ORs the session flag with the Title Buttons toggle row. The
+                    // FIRST click must flip the EFFECTIVE state, not `flag` alone: with the Title
+                    // row defaulted on, `flag = !flag` went 0->1 while the OR stayed true and the
+                    // sheet order did not change until a second click.
+                    const bool effective =
+                        flag || gma2port::sheet_title_button_on(session,
+                                                                gma2port::SheetKind::Fixture,
+                                                                ctl.label);
+                    flag = !effective;
                     std::size_t tn_sort = 0;
                     const auto* ftabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, tn_sort);
                     for (std::size_t t = 0; t < tn_sort; ++t) {
@@ -3204,7 +3313,7 @@ int main(int argc, char** argv) {
           // options are keyed by cell.
           std::size_t cell = SessionState::kNoWindow;
           std::size_t slot = 0;
-          for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+          for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
             if (session.windows[i] == SessionState::WindowType::Empty)
               continue;
             if (slot == static_cast<std::size_t>(ball_hit)) {
@@ -3226,7 +3335,13 @@ int main(int argc, char** argv) {
             default: break;
             }
             if (title != nullptr && gma2port::sheet_kind_from_title(title, kind)) {
-              session.sheet_options[cell].reset(kind);
+              // Reset ONLY the first time this cell is opened (or when the cell's window changed
+              // kind). Re-opening the dialog used to call reset() unconditionally, which wiped every
+              // value the operator had set and re-enabled the five default title buttons — so
+              // "Save" saved the default array, not what the sheet was showing.
+              if (session.sheet_options[cell].kind() != kind ||
+                  session.sheet_options[cell].tab_count() == 0)
+                session.sheet_options[cell].reset(kind);
               session.sheet_options_window = cell;
               std::fprintf(stderr, "workspace: sheet options cell %zu (%s)\n", cell,
                            gma2port::sheet_kind_name(kind));
@@ -3242,7 +3357,7 @@ int main(int argc, char** argv) {
         if (win_hit >= 0) {
           std::size_t cell_idx = SessionState::kNoWindow;
           std::size_t sl = 0;
-          for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+          for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
             if (session.windows[i] == SessionState::WindowType::Empty)
               continue;
             if (sl == static_cast<std::size_t>(win_hit)) {
@@ -3268,7 +3383,7 @@ int main(int argc, char** argv) {
             // is the row that was painted.
             gma2port::Rect body{};
             std::size_t slotp = 0;
-            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
               if (session.windows[i] == SessionState::WindowType::Empty)
                 continue;
               if (i == cell_idx) {
@@ -3547,31 +3662,71 @@ int main(int argc, char** argv) {
                 // it is the documented way into settings when a cell is only a status readout. This
                 // check used to sit AFTER the Direct Action refusal, so with the default OFF the
                 // refusal swallowed every press and the editor could never be opened by mouse.
+                auto& st_mut = session.playback_settings.at(static_cast<std::size_t>(kind));
+                // The Direct Action toggle drawn in the Action Buttons header is hit-tested here,
+                // before any cell: without this the switch was a painted pixel nobody could press.
+                if (kind == gma2port::PlaybackWindowKind::ActionButtons &&
+                    gma2port::playback_direct_action_at(body.x, body.y, body.w, mx, my)) {
+                  const auto da = gma2port::playback_set_direct_action(kind, st_mut,
+                                                                       !st_mut.direct_action);
+                  response_text = da.message;
+                  session.set_response(response_text, da.ok);
+                  std::fprintf(stderr, "playback-window: %s\n", da.message.c_str());
+                  redraw();
+                  break;
+                }
+                // The SAME page slice the renderer drew: cell i is bank index page_first + i.
+                const int page_now = gma2port::playback_effective_page(
+                    kind, st_mut, kind != gma2port::PlaybackWindowKind::ActionButtons,
+                    session.current_page);
+                const std::size_t first_exec = gma2port::playback_page_first(page_now);
                 int idx_hit = -1;
                 if (session.executors != nullptr) {
                   // ONE cell geometry for the renderer and the press (playback_cell_at), including
                   // the 3 px gap between blocks of five. The old arithmetic divided by the cell
                   // height and ignored the gap, so row 2 and below hit the wrong executor.
                   idx_hit = gma2port::playback_cell_at(body.x, body.y, body.w, body.h, kind,
-                                                       session.executors->size(), mx, my);
+                                                       gma2port::kPlaybackPageCells, mx, my);
                   if (idx_hit >= 0 &&
                       playback_cell_middle(gma2port::playback_cell_rect(
                                                body.x, body.y, body.w, body.h, kind,
                                                static_cast<std::size_t>(idx_hit)),
                                            mx)) {
-                    session.executor_editor = idx_hit;
-                    session.selected_executor = idx_hit;
-                    response_text = "Edit Executor " + std::to_string(idx_hit + 1);
+                    const std::size_t bank_mid = first_exec + static_cast<std::size_t>(idx_hit);
+                    session.executor_editor = static_cast<int>(bank_mid);
+                    session.selected_executor = static_cast<int>(bank_mid);
+                    response_text = "Edit Executor " + std::to_string(bank_mid + 1);
                     session.set_response(response_text);
                     session.response_ok = true;
-                    std::fprintf(stderr, "executor-editor: open on %d\n", idx_hit);
+                    std::fprintf(stderr, "executor-editor: open on %d\n",
+                                 static_cast<int>(bank_mid) + 1);
                     redraw();
                     break;
                   }
                 }
                 const auto& st = session.playback_settings.at(
                     static_cast<std::size_t>(kind));
-                if (!gma2port::playback_press_runs(kind, st)) {
+                // A fader window runs from its cell's BUTTON strip (playback_cell_in_button); a bare
+                // body press stays a status readout. Action Buttons run only when Direct Action is
+                // on. The old playback_press_runs() was false for Big/Small ALWAYS, so a fader
+                // window could never start its executor from the GUI.
+                const bool in_button =
+                    idx_hit >= 0 &&
+                    gma2port::playback_cell_in_button(
+                        gma2port::playback_cell_rect(body.x, body.y, body.w, body.h, kind,
+                                                     static_cast<std::size_t>(idx_hit)),
+                        mx, my);
+                if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
+                  if (!in_button) {
+                    response_text = std::string(gma2port::playback_window_name(kind)) +
+                                    ": press the cell button to run, the body is the fader";
+                    session.set_response(response_text);
+                    session.response_ok = false;
+                    std::fprintf(stderr, "playback-window: body press ignored (not the button)\n");
+                    redraw();
+                    break;
+                  }
+                } else if (!gma2port::playback_press_runs(kind, st)) {
                   // A real, named refusal instead of a silent click that did nothing.
                   response_text = std::string(gma2port::playback_window_name(kind)) +
                                   ": Direct Action is off, the cell shows state only";
@@ -3592,16 +3747,18 @@ int main(int argc, char** argv) {
                   redraw();
                   break;
                 }
-                session.selected_executor = idx_hit;
+                const std::size_t bank_hit = first_exec + static_cast<std::size_t>(idx_hit);
+                session.selected_executor = static_cast<int>(bank_hit);
                 const int run_seq = session.executors != nullptr
-                                        ? session.executors->sequence_of(static_cast<std::size_t>(idx_hit))
+                                        ? session.executors->sequence_of(bank_hit)
                                         : 0;
                 if (run_seq <= 0 || session.console == nullptr) {
-                  response_text = "Executor " + std::to_string(idx_hit + 1) +
+                  response_text = "Executor " + std::to_string(bank_hit + 1) +
                                   ": no assigned sequence to run";
                   session.set_response(response_text);
                   session.response_ok = false;
-                  std::fprintf(stderr, "playback-window: executor %d has no sequence\n", idx_hit + 1);
+                  std::fprintf(stderr, "playback-window: executor %d has no sequence\n",
+                               static_cast<int>(bank_hit) + 1);
                   redraw();
                   break;
                 }
@@ -3610,27 +3767,35 @@ int main(int argc, char** argv) {
                       "Go Sequence " + std::to_string(run_seq), summary.attribute_names);
                   const auto gr = console.apply(go, programmer);
                   response_text = gr.message.empty()
-                                      ? "Executor " + std::to_string(idx_hit + 1) + ": Go"
+                                      ? "Executor " + std::to_string(bank_hit + 1) + ": Go"
                                       : gr.message;
                   session.set_response(response_text);
                   session.response_ok = gr.ok;
                   std::fprintf(stderr, "playback-window: executor %d Go seq=%d ok=%d\n",
-                               idx_hit + 1, run_seq, gr.ok ? 1 : 0);
+                               static_cast<int>(bank_hit) + 1, run_seq, gr.ok ? 1 : 0);
                   redraw();
                   break;
                 }
               }
              if (session.windows[cell_idx] == SessionState::WindowType::ChannelSheet) {
+                // The renderer shrinks its body by the bottom bars (sheet_bars_height) before laying
+                // out the channel grid; the click geometry must use the same height.
+                const int ch_bar_h = gma2port::sheet_bars_height(
+                    session, static_cast<int>(SessionState::WindowType::ChannelSheet));
+                const gma2port::Rect ch_body{
+                    body.x, body.y, body.w,
+                    (ch_bar_h > 0 && body.h > ch_bar_h) ? body.h - ch_bar_h : body.h};
                 // §A2/A3 Tools ScrollBar vertical: the bar sits at the right edge of the body and is
                 // hit-tested BEFORE the row mapping, through the same scrollbar_vertical_rect() the
                 // renderer drew with. Press on the thumb starts a drag (MotionNotify follows); press
                 // before/after it jumps one viewport. Only when the bar is needed (rows overflow).
                 if (session.sheet_scrollbar_vertical) {
                   const auto grid = gma2port::channel_sheet_grid(
-                      body.w, body.h, session.channel_display.columns, session.sheet_font_size);
+                      ch_body.w, ch_body.h, session.channel_display.columns, session.sheet_font_size);
+                  const int visible_total =
+                      static_cast<int>(gma2port::channel_visible_rows(session, summary).size());
                   const auto bar = gma2port::scrollbar_vertical_rect(
-                      body.x, body.y, body.w, body.h,
-                      static_cast<int>(session.channel_rows.size()), grid.total_cells(),
+                      ch_body.x, ch_body.y, ch_body.w, ch_body.h, visible_total, grid.total_cells(),
                       session.channel_scroll);
                   const auto hit = gma2port::scrollbar_hit(bar, true, mx, my);
                   if (hit == gma2port::ScrollBarHit::Thumb) {
@@ -3646,8 +3811,7 @@ int main(int argc, char** argv) {
                   } else if (hit == gma2port::ScrollBarHit::BeforeThumb ||
                              hit == gma2port::ScrollBarHit::AfterThumb) {
                     const int delta = gma2port::scrollbar_click_scroll(bar, hit, true);
-                    const int max_scroll = std::max(0, static_cast<int>(session.channel_rows.size()) -
-                                                           grid.total_cells());
+                    const int max_scroll = std::max(0, visible_total - grid.total_cells());
                     session.channel_scroll =
                         std::max(0, std::min(session.channel_scroll + delta, max_scroll));
                     std::fprintf(stderr, "scrollbar: channel track click scroll=%d\n",
@@ -3672,10 +3836,45 @@ int main(int argc, char** argv) {
                   redraw();
                   break;
                 }
+                // §A3 Title Buttons on the Channel Sheet: drawn by the renderer from the SAME
+                // shared geometry; pressing one toggles its option (sort, readout, masks).
+                {
+                  const int ch_th = std::max(
+                      7, std::min(session.sheet_font_size > 0 ? session.sheet_font_size
+                                                             : gma2port::Theme::kLabelH,
+                                  gma2port::channel_sheet_grid(
+                                      ch_body.w, ch_body.h, session.channel_display.columns,
+                                      session.sheet_font_size)
+                                          .row_h -
+                                      2));
+                  const int head_r =
+                      gma2port::channel_header_heading_right(session, body.x, ch_th);
+                  const auto tlay = gma2port::sheet_title_layout(
+                      session, static_cast<std::size_t>(cell_idx), gma2port::SheetKind::Channel,
+                      body.x, body.y, body.w, ch_th, head_r);
+                  bool title_hit = false;
+                  for (const auto& b : tlay.buttons) {
+                    if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) {
+                      std::string tmsg;
+                      const bool tok = gma2port::press_title_button(
+                          session, gma2port::SheetKind::Channel, b.label, tmsg);
+                      session.set_response(tmsg, tok);
+                      std::fprintf(stderr, "channel-title-press: %s ok=%d\n", tmsg.c_str(),
+                                   tok ? 1 : 0);
+                      title_hit = true;
+                      break;
+                    }
+                  }
+                  if (title_hit) {
+                    channel_handled = true;
+                    redraw();
+                    break;
+                  }
+                }
                 // §A3 Display Columns: the SAME grid geometry the renderer drew with.
                 const auto cgrid = gma2port::channel_sheet_grid(
-                    body.w, body.h, session.channel_display.columns, session.sheet_font_size);
-                const int visual = gma2port::channel_cell_at(cgrid, mx - body.x, my - body.y);
+                    ch_body.w, ch_body.h, session.channel_display.columns, session.sheet_font_size);
+                const int visual = gma2port::channel_cell_at(cgrid, mx - ch_body.x, my - ch_body.y);
                 if (visual >= 0) {
                   // ONE visible-row list shared with the renderer (channel_visible_rows): Layer
                   // Mask -> Mask (Local) -> Layer Mask filter -> Title Buttons Set1/Set2 -> Hide
@@ -3982,13 +4181,17 @@ int main(int argc, char** argv) {
                   if (!pretty.empty())
                     pretty[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(pretty[0])));
                   if (kind == gma2port::PoolKind::Preset) {
-                    // A preset cell carries a real address ("5.1" = Color 1), and the command path now
-                    // resolves typed addresses, so the click goes through the SAME parser a typed command
-                    // uses instead of a second implementation that could disagree with it.
-                    const auto r = programmer.apply(gma2port::parse_command(
-                        "Preset " + entry.number, summary.attribute_names));
-                    response_text = r.message;
-                    session.response_ok = r.ok;
+                    // A preset cell carries a real address ("5.1" = Color 1), and the click must go
+                    // through BOTH stages a typed command does: the programmer stages the preset,
+                    // and the console copies the result into seats_[1]/channels_/attributes_ that
+                    // the DMX frame is built from. Calling only programmer.apply left the click
+                    // reporting success while the output never moved.
+                    const auto cmd = gma2port::parse_command("Preset " + entry.number,
+                                                            summary.attribute_names);
+                    const auto pr = programmer.apply(cmd);
+                    const auto cr = console.apply(cmd, programmer);
+                    response_text = cr.message.empty() ? pr.message : cr.message;
+                    session.response_ok = cr.message.empty() ? pr.ok : cr.ok;
                   } else if (kind == gma2port::PoolKind::Macro) {
                     // §B4/#35: a macro cell RUNS the macro through the SAME `Macro N` command the
                     // command line uses. The old branch printed "Macro N <name>" and answered
@@ -4016,7 +4219,7 @@ int main(int argc, char** argv) {
               session.windows[cell_idx] == SessionState::WindowType::CueSheet) {
             gma2port::Rect body{};
             std::size_t slot2 = 0;
-            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
               if (session.windows[i] == SessionState::WindowType::Empty)
                 continue;
               if (i == cell_idx) {
@@ -4254,7 +4457,7 @@ int main(int argc, char** argv) {
               session.windows[cell_idx] == SessionState::WindowType::Patch) {
             gma2port::Rect body{};
             std::size_t slot2 = 0;
-            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
               if (session.windows[i] == SessionState::WindowType::Empty)
                 continue;
               if (i == cell_idx) {
@@ -4419,7 +4622,7 @@ int main(int argc, char** argv) {
               session.windows[cell_idx] == SessionState::WindowType::StageView) {
             gma2port::Rect body{};
             std::size_t slot3 = 0;
-            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
               if (session.windows[i] == SessionState::WindowType::Empty)
                 continue;
               if (i == cell_idx) {
@@ -4490,7 +4693,7 @@ int main(int argc, char** argv) {
               session.windows[cell_idx] == SessionState::WindowType::FixtureSheet) {
             gma2port::Rect body{};
             std::size_t slot2 = 0;
-            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
               if (session.windows[i] == SessionState::WindowType::Empty)
                 continue;
               if (i == cell_idx) {
@@ -4505,6 +4708,52 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
+              // The bottom bars (Preset/Mask/Multi Control) cover the last rows of the body; the
+              // renderer shrinks its layout by sheet_bars_height() before drawing, so the hit test
+              // must use the same effective height.
+              const int fx_bar_h = gma2port::sheet_bars_height(
+                  session, static_cast<int>(SessionState::WindowType::FixtureSheet));
+              const gma2port::Rect fx_body{body.x, body.y, body.w,
+                                           (fx_bar_h > 0 && body.h > fx_bar_h) ? body.h - fx_bar_h
+                                                                               : body.h};
+              // §A2 Title Buttons: a press on a header button toggles the OPTION that button
+              // stands for (manual key_of_sheet_options_title_buttons). The rects come from the
+              // SAME layout the renderer drew with; before this the buttons were painted and dead.
+              if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal) {
+                auto flay_t = gma2port::fixture_sheet_layout(fx_body.y, fx_body.h,
+                                                             session.sheet_font_size);
+                const int th_t = std::max(
+                    7, std::min(session.sheet_font_size > 0 ? session.sheet_font_size
+                                                            : gma2port::Theme::kLabelH,
+                                flay_t.row_h - 2));
+                constexpr int kMinCellW_t = 34;
+                constexpr int kNarrowLevelOffset_t = 96;
+                if (fx_body.w - flay_t.level_offset - 6 < kMinCellW_t &&
+                    fx_body.w - kNarrowLevelOffset_t - 6 >= kMinCellW_t)
+                  flay_t.level_offset = kNarrowLevelOffset_t;
+                const int heading_right_t = gma2port::fixture_header_heading_right(
+                    fx_body.x, th_t, flay_t.level_offset);
+                const auto tlay = gma2port::fixture_title_layout(
+                    session, static_cast<std::size_t>(cell_idx), fx_body.x, fx_body.y, fx_body.w,
+                    th_t, heading_right_t);
+                bool title_hit = false;
+                for (const auto& b : tlay.buttons) {
+                  if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) {
+                    std::string tmsg;
+                    const bool tok = gma2port::press_title_button(
+                        session, gma2port::SheetKind::Fixture, b.label, tmsg);
+                    session.set_response(tmsg, tok);
+                    std::fprintf(stderr, "fixture-title-press: %s ok=%d\n", tmsg.c_str(),
+                                 tok ? 1 : 0);
+                    title_hit = true;
+                    break;
+                  }
+                }
+                if (title_hit) {
+                  redraw();
+                  break;
+                }
+              }
               // §A2 Tools ScrollBar horizontal (Fixture sheet): same protocol as the vertical bar,
               // with the scrollbar_horizontal_rect() the renderer drew. Checked BEFORE the vertical
               // bar and the row mapping because the track lies over the bottom row of the sheet.
@@ -4548,11 +4797,12 @@ int main(int argc, char** argv) {
               // the Channel sheet, with the scrollbar_vertical_rect() the renderer drew.
               if (session.sheet_scrollbar_vertical &&
                   session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal) {
-                const auto flay =
-                    gma2port::fixture_sheet_layout(body.y, body.h, session.sheet_font_size);
+                const auto flay = gma2port::fixture_sheet_layout(fx_body.y, fx_body.h,
+                                                                 session.sheet_font_size);
+                const int visible_total =
+                    static_cast<int>(gma2port::fixture_visible_rows(session, summary).size());
                 const auto bar = gma2port::scrollbar_vertical_rect(
-                    body.x, body.y, body.w, body.h,
-                    static_cast<int>(session.console->patch().entries().size()), flay.max_rows,
+                    fx_body.x, fx_body.y, fx_body.w, fx_body.h, visible_total, flay.max_rows,
                     session.fixture_scroll);
                 const auto hit = gma2port::scrollbar_hit(bar, true, mx, my);
                 if (hit == gma2port::ScrollBarHit::Thumb) {
@@ -4568,9 +4818,7 @@ int main(int argc, char** argv) {
                 } else if (hit == gma2port::ScrollBarHit::BeforeThumb ||
                            hit == gma2port::ScrollBarHit::AfterThumb) {
                   const int delta = gma2port::scrollbar_click_scroll(bar, hit, true);
-                  const int max_scroll =
-                      std::max(0, static_cast<int>(session.console->patch().entries().size()) -
-                                      flay.max_rows);
+                  const int max_scroll = std::max(0, visible_total - flay.max_rows);
                   session.fixture_scroll =
                       std::max(0, std::min(session.fixture_scroll + delta, max_scroll));
                   std::fprintf(stderr, "scrollbar: fixture track click scroll=%d\n",
@@ -4611,9 +4859,11 @@ int main(int argc, char** argv) {
                     vlay, body.x, body.y, body.w, body.h, mx, my,
                     static_cast<int>(vrows.size()));
               } else {
+                // The renderer lays the rows out in the footer-shrunk body (fx_body); a click on
+                // the last row painted above the bars must resolve through the same layout.
                 const auto flay =
-                    gma2port::fixture_sheet_layout(body.y, body.h, session.sheet_font_size);
-                visible_slot = gma2port::fixture_row_at_point(flay, body.y, mx, my);
+                    gma2port::fixture_sheet_layout(fx_body.y, fx_body.h, session.sheet_font_size);
+                visible_slot = gma2port::fixture_row_at_point(flay, fx_body.y, mx, my);
               }
               const std::size_t slot =
                   visible_slot < 0 ? vrows.size()
@@ -4675,7 +4925,7 @@ int main(int argc, char** argv) {
               session.windows[cell_idx] == SessionState::WindowType::Dmx) {
             gma2port::Rect body{};
             std::size_t slot2 = 0;
-            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
               if (session.windows[i] == SessionState::WindowType::Empty)
                 continue;
               if (i == cell_idx) {
@@ -4772,7 +5022,7 @@ int main(int argc, char** argv) {
             // The next free CELL, because cells are the session's slot space; the visible SLOT is
             // what the grid shows. Appending a window must not overwrite an existing one.
             std::size_t free_cell = SessionState::kNoWindow;
-            for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
               if (session.windows[i] == SessionState::WindowType::Empty) {
                 free_cell = i;
                 break;
@@ -5533,14 +5783,16 @@ int main(int argc, char** argv) {
             if (wtype == gma2port::SessionState::WindowType::FixtureSheet &&
                 session.fixture_display.style == gma2port::FixtureDisplay::Style::Horizontal) {
               const auto fl = gma2port::fixture_sheet_layout(body.y, eff_h, session.sheet_font_size);
-              const int total = static_cast<int>(console.patch().entries().size());
+              const int total =
+                  static_cast<int>(gma2port::fixture_visible_rows(session, summary).size());
               bar = gma2port::scrollbar_vertical_rect(body.x, body.y, body.w, eff_h, total,
                                                       fl.max_rows, session.scrollbar_drag_start);
               offset = &session.fixture_scroll;
             } else if (wtype == gma2port::SessionState::WindowType::ChannelSheet) {
               const auto grid = gma2port::channel_sheet_grid(
                   body.w, eff_h, session.channel_display.columns, session.sheet_font_size);
-              const int total = static_cast<int>(session.channel_rows.size());
+              const int total =
+                  static_cast<int>(gma2port::channel_visible_rows(session, summary).size());
               bar = gma2port::scrollbar_vertical_rect(body.x, body.y, body.w, eff_h, total,
                                                       grid.total_cells(),
                                                       session.scrollbar_drag_start);

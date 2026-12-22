@@ -187,6 +187,35 @@ int main() {
         std::printf("ok: playback cell grid round-trips through one geometry (block gap included)\n");
     }
 
+    // --- Round-3 batch 2: fader fill from the real level, page slice, cell button strip --------
+    {
+        using namespace gma2port;
+        // Fill is proportional and hits both ends exactly: 0% paints nothing, 100% the whole track.
+        assert(playback_fader_fill(100, 0.0) == 0);
+        assert(playback_fader_fill(100, 0.4) == 40);
+        assert(playback_fader_fill(100, 1.0) == 100);
+        assert(playback_fader_fill(0, 1.0) == 0);
+        // Out-of-range level clamps instead of painting outside the track.
+        assert(playback_fader_fill(100, -0.5) == 0);
+        assert(playback_fader_fill(100, 1.5) == 100);
+        // Page slice: page 1 starts at executor 0, page 2 at 15, page 0 clamps to page 1.
+        assert(playback_page_first(1) == 0);
+        assert(playback_page_first(2) == kPlaybackPageCells);
+        assert(playback_page_first(0) == 0);
+        // The cell BUTTON is the top strip; the rest of the cell is the fader body and must not
+        // run the executor. This is the difference the click handler now enforces.
+        const auto r = playback_cell_rect(0, 0, 400, 320, PlaybackWindowKind::PlaybackBig, 0);
+        assert(r.w > 0);
+        const auto b = playback_cell_button(r);
+        assert(b.h > 0 && b.h < r.h);
+        assert(playback_cell_in_button(r, b.x + 1, b.y + 1));
+        assert(!playback_cell_in_button(r, b.x + 1, b.y + b.h + 5));
+        // Direct Action header toggle: right-aligned inside the body, hit-testable.
+        assert(playback_direct_action_at(0, 0, 400, 400 - 10, 6));
+        assert(!playback_direct_action_at(0, 0, 400, 10, 6));
+        std::printf("ok: fader fill follows the real level; cell button strip and page slice\n");
+    }
+
     std::printf("all playback window tests passed\n");
     return 0;
 }

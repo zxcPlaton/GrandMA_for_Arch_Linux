@@ -86,6 +86,11 @@ struct ChannelDisplay {
     // Pool" -- the selected mask is SessionState::mask_filter_name.
     bool follow_mask = false;
     [[nodiscard]] bool mask_active() const { return enable_mask || follow_mask; }
+    // Set1 / Set2 title-button actions on the Channel Sheet (their default masks are Prog Only /
+    // Active Only). Separate from the Sheet Options checkboxes that only show the buttons in the
+    // header; these start off so a fresh sheet lists every channel.
+    bool prog_only = false;
+    bool active_only = false;
     // §A3 Display: Marker (same semantics as FixtureDisplay::markers): red bar when the channel's
     // fixture holds an active programmer value, yellow when a sequence tracks it.
     bool markers = true;

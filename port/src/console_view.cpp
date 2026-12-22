@@ -517,14 +517,8 @@ void draw_console_layout(Surface& s, Ui& ui,
         // NOWHERE and unclickable. Scroll offset is applied here and in the hit test through the same
         // sheet_row_at(scroll), so what is painted is what answers.
         const int visible = sheet_visible_rows(lay, cell_rect.h);
-        int first = static_cast<int>(session.sheet_options[cell].row_scroll);
-        if (visible > 0 && first > 0 &&
-            static_cast<std::size_t>(first) + static_cast<std::size_t>(visible) >
-                tab.control_count &&
-            tab.control_count > static_cast<std::size_t>(visible))
-          first = static_cast<int>(tab.control_count) - visible;
-        if (first < 0)
-          first = 0;
+        const int first = sheet_clamp_scroll(tab.control_count,
+                                             session.sheet_options[cell].row_scroll, visible);
         int y = lay.row_y;
         for (std::size_t c = static_cast<std::size_t>(first);
              c < tab.control_count && y + lay.row_h < lay.y + lay.h; ++c) {

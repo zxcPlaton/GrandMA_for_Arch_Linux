@@ -277,6 +277,77 @@ bool sheet_title_button_on(const SessionState& session, SheetKind kind, const ch
   return title_button_on_impl(session, kind, want);
 }
 
+SheetTitleLayout sheet_title_layout(const SessionState& session, std::size_t cell,
+                                    SheetKind sheet_kind, int x, int y, int w, int th,
+                                    int heading_right) {
+  SheetTitleLayout lay;
+  lay.heading_edge = heading_right;
+  // The cell whose options own the header: the cell passed in, clamped; options of another kind
+  // would read a different sheet's tab, so fall back to the first window of this kind.
+  const std::size_t use_cell =
+      cell < SessionState::kWindowCells && session.sheet_options[cell].kind() == sheet_kind
+          ? cell
+          : [&]() {
+              for (std::size_t i = 0; i < SessionState::kWindowCells; ++i) {
+                SheetKind sk;
+                if (session.sheet_options[i].kind() == sheet_kind &&
+                    sheet_kind_of_window(static_cast<int>(session.windows[i]), sk) && sk == sheet_kind)
+                  return i;
+              }
+              return std::size_t{0};
+            }();
+  std::size_t n = 0;
+  const auto* tabs = sheet_tabs(sheet_kind, n);
+  std::size_t tbi = n;
+  for (std::size_t i = 0; i < n; ++i)
+    if (std::string(tabs[i].name) == "Title Buttons")
+      tbi = i;
+  if (tbi >= n)
+    return lay;
+  const int bh = th + 2;
+  const int by = y + 1;
+  // The button strip starts at the right edge of the heading area and runs RIGHTWARDS, in the
+  // Title Buttons order the dialog lists (Fixture Sort, Feature Sort, ...). A button that would
+  // cross the sheet's right edge is not drawn, and neither is anything after it: the strip is a
+  // prefix, so the order never reorders itself when the window narrows. The audit measured a 238 px
+  // sheet where buttons were painted OVER "Dimmer" (readable text destroyed); here the headings own
+  // [x, heading_right) and the buttons own [heading_right+4, x+w-4) -- disjoint by construction.
+  int bx = heading_right + 4;
+  const int right_limit = x + w - 4;
+  for (std::size_t c = 0; c < tabs[tbi].control_count; ++c) {
+    if (session.sheet_options[use_cell].value(tbi, c) == 0)
+      continue;
+    const std::string label = tabs[tbi].controls[c].label;
+    const int tw = stroke_text_width(label, th);
+    const int bw = tw + 6;
+    if (bx + bw > right_limit)
+      break; // no room without covering a heading or leaving the sheet
+    lay.buttons.push_back(TitleButtonRect{label, bx, by, bw, bh});
+    bx += bw + 3;
+  }
+  return lay;
+}
+
+SheetTitleLayout fixture_title_layout(const SessionState& session, std::size_t cell, int x, int y,
+                                      int w, int th, int heading_right) {
+  return sheet_title_layout(session, cell, SheetKind::Fixture, x, y, w, th, heading_right);
+}
+
+int fixture_header_heading_right(int x, int th, int level_offset) {
+  const int name_x = x + 6 + stroke_text_width(std::string(10, ' '), th);
+  const int dimmer_x = x + 6 + level_offset;
+  int right = dimmer_x + stroke_text_width("Dimmer", th) + 2;
+  const int id_right = x + 6 + stroke_text_width("ID", th);
+  const int name_right = name_x + stroke_text_width("Name", th);
+  if (id_right > right) right = id_right;
+  if (name_right > right) right = name_right;
+  return right;
+}
+
+int channel_header_heading_right(const SessionState& session, int x, int th) {
+  return x + 6 + stroke_text_width(channel_sheet_heading(session.channel_display), th);
+}
+
 std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
                                               const ShowSummary& show) {
   std::vector<std::size_t> order;
@@ -304,14 +375,18 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
       }
     attr_cols = build_attribute_columns(inventory);
   }
-  // Fixture Sort.
-  const bool sort_on = session.fixture_display.fixture_sort ||
-                       title_button_on_impl(session, SheetKind::Fixture, "Fixture Sort");
+  // Fixture Sort: the Display option is the ONE state that orders the rows. The Title Button named
+  // "Fixture Sort" is a quick-access BUTTON in the header (manual key_of_sheet_options_title_buttons:
+  // "Many of the options described in Tools, Layer Mask, and Display can be assigned as a quick
+  // access button in the title bars"); its Sheet Options checkbox decides whether the button EXISTS,
+  // not whether the option is On. ORing the two stores made the first Display click change nothing
+  // when the button was shown, and had the header button pretend the filter was active on a fresh
+  // sheet.
+  const bool sort_on = session.fixture_display.fixture_sort;
   if (sort_on && session.programmer != nullptr)
     order = fixture_sort_order(count, session.programmer->selection(), nums);
   // Feature Sort, applied AFTER Fixture Sort.
-  const bool feature_on = session.fixture_display.feature_sort ||
-                          title_button_on_impl(session, SheetKind::Fixture, "Feature Sort");
+  const bool feature_on = session.fixture_display.feature_sort;
   if (feature_on && !attr_cols.empty()) {
     std::vector<std::string> inventories(order.size());
     for (std::size_t k = 0; k < order.size(); ++k) {
@@ -336,10 +411,13 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
     std::fprintf(stderr, "fixture: feature-sort order applied (%zu rows, %zu columns)\n",
                  order.size(), attr_cols.size());
   }
-  // Active Only / Prog Only.
+  // Active Only / Prog Only: real Title Button actions, so their state is the header button's
+  // toggle, NOT the Sheet Options checkbox that only chooses whether the button is drawn. Keeping
+  // them separate is what lets the sheet start unfiltered (the desk's fresh fixture sheet shows
+  // every patched fixture; Active Only is a button the user presses, not a default filter).
   if (session.programmer != nullptr) {
-    const bool active_only = title_button_on_impl(session, SheetKind::Fixture, "Active Only");
-    const bool prog_only = title_button_on_impl(session, SheetKind::Fixture, "Prog Only");
+    const bool active_only = session.fixture_display.active_only;
+    const bool prog_only = session.fixture_display.prog_only;
     if (active_only || prog_only) {
       const auto& live = session.programmer->raw_values();
       const auto& released = session.programmer->released_values();
@@ -465,8 +543,10 @@ std::vector<std::size_t> channel_visible_rows(const SessionState& session,
     }
   }
   if (session.programmer != nullptr) {
-    const bool active_only = title_button_on_impl(session, SheetKind::Channel, "Set2");
-    const bool prog_only = title_button_on_impl(session, SheetKind::Channel, "Set1");
+    // Same rule as the Fixture Sheet: Set2/Set1 are the default masks the PROG ONLY / ACTIVE ONLY
+    // title buttons apply, and the header button's own toggle is the state that filters rows.
+    const bool active_only = session.channel_display.active_only;
+    const bool prog_only = session.channel_display.prog_only;
     if (active_only || prog_only) {
       const auto& live_map = session.programmer->raw_values();
       const auto& rel_map = session.programmer->released_values();
@@ -2304,6 +2384,9 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       // legible: a 3000-index stairs mesh draws 2600+ unique edges, not 9000 overdraws.
       int drawn = 0;
       int wire_items = 0;
+      // Pass 1: every wireframe edge FIRST. Captions painted inside the same loop could be crossed
+      // by a later item's edges (audit: labels overpainted by wireframe), so labels/markers go in
+      // pass 2.
       for (const auto& it : geo.items) {
         if (!it.mesh.empty()) {
           std::vector<std::pair<int, int>> edges;
@@ -2339,6 +2422,11 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
           ++drawn;
           continue;
         }
+      }
+      // Pass 2: markers and captions for items without a mesh (the wireframes are all painted).
+      for (const auto& it : geo.items) {
+        if (!it.mesh.empty())
+          continue;
         int sx = 0, sy = 0;
         to_screen(it.x, it.y, sx, sy);
         if (sx < bx || sx >= bx + bw || sy < by || sy >= by + bh)
@@ -2861,14 +2949,19 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       (fixture_has_vertical_overflow || is_channel_sheet)) {
     if (is_fixture_sheet) {
       const auto pflay = gma2port::fixture_sheet_layout(y, h, session.sheet_font_size);
+      // Total rows are the rows the sheet can actually SHOW (sorted/filtered), the same list the
+      // renderer and the click handler walk. Using patch count made the bar's length lie whenever
+      // Active Only / Prog Only / a mask hid rows.
+      const auto total_visible = gma2port::fixture_visible_rows(session, show).size();
       vbar = gma2port::scrollbar_vertical_rect(
-          x, y, w, h, static_cast<int>(patch_items.size()), pflay.max_rows,
+          x, y, w, h, static_cast<int>(total_visible), pflay.max_rows,
           static_cast<int>(scroll));
     } else {
       const auto grid = gma2port::channel_sheet_grid(w, h, session.channel_display.columns,
                                                      session.sheet_font_size);
+      const auto total_visible = gma2port::channel_visible_rows(session, show).size();
       vbar = gma2port::scrollbar_vertical_rect(
-          x, y, w, h, static_cast<int>(session.channel_rows.size()), grid.total_cells(),
+          x, y, w, h, static_cast<int>(total_visible), grid.total_cells(),
           static_cast<int>(scroll));
     }
     vbar_visible = !vbar.thumb.empty();
@@ -3000,15 +3093,22 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     s.stroke_text_line(x + 6, y + 4, gma2port::playback_window_name(kind), t_.accent, th);
     // ONE cell geometry shared with the click handler (playback_cell_rect): the block gap belongs to
     // the block, so every cell of block k sits on one baseline and a press resolves the painted cell.
-    const int cell_h = gma2port::playback_cell_grid(w, kind).cell_h;
-    const std::size_t total = session.executors != nullptr ? 15 : 0;
+    const auto& pset = session.playback_settings.at(static_cast<std::size_t>(kind));
+    // The page the window acts on: Floating follows the live current page, Select Page is fixed.
+    // The SAME effective page the click handler uses decides which bank slice the cells show.
+    const int page_now = gma2port::playback_effective_page(
+        kind, pset, kind != gma2port::PlaybackWindowKind::ActionButtons,
+        session.current_page);
+    const std::size_t first_exec = gma2port::playback_page_first(page_now);
+    const std::size_t bank_size = session.executors != nullptr ? session.executors->size() : 0;
     std::size_t drawn = 0;
-    for (std::size_t i = 0; i < total; ++i) {
+    for (std::size_t i = 0; i < gma2port::kPlaybackPageCells; ++i) {
       const auto cr = gma2port::playback_cell_rect(x, y, w, h, kind, i);
       if (cr.w <= 0)
         break;
       const int cx = cr.x;
       const int cy = cr.y;
+      const std::size_t bank_i = first_exec + i;
       s.frame_rect(cr.x, cr.y, cr.w, cr.h, t_.frame);
       // §A8: the settings must be OBSERVABLE, not just stored. An Action Buttons window with
       // Direct Action ON is armed -- a press would run the assigned action -- so it is marked; with
@@ -3020,14 +3120,47 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                                                   static_cast<std::size_t>(kind)));
       if (armed && kind == gma2port::PlaybackWindowKind::ActionButtons)
         s.frame_rect(cr.x, cr.y, cr.w, cr.h, t_.warn);
-      // A fader window draws a level bar; Action Buttons has NO fader -- it draws a button body.
-      if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
-        const int bar_h = cell_h - 12;
-        s.fill_rect(cx + 3, cy + 3, 8, bar_h, t_.well);
-        s.fill_rect(cx + 3, cy + 3 + bar_h / 2, 8, bar_h / 2, t_.accent);
+      // A fader window draws a level bar from the REAL executor bank value (same index the page
+      // maps to); Action Buttons has NO fader -- it draws a button body.
+      bool button_on = false;
+      double level = 0.0;
+      if (bank_i < bank_size) {
+        const auto& ex = session.executors->executors()[bank_i];
+        button_on = ex.button_on;
+        level = session.executors->fader(bank_i);
       }
-      s.stroke_text_line(cx + 14, cy + 3, std::to_string(i + 1), t_.text, th);
+      if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
+        // Top strip = the Go button; below it the fader track fills to the real level. The old
+        // `bar_h / 2` painted 50% for every cell regardless of the bank, so a fader move changed
+        // nothing inside the cell.
+        const auto cbtn = gma2port::playback_cell_button(cr);
+        s.fill_rect(cbtn.x, cbtn.y, cbtn.w, cbtn.h,
+                    button_on ? t_.accent : t_.panel);
+        s.frame_rect(cbtn.x, cbtn.y, cbtn.w, cbtn.h, t_.accent_dark);
+        const int bar_h = std::max(1, cr.h - cbtn.h - 8);
+        const int bar_x = cx + 3;
+        const int bar_y = cy + cbtn.h + 5;
+        s.fill_rect(bar_x, bar_y, 8, bar_h, t_.well);
+        const int fill = gma2port::playback_fader_fill(bar_h, level);
+        if (fill > 0)
+          s.fill_rect(bar_x, bar_y + bar_h - fill, 8, fill, t_.accent);
+      }
+      s.stroke_text_line(cx + 4, cy + 3, std::to_string(bank_i + 1), t_.text, th);
+      if (kind == gma2port::PlaybackWindowKind::ActionButtons)
+        s.stroke_text_line(cx + 4, cy + 16,
+                           bank_i < bank_size ? (button_on ? "ON" : "OFF") : "-",
+                           button_on ? t_.well : t_.text_dim, th);
       ++drawn;
+    }
+    // Action Buttons: the Direct Action switch is drawn in the header and hit-tested by the click
+    // handler, so the setting that decides whether a press runs is reachable from the GUI.
+    if (kind == gma2port::PlaybackWindowKind::ActionButtons) {
+      const auto rr = gma2port::playback_direct_action_rect(x, y, w);
+      const bool da = pset.direct_action;
+      s.fill_rect(rr.x, rr.y, rr.w, rr.h, da ? t_.warn : t_.panel);
+      s.frame_rect(rr.x, rr.y, rr.w, rr.h, t_.accent_dim);
+      s.stroke_text_line(rr.x + 3, rr.y + 1, da ? "Direct Action: On" : "Direct Action: Off",
+                         da ? t_.well : t_.text, th);
     }
     if (drawn == 0)
       s.stroke_text_line(x + 6, y + 20, "no executors", t_.text_dim, th);
@@ -3237,18 +3370,22 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
     }
     // The heading names the columns that are actually drawn, at the SAME coordinates as their data.
-    // Before this it read "FIXTURE   ADDRESS" over rows that print the fixture NUMBER and NAME: there was
-    // no address column and no "Dimmer" heading, so the header described a different table than the one
-    // under it. The desk's own header is ID F/C | Name | Dimmer | <attributes> (OCR of the A/B frame), and
-    // every part of it that this sheet draws now has its own heading.
-    s.stroke_text_line(x + 6, y + 3, "ID", t_.text_dim, th);
-    // The Name heading sits over the name field, which starts after the number field. Both widths come
-    // from the row builder's own pads (10 for the number), measured with the font rather than guessed.
+    // The desk's own header is ID F/C | Name | Dimmer | <attributes> (OCR of the A/B frame), and every
+    // part of it that this sheet draws now has its own heading.
+    //
+    // The Title Buttons share this header band. Compute the heading area ONCE from the headings
+    // themselves (not a guessed constant), so the buttons start where the headings end and can never
+    // be painted over "Dimmer"/"Name" -- the audit saw both on top of each other at the 238 px
+    // default width. The same `heading_right` is computed in the click handler, so a button's rect
+    // and the rect a press tests are one geometry.
     const int name_x = x + 6 + gma2port::stroke_text_width(std::string(10, ' '), th);
+    const int dimmer_x = x + 6 + flay.level_offset;
+    const int heading_right = gma2port::fixture_header_heading_right(x, th, flay.level_offset);
+    s.stroke_text_line(x + 6, y + 3, "ID", t_.text_dim, th);
     s.stroke_text_line(name_x, y + 3, "Name", t_.text_dim, th);
     // Dimmer heads the level column; it is the only attribute the sheet gives a fixed column, and its
     // heading must be there or the level column looks like part of the name.
-    s.stroke_text_line(x + 6 + flay.level_offset, y + 3, "Dimmer", t_.text_dim, th);
+    s.stroke_text_line(dimmer_x, y + 3, "Dimmer", t_.text_dim, th);
     // Evidence for the header itself, not just for the columns: the defect this replaces was a heading
     // that named columns the sheet did not draw ("ADDRESS" with no address column, no "Dimmer" over the
     // level column), and only the drawn text can show that is gone.
@@ -3263,10 +3400,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
     }
     // Column headings from the same offsets the values use, so a heading cannot drift off its column.
+    // A heading is limited to the heading area: when the window is narrow the Title Buttons own the
+    // right side, and an attribute heading crossing them would recreate the overlap.
     for (std::size_t c = 0; c < attr_cols.size() && c < flay.attribute_offsets.size(); ++c) {
       const int cx = x + 6 + flay.attribute_offsets[c];
-      if (cx + 20 > x + w)
-        break; // out of window: a heading drawn over the edge is worse than a hidden column
+      const int hw = gma2port::stroke_text_width(attr_cols[c].heading, th);
+      if (cx + hw > x + w || cx + hw > heading_right + 80)
+        continue; // out of window / under the button strip: no heading is better than an overlap
       s.stroke_text_line(cx, y + 3, attr_cols[c].heading, t_.text_dim, th);
     }
     // Render-site evidence: which attribute columns this frame drew, in order.
@@ -3281,64 +3421,32 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         last_cols = drawn_cols;
       }
     }
-    // §A2 Title Buttons: the spec lists a configurable set of buttons shown IN the sheet's own header.
-    // They were listed in the Sheet Options tables and drawn nowhere, so a user could tick "Readout"
-    // and see no header button. The set comes from the SAME SheetOptionsState the dialog writes, so the
-    // header cannot disagree with the checkbox that turned it on.
+    // §A2 Title Buttons: drawn INSIDE the header band from the shared geometry (fixture_title_layout)
+    // that the click handler uses. The old code drew right-aligned over the headings (the audit saw
+    // "Dimmer" and buttons on top of each other at 238 px) and drew them BEFORE the LEVEL heading.
+    // Now: headings occupy the left part up to the first button, buttons are clipped to [first..right]
+    // with no overlap, and both the painter and the hit test read the same rects.
     {
-      std::size_t tab_n = 0;
-      const auto* tabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, tab_n);
-      // Find the "Title Buttons" tab BY NAME, not by a hardcoded index: the tab order is the spec's,
-      // and a positional lookup would silently point at a different tab if the tables were reordered.
-      std::size_t tbi = tab_n;
-      for (std::size_t i = 0; i < tab_n; ++i)
-        if (std::string(tabs[i].name) == "Title Buttons")
-          tbi = i;
-      if (tbi < tab_n) {
-        const std::size_t cell = session.sheet_options_window != SessionState::kNoWindow
-                                     ? static_cast<std::size_t>(session.sheet_options_window)
-                                     : 0;
-        std::string drawn;
-        int bx = x + w - 6;
-        // Right-aligned so the buttons sit where a title bar's controls belong and never cover the
-        // headings on the left.
-        for (std::size_t c = tabs[tbi].control_count; c > 0; --c) {
-          const std::size_t idx = c - 1;
-          if (session.sheet_options[cell].value(tbi, idx) == 0)
-            continue;
-          const std::string label = tabs[tbi].controls[idx].label;
-          const int tw2 = gma2port::stroke_text_width(label, th);
-          bx -= tw2 + 8;
-          // SKIP, not break. The loop walks backwards from the right edge, so `break` drops this button
-          // AND every button left of it; skipping drops only the one that does not fit.
-          //
-          // At this sheet's narrow default (238 px, measured) two of the three switches fit and one is
-          // genuinely dropped -- `[Readout][Feature Sort]` is what a 238 px window can hold, not a bug,
-          // and widening the limit to the heading edge made it worse (one button) rather than better,
-          // because the headings themselves run to x+150. `Fixture Sort` is therefore off-screen until the
-          // window is widened; it is switched on in the options and the rows ARE sorted by it (see
-          // `sort_on` above), it just has no room to show its own label.
-          if (bx < x + 90) {
-            bx += tw2 + 8;
-            continue; // out of room: dropping this one leaves the others where they are
-          }
-          s.fill_rect(bx, y + 2, tw2 + 4, th + 2, t_.tab_selected);
-          s.stroke_text_line(bx + 2, y + 3, label, t_.text, th);
-          drawn += "[" + label + "]";
-        }
-        // Render-site evidence: a title button that exists in the options table but never reaches the
-        // header is the exact defect this block exists to fix, so the string is logged where it is drawn.
-        static std::string last_drawn = "\x01"; // sentinel, not "": otherwise "(none)" never prints
-        if (drawn != last_drawn) {
-          std::fprintf(stderr, "fixture-title-buttons: %s\n",
-                       drawn.empty() ? "(none)" : drawn.c_str());
-          last_drawn = drawn;
-        }
+      const auto tlay = gma2port::fixture_title_layout(session, window_cell, x, y, w, th,
+                                                       heading_right);
+      for (const auto& b : tlay.buttons) {
+        s.fill_rect(b.x, b.y, b.w, b.h, t_.tab_selected);
+        s.frame_rect(b.x, b.y, b.w, b.h, t_.accent_dark);
+        s.stroke_text_line(b.x + 2, b.y + 1, b.label, t_.text, th);
+      }
+      // Render-site evidence: which buttons the header drew and where the heading area stopped.
+      static std::string last_drawn = "\x01";
+      std::string drawn;
+      for (const auto& b : tlay.buttons)
+        drawn += "[" + b.label + "]";
+      const std::string ev =
+          drawn + "@" + std::to_string(tlay.heading_edge) + " w=" + std::to_string(w);
+      if (ev != last_drawn) {
+        std::fprintf(stderr, "fixture-title-buttons: %s (heading_edge=%d w=%d)\n",
+                     drawn.empty() ? "(none)" : drawn.c_str(), tlay.heading_edge, w);
+        last_drawn = ev;
       }
     }
-    // The heading is drawn at the SAME x as the values below it, from the same layout field, so the
-    // header cannot drift away from its column.
-    s.stroke_text_line(x + 6 + flay.level_offset, y + 3, "LEVEL", t_.text_dim, th);
     // §A2 Fixture Sort: the manual says selected fixtures come first IN SELECTION ORDER. The order is
     // computed once per frame through the same pure function a test uses, so "the row that is drawn"
     // and "the row a click hits" cannot disagree -- sel_row keeps indexing the UNSORTED list, which is
@@ -3399,6 +3507,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // number that reads as 7100. A column whose position depends on the width of the column before it
       // is not a column.
       const int level_x = x + 6 + flay.level_offset;
+      // (released_level is set below from the programmer's released map)
       const auto preset_fmt = [&]() {
         switch (session.fixture_display.preset_readout) {
         case gma2port::FixtureDisplay::PresetReadout::Names:
@@ -3413,6 +3522,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       std::string level = "-";
       int level_8bit = -1; // -1 = nothing staged; the Symbol Output square treats this as empty
       int fx = 0;          // fixture number, also used by Cue Colors below
+      bool released_level = false;
+      // (set when the value comes from the programmer's released map: painted dim, as on the desk)
       {
         try {
           fx = std::stoi(e.number);
@@ -3421,6 +3532,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
         if (fx > 0 && session.programmer != nullptr) {
           const auto vals = session.programmer->values();
+          const auto& rel = session.programmer->released_values();
           for (const auto& v : vals) {
             // A LEVEL column means the DIMMER level. Taking any value for the fixture made
             // `Fixture 1 At Red Full` print 100% in the level column, which reads as "dimmer at full" --
@@ -3437,6 +3549,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
               const int pkey = session.programmer->dimmer_preset_of(fx);
               if (pkey != 0)
                 level = session.programmer->preset_readout_text(pkey, preset_fmt);
+              // A released value (Clear once, still printed until the second Clear) is DIMMED on
+              // the desk. The port kept it in `values()` but painted it like a live value, so the
+              // audit saw 138 red pixels where the desk showed 54 on the same state.
+              released_level = rel.find(fx) != rel.end();
               break;
             }
           }
@@ -3585,6 +3701,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         else if (role == gma2port::CueColorRole::Tracked)
           level_color = t_.cue_tracked;
       }
+      // A released value (Clear once, still printed until the second Clear) is DIMMED on the desk.
+      // The flag was computed above but never reached the painter, so the audit saw 138 red pixels
+      // where the desk showed 54 on the same state.
+      if (released_level)
+        level_color = t_.text_dim;
       s.stroke_text_line(level_x, ry + 1, level, level_color, th);
     }
     break;
@@ -3614,6 +3735,28 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }
     s.stroke_text_line(x + 6, y + 3, gma2port::channel_sheet_heading(session.channel_display),
                        t_.text_dim, th);
+  {
+    // Channel Sheet Title Buttons: same shared geometry and hit test as the Fixture Sheet.
+    const int heading_right = gma2port::channel_header_heading_right(session, x, th);
+    const auto tlay = gma2port::sheet_title_layout(session, window_cell, SheetKind::Channel, x, y,
+                                                   w, th, heading_right);
+    for (const auto& b : tlay.buttons) {
+      s.fill_rect(b.x, b.y, b.w, b.h, t_.tab_selected);
+      s.frame_rect(b.x, b.y, b.w, b.h, t_.accent_dark);
+      s.stroke_text_line(b.x + 2, b.y + 1, b.label, t_.text, th);
+    }
+    static std::string last_drawn_ch = "\x01";
+    std::string drawn;
+    for (const auto& b : tlay.buttons)
+      drawn += "[" + b.label + "]";
+    const std::string ev = drawn + "@" + std::to_string(tlay.heading_edge) + " w=" +
+                           std::to_string(w);
+    if (ev != last_drawn_ch) {
+      std::fprintf(stderr, "channel-title-buttons: %s (heading_edge=%d w=%d)\n",
+                   drawn.empty() ? "(none)" : drawn.c_str(), tlay.heading_edge, w);
+      last_drawn_ch = ev;
+    }
+  }
     int line = 0;
     // §A3: ONE visible-row list, the same one the click handler indexes. Skipping rows inline here
     // while the handler counted them always was how a masked sheet clicked the wrong channel.
@@ -4446,10 +4589,14 @@ bool gma2port::apply_sheet_number(SessionState& session, SheetKind kind, const c
 }
 
 void gma2port::apply_sheet_action(SessionState& session, std::size_t cell, SheetAction action,
-                                  std::string& message) {
+                                  std::string& message, bool* ok) {
   message.clear();
+  if (ok != nullptr)
+    *ok = true;
   if (cell >= SessionState::kWindowCells) {
     message = "sheet: no such window cell";
+    if (ok != nullptr)
+      *ok = false;
     return;
   }
   switch (action) {
@@ -4480,10 +4627,106 @@ void gma2port::apply_sheet_action(SessionState& session, std::size_t cell, Sheet
       apply_sheet_options_to_session(session, opts.kind(), opts);
     } else {
       message = std::string("no ") + sheet_kind_name(opts.kind()) + " default was ever saved";
+      if (ok != nullptr)
+        *ok = false;
     }
     break;
   }
   }
+}
+
+bool gma2port::press_title_button(SessionState& session, SheetKind kind, const std::string& label,
+                                  std::string& message) {
+  message.clear();
+  // The two sheets share most Title Button names but not their Display structs (Fixture has
+  // fixture_sort/feature_sort, Channel has sort), so the action is chosen per kind.
+  if (kind == SheetKind::Fixture) {
+    auto& d = session.fixture_display;
+    if (label == "Fixture Sort") {
+      d.fixture_sort = !d.fixture_sort;
+      message = std::string("Fixture Sort: ") + (d.fixture_sort ? "On" : "Off");
+      return true;
+    }
+    if (label == "Feature Sort") {
+      d.feature_sort = !d.feature_sort;
+      message = std::string("Feature Sort: ") + (d.feature_sort ? "On" : "Off");
+      return true;
+    }
+    if (label == "Prog Only" || label == "Set1") {
+      d.prog_only = !d.prog_only;
+      message = std::string("Prog Only: ") + (d.prog_only ? "On" : "Off");
+      return true;
+    }
+    if (label == "Active Only" || label == "Set2") {
+      d.active_only = !d.active_only;
+      message = std::string("Active Only: ") + (d.active_only ? "On" : "Off");
+      return true;
+    }
+    if (label == "Enable Mask") {
+      d.enable_mask = !d.enable_mask;
+      message = std::string("Enable Mask: ") + (d.enable_mask ? "On" : "Off");
+      return true;
+    }
+    if (label == "Follow Mask" || label == "Follow Selected Mask") {
+      d.follow_mask = !d.follow_mask;
+      message = std::string("Follow Mask: ") + (d.follow_mask ? "On" : "Off");
+      return true;
+    }
+  } else if (kind == SheetKind::Channel) {
+    auto& d = session.channel_display;
+    if (label == "Channel Sort") {
+      using S = ChannelDisplay::Sort;
+      d.sort = d.sort == S::ChannelId ? S::Address
+               : d.sort == S::Address ? S::Fixture
+                                      : S::ChannelId;
+      sort_channel_rows(session.channel_rows, d.sort);
+      message = std::string("Channel Sort: ") +
+                (d.sort == S::Address ? "address"
+                 : d.sort == S::Fixture ? "fixture"
+                                        : "channel id");
+      return true;
+    }
+    if (label == "Prog Only" || label == "Set1") {
+      d.prog_only = !d.prog_only;
+      message = std::string("Prog Only: ") + (d.prog_only ? "On" : "Off");
+      return true;
+    }
+    if (label == "Active Only" || label == "Set2") {
+      d.active_only = !d.active_only;
+      message = std::string("Active Only: ") + (d.active_only ? "On" : "Off");
+      return true;
+    }
+    if (label == "Enable Mask") {
+      d.enable_mask = !d.enable_mask;
+      message = std::string("Enable Mask: ") + (d.enable_mask ? "On" : "Off");
+      return true;
+    }
+    if (label == "Follow Mask" || label == "Follow Selected Mask") {
+      d.follow_mask = !d.follow_mask;
+      message = std::string("Follow Mask: ") + (d.follow_mask ? "On" : "Off");
+      return true;
+    }
+  }
+  if (label == "Readout") {
+    // Quick-access cycle through the supported readouts. Natural/Physical are refused by
+    // readout_supported(), so cycling skips them rather than pretending to apply.
+    static constexpr Readout kCycle[] = {Readout::Percent, Readout::Decimal, Readout::Hex,
+                                         Readout::Decimal16, Readout::Hex16};
+    std::size_t cur = 0;
+    for (std::size_t i = 0; i < std::size(kCycle); ++i)
+      if (kCycle[i] == session.readout)
+        cur = i;
+    session.readout = kCycle[(cur + 1) % std::size(kCycle)];
+    message = std::string("Readout: ") + readout_name(session.readout);
+    return true;
+  }
+  if (label == "Link Faders") {
+    message = "Link Faders: no linked-fader state in this port";
+    return false;
+  }
+  const char* why = control_unsupported_reason(kind, label.c_str());
+  message = label + ": " + (why != nullptr ? why : "no backend in this port");
+  return false;
 }
 
 void gma2port::apply_sheet_options_to_session(SessionState& session, SheetKind kind,
@@ -4491,11 +4734,20 @@ void gma2port::apply_sheet_options_to_session(SessionState& session, SheetKind k
   std::size_t tn = 0;
   const SheetTab* tabs = sheet_tabs(kind, tn);
   for (std::size_t t = 0; t < tn; ++t) {
+    // §A2 Title Buttons: this tab chooses which quick-access buttons are DRAWN in the header;
+    // its Toggle rows are not the Display options behind them. Applying them here made a saved
+    // "Readout = Hex" (Display Choice) turn into "Readout = Percent" because the Title Buttons tab
+    // has an identically-named Toggle with value 0/1, and reset working sort/mask flags.
+    if (std::string(tabs[t].name) == "Title Buttons")
+      continue;
     for (std::size_t c = 0; c < tabs[t].control_count; ++c) {
-      const char* label = tabs[t].controls[c].label;
+      const SheetControl& ctl = tabs[t].controls[c];
+      const char* label = ctl.label;
       const int v = opts.value(t, c);
       const std::string lbl = label;
       std::string ignored;
+      if (ctl.kind == ControlKind::Button)
+        continue; // Button rows are actions, they store no working option value
       if (!control_has_backend(kind, label))
         continue;
       if (lbl == "Columns") {

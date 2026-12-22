@@ -41,8 +41,8 @@
 | Метрика | Значение |
 |---|---|
 | Версия пакета | **1.33.0** (`packaging/PKGBUILD`) |
-| Коммитов в истории | **479** |
-| Строк C/C++ | **56 023** |
+| Коммитов в истории | **480** |
+| Строк C/C++ | **57 131** |
 | Файлов `port/src` | 47 |
 | Заголовков `port/include/gma2port` | **47** |
 | Тестовых бинарников | **60** (`ctest`: 60/60) |
@@ -54,7 +54,7 @@
 | Теги | `v1.16.0`, `v1.27.0`…`v1.33.0` |
 
 ```bash
-git rev-list --count HEAD            # 479
+git rev-list --count HEAD            # 480
 find port include src tests -name '*.cpp' -o -name '*.hpp' | xargs wc -l | tail -1
 ls port/include/gma2port/*.hpp | wc -l          # 47
 grep -oE 'add_test\(NAME [a-z0-9-]+' CMakeLists.txt | wc -l
@@ -239,7 +239,7 @@ DMX, Network, Empty, Pool, …, Stage View. Сетка окон с фокусо�
 эталона onPC в репозитории нет. «РЕАЛИЗОВАНО» — наличие backend-а и тестов порта,
 а не сверка с onPC: полная эквивалентность не заявлена.
 
-Отчёт: [`evidence/ab-function-test.md`](ab-function-test.md).
+Отчёт: [`evidence/ab-function-test.md`](../evidence/ab-function-test.md).
 
 ### Семь расхождений — перепроверка на одном шоу
 
@@ -1270,9 +1270,31 @@ MIT. Проект не содержит и не распространяет ф�
     (`read_defaults_once()`), чтобы сохранение одного типа не затирало defaults других типов.
     Тест `sheet-options`: `Defaults restore working sheet options and survive a later save of
     another kind`. Сборка без предупреждений, `ctest` 60/60, offscreen `Window 1 StageView` exit=0.
+21a. **Аудит раунд 3, P1 (20.12.2026).** Пакет 1 (`916eb76`): `Load` декодирует во временную
+    модель и не стирает сессию при ошибке; не-native `Load` очищает `source_show_`; `macros_`
+    очищаются при `Load`; native `Save` отказывает до записи, если группы/пресеты нельзя
+    представить; `B.O.` больше не проваливается в `parse_command`; голый `Off` снимает
+    ручные/трекнутые значения; сырые fade/delay каналов доходят до кадра; Highlight
+    подсвечивает выбранный прибор без уровня; локальная маска работает только при
+    `enable_mask && !follow_mask`; `readout.cpp` без висячей ссылки.
+    Пакет 2 (этот коммит): **Title Buttons** по мануалу `key_of_sheet_options_title_buttons` —
+    галочка в Sheet Options только рисует кнопку в шапке, нажатие кнопки переключает опцию
+    (`FixtureDisplay.active_only/prog_only`, `ChannelDisplay.active_only/prog_only`, старт
+    `false`); `press_title_button` обрабатывает нажатие и отказывает по имени (`Link Faders`);
+    `apply_sheet_options_to_session` пропускает вкладку Title Buttons (не затирает Readout);
+    `Load from Default` пишет ответ в статус (`set_response` + `ok`); прокрутка листов
+    ограничена видимыми строками (`fixture_visible_rows`/`channel_visible_rows`) и
+    `sheet_clamp_scroll`; высота тела за вычетом нижних полос (`sheet_bars_height`);
+    отработанные значения Dimmer рисуются `text_dim`; Stage View — два прохода (wireframe,
+    затем подписи); offscreen: один `Programmer` на консоль и кадр, `Window` одна строка
+    ответа, отсутствующий `.show.gz` — отказ exit 1 вместо SIGABRT; fader fill из реального
+    уровня (`playback_fader_fill`), кнопка ячейки и страница (`playback_cell_button`,
+    `playback_page_first`). Тесты: `sheet-options-tests` (видимость ≠ действие, Load from
+    Default, clamp), `channel-sheet-tests`, `playback_window-tests` (fill 0/40/100%, кнопка,
+    страница). Сборка без предупреждений, `ctest` 60/60, offscreen exit=0.
 
-21. **Аудит P2: сверка счётчиков в документации (19.12.2026).** `docs/PROJECT.md` приведён к
-    измеренным значениям: коммитов 479, строк C/C++ 56 023 (`find port include src tests -name
+21. **Аудит P2: сверка счётчиков в документации (19.12.2026, на тот момент).** `docs/PROJECT.md`
+    приведён к измеренным значениям: коммитов 479, строк C/C++ 56 023 (`find port include src tests -name
     '*.cpp' -o -name '*.hpp' | xargs wc -l`), `port/src` 47 файлов, `port/include/gma2port` 47
     заголовков, 37 файлов `evidence/*.md`, 32 инструмента `tools/`, 61 цель `add_test`;
     арифметика A/B исправлена: 11 СОВПАДАЕТ + 30 ИСПРАВЛЕНО + 18 РЕАЛИЗОВАНО (17 «РЕАЛИЗОВАНО»

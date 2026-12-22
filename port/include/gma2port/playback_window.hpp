@@ -91,6 +91,24 @@ struct PlaybackCellGrid {
 struct PlaybackCellRect {
     int x = 0, y = 0, w = 0, h = 0;
 };
+// How many cells one page of a playback window holds (the renderer draws 15: three blocks of five).
+constexpr std::size_t kPlaybackPageCells = 15;
+// First executor index shown on `page` (1-based). One geometry for the renderer and the press.
+[[nodiscard]] std::size_t playback_page_first(int page);
+// Height in pixels of the filled part of a fader track `track_h` tall at `level` (0..1), clamped.
+// 0% fills nothing and 100% fills the whole track, so the bar can show both ends honestly.
+[[nodiscard]] int playback_fader_fill(int track_h, double level);
+// The button strip at the top of a fader-window cell. A press here runs the executor; the rest of
+// the cell is the fader/status body and is NOT a Go.
+struct PlaybackCellButton {
+    int x = 0, y = 0, w = 0, h = 0;
+};
+[[nodiscard]] PlaybackCellButton playback_cell_button(const PlaybackCellRect& r);
+[[nodiscard]] bool playback_cell_in_button(const PlaybackCellRect& r, int px, int py);
+// Rect of the Direct Action toggle drawn in an Action Buttons window header (right-aligned).
+struct PlaybackHeaderToggle { int x = 0, y = 0, w = 0, h = 0; };
+[[nodiscard]] PlaybackHeaderToggle playback_direct_action_rect(int body_x, int body_y, int body_w);
+[[nodiscard]] bool playback_direct_action_at(int body_x, int body_y, int body_w, int px, int py);
 // Absolute rect of cell `index` inside a body at (body_x, body_y, body_w). Empty (w=0) when the
 // cell falls outside body_h.
 [[nodiscard]] PlaybackCellRect playback_cell_rect(int body_x, int body_y, int body_w, int body_h,

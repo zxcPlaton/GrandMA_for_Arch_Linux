@@ -241,7 +241,10 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     // attribute loop skipped them all and `At Gobo1 50` reached no channel at all.
     // Now the offset comes from the file's own attribute index.
     const int show_off = patch.channel_of_attribute(fixture, attribute);
-    if (show_off >= 0) {
+    // The stored offset is only valid inside the fixture's own footprint. Writing it unchecked let a
+    // stale attribute map (or a show whose attribute index exceeds the new footprint) drive a
+    // NEIGHBOURING fixture's channel.
+    if (show_off >= 0 && show_off < static_cast<int>(e->footprint)) {
       const std::size_t addr = static_cast<std::size_t>(e->address) - 1 +
                                static_cast<std::size_t>(show_off);
       write(addr, mirrored(fixture, attribute, percent));
@@ -256,7 +259,7 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     const int off = profile->offset_of(attribute);
     // An attribute this fixture type does not have is ignored here; the console
     // refuses it at command time instead, so it never reaches this loop.
-    if (off < 0)
+    if (off < 0 || off >= static_cast<int>(e->footprint))
       continue;
     double level = percent;
     // A colour-only fixture's dimmer is a master over its colour channels, which is

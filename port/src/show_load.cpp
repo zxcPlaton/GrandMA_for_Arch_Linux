@@ -148,32 +148,35 @@ std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary
     std::uint32_t next_channel_id = 0;
     std::function<void(const gma2::TreeNode&)> index_fixture = [&](const gma2::TreeNode& n) {
         if (n.record.class_id == kFixtureClass) {
+            // Fixture identity comes from the patch, exactly like load_patch_from: the address is
+            // the LOWEST channel address (+28, stored 0-based) in the fixture, never the subfixture
+            // +32 word (measured: that carries the fixture number 177, not a DMX address) and never
+            // the first channel the tree walk happened to visit (the walk order is not file order).
             std::uint32_t base = 0;
-            for (const auto& child : n.children) {
-                if (child.record.class_id == kSubfixtureClass) {
-                    const auto raw = word_at(container.bytes, child.record.payload_offset + kSubfixtureAddress);
-                    if (raw != 0 && raw != 0xffffffffu) {
-                        base = raw & 0xffffu;
-                        break;
-                    }
-                }
-            }
-            if (base == 0) {
-                for (const auto& child : n.children) {
-                    if (child.record.class_id != kChannelClass)
-                        continue;
-                    const auto raw = word_at(container.bytes, child.record.payload_offset + kChannelAddress);
+            bool found = false;
+            std::function<void(const gma2::TreeNode&)> scan = [&](const gma2::TreeNode& m) {
+                if (m.record.class_id == kChannelClass) {
+                    const auto raw = word_at(container.bytes, m.record.payload_offset + kChannelAddress);
                     if (raw != 0xffffffffu) {
-                        base = raw + 1;
-                        break;
+                        const std::uint32_t addr = raw + 1;
+                        if (!found || addr < base) {
+                            base = addr;
+                            found = true;
+                        }
                     }
                 }
-            }
+                for (const auto& y : m.children)
+                    scan(y);
+            };
+            for (const auto& child : n.children)
+                scan(child);
             int fixture = 0;
-            for (const auto& e : patch.entries()) {
-                if (e.address == static_cast<std::uint16_t>(base)) {
-                    fixture = e.fixture;
-                    break;
+            if (found) {
+                for (const auto& e : patch.entries()) {
+                    if (e.address == static_cast<std::uint16_t>(base)) {
+                        fixture = e.fixture;
+                        break;
+                    }
                 }
             }
             std::function<void(const gma2::TreeNode&, int&)> count_channels =

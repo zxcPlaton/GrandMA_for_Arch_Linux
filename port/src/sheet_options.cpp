@@ -1073,4 +1073,18 @@ int sheet_visible_rows(const SheetOptionsLayout& l, int host_h) {
     return avail / l.row_h;
 }
 
+int sheet_clamp_scroll(std::size_t control_count, std::size_t row_scroll, int visible_rows) {
+    // First control row actually shown. The list never scrolls past its last full page: the renderer
+    // clamps to this same value, so the painted top row and the clicked row cannot disagree.
+    if (control_count == 0)
+        return 0;
+    if (visible_rows <= 0)
+        return 0;
+    const std::size_t visible = static_cast<std::size_t>(visible_rows);
+    if (control_count <= visible)
+        return 0;
+    const std::size_t last = control_count - visible;
+    return static_cast<int>(row_scroll > last ? last : row_scroll);
+}
+
 } // namespace gma2port

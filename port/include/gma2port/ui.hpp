@@ -1081,7 +1081,7 @@ struct FixtureHScrollLayout {
 // the live window). Close keeps the window; DeleteWindow empties its cell; Save/Load act on the
 // per-kind default, with Load refusing by name when nothing was ever saved.
 void apply_sheet_action(SessionState& session, std::size_t cell, SheetAction action,
-                        std::string& message);
+                        std::string& message, bool* ok = nullptr);
 
 // #60: copy the dialog's stored option values (after Load from Default) into the WORKING session
 // fields the renderers read (fixture_display/channel_display/dmx_*/sheet_font_size/readout/...).
@@ -1089,6 +1089,52 @@ void apply_sheet_action(SessionState& session, std::size_t cell, SheetAction act
 // until each control was clicked again.
 void apply_sheet_options_to_session(SessionState& session, SheetKind kind,
                                     const SheetOptionsState& opts);
+
+// One Title Button drawn in a sheet header (the buttons the Sheet Options "Title Buttons" tab
+// enables). Shared by the header painter and the click handler so a button the header shows and a
+// button the pointer activates are the same rectangle.
+struct TitleButtonRect {
+    std::string label;
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+
+struct SheetTitleLayout {
+    std::vector<TitleButtonRect> buttons;
+    // Right edge of the heading area left of the buttons. Heading text must stop here (or be
+    // skipped), so a button can never be painted over "Dimmer"/"LEVEL" (audit: 238 px header).
+    int heading_edge = 0;
+};
+
+// Lay out the enabled Title Buttons inside the header band [y, y+th+2) of a sheet `x..x+w`.
+// `heading_right` is the right edge the caller's column headings need; buttons go to the right of
+// it, right-aligned, and a button that does not fit is skipped rather than drawn over the headings.
+// `sheet_kind` chooses the right tab (Fixture/Channel have different Title Buttons).
+[[nodiscard]] SheetTitleLayout sheet_title_layout(const SessionState& session, std::size_t cell,
+                                                  SheetKind sheet_kind, int x, int y, int w,
+                                                  int th, int heading_right);
+
+// The Fixture Sheet's Title Buttons: layout from the options of the cell that owns the sheet.
+[[nodiscard]] SheetTitleLayout fixture_title_layout(const SessionState& session, std::size_t cell,
+                                                    int x, int y, int w, int th,
+                                                    int heading_right = 150);
+
+// Right edge of the Fixture Sheet's heading text (ID/Name/Dimmer) at `th` for a layout whose
+// level column starts at `level_offset`. The renderer and the Title Button hit test both read it,
+// so the strip cannot be painted over the headings.
+[[nodiscard]] int fixture_header_heading_right(int x, int th, int level_offset);
+
+// Right edge of the Channel Sheet's single heading line at `th`.
+[[nodiscard]] int channel_header_heading_right(const SessionState& session, int x, int th);
+
+// A Title Button is a quick-access control in the sheet header (manual
+// key_of_sheet_options_title_buttons): pressing it toggles/cycles the OPTION it stands for, while the
+// Sheet Options "Title Buttons" tab only decides whether the button is drawn. Returns false and sets
+// `message` to a named refusal when the button has no backend in this port.
+bool press_title_button(SessionState& session, SheetKind kind, const std::string& label,
+                        std::string& message);
 
 // §A2 Display Columns: commit a numeric control value into the session state that the renderers
 // read. `label` is the control's own label; only "Columns" has a numeric backend today, and any

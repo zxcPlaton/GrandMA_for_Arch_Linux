@@ -980,31 +980,30 @@ std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable
   std::size_t linked = 0;
   std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
     if (n.record.class_id == kFixtureClass) {
-      // The fixture's own block start, from whichever shape it used.
+      // The fixture's block start is the LOWEST channel address (+28, stored 0-based) across all
+      // its class-47 descendants -- the same rule load_patch_from uses. The old subfixture+32 word
+      // is the fixture NUMBER on real shows (measured 177 for fixture 177), and the first channel
+      // in the tree walk is not the lowest address, so attributes landed on the wrong fixture.
       std::uint32_t base = 0;
-      for (const auto& child : n.children) {
-        if (child.record.class_id == kSubfixtureClass) {
+      bool found = false;
+      std::function<void(const gma2::TreeNode&)> scan = [&](const gma2::TreeNode& m) {
+        if (m.record.class_id == kChannelClass) {
           const auto raw =
-              word_at(container.bytes, child.record.payload_offset + kSubfixtureAddress);
-          if (raw != 0 && raw != 0xffffffffu) {
-            base = raw & 0xffffu;
-            break;
-          }
-        }
-      }
-      if (base == 0) {
-        for (const auto& child : n.children) {
-          if (child.record.class_id != kChannelClass)
-            continue;
-          const auto raw =
-              word_at(container.bytes, child.record.payload_offset + kChannelAddress);
+              word_at(container.bytes, m.record.payload_offset + kChannelAddress);
           if (raw != 0xffffffffu) {
-            base = raw + 1;
-            break;
+            const std::uint32_t addr = raw + 1;
+            if (!found || addr < base) {
+              base = addr;
+              found = true;
+            }
           }
         }
-      }
-      const auto fit = fixture_of_address.find(base);
+        for (const auto& y : m.children)
+          scan(y);
+      };
+      for (const auto& child : n.children)
+        scan(child);
+      const auto fit = found ? fixture_of_address.find(base) : fixture_of_address.end();
       if (fit != fixture_of_address.end()) {
         const int fixture = fit->second;
         int offset = 0;

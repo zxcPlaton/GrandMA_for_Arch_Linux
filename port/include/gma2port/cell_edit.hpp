@@ -312,6 +312,13 @@ struct FixtureDisplay {
     // fixtures sorted by their first contributing feature.
     bool feature_sort = false;
 
+    // Active Only / Prog Only title-button ACTIONS over the Fixture Sheet's rows. Separate from
+    // the Sheet Options "Title Buttons" tab, which only chooses whether the header button EXISTS:
+    // a fresh sheet must show the full patch (the desk's fresh sheet is unfiltered), and the button
+    // toggles the filter only when pressed.
+    bool active_only = false;
+    bool prog_only = false;
+
     // Cue Colors (the manual: how attribute values are PRESENTED -- Off gives every value the same
     // yellow, On colours values that came from a cue). The port paints a level with the tone its
     // source implies: a value the PROGRAMMER holds is distinct from one an executor is driving.

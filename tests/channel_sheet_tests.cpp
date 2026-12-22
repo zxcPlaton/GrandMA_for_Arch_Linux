@@ -337,18 +337,25 @@ int main() {
     rows = fixture_visible_rows(st, show);
     assert(rows.size() == 3 && rows[0] == 1 && rows[1] == 0 && rows[2] == 2);
     st.fixture_display.fixture_sort = false;
-    // Active Only (Title Button Set2 alias) keeps only the fixture holding a live programmer value.
+    // Active Only is a Title Button ACTION: the Sheet Options checkbox only chooses whether the
+    // quick-access button is DRAWN in the header (manual key_of_sheet_options_title_buttons), and
+    // the fresh sheet is unfiltered. Pressing the button sets the display flag.
     st.windows[0] = SessionState::WindowType::FixtureSheet;
     st.sheet_options[0].reset(SheetKind::Fixture);
     st.sheet_options_window = 0;
-    std::size_t tn = 0;
-    const auto* tabs = sheet_tabs(SheetKind::Fixture, tn);
-    for (std::size_t t = 0; t < tn; ++t)
-      for (std::size_t c = 0; c < tabs[t].control_count; ++c)
-        if (std::string(tabs[t].controls[c].label) == "Active Only")
-          assert(st.sheet_options[0].set_value(t, c, 1));
+    assert(st.fixture_display.active_only == false && st.fixture_display.prog_only == false);
+    assert(sheet_title_button_on(st, SheetKind::Fixture, "Active Only"));
+    assert(sheet_title_button_on(st, SheetKind::Fixture, "Prog Only"));
+    st.fixture_display.active_only = true;
     rows = fixture_visible_rows(st, show);
     assert(rows.size() == 1 && rows[0] == 1);
+    st.fixture_display.prog_only = true;
+    rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 1 && rows[0] == 1);
+    st.fixture_display.active_only = false;
+    st.fixture_display.prog_only = false;
+    rows = fixture_visible_rows(st, show);
+    assert(rows.size() == 3);
     std::printf("ok: fixture_visible_rows shares sort, filters, masks and title buttons\n");
   }
   // Channel Sheet: one visible list for renderer and click (Layer Mask -> Mask (Local) -> Layer

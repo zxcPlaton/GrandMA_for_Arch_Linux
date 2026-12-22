@@ -128,6 +128,10 @@ public:
         entries_.clear();
         types_.clear();
         inverted_.clear();
+        // The attribute table belongs to the show that was unloaded: keeping it would make the
+        // NEXT show's fixture offsets point at the previous show's channels.
+        channel_attributes_.clear();
+        error_.clear();
     }
 
     // Largest universe referenced, so a sender knows how many universes to emit.

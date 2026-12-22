@@ -181,7 +181,14 @@ int main(int argc, char** argv) {
   // when a show is given, so the indices are computed once instead of guessed.
   int argi = 2;
   if (argc >= 3 && std::strstr(argv[2], ".gz") != nullptr) {
-    summary = gma2port::load_summary(argv[2]);
+    // A missing/corrupt show threw out of main() (SIGABRT, "Cannot read container prefix"); the live
+    // window reports the failure and stays on its current state, so the harness refuses cleanly.
+    try {
+      summary = gma2port::load_summary(argv[2]);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "cannot load %s: %s\n", argv[2], e.what());
+      return 1;
+    }
     argi = 3;
   } else {
     summary.file = "demo show";
@@ -266,16 +273,13 @@ int main(int argc, char** argv) {
     console.set_source_show(summary.file);
   }
   // Commands replay AFTER the patch and preset pools are loaded, so an offscreen command like
-  // `Preset 4.1` recalls real show values rather than failing on an unloaded pool.
+  // `Preset 4.1` recalls real show values rather than failing on an unloaded pool. There is ONE
+  // Programmer: the console and the frame must act on the same state (audit: the harness kept a
+  // second `replay` Programmer, so `Window` printed ok=0 AND ok=1 and console/UI diverged on Go).
   for (const auto& c : commands) {
     for (char ch : c)
       line.insert(ch);
-    // CommandLine::submit() clears its text, so the command is captured before it.
-    const std::string submitted = line.text();
-    line.submit(submitted);
-    const auto applied = programmer.apply(gma2port::parse_command(submitted, summary.attribute_names));
-    std::printf("command=%s ok=%d msg=%s\n", submitted.c_str(), applied.ok ? 1 : 0,
-                applied.message.c_str());
+    line.submit(c);
   }
   // Declared before the replay so `Window` can set it: the screen is session state and the
   // command must reach the same object the renderer reads.
@@ -477,16 +481,15 @@ int main(int argc, char** argv) {
     }
   }
   {
-    // Replay through the console so the rendered frame and the console agree.
-    gma2port::Programmer replay;
+    // Replay through the console so the rendered frame and the console agree; `programmer` is the
+    // SAME object the renderer shows and the console edits.
     for (const auto& c : commands) {
       const auto cmd = gma2port::parse_command(c, summary.attribute_names);
-      auto pr = replay.apply(cmd);
-      const auto cr = console.apply(cmd, replay);
-      // Window is screen state, so it is applied here exactly as the window applies it. Without
-      // this the command existed but could only be exercised by hand in the GUI, which is not
-      // testable and is how a feature ends up broken without anyone noticing.
+      // Window is screen state, so it is applied here exactly as the window applies it and
+      // Console::apply is NOT called (it answers "Window needs the screen"), so a single run no
+      // longer printed `ok=0` and `ok=1` for one command.
       if (cmd.kind == gma2port::CommandKind::Window) {
+        auto pr = gma2port::Programmer::Result{};
         const auto cell = static_cast<std::size_t>(cmd.window_cell - 1);
         if (cmd.window_cell < 1 || cell >= gma2port::SessionState::kWindowCells) {
           pr.ok = false;
@@ -528,6 +531,10 @@ int main(int argc, char** argv) {
                     pr.message.c_str());
         continue;
       }
+      const auto pr = programmer.apply(cmd);
+      const auto cr = console.apply(cmd, programmer);
+      std::printf("command=%s ok=%d msg=%s\n", c.c_str(), pr.ok ? 1 : 0,
+                  pr.message.c_str());
       session.preview_on = console.preview_edit();
       // Highlt / Highlight and B.O. / Black change the CONSOLE, which is what the panel draws.
       // Without this copy an offscreen `Highlight` or `Black` left the key and the grand-master

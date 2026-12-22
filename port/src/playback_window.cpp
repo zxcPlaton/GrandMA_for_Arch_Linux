@@ -138,4 +138,46 @@ bool playback_cell_middle(const PlaybackCellRect& r, int px) {
     return px >= a && px < b;
 }
 
+std::size_t playback_page_first(int page) {
+    if (page < 1)
+        page = 1;
+    return static_cast<std::size_t>(page - 1) * kPlaybackPageCells;
+}
+
+int playback_fader_fill(int track_h, double level) {
+    if (track_h <= 0)
+        return 0;
+    if (level < 0.0)
+        level = 0.0;
+    if (level > 1.0)
+        level = 1.0;
+    // ROUND to nearest: 0 stays 0 and 1.0 fills the full track, with no off-by-one at the ends.
+    return static_cast<int>(static_cast<double>(track_h) * level + 0.5);
+}
+
+PlaybackCellButton playback_cell_button(const PlaybackCellRect& r) {
+    // The top strip of the cell: the number button. Its height is one label row, capped so a Small
+    // cell still keeps most of its body as a fader.
+    const int bh = std::min(14, std::max(6, r.h / 3));
+    return PlaybackCellButton{r.x + 2, r.y + 2, r.w - 4, bh};
+}
+
+bool playback_cell_in_button(const PlaybackCellRect& r, int px, int py) {
+    const auto b = playback_cell_button(r);
+    return px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h;
+}
+
+PlaybackHeaderToggle playback_direct_action_rect(int body_x, int body_y, int body_w) {
+    const int w = 96;
+    const int h = 12;
+    const int x = body_x + body_w - w - 6;
+    return PlaybackHeaderToggle{x < body_x ? body_x : x, body_y + 2, w,
+                               body_y + 2 + h > body_y ? h : h};
+}
+
+bool playback_direct_action_at(int body_x, int body_y, int body_w, int px, int py) {
+    const auto r = playback_direct_action_rect(body_x, body_y, body_w);
+    return px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h;
+}
+
 } // namespace gma2port
