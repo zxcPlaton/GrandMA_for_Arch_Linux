@@ -637,9 +637,10 @@ Random; `Effect::form` хранит имя), **Low**, **High**, **Width** (Low/H
 именованный отказ без изменения эффекта; параметрическая команда на несуществующий эффект —
 отказ (`Effect n does not exist`); `Console::selected_effect` помнит последний
 созданный/изменённый эффект. При пустом `EffectEngine` энкодер в Eff.Layer отказывает по имени
-(«Eff.Layer: no effect selected — author one with `Effect n Fixture ...`»). Параметры слоя
-Speed (BPM/Hz/сек), Speed Group, Fade, Delay, Attack, Decay, ID в модели эффекта не заведены —
-их энкодеры не реализованы; сверки раскладки крутилок с onPC нет. Тесты: `console-tests`
+(«Eff.Layer: no effect selected — author one with `Effect n Fixture ...`»). Период эффекта в
+секундах в модели ЕСТЬ (`Effect::period`, `Effect n Period s`), но энкодер Speed в слое
+Eff.Layer для него не заведён; Speed Group, Fade, Delay, Attack, Decay, ID в модели эффекта
+не заведены — их энкодеры не реализованы; сверки раскладки крутилок с onPC нет. Тесты: `console-tests`
 (`Effect n Form/Low/High`), `console-layout-tests` (`effect_layer_encoder_*`).
 
 ### RDM Info (строка 58)

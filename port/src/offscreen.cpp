@@ -688,7 +688,8 @@ int main(int argc, char** argv) {
   session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
   gma2port::draw_console_layout(surface, ui, summary, browser, session, line.text(),
                                 session.focus_window, session.active_attribute_tab,
-                                session.active_value_layer, &window_frames, session.layer_control);
+                                session.active_value_layer, &window_frames,
+                                session.layer_control && !session.multi_control);
   std::printf("executors=%zu fader0=%.2f\n", bank.size(),
               bank.size() > 0 ? bank.fader(0) : 0.0);
   // The patch panel is drawn from the console's table, so printing that table is

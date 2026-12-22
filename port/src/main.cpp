@@ -612,7 +612,11 @@ int main(int argc, char** argv) {
     }
     draw_console_layout(surface, ui, summary, browser, session, line.text(),
                         session.focus_window, session.active_attribute_tab,
-                        session.active_value_layer, &window_frames, session.layer_control);
+                       // Multi Control replaces the three separate Tools bars, INCLUDING Layer
+                       // Control, with its own expanding bar (manual key_of_sheet_options_tools);
+                       // passing layer_control alone left the top strip alongside Multi Control.
+                       session.active_value_layer, &window_frames,
+                       session.layer_control && !session.multi_control);
     present(win, surface);
     // State trace on stderr: navigation and command effects can be checked from
     // outside the process instead of inferred from pixels.
@@ -1940,6 +1944,9 @@ int main(int argc, char** argv) {
             response_text = applied.message;
             session.set_response(response_text);
             session.response_ok = applied.ok;
+            // The GUI Please/Enter key path had no Preview sync while the typed-Enter path does
+            // (audit R2 #7): a Prvw command pressed on the on-screen key left the indicator stale.
+            session.preview_on = console.preview_edit();
             if (label == "Highlight") {
               // DEAD for the printed key, kept only because a command typed as `Highlight` still
               // parses. The hardware key is "Highlt" and is handled in the Toggle branch above.
@@ -1981,7 +1988,7 @@ int main(int argc, char** argv) {
           break;
         }
         // Value layers.
-        const int lyr = session.layer_control
+        const int lyr = (session.layer_control && !session.multi_control)
                             ? Workspace::layer_at(win.width, win.height, th, mx, my)
                             : -1;
         if (lyr >= 0) {
