@@ -143,6 +143,22 @@ void test_sheet_control_bars() {
     assert(apply_sheet_bar_hit(session, show, fx, hit, msg));
     assert(session.mask_filter_name == "OnlyDim");
     assert(msg == "Mask: OnlyDim");
+    // A mask whose bitmask was not readable is REFUSED and must not clobber the working mask with a
+    // name the rows ignore (audit R2: the sheet silently stopped filtering).
+    show.filters.push_back(ShowFilter{}); // empty name, unproven mask
+    ShowFilter bad;
+    bad.name = "Unreadable";
+    show.filters.push_back(bad);
+    hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10 + 399, 100 + 300 - 1);
+    // rebuild a hit pointing at the last filter directly (bar splits cells evenly, so the last cell
+    // may not be "Unreadable" at every width)
+    hit.kind = SheetBarKind::Mask;
+    hit.index = static_cast<int>(show.filters.size()) - 1;
+    assert(!apply_sheet_bar_hit(session, show, fx, hit, msg));
+    assert(session.mask_filter_name == "OnlyDim");
+    assert(msg.find("refused") != std::string::npos);
+    show.filters.pop_back();
+    show.filters.pop_back();
     // The preset row is above the mask row, not overlapped by it.
     hit = sheet_bar_at(session, show, fx, 10, 100, 400, 300, 10, 100 + 300 - kSheetBarRowH - 1);
     assert(hit.kind == SheetBarKind::PresetType);

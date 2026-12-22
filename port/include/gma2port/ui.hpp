@@ -649,6 +649,10 @@ struct SessionState {
     // absolute pool index being relabelled, or -1.
     int pool_edit_row = -1;
     std::string pool_edit_buffer;
+    // The Preset pool's right-click editor addresses a preset by its typed key (type.slot), not by
+    // the flat row index. Enter used to call label_group(row + 1) for EVERY pool kind, so naming a
+    // preset renamed a group instead (audit R2 §P1 "Edit Preset"). -1 = Group row.
+    int pool_edit_preset_key = -1;
     // How many pool rows to skip. This show has 31 presets and the window shows 15 rows, so without
     // scrolling the FIXTURE rows below the fold cannot be reached at all -- a pool you can see the top
     // of and nothing else. Scrolling is a real requirement, not a nicety.

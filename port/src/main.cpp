@@ -937,14 +937,26 @@ int main(int argc, char** argv) {
         // cell editor's ordering already documents below.
         if (session.pool_edit_row >= 0) {
           const std::string value = session.pool_edit_buffer;
+          const int pkey = session.pool_edit_preset_key;
           bool ok = false;
           std::string msg;
           if (session.programmer == nullptr) {
-            msg = "Edit Group: no programmer in this session";
+            msg = (pkey >= 0 ? "Edit Preset" : "Edit Group") + std::string(": no programmer in this session");
           } else if (value.empty()) {
-            // An empty label is refused rather than stored: the group would show no name at all, which
-            // is indistinguishable from a group whose name was never decoded.
-            msg = "Edit Group: a label cannot be empty";
+            // An empty label is refused rather than stored: the object would show no name at all,
+            // which is indistinguishable from a name that was never decoded.
+            msg = (pkey >= 0 ? "Edit Preset" : "Edit Group") + std::string(": a label cannot be empty");
+          } else if (pkey >= 0) {
+            // Preset editor: the key came from the clicked cell's "<type>.<slot>" address. Writing
+            // label_group here renamed a GROUP when the operator named a Preset.
+            programmer.label_preset(pkey, value);
+            ok = true;
+            int ltype = 0, lslot = 0;
+            if (gma2port::Programmer::preset_address_of(pkey, ltype, lslot))
+              msg = "Preset " + std::to_string(ltype) + "." + std::to_string(lslot) +
+                    " labelled \"" + value + "\"";
+            else
+              msg = "Preset " + std::to_string(pkey) + " labelled \"" + value + "\"";
           } else {
             // Group numbers in the pool are 1-based positions, like every other pool object.
             // The LOCAL programmer is the mutable one: SessionState carries a const pointer for
@@ -955,10 +967,9 @@ int main(int argc, char** argv) {
                   "\"";
           }
           session.pool_edit_row = -1;
+          session.pool_edit_preset_key = -1;
           session.pool_edit_buffer.clear();
           std::fprintf(stderr, "pool-edit-commit: ok=%d %s\n", ok ? 1 : 0, msg.c_str());
-          std::fprintf(stderr, "pool-edit-commit: group 1 label now '%s'\n",
-                       programmer.group_label(1).c_str());
           response_text = msg;
           session.set_response(response_text);
           session.response_ok = ok;
@@ -3968,6 +3979,7 @@ int main(int argc, char** argv) {
                   if (kind_this == gma2port::PoolKind::Group) {
                     const int gnum = std::atoi(entry.number.c_str());
                     session.pool_edit_row = static_cast<int>(idx);
+                    session.pool_edit_preset_key = -1;
                     session.pool_edit_buffer = session.programmer != nullptr
                                                    ? session.programmer->group_label(gnum)
                                                    : std::string();
@@ -3994,6 +4006,7 @@ int main(int argc, char** argv) {
                                           : std::atoi(entry.number.substr(dot + 1).c_str());
                     const int pkey = gma2port::Programmer::preset_key(ptype, pslot);
                     session.pool_edit_row = static_cast<int>(idx);
+                    session.pool_edit_preset_key = pkey;
                     session.pool_edit_buffer = session.programmer != nullptr
                                                    ? session.programmer->preset_label(pkey)
                                                    : std::string();
@@ -4202,7 +4215,17 @@ int main(int argc, char** argv) {
                     const auto r = console.apply(
                         gma2port::parse_command(kw + " " + entry.number, summary.attribute_names),
                         programmer);
-                    response_text = r.message;
+                    // A show-defined macro slot whose body this port cannot decode is not the same
+                    // as a macro that does not exist: say which it is. (The console only knows the
+                    // macros typed in this session.)
+                    if (!r.ok && r.message.find("does not exist") != std::string::npos &&
+                        !entry.number.empty())
+                      response_text = "Macro " + entry.number +
+                                      " exists in the show but its commands are not decoded in this "
+                                      "port" +
+                                      (entry.name.empty() ? std::string() : " (\"" + entry.name + "\")");
+                    else
+                      response_text = r.message;
                     session.response_ok = r.ok;
                   } else {
                     response_text = pretty + " " + entry.number + "  " + entry.name;

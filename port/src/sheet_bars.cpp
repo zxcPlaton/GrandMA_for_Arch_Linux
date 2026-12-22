@@ -138,10 +138,19 @@ bool apply_sheet_bar_hit(SessionState& session, const ShowSummary& show, int win
         if (static_cast<std::size_t>(hit.index) >= show.filters.size())
             return false;
         const auto& f = show.filters[static_cast<std::size_t>(hit.index)];
-        session.mask_filter_name = f.name;
         const auto gap = filter_application_gap(f);
-        message = "Mask: " + f.name + (gap.empty() ? "" : " (" + gap + ")");
-        return gap.empty();
+        if (!gap.empty()) {
+          // The mask cannot be applied (its bitmask was not readable). Writing the name anyway
+          // replaced the previous WORKING mask with one the rows ignore, so the sheet silently
+          // stopped filtering (audit R2 §P1 Mask Control). Keep the old name and refuse by voice.
+          message = "Mask: " + f.name + " refused (" + gap + "); keeping " +
+                    (session.mask_filter_name.empty() ? std::string("none")
+                                                      : session.mask_filter_name);
+          return false;
+        }
+        session.mask_filter_name = f.name;
+        message = "Mask: " + f.name;
+        return true;
     }
     case SheetBarKind::Layer: {
         if (hit.index >= static_cast<int>(Workspace::kLayerCount))
