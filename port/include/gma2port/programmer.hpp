@@ -151,17 +151,40 @@ public:
     // port has already saved.
     //
     // Typed presets are keyed by preset_key(type, slot). The key spaces cannot collide: a flat preset
-    // N lands on key N, a typed one on a key that is always >= kTypedPresetBase.
+    // N lands on key N (0 <= N < kTypedPresetBase), a typed one on a key that is always >=
+    // kTypedPresetBase. The flat space used to be unbounded and the slot stride 1000, so flat 105001
+    // and typed 5.1 were the same map entry and typed 5.1001 collided with 6.1 (audit R3 P0-A).
+    // A typed address that does not fit its slot field is REFUSED by preset_key_valid() before any
+    // mutation instead of silently wrapping into another type.
     std::size_t store_preset_at(int type, int slot);
     // Applies a TYPED preset address to `targets`.
     Result apply_preset_at(int type, int slot, const std::vector<int>& targets);
     // The key a "<type>.<slot>" address maps to in presets(). Exposed so the pool, the command path and
     // Save/Load share one formula instead of three copies that can drift.
     [[nodiscard]] static int preset_key(int type, int slot);
+    // True when (type, slot) is a representable typed address: 0 <= type, 0 <= slot < kSlotStride,
+    // and type < kTypeCount so the packed key stays inside int. Callers validate BEFORE mutating;
+    // a caller that ignores this gets a key outside the typed range, which preset_address_of() then
+    // reports as NOT a typed address rather than misreading it as another preset.
+    [[nodiscard]] static bool preset_key_valid(int type, int slot);
     // Inverse of preset_key(); false when the key is a flat preset or malformed.
     [[nodiscard]] static bool preset_address_of(int key, int& type, int& slot);
-    // The base typed keys start at. Chosen far above any plausible flat preset number.
+    // True when `number` is a valid flat preset key: 0 <= number < kTypedPresetBase. A flat number
+    // at or above the base would alias a typed address (flat 105001 == typed 5.1); callers refuse it
+    // before mutating rather than letting the two address spaces overlap.
+    [[nodiscard]] static bool flat_preset_number_valid(int number);
+    // Operator-facing form of a preset key: "type.slot" for a typed key, "N" for a flat one.
+    [[nodiscard]] static std::string preset_address_text(int key);
+    // The base typed keys start at, unchanged from the format already saved by this port so old
+    // `.show` files keep loading (`plabel 101002 red` still means preset 1.2). Flat numbers are
+    // strictly 0..kTypedPresetBase-1 and refused above it, and slots are 0..kSlotStride-1 and refused
+    // beyond: without those two bounds flat 105001 aliased typed 5.1 and typed 5.1001 aliased typed
+    // 6.1 (audit R3 P0-A).
     static constexpr int kTypedPresetBase = 100000;
+    // Slot field width. Slots 0..999 fit, and the packing base + type*stride + slot stays inside int
+    // for every type up to kMaxType inclusive (100000 + 2000000*1000 + 999 < INT_MAX).
+    static constexpr int kSlotStride = 1000;
+    static constexpr int kMaxType = 2000000;
     // Applies preset `number` to `targets`, in stored order. Applying in order is
     // what makes a preset reusable across rig positions instead of pinned to the
     // fixture numbers it was recorded from.
@@ -194,10 +217,14 @@ public:
     [[nodiscard]] const std::map<int, std::string>& preset_labels() const { return preset_labels_; }
     void set_preset_labels(std::map<int, std::string> labels);
 
+    // Drops the staged values, released levels and selection (the `Clear` command). Public so a
+    // Load can reset the programmer to match the newly loaded show instead of carrying the previous
+    // show's manual levels into it (audit R3 §3.1). Pools are separate and replaced by set_* above.
+    Result clear_all();
+
 private:
     Result select(const Command& cmd);
     Result set_at(const Command& cmd);
-    Result clear_all();
     Result off(const Command& cmd);
     // The map an edit targets: fixtures or raw channels.
     [[nodiscard]] std::map<int, double>& edit_map(ObjectKind kind);

@@ -4036,6 +4036,15 @@ int main(int argc, char** argv) {
                                           ? std::atoi(entry.number.c_str())
                                           : std::atoi(entry.number.substr(dot + 1).c_str());
                     const int pkey = gma2port::Programmer::preset_key(ptype, pslot);
+                    if (!gma2port::Programmer::preset_key_valid(ptype, pslot)) {
+                      // An out-of-range address from a show must not turn into -1, which is the
+                      // "this is a group edit" sentinel: the editor would label a group instead
+                      // (audit R3 P0-A).
+                      response_text = "Edit Preset " + entry.number + ": address out of range";
+                      session.set_response(response_text);
+                      session.response_ok = false;
+                      break;
+                    }
                     session.pool_edit_row = static_cast<int>(idx);
                     session.pool_edit_preset_key = pkey;
                     session.pool_edit_buffer = session.programmer != nullptr

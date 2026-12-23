@@ -407,6 +407,19 @@ private:
     std::map<int, std::string> native_group_labels_;
     std::map<int, std::string> native_preset_labels_;
     std::map<int, Programmer::Preset> native_presets_;
+    // Patch, macros and timers are show data the native writer also cannot edit. Their baseline
+    // at Load is compared at Save so `Patch Fixture 999`, `Macro 999 ...` and `Assign Timer 4`
+    // cannot answer "Saved" with the source SHA unchanged (audit R3 §3.2).
+    std::vector<PatchEntry> native_patch_entries_;
+    std::map<int, std::string> native_patch_types_;
+    std::map<std::pair<int, int>, std::string> native_channel_attributes_;
+    std::map<int, std::vector<std::string>> native_macros_;
+    std::map<int, TimerState> native_timers_;
+    // The programmer's contribution to the output. It used to be written straight into
+    // seats_[1].set_values(), which is also sequence 1's fade engine: selecting another fixture
+    // or `Off Fixture 1` wiped the level cue 999 was playing (audit R3 §3.3). Kept apart and
+    // merged HTP with the sequence engines in tick().
+    std::map<int, double> programmer_values_;
     // Macros, keyed by number. Commands are kept as text.
     std::map<int, std::vector<std::string>> macros_;
     // Macros currently running, so a self-call is caught instead of recursing. A

@@ -2,14 +2,17 @@
 #include "gma2port/artnet.hpp"
 #include "gma2port/native_save.hpp"
 #include "gma2port/show_save.hpp"
+#include "gma2port/effect.hpp"
 #include "gma2port/show_load.hpp"
 #include "gma2port/fixture_profile.hpp"
 #include "gma2port/discovery.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 
 namespace gma2port {
 
@@ -818,10 +821,25 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // unrelated flat preset 5 (measured: preset 5 and pv 1 37 vanished).
       std::vector<int> keys;
       if (!cmd.target.preset_addresses.empty()) {
-        for (const auto& [type, slot] : cmd.target.preset_addresses)
+        for (const auto& [type, slot] : cmd.target.preset_addresses) {
+          // Validate BEFORE any mutation: an out-of-range slot used to wrap into another type's
+          // key (audit R3 P0-A: typed 5.1001 == typed 6.1).
+          if (!Programmer::preset_key_valid(type, slot))
+            return {false, "Delete Preset " + std::to_string(type) + "." + std::to_string(slot) +
+                               " is out of range (type 0.." +
+                               std::to_string(Programmer::kMaxType) + ", slot 0.." +
+                               std::to_string(Programmer::kSlotStride - 1) + ")"};
           keys.push_back(Programmer::preset_key(type, slot));
+        }
       } else if (!cmd.target.ranges.empty()) {
         keys = cmd.target.numbers();
+        for (const int n : keys) {
+          if (!Programmer::flat_preset_number_valid(n))
+            return {false, "Delete Preset " + std::to_string(n) +
+                               " is out of range (flat presets are 0.." +
+                               std::to_string(Programmer::kTypedPresetBase - 1) +
+                               "; typed addresses use t.s)"};
+        }
       }
       if (keys.empty())
         return {false, "Delete: no preset number"};
@@ -830,9 +848,11 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         removed += programmer.delete_preset(n);
       if (removed == 0) {
         return {false, "Delete Preset: preset " +
-                           std::to_string(cmd.target.ranges.empty()
-                                              ? 0
-                                              : cmd.target.ranges.front().from) +
+                           (cmd.target.preset_addresses.empty()
+                                ? (cmd.target.ranges.empty()
+                                       ? std::string("0")
+                                       : std::to_string(cmd.target.ranges.front().from))
+                                : Programmer::preset_address_text(keys.front())) +
                            " has no stored values in this port, so there is nothing to delete"};
       }
       last_message_ = "Deleted " + std::to_string(removed) + " preset(s)";
@@ -903,14 +923,24 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       int key = 0;
       if (!cmd.target.preset_addresses.empty()) {
         const auto& pa = cmd.target.preset_addresses.front();
+        if (!Programmer::preset_key_valid(pa.first, pa.second))
+          return {false, "Label Preset " + std::to_string(pa.first) + "." + std::to_string(pa.second) +
+                             " is out of range (type 0.." +
+                             std::to_string(Programmer::kMaxType) + ", slot 0.." +
+                             std::to_string(Programmer::kSlotStride - 1) + ")"};
         key = Programmer::preset_key(pa.first, pa.second);
       } else {
         key = cmd.target.ranges.front().from;
+        if (!Programmer::flat_preset_number_valid(key))
+          return {false, "Label Preset " + std::to_string(key) +
+                             " is out of range (flat presets are 0.." +
+                             std::to_string(Programmer::kTypedPresetBase - 1) +
+                             "; typed addresses use t.s)"};
       }
       if (programmer.presets().find(key) == programmer.presets().end())
         return {false, "Label: preset does not exist"};
       programmer.label_preset(key, cmd.label);
-      last_message_ = "Labelled preset";
+      last_message_ = "Labelled preset " + Programmer::preset_address_text(key);
       return {true, last_message_};
     }
     if (cmd.target.kind != ObjectKind::Cue)
@@ -1003,32 +1033,57 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (cmd.target.kind == ObjectKind::Preset) {
       // Same address rule as Delete: `Copy Preset 5.1 At Preset 6.1` moves the typed address,
       // never flat 5 -> 6.
-      const auto preset_sel_key = [](const Selector& sel) -> int {
+      const auto preset_sel_key = [&](const Selector& sel, const char* role, bool& ok,
+                                      std::string& why) -> int {
         if (!sel.preset_addresses.empty()) {
           const auto& pa = sel.preset_addresses.front();
+          if (!Programmer::preset_key_valid(pa.first, pa.second)) {
+            why = std::string(verb) + " Preset " + role + " " + std::to_string(pa.first) + "." +
+                  std::to_string(pa.second) + " is out of range (type 0.." +
+                  std::to_string(Programmer::kMaxType) + ", slot 0.." +
+                  std::to_string(Programmer::kSlotStride - 1) + ")";
+            ok = false;
+            return -1;
+          }
           return Programmer::preset_key(pa.first, pa.second);
         }
-        return sel.ranges.empty() ? 0 : sel.ranges.front().from;
+        const int n = sel.ranges.empty() ? 0 : sel.ranges.front().from;
+        if (!Programmer::flat_preset_number_valid(n)) {
+          why = std::string(verb) + " Preset " + role + " " + std::to_string(n) +
+                " is out of range (flat presets are 0.." +
+                std::to_string(Programmer::kTypedPresetBase - 1) +
+                "; typed addresses use t.s)";
+          ok = false;
+          return -1;
+        }
+        return n;
       };
-      const int from = preset_sel_key(cmd.container);
-      const int to = preset_sel_key(cmd.target);
+      bool address_ok = true;
+      std::string address_error;
+      const int from = preset_sel_key(cmd.container, "source", address_ok, address_error);
+      const int to = preset_sel_key(cmd.target, "destination", address_ok, address_error);
+      if (!address_ok)
+        return {false, address_error};
       const std::size_t outcome = programmer.copy_preset(from, to, move);
       if (outcome == 0)
         // §C5/C6 honesty: this port decodes preset NUMBERS and NAMES from the show (they appear in the
         // preset pool) but not their stored values, so the programmer's preset store starts empty.
         // "no such preset" would then read as "the show has no preset 1", which is false -- the show
         // may well have it. Say where the lookup happened instead of blaming the show.
-        return {false, std::string(verb) + " Preset: preset " + std::to_string(from) +
+        return {false, std::string(verb) + " Preset: preset " +
+                           Programmer::preset_address_text(from) +
                            " has no stored values in this port (the show's preset levels are not "
                            "decoded), so there is nothing to copy"};
       last_message_ = std::string(move ? "Moved" : "Copied") + " preset " +
-                      std::to_string(from) + " -> " + std::to_string(to);
+                      Programmer::preset_address_text(from) + " -> " +
+                      Programmer::preset_address_text(to);
       if (outcome == 2) {
         last_message_ += ": itself, nothing to do";
         return {true, last_message_};
       }
       if (outcome == 3)
-        last_message_ += " (replaced the existing preset " + std::to_string(to) + ")";
+        last_message_ += " (replaced the existing preset " +
+                         Programmer::preset_address_text(to) + ")";
       return {true, last_message_};
     }
 
@@ -1662,11 +1717,24 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         se.width = e.width;
         se.period = e.period;
         se.phase = e.phase;
+        se.form = e.form;
         saved.effects.push_back(se);
       }
       // The patch belongs to the show; leaving it out meant every save lost it.
       for (const auto& p : patch_.entries())
         saved.patches.push_back(p);
+      // Patch types, name and pan/tilt inversion are show data too. Without them a reloaded RGBW
+      // lost its colour layout and an inverted mover pointed the wrong way (audit R3 §3.3).
+      saved.patch_types = patch_.types();
+      for (const auto& p : patch_.entries()) {
+        unsigned char bits = 0;
+        if (patch_.pan_inverted(p.fixture))
+          bits = static_cast<unsigned char>(bits | 1);
+        if (patch_.tilt_inverted(p.fixture))
+          bits = static_cast<unsigned char>(bits | 2);
+        if (bits != 0)
+          saved.patch_inverted[p.fixture] = bits;
+      }
       // Which sequence each executor drives is show data: without it a reloaded show
       // put every executor back on sequence N and the operator's layout was gone.
       if (executors_ != nullptr) {
@@ -1702,11 +1770,44 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // this condition false for every path, so a save to *.show.gz silently wrote the port's
       // own text format instead -- measured live: the reply read "Saved 314 cue(s)" and the file
       // began with "gma2port-show 1".
-      constexpr std::string_view kNativeSuffix = ".show.gz";
-      const bool wants_native =
-          cmd.path.size() > kNativeSuffix.size() &&
-          cmd.path.compare(cmd.path.size() - kNativeSuffix.size(), kNativeSuffix.size(),
-                           kNativeSuffix) == 0;
+      // Decide the target format from the WHOLE file name, case-insensitively, and never let a
+      // boundary name slip through: `size() > suffix.size()` was false for exactly `.show.gz`, and a
+      // case-sensitive compare missed `TAKE.SHOW.GZ` -- both then fell into the text writer and
+      // replaced an existing native container with "gma2port-show 1" (audit R3 P0-C). `show.gz`
+      // without the leading dot is still ambiguous, so the format of an EXISTING file is also read
+      // from its own bytes below.
+      auto has_native_suffix = [](const std::string& p) {
+        constexpr std::string_view kNativeSuffix = ".show.gz";
+        if (p.size() < kNativeSuffix.size())
+          return false;
+        std::string tail = p.substr(p.size() - kNativeSuffix.size());
+        for (char& ch : tail)
+          ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return tail == kNativeSuffix;
+      };
+      bool existing_native = false;
+      bool existing_readable = false;
+      {
+        std::ifstream probe(cmd.path, std::ios::binary);
+        if (probe) {
+          unsigned char magic[2] = {0, 0};
+          probe.read(reinterpret_cast<char*>(magic), 2);
+          if (probe.gcount() == 2) {
+            existing_readable = true;
+            existing_native = magic[0] == 0x1f && magic[1] == 0x8b;
+          }
+        }
+      }
+      if (existing_readable && existing_native && !has_native_suffix(cmd.path)) {
+        // The bytes say this is a gzip/native container even though the name does not. Overwriting
+        // it with the port's text format would silently destroy it; refuse rather than guess which
+        // format the operator meant (audit R3 P0-C, e.g. `show.gz` / `TAKE.SHOW.GZ` / unknown name).
+        return {false, "Save: refusing to replace " + cmd.path +
+                           ": the existing file is a gzip/native container but its name is not "
+                           ".show.gz; choose a .show.gz target to edit it or another name to write "
+                           "a port show"};
+      }
+      const bool wants_native = has_native_suffix(cmd.path);
       if (wants_native && source_show_.empty()) {
         // A .show.gz target is the native container: the writer edits the source file's level
         // records. With no source there is nothing to edit, and falling through to save_show()
@@ -1758,6 +1859,53 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                         ": groups/presets changed since Load. The native writer edits cue "
                         "levels only and cannot carry the pool objects; save to a port show "
                         "file or use the port's own format instead"};
+          // Audit R3 §3.2: Patch/Macro/Assign Timer were accepted, answered "Saved" and left the
+          // source SHA unchanged, so the reply claimed an effect that did not happen. The native
+          // writer cannot edit patch records, macro bodies or timer state; refuse by name when
+          // they differ from what Load carried.
+          bool patch_same = patch_.entries().size() == native_patch_entries_.size();
+          if (patch_same) {
+            for (std::size_t i = 0; i < patch_.entries().size(); ++i) {
+              const auto& a = patch_.entries()[i];
+              const auto& b = native_patch_entries_[i];
+              if (a.fixture != b.fixture || a.universe != b.universe || a.address != b.address ||
+                  a.footprint != b.footprint || a.name != b.name || a.fixture_id != b.fixture_id ||
+                  a.channel_id != b.channel_id) {
+                patch_same = false;
+                break;
+              }
+            }
+          }
+          if (!patch_same)
+            return {false, "Save: refusing native " + cmd.path +
+                               ": the patch changed since Load. The native writer edits cue levels "
+                               "only and cannot write patch records; save to a port show instead"};
+          if (patch_.types() != native_patch_types_)
+            return {false, "Save: refusing native " + cmd.path +
+                               ": fixture types changed since Load. The native writer cannot write "
+                               "them; save to a port show instead"};
+          if (patch_.channel_attributes() != native_channel_attributes_)
+            return {false, "Save: refusing native " + cmd.path +
+                               ": channel attributes changed since Load. The native writer cannot "
+                               "write them; save to a port show instead"};
+          if (macros_ != native_macros_)
+            return {false, "Save: refusing native " + cmd.path +
+                               ": macros changed since Load. The native writer cannot write macro "
+                               "records; save to a port show instead"};
+          if (timers_.size() != native_timers_.size())
+            return {false, "Save: refusing native " + cmd.path +
+                               ": timers changed since Load. The native writer cannot write timer "
+                               "state; save to a port show instead"};
+          for (const auto& [number, t] : timers_) {
+            const auto it = native_timers_.find(number);
+            if (it == native_timers_.end() || it->second.name != t.name ||
+                it->second.countdown != t.countdown ||
+                it->second.countdown_time != t.countdown_time) {
+              return {false, "Save: refusing native " + cmd.path +
+                                 ": timers changed since Load. The native writer cannot write timer "
+                                 "state; save to a port show instead"};
+            }
+          }
         }
         NativeSaveReport report;
         // delete_missing = true: the console holds the WHOLE show (measured on mean girls --
@@ -1783,8 +1931,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
 
       // Non-native targets: write the port's own text format to a temp file first, read it back,
       // and only then replace the target. A failed write no longer truncates an existing show.
+      // The temp file is created EXCLUSIVELY beside the target (mkstemp), never at the predictable
+      // `target + ".tmp"`, which destroyed an operator-owned foo.tmp (audit R3 P0-B).
       {
-        const std::string tmp = cmd.path + ".tmp";
+        std::string tmp_error;
+        const std::string tmp = create_exclusive_temp_near(cmd.path, tmp_error);
+        if (tmp.empty())
+          return {false, "Save: " + tmp_error};
         std::string werr;
         bool saved_ok = save_show(tmp, saved, werr);
         SavedShow check;
@@ -1815,11 +1968,16 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // uses (summary -> console cues/patch/presets), not with the port's text reader. Before
     // this, `Save x.show.gz` wrote a native file and `Load x.show.gz` answered "not a gma2port
     // show", so the round-trip the A/B table asks for could never be performed.
-    constexpr std::string_view kNativeSuffix = ".show.gz";
-    const bool is_native =
-        cmd.path.size() > kNativeSuffix.size() &&
-        cmd.path.compare(cmd.path.size() - kNativeSuffix.size(), kNativeSuffix.size(),
-                         kNativeSuffix) == 0;
+    auto has_native_suffix = [](const std::string& p) {
+      constexpr std::string_view kNativeSuffix = ".show.gz";
+      if (p.size() < kNativeSuffix.size())
+        return false;
+      std::string tail = p.substr(p.size() - kNativeSuffix.size());
+      for (char& ch : tail)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      return tail == kNativeSuffix;
+    };
+    const bool is_native = has_native_suffix(cmd.path);
     if (is_native) {
       // Decode into a TEMPORARY model first. A missing or corrupt file throws inside
       // load_summary(); before this the exception reached main() and killed the process (SIGABRT),
@@ -1864,6 +2022,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       native_group_labels_ = programmer.group_labels();
       native_preset_labels_ = programmer.preset_labels();
       native_presets_ = programmer.presets();
+      native_patch_entries_ = patch_.entries();
+      native_patch_types_ = patch_.types();
+      native_channel_attributes_ = patch_.channel_attributes();
       macros_.clear();
       running_macros_.clear();
       source_show_ = cmd.path;
@@ -1873,6 +2034,34 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       seats_.clear();
       attr_seats_.clear();
       channel_seats_.clear();
+      // Carry-over state from the PREVIOUS show (audit R3 §3.1): the old producer's selection,
+      // manual programmer levels, timer pool, preview/playhead and effect speed apply to fixtures and
+      // channels the loaded show never mentions. A Load is a show change, not a merge; keep nothing
+      // that would light a channel the new show did not set.
+      programmer.clear_all();
+      timers_.clear();
+      {
+        TimerState t;
+        t.number = 1;
+        t.name = "Stopwatch";
+        timers_[1] = t;
+      }
+      preview_loaded_ = false;
+      preview_edit_ = false;
+      preview_sequence_ = 0;
+      preview_cue_ = 0;
+      preview_values_.clear();
+      preview_channels_.clear();
+      preview_attributes_ = {};
+      playhead_ = 0;
+      playheads_.clear();
+      playhead_sequence_ = 1;
+      selected_sequence_ = 0;
+      selected_timer_ = 0;
+      last_go_executor_ = -1;
+      effect_speed_ = 1.0;
+      native_macros_ = macros_;
+      native_timers_ = timers_;
       dirty_ = true;
       last_message_ = "Loaded " + std::to_string(installed) + " cue(s) from " + cmd.path +
                       " (native show, " + std::to_string(patched) + " patch entr(y/ies), " +
@@ -1881,8 +2070,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     }
     if (!load_show(cmd.path, saved, error))
       return {false, "Load: " + error};
-    cues_.clear();
-    effects_.clear();
+    // Validate EVERYTHING into staged objects BEFORE touching the live session. The old path
+    // cleared cues/effects/patch and cleared the programmer first and only then asked patch_.set()
+    // whether each entry was valid, so a rejected Load (duplicate address, bad number, too long a
+    // footprint) left 14->0 cues, 70->1 patch entries and a dead effect engine behind (audit R3
+    // P0-D). A failed Load now leaves the previous session exactly as it was.
+    std::vector<StoredCue> staged_cues;
+    staged_cues.reserve(saved.cues.size());
     for (const auto& sc : saved.cues) {
       StoredCue c;
       c.sequence = sc.sequence;
@@ -1893,8 +2087,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       c.attributes = sc.attributes;
       c.block = sc.block;
       c.label = sc.label;
-      cues_.push_back(c);
+      staged_cues.push_back(c);
     }
+    EffectEngine staged_effects;
     for (const auto& se : saved.effects) {
       Effect e;
       e.number = se.number;
@@ -1904,16 +2099,36 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       e.width = se.width;
       e.period = se.period;
       e.phase = se.phase;
-      e.curve = default_lfo_curve();
-      effects_.add(e);
+      e.form = se.form.empty() ? "Lfo" : se.form;
+      e.curve = (effect_form_index(e.form) < effect_form_count() && e.form != "Lfo")
+                    ? curve_for_form(e.form)()
+                    : default_lfo_curve();
+      staged_effects.add(e);
     }
     // Replace the patch rather than merging it: a leftover entry from the previous
     // show would drive channels the loaded show never patched.
-    patch_.clear();
+    PatchTable staged_patch;
     for (const auto& p : saved.patches) {
-      if (!patch_.set(p))
-        return {false, "Load: patch rejected: " + patch_.error()};
+      if (!staged_patch.set(p))
+        return {false, "Load: patch rejected: " + staged_patch.error()};
+      const auto t = saved.patch_types.find(p.fixture);
+      if (t != saved.patch_types.end())
+        staged_patch.set_type(p.fixture, t->second);
+      const auto inv = saved.patch_inverted.find(p.fixture);
+      if (inv != saved.patch_inverted.end())
+        staged_patch.set_inverted_bits(p.fixture, inv->second);
     }
+    std::map<int, Programmer::Preset> staged_presets;
+    for (const auto& [number, sp] : saved.presets) {
+      Programmer::Preset preset;
+      preset.values = sp.values;
+      preset.attributes = sp.attributes;
+      staged_presets[number] = std::move(preset);
+    }
+    // Everything loaded and validated: now swap into the live session in one step.
+    cues_ = std::move(staged_cues);
+    effects_ = std::move(staged_effects);
+    patch_ = std::move(staged_patch);
     // Macros belong to the show that defined them: a Macro 999 from the previous session
     // answered "ran 1 command(s)" after a Load because nothing cleared this map.
     macros_.clear();
@@ -1930,16 +2145,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     programmer.set_groups(saved.groups);
     programmer.set_group_labels(saved.group_labels);
     programmer.set_preset_labels(saved.preset_labels);
-    {
-      std::map<int, Programmer::Preset> presets;
-      for (const auto& [number, sp] : saved.presets) {
-        Programmer::Preset preset;
-        preset.values = sp.values;
-        preset.attributes = sp.attributes;
-        presets[number] = std::move(preset);
-      }
-      programmer.set_presets(std::move(presets));
-    }
+    programmer.set_presets(std::move(staged_presets));
     // Tracked state belongs to the show that produced it. Keeping it across a Load
     // would make the first Go in the new show fade from the old show's picture,
     // lighting fixtures the loaded show never mentions.
@@ -1961,6 +2167,30 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         executors_->set_fader(idx, sx.fader);
       }
     }
+    // Same carry-over rule as the native Load (audit R3 §3.1): a show change must not keep the
+    // old producer's selection/manual levels/timers/preview/playhead.
+    programmer.clear_all();
+    timers_.clear();
+    {
+      TimerState t;
+      t.number = 1;
+      t.name = "Stopwatch";
+      timers_[1] = t;
+    }
+    preview_loaded_ = false;
+    preview_edit_ = false;
+    preview_sequence_ = 0;
+    preview_cue_ = 0;
+    preview_values_.clear();
+    preview_channels_.clear();
+    preview_attributes_ = {};
+    playhead_ = 0;
+    playheads_.clear();
+    playhead_sequence_ = 1;
+    selected_sequence_ = 0;
+    selected_timer_ = 0;
+    last_go_executor_ = -1;
+    effect_speed_ = 1.0;
     dirty_ = true;
     last_message_ = "Loaded " + std::to_string(saved.cues.size()) + " cue(s) from " +
                     cmd.path +
@@ -2015,7 +2245,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // entries, and the wire still carried them from `channels_` / `attributes_`.
       channels_ = programmer.raw_channels();
       attributes_ = programmer.attributes();
-      seats_[1].set_values(programmer.raw_values());
+      programmer_values_ = programmer.raw_values();
       dirty_ = true;
       last_message_ = std::string("Off ") +
                       (cmd.target.kind == ObjectKind::Channel ? "Channel " : "Fixture ") +
@@ -2062,7 +2292,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (cmd.target.empty()) {
       channels_ = programmer.raw_channels();
       attributes_ = programmer.attributes();
-      seats_[1].set_values(programmer.raw_values());
+      programmer_values_ = programmer.raw_values();
       dirty_ = true;
     }
     const std::size_t released = release_sequence(sequence);
@@ -2077,9 +2307,11 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::Select:
   case CommandKind::SetAt:
   case CommandKind::Clear:
-    // Only sequence 1's seat follows the programmer, which is what a bare
-    // `Fixture 1 At 50` means: programming is not a playback head.
-    seats_[1].set_values(programmer.raw_values());
+    // The programmer's own levels live in their own layer, NOT in sequence 1's fade engine.
+    // Writing them into seats_[1] meant selecting another fixture or `Off Fixture 1` replaced
+    // the levels cue 999 was playing from the same map, so the running sequence went dark
+    // (audit R3 §3.3: 94/128 -> 0/128 after `Fixture 2`).
+    programmer_values_ = programmer.raw_values();
     // Raw channels bypass the patch and go straight to the wire, so they are
     // carried separately from the fixture map.
     channels_ = programmer.raw_channels();
@@ -2218,6 +2450,14 @@ std::map<int, double> Console::tick(double now, bool emit) {
       if (out_it == values.end() || scaled_seq > out_it->second)
         values[fixture] = scaled_seq;
     }
+  }
+  // The programmer is its own layer, merged HTP with every running sequence: programming a
+  // fixture must not overwrite what a sequence is playing (audit R3 §3.3).
+  for (const auto& [fixture, percent] : programmer_values_) {
+    const double p = std::clamp(percent, 0.0, 100.0);
+    auto out_it = values.find(fixture);
+    if (out_it == values.end() || p > out_it->second)
+      values[fixture] = p;
   }
   // Effects are layered on the combined cue output before it leaves the console,
   // so a running effect reaches the rig on the same frames as the fades.

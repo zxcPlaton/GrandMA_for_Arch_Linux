@@ -277,6 +277,45 @@ void test_addresses_that_must_not_collide() {
     std::cout << "ok: distinct addresses get distinct keys\n";
 }
 
+void test_out_of_range_typed_addresses_are_refused() {
+    // Audit R3 P0-A: the slot field was 1000 wide and nothing checked it, so typed 5.1001 packed to
+    // the same key as typed 6.1 and the store silently overwrote the other preset. Out-of-range
+    // pairs are now refused by preset_key_valid() and preset_key() returns a NON-typed sentinel.
+    using P = gma2port::Programmer;
+    assert(P::preset_key_valid(5, 999));
+    assert(P::preset_key_valid(0, 0));
+    assert(P::preset_key_valid(P::kMaxType, P::kSlotStride - 1));
+    assert(!P::preset_key_valid(5, 1000)); // wraps into type 6
+    assert(!P::preset_key_valid(5, 1001));
+    assert(!P::preset_key_valid(-1, 1));
+    assert(!P::preset_key_valid(1, -1));
+    assert(!P::preset_key_valid(P::kMaxType + 1, 1));
+    // Valid neighbours are still distinct; the colliding pair no longer produces type 6's key.
+    assert(P::preset_key(5, 999) != P::preset_key(6, 0));
+    assert(P::preset_key(5, 1001) != P::preset_key(6, 1));
+    assert(P::preset_key(5, 1001) < P::kTypedPresetBase);
+    int type = -1, slot = -1;
+    assert(!P::preset_address_of(P::preset_key(5, 1001), type, slot));
+    // Slot 0 is a valid typed slot (a show can name type 1 slot 0) and stays inside the range.
+    assert(P::preset_key(1, 0) == P::kTypedPresetBase + P::kSlotStride);
+    std::cout << "ok: out-of-range typed preset addresses are refused, never wrapped onto another type\n";
+}
+
+void test_flat_numbers_cannot_alias_a_typed_address() {
+    // Audit R3 P0-A: flat 105001 was the map key of typed 5.1. Flat numbers are now bounded below
+    // the typed base, and the boundary pair is explicitly refused rather than aliased.
+    using P = gma2port::Programmer;
+    assert(P::flat_preset_number_valid(0));
+    assert(P::flat_preset_number_valid(P::kTypedPresetBase - 1));
+    assert(!P::flat_preset_number_valid(P::kTypedPresetBase));
+    assert(!P::flat_preset_number_valid(P::preset_key(5, 1)));
+    assert(!P::flat_preset_number_valid(-1));
+    assert(P::preset_key(5, 1) >= P::kTypedPresetBase);
+    assert(P::preset_address_text(P::preset_key(5, 1)) == "5.1");
+    assert(P::preset_address_text(7) == "7");
+    std::cout << "ok: flat preset numbers cannot alias a typed address\n";
+}
+
 void test_flat_presets_are_not_typed_addresses() {
     // The port has stored flat presets since before typed addresses existed. Their keys must keep
     // looking flat, because Save/Load and List rely on that distinction.
@@ -309,6 +348,8 @@ int main() {
     test_typed_address_round_trips();
     test_addresses_that_must_not_collide();
     test_flat_presets_are_not_typed_addresses();
+    test_out_of_range_typed_addresses_are_refused();
+    test_flat_numbers_cannot_alias_a_typed_address();
     test_body_label_names_an_otherwise_unnamed_preset();
     std::cout << "all presets tests passed\n";
     return 0;

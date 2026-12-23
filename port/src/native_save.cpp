@@ -8,10 +8,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
+#include <unistd.h>
 
 namespace gma2port {
 
@@ -65,6 +69,35 @@ bool same_optional(const std::optional<double>& a, const std::optional<double>& 
 }
 
 } // namespace
+
+std::string create_exclusive_temp_near(const std::string& target_path, std::string& error) {
+    // mkstemp(3) creates a brand-new file with O_CREAT|O_EXCL at mode 0600, so it can never open a
+    // file that already exists -- the documented failure of `target.tmp`, which destroyed an
+    // operator's own foo.tmp and foo.show.gz.tmp (audit R3 P0-B). The template sits in the target's
+    // own directory so rename(2) stays atomic on the same filesystem.
+    const std::filesystem::path target(target_path);
+    std::filesystem::path dir = target.parent_path();
+    if (dir.empty())
+        dir = ".";
+    std::string stem = target.filename().string();
+    if (stem.empty())
+        stem = "show";
+    // Keep the template short enough for NAME_MAX; mkstemp replaces the trailing XXXXXX.
+    if (stem.size() > 64)
+        stem.resize(64);
+    std::string tmpl = (dir / ("." + stem + ".gma2port-XXXXXX")).string();
+    // mkstemp needs a mutable buffer; no exceptions cross this boundary.
+    std::vector<char> buf(tmpl.begin(), tmpl.end());
+    buf.push_back('\0');
+    const int fd = ::mkstemp(buf.data());
+    if (fd < 0) {
+        error = std::string("cannot create a temporary file beside ") + target_path + ": " +
+                std::strerror(errno);
+        return {};
+    }
+    ::close(fd);
+    return std::string(buf.data());
+}
 
 // Native save is deliberately conservative: it edits the existing container ONLY when every
 // console value has a native representation, writes to a temporary file and replaces the
@@ -328,8 +361,15 @@ bool save_show_native(const std::string& source_path, const std::string& target_
 
     // ---------------------------------------------------------------------------------------
     // Write a temporary file, verify it by re-reading, and only then replace the target.
+    // The temp name is exclusive and unpredictable: never `target + ".tmp"`, which can be a file
+    // the operator owns (audit R3 P0-B).
     // ---------------------------------------------------------------------------------------
-    const std::string temp_path = target_path + ".tmp";
+    std::string temp_error;
+    const std::string temp_path = create_exclusive_temp_near(target_path, temp_error);
+    if (temp_path.empty()) {
+        error = temp_error;
+        return false;
+    }
     auto remove_temp = [&] {
         std::error_code ec;
         std::filesystem::remove(temp_path, ec);

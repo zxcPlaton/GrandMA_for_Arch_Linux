@@ -248,6 +248,9 @@ std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary
                     // A targeted preset whose channels were all unpatched is not installed.
                     if (preset.values.empty() && preset.attributes.empty())
                         continue;
+                    if (!Programmer::preset_key_valid(static_cast<int>(type),
+                                                      static_cast<int>(slot)))
+                        continue; // beyond the representable address space: never install under a wrapped key
                     const int key = Programmer::preset_key(static_cast<int>(type),
                                                            static_cast<int>(slot));
                     presets[key] = std::move(preset);

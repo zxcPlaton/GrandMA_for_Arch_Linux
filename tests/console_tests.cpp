@@ -876,6 +876,8 @@ void test_flash_reaches_wire_and_restores() {
   };
   run("Fixture 1 At 100");
   run("Store Cue 1");
+  run("Clear");
+  run("Clear");
   run("Go Cue 1");
 
   gma2port::ExecutorBank bank;
@@ -922,6 +924,11 @@ void test_two_sequences_play_at_once() {
   const auto s2 = h.console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"),
                                  h.programmer);
   assert(s2.ok);
+  // Clear the programmer so the cue is the only source of output: the programmer is its own
+  // layer now (audit R3 §3.3) and would otherwise keep fixture 2 at 100 after sequence 2 is
+  // mastered down.
+  h.run("Clear");
+  h.run("Clear");
 
   assert(h.console.apply(gma2port::parse_command("Go Sequence 1 Cue 1"), h.programmer).ok);
   assert(h.console.apply(gma2port::parse_command("Go Sequence 2 Cue 1"), h.programmer).ok);
@@ -2825,6 +2832,298 @@ void test_native_save_without_source_keeps_target_bytes() {
   std::printf("ok: native Save without a source refuses and leaves target bytes untouched\n");
 }
 
+// Audit R3 §3.3: selecting another fixture or releasing a manual value must not wipe the level a
+// running sequence is playing. Both used to write the programmer into seats_[1], the same fade
+// engine sequence 1 plays from.
+void test_selection_does_not_clobber_running_playback() {
+  Harness h;
+  h.run("Fixture 1 At 100");
+  h.run("Store Cue 1");
+  h.run("Clear");
+  h.run("Clear");
+  assert(h.console.apply(gma2port::parse_command("Go Cue 1"), h.programmer).ok);
+  h.console.tick(0.0, false);
+  // Fixture 1 is playing at 100 from cue 1. Selecting another fixture, or Off of a fixture the
+  // programmer does not hold, must leave it at 100.
+  h.run("Fixture 2");
+  h.console.tick(0.0, false);
+  assert(h.console.output_values().at(1) == 100.0);
+  h.run("Off Fixture 1");
+  h.console.tick(0.0, false);
+  assert(h.console.output_values().at(1) == 100.0);
+  // The programmer layers by HTP: a lower manual level does not dim the playing cue, and
+  // releasing it leaves the cue at 100.
+  h.run("Fixture 1 At 37");
+  h.console.tick(0.0, false);
+  assert(h.console.output_values().at(1) == 100.0);
+  h.run("Off Fixture 1");
+  h.console.tick(0.0, false);
+  assert(h.console.output_values().at(1) == 100.0);
+  std::printf("ok: selection and Off leave the playing sequence level intact\n");
+}
+
+// Audit R3 P0-A: preset collisions. Typed 5.1001 used to pack to the same key as typed 6.1 and
+// flat 105001 to the same key as typed 5.1; a Delete or Copy silently hit the other preset.
+void test_preset_address_collisions_are_refused() {
+  auto presets_same = [](const std::map<int, gma2port::Programmer::Preset>& a,
+                         const std::map<int, gma2port::Programmer::Preset>& b) {
+    if (a.size() != b.size())
+      return false;
+    for (const auto& [k, pa] : a) {
+      const auto it = b.find(k);
+      if (it == b.end() || pa.values != it->second.values ||
+          pa.attributes != it->second.attributes)
+        return false;
+    }
+    return true;
+  };
+  Harness h;
+  h.run("Fixture 1 At 33");
+  h.run("Store Preset 6.1");
+  h.run("Fixture 1 At 78");
+  h.run("Store Preset 5.1");
+  assert(h.programmer.presets().count(gma2port::Programmer::preset_key(6, 1)) == 1);
+  assert(h.programmer.presets().count(gma2port::Programmer::preset_key(5, 1)) == 1);
+  const auto before = h.programmer.presets();
+
+  // Out-of-range slot: refused BY NAME, neither 6.1 nor 5.1 is touched.
+  const auto oob = h.console.apply(gma2port::parse_command("Delete Preset 5.1001"), h.programmer);
+  assert(!oob.ok);
+  assert(oob.message.find("out of range") != std::string::npos);
+  assert(presets_same(h.programmer.presets(), before));
+
+  // Flat number at the typed base: refused, not treated as typed 5.1.
+  const auto flat_oob =
+      h.console.apply(gma2port::parse_command("Delete Preset 105001"), h.programmer);
+  assert(!flat_oob.ok);
+  assert(flat_oob.message.find("out of range") != std::string::npos);
+  assert(presets_same(h.programmer.presets(), before));
+
+  // Copy onto an out-of-range destination: refused before mutation, source/destination intact.
+  const auto copy_oob =
+      h.console.apply(gma2port::parse_command("Copy Preset 5.1 At Preset 5.1001"), h.programmer);
+  assert(!copy_oob.ok);
+  assert(copy_oob.message.find("out of range") != std::string::npos);
+  assert(presets_same(h.programmer.presets(), before));
+
+  // Label is refused for the same addresses.
+  const auto label_oob =
+      h.console.apply(gma2port::parse_command("Label Preset 5.1001 \"X\""), h.programmer);
+  assert(!label_oob.ok);
+  assert(label_oob.message.find("out of range") != std::string::npos);
+
+  // Label and Move metadata: the label follows the look, a moved source loses it, and Delete
+  // drops the label instead of keeping a name on nothing.
+  assert(h.console.apply(gma2port::parse_command("Label Preset 5.1 \"RED\""), h.programmer).ok);
+  assert(h.programmer.preset_label(gma2port::Programmer::preset_key(5, 1)) == "RED");
+  assert(h.console.apply(gma2port::parse_command("Move Preset 5.1 At Preset 5.2"), h.programmer).ok);
+  assert(h.programmer.preset_label(gma2port::Programmer::preset_key(5, 1)).empty());
+  assert(h.programmer.preset_label(gma2port::Programmer::preset_key(5, 2)) == "RED");
+  assert(h.console.apply(gma2port::parse_command("Delete Preset 5.2"), h.programmer).ok);
+  assert(h.programmer.preset_label(gma2port::Programmer::preset_key(5, 2)).empty());
+  std::printf("ok: preset address collisions are refused before any mutation\n");
+}
+
+// Audit R3 P0-B: Save wrote `target + ".tmp"` with truncation, destroying an operator-owned
+// neighbour (`foo.tmp`, `foo.show.gz.tmp`) before renaming it over the target.
+void test_save_does_not_clobber_foreign_tmp() {
+  const std::string demo = std::string(GMA2_DEMO_DIR) + "/rpu demo show.show.gz";
+  auto read_all = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+  };
+  const std::string original = read_all(demo);
+  assert(!original.empty());
+  const std::string work = "/tmp/gma2port_r4_tmp_work.show.gz";
+  const std::string text_target = "/tmp/gma2port_r4_tmp_text";
+  const std::string text_foreign = text_target + ".tmp";
+  const std::string native_foreign = work + ".tmp";
+  {
+    std::ofstream w(work, std::ios::binary);
+    w << original;
+  }
+  {
+    std::ofstream w(text_foreign, std::ios::binary);
+    w << "foreign payload";
+  }
+  {
+    std::ofstream w(native_foreign, std::ios::binary);
+    w << "foreign native neighbour";
+  }
+  gma2port::Console console;
+  gma2port::Programmer programmer;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line, {});
+    static_cast<void>(programmer.apply(cmd));
+    return console.apply(cmd, programmer);
+  };
+  assert(run("Load " + work).ok);
+  assert(run("Save " + text_target).ok);
+  assert(read_all(text_foreign) == "foreign payload");
+  assert(run("Save " + work).ok);
+  assert(read_all(native_foreign) == "foreign native neighbour");
+  assert(read_all(work) == original);
+  assert(read_all(demo) == original); // demo never touched
+  std::printf("ok: Save creates an exclusive temp beside the target and never clobbers a foreign .tmp\n");
+}
+
+// Audit R3 §3.2: Patch/Macro/Assign Timer were accepted and native Save answered "Saved" with the
+// source SHA unchanged. The native writer cannot carry them, so every one must refuse by name.
+void test_native_save_refuses_patch_macro_timer_changes() {
+  const std::string demo = std::string(GMA2_DEMO_DIR) + "/rpu demo show.show.gz";
+  auto read_all = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+  };
+  const std::string original = read_all(demo);
+  assert(!original.empty());
+  const std::string work = "/tmp/gma2port_r4_native_refuse.show.gz";
+  const std::string out = "/tmp/gma2port_r4_native_out.show.gz";
+  const char* lines[] = {
+      "Patch Fixture 999 At Universe 1 Address 512",
+      "Macro 999 \"Fixture 2 At 35\"",
+      "Assign Timer 4 /name = Tea",
+  };
+  for (const char* line : lines) {
+    {
+      std::ofstream w(work, std::ios::binary);
+      w << original;
+    }
+    std::remove(out.c_str());
+    gma2port::Console console;
+    gma2port::Programmer programmer;
+    auto run = [&](const std::string& cmdline) {
+      const auto cmd = gma2port::parse_command(cmdline, {});
+      static_cast<void>(programmer.apply(cmd));
+      return console.apply(cmd, programmer);
+    };
+    assert(run("Load " + work).ok);
+    assert(run("Fixture 1 At 37").ok);
+    assert(run(line).ok);
+    const auto saved = run("Save " + out);
+    assert(!saved.ok);
+    assert(saved.message.find("refusing native") != std::string::npos);
+    assert(read_all(work) == original);
+    std::ifstream created(out, std::ios::binary);
+    assert(!created.good());
+  }
+  std::printf("ok: Patch/Macro/Timer changes refuse native Save instead of reporting Saved\n");
+}
+
+// Audit R3 P0-C: `cp demo .show.gz; Save .show.gz` replaced an existing native container with the
+// port's text format because the suffix check had strict `>` and was case-sensitive.
+void test_native_container_is_never_overwritten_as_text() {
+  const std::string demo = std::string(GMA2_DEMO_DIR) + "/rpu demo show.show.gz";
+  auto read_all = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+  };
+  const std::string original = read_all(demo);
+  const std::string names[] = {"/tmp/.show.gz", "/tmp/TAKE.SHOW.GZ", "/tmp/show.gz"};
+  for (const auto& path : names) {
+    {
+      std::ofstream w(path, std::ios::binary);
+      w << original;
+    }
+    gma2port::Console console;
+    gma2port::Programmer programmer;
+    const auto run = [&](const std::string& line) {
+      const auto cmd = gma2port::parse_command(line, {});
+      static_cast<void>(programmer.apply(cmd));
+      return console.apply(cmd, programmer);
+    };
+    assert(run("Fixture 1 At 50").ok);
+    assert(run("Store Cue 1").ok);
+    const auto saved = run("Save " + path);
+    // Every boundary name is refused (no source / ambiguous non-.show.gz name) and the bytes stay
+    // identical: the existing native container is never replaced by "gma2port-show 1".
+    assert(!saved.ok);
+    assert(read_all(path) == original);
+    std::remove(path.c_str());
+  }
+  std::printf("ok: existing native containers at suffix boundaries are never overwritten as text\n");
+}
+
+// Audit R3 P0-D: a Load rejected by the patch table used to clear cues/effects/patch first and
+// leave a half-session behind; uncaught stoul() aborted the process on a non-number.
+void test_failed_load_leaves_session_intact() {
+  const std::string demo = std::string(GMA2_DEMO_DIR) + "/rpu demo show.show.gz";
+  const std::string overlap = "/tmp/gma2port_r4_overlap.show";
+  const std::string badnum = "/tmp/gma2port_r4_badnum.show";
+  {
+    std::ofstream w(overlap);
+    w << "gma2port-show 1\n"
+         "patch 42 universe=1 address=13 footprint=1\n"
+         "patch 43 universe=1 address=13 footprint=1\n";
+  }
+  {
+    std::ofstream w(badnum);
+    w << "gma2port-show 1\n"
+         "patch 42 universe=1 address=bad\n"
+         "patch 43 universe=1 address=13 footprint=notanumber\n";
+  }
+  gma2port::Console console;
+  gma2port::Programmer programmer;
+  auto run = [&](const std::string& line) {
+    const auto cmd = gma2port::parse_command(line, {});
+    static_cast<void>(programmer.apply(cmd));
+    return console.apply(cmd, programmer);
+  };
+  const std::string work = "/tmp/gma2port_r4_load_demo.show.gz";
+  {
+    std::ifstream in(demo, std::ios::binary);
+    std::ofstream out(work, std::ios::binary);
+    out << in.rdbuf();
+  }
+  assert(run("Load " + work).ok);
+  assert(run("Fixture 1 At 40").ok);
+  assert(run("Store Cue 2").ok);
+  const auto cues_before = console.cues();
+  const auto patch_before = console.patch().entries();
+  const auto presets_before = programmer.presets();
+  const std::string source_before = console.source_show();
+  assert(!cues_before.empty());
+  assert(!patch_before.empty());
+
+  const auto clash = run("Load " + overlap);
+  assert(!clash.ok);
+  assert(clash.message.find("overlaps") != std::string::npos);
+  auto cues_same = [](const std::vector<gma2port::StoredCue>& a,
+                      const std::vector<gma2port::StoredCue>& b) {
+    if (a.size() != b.size())
+      return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      if (a[i].sequence != b[i].sequence || a[i].number != b[i].number ||
+          a[i].values != b[i].values || a[i].label != b[i].label)
+        return false;
+    }
+    return true;
+  };
+  assert(cues_same(console.cues(), cues_before));
+  assert(console.patch().entries().size() == patch_before.size());
+  assert(console.patch().entries().front().fixture == patch_before.front().fixture);
+  assert(console.patch().entries().front().address == patch_before.front().address);
+  assert(programmer.presets().size() == presets_before.size());
+  assert(console.source_show() == source_before);
+
+  const auto bad = run("Load " + badnum);
+  assert(!bad.ok);
+  assert(bad.message.find("bad patch") != std::string::npos);
+  assert(cues_same(console.cues(), cues_before));
+  assert(console.patch().entries().size() == patch_before.size());
+  assert(console.patch().entries().front().fixture == patch_before.front().fixture);
+  assert(console.patch().entries().front().address == patch_before.front().address);
+  assert(programmer.presets().size() == presets_before.size());
+  assert(console.source_show() == source_before);
+  std::printf("ok: a failed Load leaves cues, patch, presets and source exactly as they were\n");
+}
+
 void test_delete_preset_and_sequence() {
   // §C5/C6: Delete must reach the same objects Copy/Move do. An operator who can duplicate a preset but
   // never remove it is stuck with it.
@@ -2923,6 +3222,12 @@ int main() {
   test_copy_cue_onto_itself_is_not_missing();
   test_copy_and_move_group();
   test_copy_and_move_preset_and_sequence();
+  test_selection_does_not_clobber_running_playback();
+  test_preset_address_collisions_are_refused();
+  test_save_does_not_clobber_foreign_tmp();
+  test_native_container_is_never_overwritten_as_text();
+  test_native_save_refuses_patch_macro_timer_changes();
+  test_failed_load_leaves_session_intact();
   test_copy_and_move_executor();
   test_delete_preset_and_sequence();
   test_native_save_without_source_keeps_target_bytes();

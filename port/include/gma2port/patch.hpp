@@ -100,6 +100,9 @@ public:
     [[nodiscard]] std::size_t channel_attribute_count() const {
         return channel_attributes_.size();
     }
+    [[nodiscard]] const std::map<std::pair<int, int>, std::string>& channel_attributes() const {
+        return channel_attributes_;
+    }
     [[nodiscard]] std::size_t size() const { return entries_.size(); }
     [[nodiscard]] const std::vector<PatchEntry>& entries() const { return entries_; }
 

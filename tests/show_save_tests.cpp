@@ -392,6 +392,75 @@ void test_typed_preset_address_is_written_as_an_address() {
   std::cout << "ok: a typed preset is saved as its address and reloads to the same key\n";
 }
 
+// Audit R3 P0-D: `std::stoul("bad")` threw out_of_range out of load_show and aborted the process
+// (exit 134) instead of returning a load error. Every numeric record field must fail by NAME.
+void test_non_numeric_record_fields_are_refused_not_thrown() {
+  const char* bodies[] = {
+      "patch 42 universe=1 address=bad\n",
+      "patch 42 universe=1 address=13 footprint=notanumber\n",
+  };
+  for (const char* body : bodies) {
+    const std::string path = "/tmp/gma2port_badnum.show";
+    {
+      std::FILE* f = std::fopen(path.c_str(), "wb");
+      assert(f != nullptr);
+      std::fputs("gma2port-show 1\n", f);
+      std::fputs(body, f);
+      std::fclose(f);
+    }
+    gma2port::SavedShow out;
+    std::string err;
+    const bool loaded = gma2port::load_show(path, out, err);
+    std::remove(path.c_str());
+    assert(!loaded);
+    assert(err.find("bad patch") != std::string::npos);
+  }
+  std::cout << "ok: non-numeric patch fields are a named load error, not an exception\n";
+}
+
+// Audit R3 P0-A: the label file form is now the operator's address ("1.2"), and the old packed
+// integer is accepted only if it decodes to a valid typed address. A colliding/out-of-range value
+// is refused rather than aliasing another preset.
+void test_preset_label_address_form_and_bounds() {
+  const std::string path = "/tmp/gma2port_plabel.show";
+  {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    assert(f != nullptr);
+    std::fputs("gma2port-show 1\n", f);
+    std::fputs("plabel 1.2 RED\n", f);
+    std::fputs("plabel 7 flat\n", f);
+    std::fputs("plabel 105001 legacy\n", f); // packed form written by older files = typed 5.1
+    std::fclose(f);
+  }
+  gma2port::SavedShow out;
+  std::string err;
+  assert(gma2port::load_show(path, out, err));
+  std::remove(path.c_str());
+  assert(out.preset_labels.at(gma2port::Programmer::preset_key(1, 2)) == "RED");
+  assert(out.preset_labels.at(7) == "flat");
+  assert(out.preset_labels.at(gma2port::Programmer::preset_key(5, 1)) == "legacy");
+
+  // Out-of-range slot and an address beyond the representable type range are refused, never
+  // wrapped onto another preset.
+  const char* bads[] = {"plabel 5.1001 wrapped\n", "plabel 2100000000 far\n"};
+  for (const char* bad : bads) {
+    {
+      std::FILE* f = std::fopen(path.c_str(), "wb");
+      assert(f != nullptr);
+      std::fputs("gma2port-show 1\n", f);
+      std::fputs(bad, f);
+      std::fclose(f);
+    }
+    gma2port::SavedShow badout;
+    std::string baderr;
+    const bool loaded = gma2port::load_show(path, badout, baderr);
+    std::remove(path.c_str());
+    assert(!loaded);
+    assert(baderr.find("bad preset label") != std::string::npos);
+  }
+  std::cout << "ok: preset labels use the address form and out-of-range addresses are refused\n";
+}
+
 int main() {
   test_round_trip_preserves_everything();
   test_typed_preset_address_is_written_as_an_address();
@@ -407,6 +476,8 @@ int main() {
   test_cue_attributes_survive_save_and_load();
   test_cue_labels_survive_save_and_load();
   test_cue_label_for_missing_cue_is_refused();
+  test_non_numeric_record_fields_are_refused_not_thrown();
+  test_preset_label_address_form_and_bounds();
   std::cout << "all show-save tests passed\n";
   return 0;
 }

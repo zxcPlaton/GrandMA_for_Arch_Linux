@@ -93,31 +93,47 @@ std::size_t Programmer::store_preset(int number) {
   p.values = values_;
   p.attributes = attributes_;
   const std::size_t n = p.values.size() + p.attributes.size();
-  // Storing an empty preset would be a handle onto nothing; the caller refuses it.
-  if (n > 0)
+  // Storing an empty preset would be a handle onto nothing; the caller refuses it. A flat number at
+  // or above kTypedPresetBase would alias a typed address, so it is refused too.
+  if (n > 0 && flat_preset_number_valid(number))
     presets_[number] = std::move(p);
   return n;
+}
+
+bool Programmer::preset_key_valid(int type, int slot) {
+  return type >= 0 && type <= kMaxType && slot >= 0 && slot < kSlotStride;
 }
 
 int Programmer::preset_key(int type, int slot) {
   // A grandMA preset address is <type>.<slot>, e.g. 5.1 = Color 1. It has to survive as one map key,
   // so the two numbers are packed rather than concatenated as digits: 5.1 and 5.10 must not collide
-  // with 51, and a slot above 9 must not run into the type. Slot is capped so the packing stays
-  // injective for every slot a desk can store.
-  constexpr int kSlotStride = 1000;
-  if (type < 0 || slot < 0)
-    return kTypedPresetBase;
+  // with 51, and a slot above 9 must not run into the type. Callers validate with preset_key_valid()
+  // BEFORE mutating; an out-of-range pair returns a key below the base so it is never mistaken for a
+  // typed address (the old code returned kTypedPresetBase for negative input, i.e. legal typed 0.0).
+  if (!preset_key_valid(type, slot))
+    return -1;
   return kTypedPresetBase + type * kSlotStride + slot;
 }
 
 bool Programmer::preset_address_of(int key, int& type, int& slot) {
   if (key < kTypedPresetBase)
     return false;
-  constexpr int kSlotStride = 1000;
   const int packed = key - kTypedPresetBase;
   type = packed / kSlotStride;
   slot = packed % kSlotStride;
   return true;
+}
+
+bool Programmer::flat_preset_number_valid(int number) {
+  return number >= 0 && number < kTypedPresetBase;
+}
+
+std::string Programmer::preset_address_text(int key) {
+  int type = 0;
+  int slot = 0;
+  if (preset_address_of(key, type, slot))
+    return std::to_string(type) + "." + std::to_string(slot);
+  return std::to_string(key);
 }
 
 std::size_t Programmer::store_preset_at(int type, int slot) {
@@ -125,13 +141,17 @@ std::size_t Programmer::store_preset_at(int type, int slot) {
   p.values = values_;
   p.attributes = attributes_;
   const std::size_t n = p.values.size() + p.attributes.size();
-  if (n > 0)
+  if (n > 0 && preset_key_valid(type, slot))
     presets_[preset_key(type, slot)] = std::move(p);
   return n;
 }
 
 Programmer::Result Programmer::apply_preset_at(int type, int slot,
                                               const std::vector<int>& targets) {
+  if (!preset_key_valid(type, slot))
+    return {false, "Preset " + std::to_string(type) + "." + std::to_string(slot) +
+                       " is out of range (type 0.." + std::to_string(kMaxType) +
+                       ", slot 0.." + std::to_string(kSlotStride - 1) + ")"};
   return apply_preset(preset_key(type, slot), targets);
 }
 
@@ -139,13 +159,11 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
   // Print the address the user typed, not the internal key: a typed preset reads "1.2", a flat one reads
   // "1" as before. Printing 101002 in the response line would be an implementation detail leaking into
   // the one place an operator reads.
-  const auto label_of = [](int key) {
-    int type = 0;
-    int slot = 0;
-    if (Programmer::preset_address_of(key, type, slot))
-      return std::to_string(type) + "." + std::to_string(slot);
-    return std::to_string(key);
-  };
+  const auto label_of = [](int key) { return preset_address_text(key); };
+  if (number < kTypedPresetBase && !flat_preset_number_valid(number))
+    return {false, "Preset " + std::to_string(number) +
+                       " is out of range (flat presets are 0.." +
+                       std::to_string(kTypedPresetBase - 1) + ")"};
   const auto it = presets_.find(number);
   if (it == presets_.end())
     return {false, "Preset " + label_of(number) + " does not exist"};
@@ -229,6 +247,9 @@ std::size_t Programmer::copy_preset(int from, int to, bool move) {
   // Same contract as copy_group and Console::copy_cue: 0 missing source, 1 fresh write,
   // 2 source == destination, 3 replaced an existing destination. A caller must never have to infer
   // the outcome from how many presets exist afterwards.
+  //
+  // The label travels with the look, like a group's name (audit R3 P0-A: copying left the label on
+  // the source and the destination printed its old/absent name). A moved source loses its label too.
   const auto it = presets_.find(from);
   // An empty preset is not a preset: storing nothing and then copying it would duplicate an object
   // that carries no values, and the destination would look populated while doing nothing.
@@ -238,6 +259,14 @@ std::size_t Programmer::copy_preset(int from, int to, bool move) {
     return 2;
   const bool replaced = presets_.count(to) != 0;
   presets_[to] = it->second;
+  const auto lbl = preset_labels_.find(from);
+  if (lbl != preset_labels_.end()) {
+    preset_labels_[to] = lbl->second;
+    if (move)
+      preset_labels_.erase(lbl);
+  } else if (move) {
+    preset_labels_.erase(from);
+  }
   if (move)
     presets_.erase(it);
   return replaced ? 3 : 1;
@@ -245,8 +274,24 @@ std::size_t Programmer::copy_preset(int from, int to, bool move) {
 
 std::size_t Programmer::delete_preset(int number) {
   // Returns the real count, not a bool: a caller that reports "deleted" for a number the store never
-  // held is claiming an effect that did not happen.
-  return presets_.erase(number);
+  // held is claiming an effect that did not happen. The label and the readout sources go with the
+  // look: a stale `plabel 105001 RED` survived Delete and printed on a name nobody stored (audit R3
+  // P0-A). Anything that still names the deleted preset as its source loses that source too.
+  const std::size_t erased = presets_.erase(number);
+  preset_labels_.erase(number);
+  for (auto it = dimmer_preset_.begin(); it != dimmer_preset_.end();) {
+    if (it->second == number)
+      it = dimmer_preset_.erase(it);
+    else
+      ++it;
+  }
+  for (auto it = attribute_preset_.begin(); it != attribute_preset_.end();) {
+    if (it->second == number)
+      it = attribute_preset_.erase(it);
+    else
+      ++it;
+  }
+  return erased;
 }
 
 std::size_t Programmer::copy_group(int from, int to, bool move) {
@@ -297,6 +342,8 @@ void Programmer::set_presets(std::map<int, Preset> presets) {
 void Programmer::label_preset(int key, const std::string& label) {
   // Same rule as a group name: an empty label means "no name", which is not the same as a name of "".
   // Keeping an empty string would make preset_label unable to tell the two apart.
+  if (key < 0)
+    return;
   if (label.empty())
     preset_labels_.erase(key);
   else
@@ -659,6 +706,13 @@ Programmer::Result Programmer::apply(const Command& cmd) {
         r = {false, "Preset: needs a number"};
         break;
       }
+      if (!flat_preset_number_valid(numbers.front())) {
+        r = {false, "Preset " + std::to_string(numbers.front()) +
+                        " is out of range (flat presets are 0.." +
+                        std::to_string(kTypedPresetBase - 1) +
+                        "; typed addresses use t.s)"};
+        break;
+      }
       r = apply_preset(numbers.front(), selection_);
       break;
     }
@@ -735,12 +789,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
       for (const auto& [number, preset] : presets_) {
         // A typed preset must print as the address the user typed, not as its internal key -- the key
         // is an implementation detail and printing 100005 would be unreadable.
-        int type = 0;
-        int slot = 0;
-        if (Programmer::preset_address_of(number, type, slot))
-          out += std::to_string(type) + "." + std::to_string(slot);
-        else
-          out += std::to_string(number);
+        out += preset_address_text(number);
         out += "(" + std::to_string(preset.values.size()) + ") ";
       }
     }
@@ -786,6 +835,13 @@ Programmer::Result Programmer::apply(const Command& cmd) {
             failed = true;
             break;
           }
+          if (!preset_key_valid(type, slot)) {
+            r = {false, "Store Preset " + std::to_string(type) + "." + std::to_string(slot) +
+                            " is out of range (type 0.." + std::to_string(kMaxType) +
+                            ", slot 0.." + std::to_string(kSlotStride - 1) + ")"};
+            failed = true;
+            break;
+          }
           const std::size_t count = store_preset_at(type, slot);
           if (count == 0) {
             r = {false, "Store Preset: programmer is empty, nothing to store"};
@@ -803,6 +859,12 @@ Programmer::Result Programmer::apply(const Command& cmd) {
         break;
       }
       for (const int n : cmd.container.numbers()) {
+        if (!flat_preset_number_valid(n)) {
+          r = {false, "Store Preset " + std::to_string(n) + " is out of range (flat presets are 0.." +
+                          std::to_string(kTypedPresetBase - 1) + "; typed addresses use t.s)"};
+          msg.clear();
+          break;
+        }
         const std::size_t count = store_preset(n);
         if (count == 0)
           r = {false, "Store Preset: programmer is empty, nothing to store"};

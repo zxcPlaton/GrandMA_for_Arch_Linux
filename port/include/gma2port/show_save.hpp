@@ -70,6 +70,9 @@ struct SavedEffect {
     double width = 100.0;
     double period = 1.0;
     double phase = 0.0;
+    // Waveform form. Missing from the file until audit R3 §3.3: a Ramp effect reloaded as the
+    // default Lfo and produced a different light curve (43/94/145/94 instead of 43/69/94/120).
+    std::string form = "Lfo";
 };
 
 // A stored look as written to the show file: the dimmer levels and the attribute

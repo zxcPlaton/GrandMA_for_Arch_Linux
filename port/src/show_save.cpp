@@ -1,5 +1,8 @@
 #include "gma2port/show_save.hpp"
 
+#include <climits>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -32,6 +35,48 @@ bool parse_opt(const std::string& s, std::optional<double>& out) {
     if (used != s.size() || v < 0.0)
       return false;
     out = v;
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+// Numeric field parsers that NEVER throw. `std::stoul("bad")` throws out_of_range/invalid_argument;
+// uncaught it aborted the whole process on `Load badnum` (audit R3 P0-D, exit 134). Every record
+// field below goes through these and a malformed value becomes a named load error instead.
+bool parse_double_field(const std::string& s, double& out) {
+  try {
+    std::size_t used = 0;
+    const double v = std::stod(s, &used);
+    if (used != s.size() || !std::isfinite(v))
+      return false;
+    out = v;
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+bool parse_int_field(const std::string& s, int& out) {
+  try {
+    std::size_t used = 0;
+    const long long v = std::stoll(s, &used);
+    if (used != s.size() || v < INT_MIN || v > INT_MAX)
+      return false;
+    out = static_cast<int>(v);
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+bool parse_u16_field(const std::string& s, std::uint16_t& out) {
+  try {
+    std::size_t used = 0;
+    const unsigned long long v = std::stoull(s, &used);
+    if (used != s.size() || v > 65535ull)
+      return false;
+    out = static_cast<std::uint16_t>(v);
     return true;
   } catch (...) {
     return false;
@@ -76,7 +121,8 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   }
   for (const auto& e : show.effects) {
     f << "effect " << e.number << " " << (e.name.empty() ? "-" : e.name) << " base=" << e.base
-      << " width=" << e.width << " period=" << e.period << " phase=" << e.phase << "\n";
+      << " width=" << e.width << " period=" << e.period << " phase=" << e.phase
+      << " form=" << (e.form.empty() ? "Lfo" : e.form) << "\n";
     for (int fx : e.fixtures)
       f << "efixture " << fx << "\n";
   }
@@ -134,7 +180,7 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   for (const auto& [key, label] : show.preset_labels) {
     if (label.empty())
       continue;
-    f << "plabel " << key << " " << label << "\n";
+    f << "plabel " << Programmer::preset_address_text(key) << " " << label << "\n";
   }
   for (const auto& [number, preset] : show.presets) {
     if (preset.values.empty() && preset.attributes.empty())
@@ -306,15 +352,30 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         if (eq == std::string::npos)
           continue;
         const std::string key = tok.substr(0, eq);
-        const double val = std::stod(tok.substr(eq + 1));
-        if (key == "base")
-          e.base = val;
-        else if (key == "width")
-          e.width = val;
-        else if (key == "period")
-          e.period = val;
-        else if (key == "phase")
-          e.phase = val;
+        const std::string val = tok.substr(eq + 1);
+        if (key == "form") {
+          // Only the four forms with real curve tables are accepted; an unknown name is a load
+          // error, not a silent fallback to another waveform.
+          if (effect_form_index(val) >= effect_form_count() && val != "Lfo") {
+            error = "line " + std::to_string(line_no) + ": unknown effect form";
+            return false;
+          }
+          e.form = val;
+        } else if (key == "base" || key == "width" || key == "period" || key == "phase") {
+          double parsed = 0.0;
+          if (!parse_double_field(val, parsed)) {
+            error = "line " + std::to_string(line_no) + ": bad effect value";
+            return false;
+          }
+          if (key == "base")
+            e.base = parsed;
+          else if (key == "width")
+            e.width = parsed;
+          else if (key == "period")
+            e.period = parsed;
+          else
+            e.phase = parsed;
+        }
       }
       result.effects.push_back(e);
       cur_effect = &result.effects.back();
@@ -339,12 +400,19 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           continue;
         const std::string key = tok.substr(0, eq);
         const std::string val = tok.substr(eq + 1);
-        if (key == "fader")
-          x.fader = std::stod(val);
-        else if (key == "seq")
-          x.sequence = std::stoi(val);
-        else if (key == "on")
+        if (key == "fader") {
+          if (!parse_double_field(val, x.fader)) {
+            error = "line " + std::to_string(line_no) + ": bad executor fader";
+            return false;
+          }
+        } else if (key == "seq") {
+          if (!parse_int_field(val, x.sequence)) {
+            error = "line " + std::to_string(line_no) + ": bad executor sequence";
+            return false;
+          }
+        } else if (key == "on") {
           x.button_on = (val == "1");
+        }
       }
       result.executors.push_back(x);
       cur_cue = nullptr;
@@ -362,13 +430,22 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         const std::string key = tok.substr(0, eq);
         const std::string val = tok.substr(eq + 1);
         if (key == "universe") {
-          p.universe = static_cast<std::uint16_t>(std::stoul(val));
+          if (!parse_u16_field(val, p.universe)) {
+            error = "line " + std::to_string(line_no) + ": bad patch universe";
+            return false;
+          }
           have_u = true;
         } else if (key == "address") {
-          p.address = static_cast<std::uint16_t>(std::stoul(val));
+          if (!parse_u16_field(val, p.address)) {
+            error = "line " + std::to_string(line_no) + ": bad patch address";
+            return false;
+          }
           have_a = true;
         } else if (key == "footprint") {
-          p.footprint = static_cast<std::uint16_t>(std::stoul(val));
+          if (!parse_u16_field(val, p.footprint)) {
+            error = "line " + std::to_string(line_no) + ": bad patch footprint";
+            return false;
+          }
         } else if (key == "type") {
           // Kept in the parallel map, matching how it is stored at runtime.
           result.patch_types[p.fixture] = val;
@@ -443,12 +520,45 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         return false;
       }
     } else if (kind == "plabel") {
-      // §A1: a preset name. The key is the packed preset_key() value, so a typed preset and a flat one
-      // cannot end up sharing a name.
-      int key = 0;
-      if (!(is >> key)) {
+      // §A1: a preset name. Written as the ADDRESS a user types ("1.2" or flat "7") for the same
+      // reason as `preset`: an internal packed key (1000000000 + ...) is unreadable and changed
+      // when the key encoding gained headroom (audit R3 P0-A). Older files that wrote the packed
+      // integer still read: a bare number below kTypedPresetBase is flat, and an integer in the old
+      // typed range does not exist any more because no flat number can reach the new base.
+      std::string token;
+      if (!(is >> token)) {
         error = "line " + std::to_string(line_no) + ": bad preset label";
         return false;
+      }
+      int key = 0;
+      const auto dot = token.find('.');
+      if (dot != std::string::npos) {
+        int type = 0;
+        int slot = 0;
+        if (!parse_int_field(token.substr(0, dot), type) ||
+            !parse_int_field(token.substr(dot + 1), slot) || slot <= 0 ||
+            !Programmer::preset_key_valid(type, slot)) {
+          error = "line " + std::to_string(line_no) + ": bad preset label address";
+          return false;
+        }
+        key = Programmer::preset_key(type, slot);
+      } else {
+        if (!parse_int_field(token, key)) {
+          error = "line " + std::to_string(line_no) + ": bad preset label number";
+          return false;
+        }
+        if (!Programmer::flat_preset_number_valid(key)) {
+          // Older files wrote the internal packed key (`plabel 101002 red`). Accept it only when it
+          // decodes to a representable typed address; anything else is refused rather than aliased.
+          int t = 0;
+          int s2 = 0;
+          if (!Programmer::preset_address_of(key, t, s2) ||
+              !Programmer::preset_key_valid(t, s2) ||
+              Programmer::preset_key(t, s2) != key) {
+            error = "line " + std::to_string(line_no) + ": bad preset label number";
+            return false;
+          }
+        }
       }
       std::string label;
       std::getline(is, label);
@@ -509,15 +619,39 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       int number = 0;
       const auto dot = token.find('.');
       if (dot != std::string::npos) {
-        const int type = std::atoi(token.substr(0, dot).c_str());
-        const int slot = std::atoi(token.substr(dot + 1).c_str());
+        int type = 0;
+        int slot = 0;
+        if (!parse_int_field(token.substr(0, dot), type) ||
+            !parse_int_field(token.substr(dot + 1), slot)) {
+          error = "line " + std::to_string(line_no) + ": bad preset address";
+          return false;
+        }
         if (slot <= 0) {
           error = "line " + std::to_string(line_no) + ": preset address needs a slot";
           return false;
         }
+        if (!Programmer::preset_key_valid(type, slot)) {
+          error = "line " + std::to_string(line_no) + ": preset address out of range";
+          return false;
+        }
         number = Programmer::preset_key(type, slot);
       } else {
-        number = std::atoi(token.c_str());
+        if (!parse_int_field(token, number)) {
+          error = "line " + std::to_string(line_no) + ": preset number out of range";
+          return false;
+        }
+        if (!Programmer::flat_preset_number_valid(number)) {
+          // Older files wrote the internal packed key for a typed preset. Accept it only when it
+          // decodes to a representable typed address and re-packs to the same key.
+          int t = 0;
+          int s2 = 0;
+          if (!Programmer::preset_address_of(number, t, s2) ||
+              !Programmer::preset_key_valid(t, s2) ||
+              Programmer::preset_key(t, s2) != number) {
+            error = "line " + std::to_string(line_no) + ": preset number out of range";
+            return false;
+          }
+        }
       }
       result.presets[number] = SavedPreset{};
       cur_preset = &result.presets[number];
@@ -585,6 +719,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     se.width = e.width;
     se.period = e.period;
     se.phase = e.phase;
+    se.form = e.form;
     s.effects.push_back(se);
   }
   for (const auto& x : bank.executors()) {
@@ -657,7 +792,10 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     e.width = se.width;
     e.period = se.period;
     e.phase = se.phase;
-    e.curve = default_lfo_curve();
+    e.form = se.form.empty() ? "Lfo" : se.form;
+    e.curve = effect_form_index(e.form) < effect_form_count() && e.form != "Lfo"
+                  ? curve_for_form(e.form)()
+                  : default_lfo_curve();
     console.effects().add(e);
   }
   // Cues are restored through the console's own store path so their invariants
@@ -672,7 +810,10 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     c.number = sc.number;
     c.timing = sc.timing;
     c.values = sc.values;
+    c.channels = sc.channels;
     c.attributes = sc.attributes;
+    c.block = sc.block;
+    c.label = sc.label;
     console.put_cue(c);
   }
 }

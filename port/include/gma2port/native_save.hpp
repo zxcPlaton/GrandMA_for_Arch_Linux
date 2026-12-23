@@ -54,4 +54,11 @@ struct NativeSaveReport {
                                     const std::vector<StoredCue>& cues, std::string& error,
                                     NativeSaveReport& report, bool delete_missing = false);
 
+// Creates a NEW temporary file beside `target_path` and returns its path, or an empty string with
+// `error` set. Uses O_CREAT|O_EXCL (mkstemp) in the target's own directory, because the previous
+// predictable `target + ".tmp"` overwrote a file the operator already had there and then renamed it
+// over the target (audit R3 P0-B). The caller owns the file and must remove it or rename it.
+[[nodiscard]] std::string create_exclusive_temp_near(const std::string& target_path,
+                                                     std::string& error);
+
 } // namespace gma2port
