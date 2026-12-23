@@ -953,14 +953,19 @@ bool SheetOptionsState::save_to_default() {
     // saving Fixture defaults before any Load/read truncated the defaults other kinds had saved in
     // an earlier run (and in this process, the in-memory cache of other kinds stayed empty too).
     read_defaults_once();
+    // Write FIRST, commit the RAM cache only when the file on disk actually changed (audit R3 §4.3):
+    // the old order updated the cache before write_defaults() failed, so a later Load reported success
+    // from a default that was never saved and would not survive the next process.
+    const SavedDefault previous = saved(kind_);
     SavedDefault& d = saved(kind_);
     d.present = true;
     d.tab_count = tab_count_;
     d.values = values_;
-    // §A1: a default that dies with the process is a setting, not a default. The write is part of the
-    // save, so "saved" means it will still be there next run. A failed write is reported as a failure
-    // rather than claimed.
-    return write_defaults();
+    if (!write_defaults()) {
+      saved(kind_) = previous;
+      return false;
+    }
+    return true;
 }
 
 bool SheetOptionsState::load_from_default() {

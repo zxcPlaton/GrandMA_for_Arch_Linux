@@ -689,13 +689,11 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::Store:
     // `Store Group n` is handled by the programmer, which owns groups; the
     // console only deals with cues.
-    if (cmd.container.kind == ObjectKind::Group)
-      return {false, "Store Group: groups are stored by the programmer, not the console"};
-    if (cmd.container.kind == ObjectKind::Preset)
-      // Same split as groups: the programmer owns the preset store. The previous message said there was
-      // "no preset store to write into", which became FALSE once store_preset_at() existed -- it named
-      // the wrong reason, and a reason that is wrong is worse than none.
-      return {false, "Store Preset: presets are stored by the programmer, not the console"};
+    // Groups and presets are owned by the programmer. An empty message means "not handled here,
+    // keep the programmer's answer" -- the old explicit refusal overwrote a successful Store with
+    // ok=0 and the same command immediately read the object back (audit R3 §4.2).
+    if (cmd.container.kind == ObjectKind::Group || cmd.container.kind == ObjectKind::Preset)
+      return {true, ""};
     return store(cmd, programmer);
   case CommandKind::Update:
     return update(cmd, programmer);

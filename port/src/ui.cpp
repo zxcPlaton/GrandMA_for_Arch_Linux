@@ -4452,7 +4452,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // window title and the neighbour window. The viewport clips every primitive; coordinates are
     // shifted into viewport space here, so the picture is unchanged inside the body and cannot
     // escape it.
-    s.push_viewport(x, y, w, h);
+    // Clip to the PLOT area, not the whole body: the old viewport let long wireframe edges cross
+    // the stage bar and the caption lines (audit R3 §4.4). Coordinates below stay relative to (x,y).
+    const int clip_y = plot_top + 22;
+    const int clip_h = std::max(1, h - bar_h - 22);
+    s.push_viewport(x, clip_y, w, clip_h);
+    bool any_label = false;
+    std::vector<std::pair<int, int>> placed_labels;
     for (const auto& it : geo.items) {
       if (!it.mesh.empty()) {
         std::vector<std::pair<int, int>> edges;
@@ -4478,7 +4484,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           const float wz = it.z + it.mesh.vertices[v * 3 + 2] * it.scale;
           const auto p = gma2port::stage_project(wx, wy, wz, scale, cx, cy, px0, py0);
           sxv[v] = static_cast<int>(p.sx) - x;
-          syv[v] = static_cast<int>(p.sy) - y;
+          syv[v] = static_cast<int>(p.sy) - clip_y;
         }
         for (const auto& [a, b2] : edges)
           s.thick_line(static_cast<float>(sxv[a]), static_cast<float>(syv[a]),
@@ -4489,8 +4495,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         continue;
       }
       const int sx = static_cast<int>(px0 + (it.x - cx) * scale) - x;
-      const int sy = static_cast<int>(py0 - (it.y - cy) * scale) - y;
-      if (sx < 0 || sx >= w || sy < 0 || sy >= h)
+      const int sy = static_cast<int>(py0 - (it.y - cy) * scale) - clip_y;
+      if (sx < 0 || sx >= w || sy < 0 || sy >= clip_h)
         continue;
       // Follow marks the selected fixtures' positions in the accent colour, the same rule the
       // offscreen path uses: one state, two renderers, one visible difference.
@@ -4501,11 +4507,30 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         std::string nm = it.name;
         if (nm.size() > 16)
           nm.resize(16);
-        s.stroke_text_line(sx + 4, sy - 4, nm, t_.text, 9);
+        // Avoid piling every label on the same spot after Zoom to Fit: nudge a colliding label
+        // down until its box is free (audit R3 §4.4 "имена наложены в центре").
+        int ly = sy - 4;
+        const int lw = gma2port::stroke_text_width(nm, 9);
+        for (int guard = 0; guard < 10; ++guard) {
+          bool hit = false;
+          for (const auto& pl : placed_labels)
+            if (sx + 4 < pl.first + 90 && pl.first < sx + 4 + lw + 6 &&
+                ly < pl.second + 11 && pl.second < ly + 11) {
+              hit = true;
+              break;
+            }
+          if (!hit)
+            break;
+          ly += 11;
+        }
+        placed_labels.emplace_back(sx + 4, ly);
+        s.stroke_text_line(sx + 4, ly, nm, t_.text, 9);
+        any_label = true;
       }
       ++drawn;
     }
-    s.pop_viewport(x, y, w, h);
+    s.pop_viewport(x, clip_y, w, clip_h);
+    (void)any_label;
     char hdr[112];
     std::snprintf(hdr, sizeof hdr, "STAGE  %d items", static_cast<int>(geo.items.size()));
     s.stroke_text_line(x + 4, y + bar_h + 2, hdr, t_.text_dim, 9);
@@ -4638,8 +4663,14 @@ void gma2port::apply_sheet_action(SessionState& session, std::size_t cell, Sheet
     auto& opts = session.sheet_options[cell];
     if (opts.save_to_default())
       message = std::string("saved ") + sheet_kind_name(opts.kind()) + " defaults";
-    else
-      message = "nothing to save as default";
+    else {
+      // Two failures share this return: nothing to save and a write that failed. Neither is a
+      // success, and the old branch left ok=true (audit R3 §4.3).
+      message = std::string("could not save ") + sheet_kind_name(opts.kind()) +
+                " defaults (nothing configured or the config file could not be written)";
+      if (ok != nullptr)
+        *ok = false;
+    }
     break;
   }
   case SheetAction::LoadFromDefault: {

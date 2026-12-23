@@ -533,16 +533,16 @@ int main(int argc, char** argv) {
       }
       const auto pr = programmer.apply(cmd);
       const auto cr = console.apply(cmd, programmer);
-      std::printf("command=%s ok=%d msg=%s\n", c.c_str(), pr.ok ? 1 : 0,
-                  pr.message.c_str());
+      // ONE result per command, the same rule the live window uses: a non-empty console answer
+      // replaces the programmer's, so `Save` no longer prints `ok=0 needs the console` next to
+      // `ok=1 Saved` (audit R3 §4.2).
+      const bool final_ok = cr.message.empty() ? pr.ok : cr.ok;
+      const std::string final_msg = cr.message.empty() ? pr.message : cr.message;
+      std::printf("command=%s ok=%d msg=%s\n", c.c_str(), final_ok ? 1 : 0,
+                  final_msg.c_str());
       session.preview_on = console.preview_edit();
-      // Highlt / Highlight and B.O. / Black change the CONSOLE, which is what the panel draws.
-      // Without this copy an offscreen `Highlight` or `Black` left the key and the grand-master
-      // number at their old values, so the frame disagreed with the console the command ran on.
       session.highlight_on = console.highlight_on();
       session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
-      std::printf("console=%s ok=%d msg=%s\n", c.c_str(), cr.ok ? 1 : 0,
-                  cr.message.c_str());
     }
   }
   // One tick so the DMX monitor has a frame to show. A monitor that renders only

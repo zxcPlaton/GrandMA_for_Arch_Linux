@@ -1127,8 +1127,10 @@ int main(int argc, char** argv) {
               session.button_page = want;
             }
             // The executor grid is paged by the fader page, so the page has to reach it or the
-            // command would report a change that the grid does not show.
+            // command would report a change that the grid does not show. The playback windows'
+            // Floating page source reads current_page, which used to stay at 1 (audit R3 §4.1).
             session.executor_page = session.fader_page;
+            session.current_page = static_cast<int>(session.fader_page) + 1;
             applied.ok = true;
             applied.message = "Page " + std::to_string(parsed.page_number);
           }
@@ -2567,15 +2569,27 @@ int main(int argc, char** argv) {
                         if (summary.filters[fi].name == session.local_mask_filter_name)
                           cur = fi;
                       const std::size_t next = (cur + 1) % n;
-                      session.local_mask_filter_name = summary.filters[next].name;
-                      session.local_mask_loaded = true;
-                      (void)st;
                       const auto& f = summary.filters[next];
                       const auto gap = gma2port::filter_application_gap(f);
-                      response_text = "Load from: " + f.name +
-                                      (gap.empty() ? "" : " (" + gap + ")");
+                      if (!gap.empty()) {
+                        response_text = "Load from: " + f.name +
+                                        " refused (" + gap + "); keeping " +
+                                        (session.local_mask_filter_name.empty()
+                                             ? std::string("none")
+                                             : session.local_mask_filter_name);
+                        session.set_response(response_text);
+                        session.response_ok = false;
+                        std::fprintf(stderr, "mask-local: Load from '%s' refused: %s\n",
+                                     f.name.c_str(), gap.c_str());
+                        redraw();
+                        break;
+                      }
+                      session.local_mask_filter_name = f.name;
+                      session.local_mask_loaded = true;
+                      (void)st;
+                      response_text = "Load from: " + f.name;
                       session.set_response(response_text);
-                      session.response_ok = gap.empty();
+                      session.response_ok = true;
                       std::fprintf(stderr, "mask-local: Load from -> '%s' applicable=%d\n",
                                    f.name.c_str(), gap.empty() ? 1 : 0);
                     }
@@ -2596,15 +2610,27 @@ int main(int argc, char** argv) {
                         if (summary.filters[fi].name == session.mask_filter_name)
                           cur = fi;
                       const std::size_t next = (cur + 1) % n;
-                      session.mask_filter_name = summary.filters[next].name;
-                      (void)st.set_value(st.active_tab, static_cast<std::size_t>(row),
-                                         static_cast<int>(next));
                       const auto& f = summary.filters[next];
                       const auto gap = gma2port::filter_application_gap(f);
-                      response_text = "Select Mask: " + f.name +
-                                      (gap.empty() ? "" : " (" + gap + ")");
+                      if (!gap.empty()) {
+                        response_text = "Select Mask: " + f.name +
+                                        " refused (" + gap + "); keeping " +
+                                        (session.mask_filter_name.empty()
+                                             ? std::string("none")
+                                             : session.mask_filter_name);
+                        session.set_response(response_text);
+                        session.response_ok = false;
+                        std::fprintf(stderr, "sheet: Select Mask '%s' refused: %s\n",
+                                     f.name.c_str(), gap.c_str());
+                        redraw();
+                        break;
+                      }
+                      session.mask_filter_name = f.name;
+                      (void)st.set_value(st.active_tab, static_cast<std::size_t>(row),
+                                         static_cast<int>(next));
+                      response_text = "Select Mask: " + f.name;
                       session.set_response(response_text);
-                      session.response_ok = gap.empty();
+                      session.response_ok = true;
                       std::fprintf(stderr, "sheet: Select Mask -> '%s' applicable=%d\n",
                                    f.name.c_str(), gap.empty() ? 1 : 0);
                     }
@@ -4266,13 +4292,16 @@ int main(int argc, char** argv) {
                                       (entry.name.empty() ? std::string() : " (\"" + entry.name + "\")");
                     else
                       response_text = r.message;
+                    // set_response() defaults ok=true; pass the real status so a show-defined
+                    // macro the port cannot decode is not logged as shown_ok=1 (audit R3 §4.4).
+                    session.set_response(response_text, r.ok);
                     session.response_ok = r.ok;
                   } else {
                     response_text = pretty + " " + entry.number + "  " + entry.name;
                     session.response_ok = true;
                   }
                 }
-                session.set_response(response_text);
+                session.set_response(response_text, session.response_ok);
                 redraw();
                 break;
               }
@@ -4733,11 +4762,13 @@ int main(int argc, char** argv) {
                       std::string("Stage ") + lbl +
                       ": 3D items are drawn as a read-only plan here; nothing is selectable";
                   session.response_ok = false;
+                  session.set_response(response_text);
                   break;
                 case gma2port::StageBarButton::Setup:
                   response_text = std::string("Stage ") + lbl +
                                   ": the 3D setup editor is not implemented in this port";
                   session.response_ok = false;
+                  session.set_response(response_text);
                   break;
                 case gma2port::StageBarButton::Count:
                   break;

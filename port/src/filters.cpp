@@ -251,6 +251,10 @@ std::vector<std::size_t> apply_rule(bool subject_enabled, bool subject_invert, b
                                     const std::vector<std::size_t>& order) {
     if (!subject_enabled || (!show_if && !hide_if))
         return order;
+    // "Show if" and "Hide if" are two values of ONE rule, not two independent keeps (audit R3
+    // §4.3: enabling both kept every row). When both bits are set the hide rule wins, matching the
+    // click handler's mutual exclusion.
+    const bool kept_when_match = show_if && !hide_if;
     std::vector<std::size_t> kept;
     kept.reserve(order.size());
     for (const std::size_t i : order) {
@@ -259,8 +263,7 @@ std::vector<std::size_t> apply_rule(bool subject_enabled, bool subject_invert, b
         bool match = row_matches_filter(filter, attribute_names, attribute_indices, row_attributes[i]);
         if (subject_invert)
             match = !match;
-        // Hide-if: keep rows that do NOT match; Show-if: keep rows that DO match.
-        if ((hide_if && !match) || (show_if && match))
+        if (match == kept_when_match)
             kept.push_back(i);
     }
     return kept;
