@@ -161,40 +161,29 @@ std::string attribute_cell(const std::vector<StagedValue>& staged, int fixture,
     return out.empty() ? "-" : out; // nothing staged: absent, NOT zero
 }
 
-std::vector<std::size_t> feature_sort_order(
-    const std::vector<std::string>& fixture_attribute_lists,
-    const std::vector<AttributeColumn>& columns) {
-    // Rank each fixture by the EARLIEST column it appears in. `columns` is already in desk order
-    // (`build_attribute_columns` sorts by `feature_order`), so the column index IS the rank and this
-    // function needs no second opinion about ordering.
-    std::vector<int> rank(fixture_attribute_lists.size(), static_cast<int>(columns.size()));
-    for (std::size_t i = 0; i < fixture_attribute_lists.size(); ++i) {
-        for (std::size_t c = 0; c < columns.size(); ++c) {
-            bool hit = false;
-            for (const auto& attr : columns[c].attributes) {
-                // The fixture list is a comma/space separated inventory of the attributes its channels
-                // drive, which is what `load_channel_attributes` produced.
-                if (fixture_attribute_lists[i].find(attr) != std::string::npos) {
-                    hit = true;
-                    break;
-                }
-            }
-            if (hit) {
-                rank[i] = static_cast<int>(c);
-                break;
-            }
-        }
-    }
-
-    // Stable by rank, so fixtures sharing a feature keep the show's own order -- the desk's behaviour,
-    // and the property that stops this from reshuffling the sheet on every repaint.
-    std::vector<std::size_t> order(fixture_attribute_lists.size());
-    for (std::size_t i = 0; i < order.size(); ++i)
-        order[i] = i;
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-        return rank[a] < rank[b];
-    });
-    return order;
+std::vector<AttributeColumn> feature_sort_columns(
+    const std::vector<AttributeColumn>& columns, const std::string& active_tab_label) {
+    // The active attribute tab names the CURRENT feature (the eight workspace tabs). Each tab maps
+    // to the sheet features it owns; the mapping reuses the same names feature_of_attribute() emits.
+    const std::string tab = normalize(active_tab_label);
+    auto owns = [&tab](const std::string& feature) {
+        const std::string f = normalize(feature);
+        if (tab == "POSITION") return f == "POSITION";
+        if (tab == "GOBO") return f.rfind("GOB", 0) == 0;
+        if (tab == "COLOR") return f == "COLOR1" || f == "MIXCOLOR";
+        if (tab == "BEAM") return f == "BEAM" || f == "SHUTTER" || f == "ZOOM";
+        if (tab == "FOCUS") return f == "FOCUS";
+        return false;
+    };
+    std::vector<AttributeColumn> out;
+    out.reserve(columns.size());
+    for (const auto& c : columns)
+        if (owns(c.feature))
+            out.push_back(c);
+    for (const auto& c : columns)
+        if (!owns(c.feature))
+            out.push_back(c);
+    return out;
 }
 
 } // namespace gma2port

@@ -687,6 +687,29 @@ int main() {
         std::printf("ok: Save to Default / Load from Default round-trips across instances\n");
     }
 
+    // --- Round-4: the show-driven mask filter names travel with the saved default ----------
+    // Before this, Select Mask / Load from restored "-" after a restart even though the rest of
+    // the default came back, because the two Choice rows have no fixed choice table.
+    {
+        SheetOptionsState a;
+        a.reset(SheetKind::Fixture);
+        // Preserve the value the following assertions expect from the Fixture default.
+        assert(a.set_value(2, 0, 1));
+        a.mask_filter_name = "Dimmer";
+        a.local_mask_filter_name = "Position";
+        assert(a.save_to_default());
+        SheetOptionsState b;
+        b.reset(SheetKind::Fixture);
+        assert(b.mask_filter_name.empty() && b.local_mask_filter_name.empty());
+        assert(b.load_from_default());
+        assert(b.mask_filter_name == "Dimmer");
+        assert(b.local_mask_filter_name == "Position");
+        // A fresh reset clears them again.
+        b.reset(SheetKind::Fixture);
+        assert(b.mask_filter_name.empty());
+        std::printf("ok: mask filter names round-trip through Save/Load from Default\n");
+    }
+
     // --- an instance with no values cannot erase the type's saved default ------------------
     {
         SheetOptionsState empty;

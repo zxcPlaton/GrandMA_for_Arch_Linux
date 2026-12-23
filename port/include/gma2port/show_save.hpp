@@ -115,6 +115,10 @@ struct SavedShow {
     // as a separate `plabel` record for the same reason group names are: the `preset` line keeps its
     // shape, and a name containing spaces cannot trip a list reader.
     std::map<int, std::string> preset_labels;
+    // Channel → attribute map (fixture, channel offset) -> attribute name. Without it a port-format
+    // save/reload lost the Fixture Sheet's attribute columns and the channel-attribute links the
+    // native load rebuilt from the file (audit R3 §3.3 "связи 349 -> 0").
+    std::map<std::pair<int, int>, std::string> channel_attributes;
 };
 
 // Writes the show. Returns false and sets `error` on failure instead of throwing,

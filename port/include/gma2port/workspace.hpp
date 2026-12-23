@@ -1,6 +1,7 @@
 #pragma once
 #include "gma2port/effect.hpp"
 #include "gma2port/programmer.hpp"
+#include "gma2port/readout.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/theme.hpp"
 #include <cstddef>
@@ -140,7 +141,14 @@ public:
         // distinct marker: showing one number would claim they agree, and showing the highest as if
         // it were "the" value is the fake this flag replaces.
         bool mixed = false;
+        // Display format for the value; the manual (key_of_sheet_options_display) says changing a
+        // sheet's readout also changes the Encoder Bar, so the bar prints through the same formatter.
+        // Decimal keeps non-level bars (DMX tester, Executor Toolbar) printing plain numbers.
+        Readout readout = Readout::Decimal;
     };
+    // The text an encoder prints: "--" when the selected fixtures disagree, otherwise the value in
+    // the view's readout (8-bit level; natural/physical fall back to percent by readout_text()).
+    [[nodiscard]] static std::string encoder_value_text(const EncoderView& view);
 
     // What an encoder shows for a given attribute group and knob, read from the PROGRAMMER's own
     // state for the current selection.

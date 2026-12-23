@@ -163,6 +163,7 @@ void draw_console_layout(Surface& s, Ui& ui,
       enc[i].value = Workspace::effect_layer_encoder_value(static_cast<std::size_t>(i),
                                                             eff_layer_effect);
       enc[i].precision = session.encoder_precision;
+      enc[i].readout = session.readout;
       continue;
     }
     // Read the encoder from the programmer through ONE tested function. The logic used to be inlined
@@ -178,6 +179,7 @@ void draw_console_layout(Surface& s, Ui& ui,
       enc[i].attribute = Workspace::encoder_attribute(
           static_cast<std::size_t>(attr_group), static_cast<std::size_t>(i));
     enc[i].precision = session.encoder_precision;
+    enc[i].readout = session.readout;
   }
   static Workspace::ExecutorView execs[Workspace::kExecutorCells];
   static char exec_num[Workspace::kExecutorCells][8];

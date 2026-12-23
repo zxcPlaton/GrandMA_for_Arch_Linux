@@ -1,3 +1,4 @@
+#include "gma2port/workspace.hpp"
 #include "gma2port/ui.hpp"
 #include "gma2port/sheet_scroll.hpp"
 #include "gma2port/executor.hpp"
@@ -385,32 +386,9 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
   const bool sort_on = session.fixture_display.fixture_sort;
   if (sort_on && session.programmer != nullptr)
     order = fixture_sort_order(count, session.programmer->selection(), nums);
-  // Feature Sort, applied AFTER Fixture Sort.
-  const bool feature_on = session.fixture_display.feature_sort;
-  if (feature_on && !attr_cols.empty()) {
-    std::vector<std::string> inventories(order.size());
-    for (std::size_t k = 0; k < order.size(); ++k) {
-      const auto* entry = session.console->patch().find(nums[order[k]]);
-      if (entry == nullptr)
-        continue;
-      for (int off = 0; off < static_cast<int>(entry->footprint); ++off) {
-        const auto name = session.console->patch().channel_attribute_of(nums[order[k]], off);
-        if (name.empty())
-          continue;
-        if (!inventories[k].empty())
-          inventories[k] += ' ';
-        inventories[k] += name;
-      }
-    }
-    const auto sorted = feature_sort_order(inventories, attr_cols);
-    std::vector<std::size_t> reordered;
-    reordered.reserve(sorted.size());
-    for (const std::size_t s : sorted)
-      reordered.push_back(order[s]);
-    order.swap(reordered);
-    std::fprintf(stderr, "fixture: feature-sort order applied (%zu rows, %zu columns)\n",
-                 order.size(), attr_cols.size());
-  }
+  // Feature Sort does NOT reorder rows: the manual says it moves the attributes of the CURRENT
+  // feature next to the name. That is a column permutation applied where the columns are drawn
+  // (see the Fixture Sheet renderer). Fixture Sort above remains the row ordering.
   // Active Only / Prog Only: real Title Button actions, so their state is the header button's
   // toggle, NOT the Sheet Options checkbox that only chooses whether the button is drawn. Keeping
   // them separate is what lets the sheet start unfiltered (the desk's fresh fixture sheet shows
@@ -2485,8 +2463,9 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
         if (line >= max_lines)
           return;
         s.fill_rect(bx + 1, y, bw - 2, kPoolRowH - 1,
-                    line + session.pool_scroll == session.pool_selected_row ? t_.tab_selected
-                                                                           : t_.well);
+                    line + session.pool_scroll_for(0) == session.pool_selected_for(0)
+                        ? t_.tab_selected
+                        : t_.well);
         s.text(bx + 4, y + (kPoolRowH - 9) / 2, number + "  " + label,
                has ? t_.text : t_.text_muted, 1);
         ++line;
@@ -3208,6 +3187,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
       attr_cols = gma2port::build_attribute_columns(inventory);
     }
+    // Feature Sort (manual key_of_sheet_options_display): move the current feature's attribute
+    // columns next to the name (right after Dimmer) instead of reordering fixture rows.
+    if (session.fixture_display.feature_sort && !attr_cols.empty())
+      attr_cols = gma2port::feature_sort_columns(
+          attr_cols, gma2port::Workspace::tab_label(session.active_attribute_tab));
     // §A2 Sheet Style: Vertical is "fixtures as columns and Attributes as rows". Drawn as its own
     // transpose layout so a click resolves a column, not a row; the horizontal path below is untouched.
     if (session.fixture_display.style == gma2port::FixtureDisplay::Style::Vertical) {
@@ -4359,14 +4343,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const int ry = layout.rows_top + i * layout.row_h;
       if (ry + layout.row_h > y + h)
         break;
-      const std::size_t idx = static_cast<std::size_t>(session.pool_scroll) +
+      const std::size_t idx = static_cast<std::size_t>(session.pool_scroll_for(window_cell)) +
                               static_cast<std::size_t>(i);
       if (idx >= items)
         break;
       const auto& entry = (*pool_items)[idx];
       s.fill_rect(x + 1, ry, w - 2, layout.row_h - 1,
-                  static_cast<int>(idx) == session.pool_selected_row ? t_.tab_selected
-                                                                     : t_.well);
+                  static_cast<int>(idx) == session.pool_selected_for(window_cell)
+                      ? t_.tab_selected
+                      : t_.well);
       // §B4: a group the operator has relabelled must show the NEW name here. The label lives in the
       // Programmer and the name in the show, and until now the pool read only the show -- so
       // `Label Group 1 "Front"` succeeded and the pool went on saying the old name, which is the
@@ -4661,6 +4646,10 @@ void gma2port::apply_sheet_action(SessionState& session, std::size_t cell, Sheet
     break;
   case SheetAction::SaveToDefault: {
     auto& opts = session.sheet_options[cell];
+    // The mask names are selected through show-driven Choice rows and the Mask Control bar; the
+    // session holds the live choice, so capture it before saving the per-kind default.
+    opts.mask_filter_name = session.mask_filter_name;
+    opts.local_mask_filter_name = session.local_mask_filter_name;
     if (opts.save_to_default())
       message = std::string("saved ") + sheet_kind_name(opts.kind()) + " defaults";
     else {
@@ -4786,6 +4775,10 @@ bool gma2port::press_title_button(SessionState& session, SheetKind kind, const s
 
 void gma2port::apply_sheet_options_to_session(SessionState& session, SheetKind kind,
                                               const SheetOptionsState& opts) {
+  // Restore the show-driven mask filter names the default was saved with (empty = none/cleared).
+  session.mask_filter_name = opts.mask_filter_name;
+  session.local_mask_filter_name = opts.local_mask_filter_name;
+  session.local_mask_loaded = !opts.local_mask_filter_name.empty();
   std::size_t tn = 0;
   const SheetTab* tabs = sheet_tabs(kind, tn);
   for (std::size_t t = 0; t < tn; ++t) {

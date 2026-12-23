@@ -80,18 +80,16 @@ using FormatLevel = std::string (*)(int level_8bit);
                                          const AttributeColumn& column, FormatLevel format,
                                          bool merge_same = false);
 
-// Fixture order under Feature Sort: fixtures that contribute to an EARLIER feature come first, and
-// fixtures contributing to the same feature keep the show's own order.
+// Feature Sort (manual key_of_sheet_options_display: "Feature Sort: This function will move the
+// attributes of the current feature so they are displayed next to the name of the fixture or cue").
 //
-// "Contributes to a feature" means the fixture has an attribute in that feature's column at all, whether
-// or not a value is currently staged -- the desk groups by what a fixture CAN do. A fixture with no
-// attribute in any feature (a dimmer-only channel, a hazer) sorts after all the movers, which is what the
-// desk does too.
-//
-// Given as a permutation of the input so the caller's arrays are never reordered behind its back, the
-// same contract as `fixture_sort_order`.
-[[nodiscard]] std::vector<std::size_t> feature_sort_order(
-    const std::vector<std::string>& fixture_attribute_lists, const std::vector<AttributeColumn>& columns);
+// It reorders ATTRIBUTE COLUMNS, not fixture rows: the columns of the current feature (the active
+// attribute tab: Position, Gobo, Color, Beam, Focus) move to the front, right after the sheet's own
+// ID/Name/Dimmer columns; the remaining columns keep their desk order. A tab with no corresponding
+// sheet feature (Dimmer, Control, Shapers) leaves the column order untouched instead of inventing a
+// grouping. Given as a new vector so the caller's column list is never mutated behind its back.
+[[nodiscard]] std::vector<AttributeColumn> feature_sort_columns(
+    const std::vector<AttributeColumn>& columns, const std::string& active_tab_label);
 
 } // namespace gma2port
 

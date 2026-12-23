@@ -734,6 +734,8 @@ void SheetOptionsState::reset(SheetKind kind) {
     tab_count_ = std::min(n, kMaxTabs);
     values_ = {};
     active_tab = 0;
+    mask_filter_name.clear();
+    local_mask_filter_name.clear();
 
     // Font default: onPC 3.9.63.11 showed "Dejavu12" in the Display tab Font row, i.e. the 12 size
     // (index 1 in kFontSizes). Seeded so the dialog reads 12 before any click.
@@ -851,6 +853,8 @@ struct SavedDefault {
     bool present = false;
     std::size_t tab_count = 0;
     std::array<std::array<int, SheetOptionsState::kMaxControls>, SheetOptionsState::kMaxTabs> values{};
+    std::string mask_filter_name;
+    std::string local_mask_filter_name;
 };
 
 // An accessor rather than a global object: a global would need an out-of-line definition and this
@@ -905,6 +909,12 @@ bool write_defaults() {
             for (std::size_t c = 0; c < SheetOptionsState::kMaxControls; ++c)
                 f << ' ' << d.values[t][c];
         f << '\n';
+        // The two show-driven filter names (may contain spaces) ride on their own lines after the
+        // kind's value line. Readers that predate them ignore these lines; missing lines mean "".
+        if (!d.mask_filter_name.empty())
+            f << "mask " << k << ' ' << d.mask_filter_name << '\n';
+        if (!d.local_mask_filter_name.empty())
+            f << "lmask " << k << ' ' << d.local_mask_filter_name << '\n';
     }
     return static_cast<bool>(f);
 }
@@ -924,6 +934,26 @@ void read_defaults_once() {
         return;
     std::string line;
     while (std::getline(f, line)) {
+        if (line.rfind("mask ", 0) == 0 || line.rfind("lmask ", 0) == 0) {
+            const bool local = line.rfind("lmask ", 0) == 0;
+            std::istringstream ms(line);
+            std::string tag;
+            std::size_t mk = 0;
+            if ((ms >> tag >> mk) && mk < 4) {
+                std::string rest;
+                std::getline(ms, rest);
+                if (!rest.empty() && rest.front() == ' ')
+                    rest.erase(0, 1);
+                SavedDefault& md = saved(static_cast<SheetKind>(mk));
+                if (md.present) {
+                    if (local)
+                        md.local_mask_filter_name = rest;
+                    else
+                        md.mask_filter_name = rest;
+                }
+            }
+            continue;
+        }
         std::istringstream is(line);
         std::size_t k = 0;
         std::size_t tabs = 0;
@@ -961,6 +991,8 @@ bool SheetOptionsState::save_to_default() {
     d.present = true;
     d.tab_count = tab_count_;
     d.values = values_;
+    d.mask_filter_name = mask_filter_name;
+    d.local_mask_filter_name = local_mask_filter_name;
     if (!write_defaults()) {
       saved(kind_) = previous;
       return false;
@@ -975,6 +1007,8 @@ bool SheetOptionsState::load_from_default() {
     if (!d.present)
         return false; // no default was ever saved: "loaded" would be a lie
     values_ = d.values;
+    mask_filter_name = d.mask_filter_name;
+    local_mask_filter_name = d.local_mask_filter_name;
     return true;
 }
 

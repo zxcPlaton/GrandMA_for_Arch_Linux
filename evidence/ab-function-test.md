@@ -569,3 +569,28 @@ python3 /mnt/c/Users/mman9/grandma2-linux-research/evidence/ab-function-test/ab-
   хит-тесте, `text_dim` для released, Stage два прохода, offscreen один `Programmer` и
   отказ на отсутствующий файл, fader fill 0/40/100%. Тесты в `sheet-options-tests`,
   `channel-sheet-tests`, `playback_window-tests`; `ctest` 60/60, offscreen exit=0.
+- **Раунд 4 P0 (20.12.2026, `1a8f6dc`):** инъективный ключ типизированного пресета
+  (`type.slot`, слот ≥1000 и тип вне диапазона — отказ), `preset_address_of`; временный
+  файл Save через `mkstemp`/O_EXCL (чужой `.tmp` не затирается) с проверкой обратным
+  чтением; текст не пишется поверх сигнатуры native/gzip; транзакционный `Load` (native и
+  текст) с числовым разбором без исключений; `programmer_values_` отделены от `seats_[1]`;
+  native-базы заставляют Save отказывать после несохраняемых правок. Тесты
+  `console-tests`, `show-save-tests`; `ctest` 60/60.
+- **Раунд 4 P1 (20.12.2026, `57d239a` + рабочее дерево):** единый `apply_session_command`
+  для typed Enter и экранной Please (`Window 1 DMX` доступен обоим путям), синхронизация
+  `current_page` в `Page`/`Fd Pg`, `B.O.` не стирает строку, Clear снимает визуальный
+  выбор. Defaults: имена масок (`mask k name`, `lmask k name`) сохраняются/читаются/
+  применяются, `local_mask_loaded` восстанавливается. Title Buttons — только видимость
+  (гейт `title_tab`), дубли сортировок в generic-блоках удалены. Feature Sort переносит
+  колонки текущей вкладки (`feature_sort_columns`), а не строки; offscreen Gobo bbox
+  `(142,267,211,280)`. Энкодеры печатают значение через readout (`encoder_value_text`);
+  порт-формат хранит `cattr` (round-trip тест); пул имеет per-window scroll/selection
+  (`pool_scroll_for`/`pool_selected_for`, колесо ограничено `pool_layout`); `run_macro`
+  защищён от очистки стека `Load`; отказы выставляют `ok=false` через
+  `set_response(text, ok)`. Проверено: сборка без предупреждений, `ctest` 60/60,
+  offscreen `rpu demo show` exit=0, отсутствующий `.show.gz` exit=1, `Page 2` меняет
+  bbox `(15,284,179,397)`.
+  Остаётся честно открытым: `Show/Load` native пишет только cue/patch-уровень, полный
+  round-trip не доказан; Set6–10 страница Title Buttons не смоделирована; Mask (Local)
+  — один список правил, не матрица 2×4; типы/имена части окон и раскладка на onPC не
+  сверены; cue-level address map по-прежнему отдельный от patch map.

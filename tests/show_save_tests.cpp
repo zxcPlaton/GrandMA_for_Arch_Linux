@@ -461,6 +461,34 @@ void test_preset_label_address_form_and_bounds() {
   std::cout << "ok: preset labels use the address form and out-of-range addresses are refused\n";
 }
 
+// Audit R3 §3.3: channel -> attribute links were dropped by the port format, so a saved rig came back
+// with no attribute columns and no way to name a colour/position channel.
+void test_channel_attributes_survive_save_and_load() {
+  gma2port::SavedShow in;
+  gma2port::PatchEntry p;
+  p.fixture = 2;
+  p.universe = 1;
+  p.address = 10;
+  p.footprint = 6;
+  in.patches.push_back(p);
+  in.channel_attributes[{2, 0}] = "DIM";
+  in.channel_attributes[{2, 3}] = "COLOR1";
+  in.channel_attributes[{2, 4}] = "GOBO 1";
+
+  const std::string path = "/tmp/gma2port_cattr.show";
+  std::string err;
+  assert(gma2port::save_show(path, in, err));
+
+  gma2port::SavedShow out;
+  assert(gma2port::load_show(path, out, err));
+  std::remove(path.c_str());
+  assert(out.channel_attributes.size() == 3);
+  assert(out.channel_attributes.at({2, 0}) == "DIM");
+  assert(out.channel_attributes.at({2, 3}) == "COLOR1");
+  assert(out.channel_attributes.at({2, 4}) == "GOBO 1");
+  std::cout << "ok: channel attribute links survive a port-format save\n";
+}
+
 int main() {
   test_round_trip_preserves_everything();
   test_typed_preset_address_is_written_as_an_address();
@@ -478,6 +506,7 @@ int main() {
   test_cue_label_for_missing_cue_is_refused();
   test_non_numeric_record_fields_are_refused_not_thrown();
   test_preset_label_address_form_and_bounds();
+  test_channel_attributes_survive_save_and_load();
   std::cout << "all show-save tests passed\n";
   return 0;
 }

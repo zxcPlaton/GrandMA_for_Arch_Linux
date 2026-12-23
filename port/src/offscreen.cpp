@@ -292,6 +292,17 @@ int main(int argc, char** argv) {
     if (gma2port::sheet_kind_of_window(static_cast<int>(session.windows[wc]), sk_off))
       session.sheet_options[wc].reset(sk_off);
   }
+  // Feature Sort: same working flag a Display-row click sets; TAB selects the active attribute tab
+  // (0 Dimmer, 1 Position, 2 Gobo, 3 Color, ...), so the column permutation can be pixel-diffed.
+  if (const char* fs_arg = std::getenv("GMA2_OFFSCREEN_FEATURE_SORT")) {
+    if (std::strcmp(fs_arg, "1") == 0 || std::strcmp(fs_arg, "on") == 0)
+      session.fixture_display.feature_sort = true;
+  }
+  if (const char* tab_arg = std::getenv("GMA2_OFFSCREEN_TAB")) {
+    const int t = static_cast<int>(std::strtol(tab_arg, nullptr, 10));
+    if (t >= 0 && static_cast<std::size_t>(t) < gma2port::Workspace::kTabCount)
+      session.active_attribute_tab = static_cast<std::size_t>(t);
+  }
   // Sheet Style for the offscreen harness: same value a Display-tab click sets, so a Vertical frame
   // can be rendered and compared without a display.
   if (const char* style_arg = std::getenv("GMA2_OFFSCREEN_STYLE")) {
@@ -516,8 +527,8 @@ int main(int argc, char** argv) {
               if (gma2port::pool_kind_from_name(cmd.window_type, kind)) {
                 session.window_pool_kind[cell] = kind;
                 session.pool_kind = kind;
-                session.pool_scroll = 0;
-                session.pool_selected_row = -1;
+                session.window_pool_scroll[cell] = 0;
+                session.window_pool_selected[cell] = -1;
               }
             }
             pr.ok = true;
@@ -526,6 +537,36 @@ int main(int argc, char** argv) {
             pr.ok = false;
             pr.message = "unknown type";
           }
+        }
+        std::printf("command=%s ok=%d msg=%s\n", c.c_str(), pr.ok ? 1 : 0,
+                    pr.message.c_str());
+        continue;
+      }
+      if (cmd.kind == gma2port::CommandKind::Page) {
+        // Screen/desk state: the same rule main.cpp applies, so offscreen and the live window
+        // resolve `Page n` into the same parse and the same current_page.
+        auto pr = gma2port::Programmer::Result{};
+        const bool link = session.link_fader_button_page;
+        const std::size_t want =
+            cmd.page_number < 1 ? 0 : static_cast<std::size_t>(cmd.page_number - 1);
+        if (cmd.page_number < 1) {
+          pr.ok = true;
+          pr.message = "Page " + std::to_string(session.fader_page + 1);
+        } else {
+          using PT = gma2port::Command::PageTarget;
+          if (cmd.page_target == PT::Both || (cmd.page_target == PT::Fader && link) ||
+              (cmd.page_target == PT::Button && link)) {
+            session.fader_page = want;
+            session.button_page = want;
+          } else if (cmd.page_target == PT::Fader) {
+            session.fader_page = want;
+          } else {
+            session.button_page = want;
+          }
+          session.executor_page = session.fader_page;
+          session.current_page = static_cast<int>(session.fader_page) + 1;
+          pr.ok = true;
+          pr.message = "Page " + std::to_string(cmd.page_number);
         }
         std::printf("command=%s ok=%d msg=%s\n", c.c_str(), pr.ok ? 1 : 0,
                     pr.message.c_str());

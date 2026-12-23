@@ -695,7 +695,7 @@ void draw_encoder(Surface& s, const Rect& r, const Theme& t, int value, bool act
 }
 
 void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const Theme& t,
-                        const char* name, int value, int mode, bool mixed) {
+                        const char* name, const std::string& value, int mode, bool mixed) {
     if (r.empty())
         return;
     s.fill_rect(r.x, r.y, r.w, r.h, 0x0A0A0A);
@@ -713,9 +713,8 @@ void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const 
     // value is what the operator is actually watching.
     if (r.h >= 24) {
         // Mixed selections say "--": printing one fixture's value as if it were everyone's is the
-        // lie this flag exists to prevent.
-        const std::string val = mixed ? "--" : std::to_string(value);
-        stroke_text(s, r.x + 2, r.y + r.h - 12, val, mixed ? t.warn : t.accent, 10);
+        // lie this flag exists to prevent. Otherwise the value already carries the session readout.
+        stroke_text(s, r.x + 2, r.y + r.h - 12, value, mixed ? t.warn : t.accent, 10);
     }
 
     if (!precision.empty()) {
@@ -844,6 +843,12 @@ const char* Workspace::encoder_attribute(std::size_t attribute_group, std::size_
 //   - no selection            -> value 0, not mixed. The knob does not invent a fixture.
 //   - none of them have it    -> value 0. Substituting some other DMX channel would be a lie.
 //   - they disagree            -> mixed = true, so the label shows "--" instead of one of them.
+std::string Workspace::encoder_value_text(const EncoderView& view) {
+    if (view.mixed)
+        return "--";
+    return readout_text(view.readout, view.value);
+}
+
 Workspace::EncoderView Workspace::encoder_view(const Programmer& programmer,
                                                std::size_t attribute_group, std::size_t knob,
                                                int precision) {
@@ -1002,7 +1007,7 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         const EncoderView view = i < encoder_count ? encoders[i] : EncoderView{};
         draw_encoder_label(s, encoder_label_rect(width, height, t, i),
                            encoder_precision_rect(width, height, t, i), t, view.attribute,
-                           view.value, view.precision, view.mixed);
+                           encoder_value_text(view), view.precision, view.mixed);
         draw_encoder(s, encoder_rect(width, height, t, i), t, view.value, view.precision > 0);
     }
 

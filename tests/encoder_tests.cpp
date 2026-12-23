@@ -114,6 +114,23 @@ int main() {
         std::printf("ok: an unstaged attribute reads 0, not another channel's value\n");
     }
 
+    // --- the Encoder Bar uses the session readout, like the sheet (manual: changing a sheet's
+    // readout also changes the Encoder Bar) ----------------------------------------
+    {
+        Programmer p;
+        run(p, "Fixture 1 At 50");
+        auto v = Workspace::encoder_view(p, 0, 0, 0);
+        assert(v.readout == Readout::Decimal);   // non-level default stays plain
+        assert(Workspace::encoder_value_text(v) == "128");
+        v.readout = Readout::Percent;
+        assert(Workspace::encoder_value_text(v) == "50%");
+        v.readout = Readout::Hex;
+        assert(Workspace::encoder_value_text(v) == "80");
+        v.mixed = true;
+        assert(Workspace::encoder_value_text(v) == "--");
+        std::printf("ok: encoder value text follows the session readout\n");
+    }
+
     // --- precision is carried through, because the renderer draws it ---------------
     {
         Programmer p;

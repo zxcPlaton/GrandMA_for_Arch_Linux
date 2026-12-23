@@ -158,6 +158,13 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     if (!p.name.empty())
       f << "fxname " << p.fixture << " " << p.name << "\n";
   }
+  // Channel -> attribute links (the show's own attribute names per channel offset). A separate
+  // record so the patch line keeps its shape and a name with spaces cannot break it.
+  for (const auto& [key, name] : show.channel_attributes) {
+    if (name.empty())
+      continue;
+    f << "cattr " << key.first << " " << key.second << " " << name << "\n";
+  }
   // Groups and presets. Both live in the programmer at runtime, which is why they
   // were missed: the save loop only walked the console. They are show data, and
   // omitting them made a reloaded show forget every remembered selection.
@@ -469,6 +476,22 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       result.patches.push_back(p);
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if (kind == "cattr") {
+      int fixture = 0;
+      int offset = 0;
+      if (!(is >> fixture >> offset)) {
+        error = "line " + std::to_string(line_no) + ": bad cattr";
+        return false;
+      }
+      std::string rest;
+      std::getline(is, rest);
+      if (!rest.empty() && rest.front() == ' ')
+        rest.erase(0, 1);
+      if (rest.empty()) {
+        error = "line " + std::to_string(line_no) + ": cattr needs an attribute name";
+        return false;
+      }
+      result.channel_attributes[{fixture, offset}] = rest;
     } else if (kind == "fxname") {
       // `fxname <fixture> <the rest of the line is the name>`, matching how `clabel` carries a label
       // with spaces: the rest of the line, not a token, because fixture names really are multi-word
@@ -730,6 +753,8 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sx.button_on = x.button_on;
     s.executors.push_back(sx);
   }
+  // Channel -> attribute links travel with the patch.
+  s.channel_attributes = console.patch().channel_attributes();
   // The patch is part of the show, not a session setting: without it a reloaded
   // show lights the wrong channels.
   for (const auto& p : console.patch().entries())
@@ -772,6 +797,8 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     if (inv != show.patch_inverted.end())
       console.patch().set_inverted_bits(p.fixture, inv->second);
   }
+  for (const auto& [key, name] : show.channel_attributes)
+    console.patch().set_channel_attribute(key.first, key.second, name);
   // Restore each executor's sequence and level. The sequence was previously skipped
   // as "a property of the loaded show file", but nothing else set it at load time
   // either, so every executor came back on sequence N.

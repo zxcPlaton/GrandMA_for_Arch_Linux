@@ -584,6 +584,147 @@ int main(int argc, char** argv) {
                  now_source.c_str(), summary.fixtures.size(), summary.presets.size());
   };
 
+  // A programmatic Clear drops the programmer selection; the visual selection highlight/row in
+  // the sheet must go with it or a cleared rig keeps a selected-looking row.
+  const auto clear_visual_selection = [&]() {
+    session.sel_row = -1;
+    session.sel_column = -1;
+    session.sel_window = gma2port::SessionState::kNoWindow;
+  };
+  // The screen-side effects of a command. Shared by the typed-Enter path and the on-screen
+  // Please/Enter key path: the screen owns Edit/View/Page/Window/Select Executor, and running
+  // them in only one path made `Window 1 DMX` accepted on Return and refused on Please (audit R3
+  // §P1). `applied` carries the outcome into the single response line.
+  const auto apply_session_command = [&](const gma2port::Command& parsed,
+                                         const std::string& submitted, bool programmer_refused,
+                                         bool console_handled_ok,
+                                         gma2port::Programmer::Result& applied) {
+    // `Edit Fixture N` (§B2): the Edit Fixture pop-up is a WINDOW, so the screen opens it and
+    // says which fixtures it is for.
+    if (parsed.kind == gma2port::CommandKind::Edit) {
+      const auto nums = parsed.target.numbers();
+      if (nums.empty()) {
+        applied.ok = false;
+        applied.message = "Edit Fixture needs a number";
+      } else {
+        session.edit_fixture = nums.front();
+        applied.ok = true;
+        applied.message = "Edit Fixture " + std::to_string(nums.front()) +
+                          ": modules and attributes";
+      }
+    }
+    if (parsed.kind == gma2port::CommandKind::View) {
+      session.view = parsed.view == gma2port::Command::View::Setup
+                         ? gma2port::SessionState::View::Setup
+                         : gma2port::SessionState::View::Cues;
+      applied.ok = true;
+      applied.message = session.view == gma2port::SessionState::View::Setup
+                            ? "Setup: patch and fixture types"
+                            : "Cues: show browser";
+    }
+    if (parsed.kind == gma2port::CommandKind::Page) {
+      const bool link = session.link_fader_button_page;
+      const std::size_t want =
+          parsed.page_number < 1 ? 0 : static_cast<std::size_t>(parsed.page_number - 1);
+      if (parsed.page_number < 1) {
+        applied.ok = true;
+        applied.message = "Page " + std::to_string(session.fader_page + 1) + " (fader), " +
+                          std::to_string(session.button_page + 1) + " (button)" +
+                          (link ? ", linked" : ", independent");
+      } else {
+        using PT = gma2port::Command::PageTarget;
+        if (parsed.page_target == PT::Both ||
+            (parsed.page_target == PT::Fader && link) ||
+            (parsed.page_target == PT::Button && link)) {
+          session.fader_page = want;
+          session.button_page = want;
+        } else if (parsed.page_target == PT::Fader) {
+          session.fader_page = want;
+        } else {
+          session.button_page = want;
+        }
+        session.executor_page = session.fader_page;
+        session.current_page = static_cast<int>(session.fader_page) + 1;
+        applied.ok = true;
+        applied.message = "Page " + std::to_string(parsed.page_number);
+      }
+    }
+    if (parsed.kind == gma2port::CommandKind::Window) {
+      const auto cell = static_cast<std::size_t>(parsed.window_cell - 1);
+      if (parsed.window_cell < 1 || cell >= gma2port::SessionState::kWindowCells) {
+        applied.ok = false;
+        applied.message =
+            "Window: cell " + std::to_string(parsed.window_cell) + " is outside 1.." +
+            std::to_string(gma2port::SessionState::kWindowCells);
+      } else if (parsed.window_type.empty()) {
+        session.focus_window = cell;
+        applied.ok = true;
+        applied.message = "Window " + std::to_string(parsed.window_cell) + " focused";
+      } else {
+        gma2port::SessionState::WindowType type;
+        if (!gma2port::Ui::window_type_from_name(parsed.window_type, type)) {
+          applied.ok = false;
+          const char* why = gma2port::Ui::window_type_refusal(parsed.window_type);
+          applied.message = why != nullptr
+                                ? std::string("Window: ") + why
+                                : "Window: unknown type '" + parsed.window_type + "'";
+        } else {
+          session.windows[cell] = type;
+          session.focus_window = cell;
+          {
+            gma2port::SheetKind sk_new;
+            if (gma2port::sheet_kind_of_window(static_cast<int>(type), sk_new))
+              session.sheet_options[cell].reset(sk_new);
+          }
+          if (type == gma2port::SessionState::WindowType::Pool) {
+            std::string s = parsed.window_type;
+            for (char& c : s)
+              c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            gma2port::PoolKind kind;
+            if (gma2port::pool_kind_from_name(s, kind)) {
+              session.window_pool_kind[cell] = kind;
+              session.pool_kind = kind;
+              session.window_pool_scroll[cell] = 0;
+              session.window_pool_selected[cell] = -1;
+            }
+          }
+          applied.ok = true;
+          applied.message = "Window " + std::to_string(parsed.window_cell) + " = " +
+                            gma2port::Ui::window_type_name(static_cast<std::size_t>(type));
+        }
+      }
+    }
+    // `Select Executor n` changes what the desk is working on, so the session has to hear it.
+    if (parsed.kind == gma2port::CommandKind::Select &&
+        parsed.target.kind == gma2port::ObjectKind::Executor &&
+        !parsed.target.ranges.empty()) {
+      const int n = parsed.target.ranges.front().from;
+      const int idx = n >= 201 ? n - 201 : n - 1;
+      if (session.executors != nullptr && idx >= 0 &&
+          static_cast<std::size_t>(idx) < session.executors->size()) {
+        session.selected_executor = idx;
+        std::fprintf(stderr, "session: selected executor %d\n", n);
+      }
+    }
+    if (parsed.kind == gma2port::CommandKind::Clear)
+      clear_visual_selection();
+    session.preview_on = console.preview_edit();
+    if (console_handled_ok && programmer_refused)
+      programmer.clear_last_message();
+    if (parsed.kind == gma2port::CommandKind::Incomplete) {
+      const std::string head = submitted.substr(0, submitted.find(' '));
+      using DK = gma2port::DialogKind;
+      if (head == "Store" || head == "Update")
+        session.dialog = DK::StoreOptions;
+      else if (head == "Assign")
+        session.dialog = DK::Assign;
+      else if (head == "Delete")
+        session.dialog = DK::DeleteCue;
+      session.dialog_selected_row = 0;
+      std::fprintf(stderr, "dialog: opened for waiting '%s'\n", head.c_str());
+    }
+  };
+
   // Redraws the whole frame. Every state change funnels through here so the
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
@@ -859,6 +1000,7 @@ int main(int argc, char** argv) {
           applied.ok = console_result.ok;
           applied.message = console_result.message;
         }
+        clear_visual_selection();
         response_text = applied.message;
         session.set_response(response_text);
         session.response_ok = applied.ok;
@@ -1070,165 +1212,8 @@ int main(int argc, char** argv) {
           applied.ok = console_result.ok;
           applied.message = console_result.message;
         }
-        // `Edit Fixture N` (§B2): the Edit Fixture pop-up is a WINDOW, so the screen opens it and
-        // says which fixtures it is for. The programmer accepted the command silently, so without
-        // this branch the command would report success and nothing would appear -- the "green build,
-        // empty screen" failure the project refuses.
-        if (parsed.kind == gma2port::CommandKind::Edit) {
-          const auto nums = parsed.target.numbers();
-          if (nums.empty()) {
-            applied.ok = false;
-            applied.message = "Edit Fixture needs a number";
-          } else {
-            session.edit_fixture = nums.front();
-            applied.ok = true;
-            applied.message = "Edit Fixture " + std::to_string(nums.front()) +
-                              ": modules and attributes";
-          }
-        }
-        // The viewport is the window's business, not the console's: the console has no window and
-        // could only report "ok" about a page nobody drew. Handled here so the command and the
-        // thing on screen cannot disagree.
-        if (parsed.kind == gma2port::CommandKind::View) {
-          session.view = parsed.view == gma2port::Command::View::Setup
-                             ? gma2port::SessionState::View::Setup
-                             : gma2port::SessionState::View::Cues;
-          applied.ok = true;
-          applied.message = session.view == gma2port::SessionState::View::Setup
-                                ? "Setup: patch and fixture types"
-                                : "Cues: show browser";
-        }
-        // `Window n [type]`: the console's screen config. Handled here for the same reason as
-        // View -- only the screen can change what a cell shows. Refuses rather than guesses when
-        // the cell or the type is unknown, because silently blanking a window is the kind of
-        // "success" this project refuses.
-        // `Page n` / `FaderPage n` / `ButtonPage n`. The page moves the show; the executor numbers
-        // stay put, which is why this is session state and not a bank change.
-        if (parsed.kind == gma2port::CommandKind::Page) {
-          const bool link = session.link_fader_button_page;
-          const std::size_t want =
-              parsed.page_number < 1 ? 0 : static_cast<std::size_t>(parsed.page_number - 1);
-          if (parsed.page_number < 1) {
-            // No number: report the current page, which is a question, not a failure.
-            applied.ok = true;
-            applied.message = "Page " + std::to_string(session.fader_page + 1) + " (fader), " +
-                              std::to_string(session.button_page + 1) + " (button)" +
-                              (link ? ", linked" : ", independent");
-          } else {
-            using PT = gma2port::Command::PageTarget;
-            if (parsed.page_target == PT::Both ||
-                (parsed.page_target == PT::Fader && link) ||
-                (parsed.page_target == PT::Button && link)) {
-              session.fader_page = want;
-              session.button_page = want;
-            } else if (parsed.page_target == PT::Fader) {
-              session.fader_page = want;
-            } else {
-              session.button_page = want;
-            }
-            // The executor grid is paged by the fader page, so the page has to reach it or the
-            // command would report a change that the grid does not show. The playback windows'
-            // Floating page source reads current_page, which used to stay at 1 (audit R3 §4.1).
-            session.executor_page = session.fader_page;
-            session.current_page = static_cast<int>(session.fader_page) + 1;
-            applied.ok = true;
-            applied.message = "Page " + std::to_string(parsed.page_number);
-          }
-        }
-        if (parsed.kind == gma2port::CommandKind::Window) {
-          const auto cell = static_cast<std::size_t>(parsed.window_cell - 1);
-          if (parsed.window_cell < 1 || cell >= gma2port::SessionState::kWindowCells) {
-            applied.ok = false;
-            applied.message =
-                "Window: cell " + std::to_string(parsed.window_cell) + " is outside 1.." +
-                std::to_string(gma2port::SessionState::kWindowCells);
-          } else if (parsed.window_type.empty()) {
-            // No type given: focus only, which is how a user selects a window on the desk.
-            session.focus_window = cell;
-            applied.ok = true;
-            applied.message = "Window " + std::to_string(parsed.window_cell) + " focused";
-          } else {
-            gma2port::SessionState::WindowType type;
-            if (!gma2port::Ui::window_type_from_name(parsed.window_type, type)) {
-              applied.ok = false;
-              // A type that exists on the desk but cannot be drawn is NOT "unknown": saying so
-              // would be a different, untrue claim. The named refusal explains what is missing.
-              const char* why = gma2port::Ui::window_type_refusal(parsed.window_type);
-              applied.message = why != nullptr
-                                    ? std::string("Window: ") + why
-                                    : "Window: unknown type '" + parsed.window_type + "'";
-            } else {
-              session.windows[cell] = type;
-              session.focus_window = cell;
-              // §A2: a NEW sheet gets its documented defaults NOW, not when someone first opens its
-              // options dialog. Until this, the values stayed zeroed and a fresh Fixture Sheet drew no
-              // title buttons at all -- A/B #12 recorded `fixture-title-buttons: (none)` against a desk
-              // that draws five in the same default state.
-              {
-                gma2port::SheetKind sk_new;
-                if (gma2port::sheet_kind_of_window(static_cast<int>(type), sk_new))
-                  session.sheet_options[cell].reset(sk_new);
-              }
-              // §B4: `Window 1 Group` is a GROUP pool, not a generic pool. The window type is Pool for
-              // all of them; the KIND is what gives a cell its semantics, so naming the kind selects
-              // it. Without this the window would always open as whatever kind was last used.
-              if (type == gma2port::SessionState::WindowType::Pool) {
-                const std::string t = [&] {
-                  // The type name arrives as the user typed it ("Group"), while the kinds below are
-                  // lowercase. window_type_from_name folds case before matching, so this must too --
-                  // otherwise `Window 1 Group` opens a Preset pool, which is what happened: the log
-                  // said "Window 1 = Pool" and the picture never changed.
-                  std::string s = parsed.window_type;
-                  for (char& c : s)
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                  return s;
-                }();
-                // The spellings live in pool_kind_from_name so the offscreen replay selects the
-                // same kind as the live window instead of leaving both at the default.
-                gma2port::PoolKind kind;
-                if (gma2port::pool_kind_from_name(t, kind)) {
-                  // Per-cell kind (#23): `Window 1 Group` + `Window 2 Macro` must show different
-                  // pools. `pool_kind` stays in sync as the session fallback.
-                  session.window_pool_kind[cell] = kind;
-                  session.pool_kind = kind;
-                  session.pool_scroll = 0;
-                  session.pool_selected_row = -1;
-                }
-              }
-              applied.ok = true;
-              applied.message =
-                  "Window " + std::to_string(parsed.window_cell) + " = " +
-                  gma2port::Ui::window_type_name(static_cast<std::size_t>(type));
-            }
-          }
-        }
-        // The programmer answers every verb it does not own with "needs the console". When the
-        // console then handles that verb, that refusal is stale and must not survive into
-        // last_message(): it is what the state trace prints, so a command that worked looked
-        // like a failed one. Dropped by accident when the trace moved below the view handler,
-        // and the compiler caught it as an unused variable -- which is why the warning stays
-        // fatal.
-        // The Prvw key's light and the Esc close both read the console, so a typed
-        // `Preview Cue n` / `Off Prvw` has to reach the session field too.
-        session.preview_on = console.preview_edit();
-        if (!console_result.message.empty() && console_result.ok && programmer_refused)
-          programmer.clear_last_message();
-        // A command still waiting for its argument opens its own dialog. This is the same rule as
-        // the console-key path below, and it has to live HERE too: typing "Store" and pressing
-        // Enter goes through this branch, not the key path, so putting it in one place only made
-        // the button open a panel that typing the same word did not.
-        if (parsed.kind == gma2port::CommandKind::Incomplete) {
-          const std::string head = submitted.substr(0, submitted.find(' '));
-          using DK = gma2port::DialogKind;
-          if (head == "Store" || head == "Update")
-            session.dialog = DK::StoreOptions;
-          else if (head == "Assign")
-            session.dialog = DK::Assign;
-          else if (head == "Delete")
-            session.dialog = DK::DeleteCue;
-          session.dialog_selected_row = 0;
-          std::fprintf(stderr, "dialog: opened for waiting '%s'\n", head.c_str());
-        }
+        apply_session_command(parsed, submitted, programmer_refused,
+                              !console_result.message.empty() && console_result.ok, applied);
         // The trace comes AFTER every handler. Printing it before this block made the log say
         // `Setup -> ok=0 Setup needs the window` while the window itself was correctly showing
         // the patch page -- the instrument contradicted the product, exactly as it did when the
@@ -1551,12 +1536,90 @@ int main(int argc, char** argv) {
             break;
           }
         }
-        if (session.pool_scroll > 0 || ev.xbutton.button == Button5) {
+        if (session.focus_window != gma2port::SessionState::kNoWindow &&
+            static_cast<std::size_t>(session.focus_window) < session.windows.size() &&
+            session.windows[static_cast<std::size_t>(session.focus_window)] ==
+                gma2port::SessionState::WindowType::Pool) {
+          const std::size_t wcell = static_cast<std::size_t>(session.focus_window);
           const int step = (ev.xbutton.button == Button4) ? -1 : 1;
-          session.pool_scroll = std::max(0, session.pool_scroll + step);
-          std::fprintf(stderr, "pool-wheel: scroll=%d\n", session.pool_scroll);
-          redraw();
-          break;
+          // The wheel must not scroll a pool past its last item: the click list only has
+          // `items`, and a scroll past the end left an empty window whose offset no click can
+          // undo except by scrolling back (audit R3 §4.4: wheel leak). Clamp with the visible
+          // pool kind's size and row layout. Per-window scroll: each Pool window keeps its own.
+          int pool_total = 0;
+          {
+            const auto pkind = session.pool_kind_for(wcell);
+            std::vector<gma2port::PoolItem> src;
+            switch (pkind) {
+            case gma2port::PoolKind::Preset:
+              src = summary.presets;
+              break;
+            case gma2port::PoolKind::Group:
+              src = summary.groups;
+              break;
+            case gma2port::PoolKind::Macro:
+              src = summary.macros;
+              break;
+            case gma2port::PoolKind::Sequence:
+              src = summary.sequences;
+              break;
+            case gma2port::PoolKind::Fixture:
+              src = summary.fixtures;
+              break;
+            case gma2port::PoolKind::Effect:
+              src = summary.effects;
+              break;
+            case gma2port::PoolKind::Timer:
+              src = summary.timers;
+              break;
+            default:
+              break;
+            }
+            pool_total = static_cast<int>(src.size());
+            if (pkind == gma2port::PoolKind::Timer && session.console != nullptr &&
+                !session.console->timers().empty()) {
+              for (const auto& [num, ts] : session.console->timers()) {
+                static_cast<void>(ts);
+                bool seen = false;
+                for (const auto& it : src)
+                  if (it.number == std::to_string(num)) {
+                    seen = true;
+                    break;
+                  }
+                if (!seen)
+                  ++pool_total;
+              }
+            }
+          }
+          // Only scroll when the window actually holds more rows than it shows. The row capacity
+          // comes from the SAME pool_layout() the renderer draws with.
+          std::size_t slotw = 0;
+          for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+            if (session.windows[i] == gma2port::SessionState::WindowType::Empty)
+              continue;
+            if (i == wcell)
+              break;
+            ++slotw;
+          }
+          gma2port::Rect bodyw;
+          const auto fw = window_frames.frame(slotw);
+          if (!fw.empty())
+            bodyw = gma2port::Rect{fw.x, fw.y + 18, fw.w, fw.h - 18};
+          if (bodyw.empty())
+            bodyw = gma2port::Workspace::window_body_rect(
+                win.width, win.height, ui.theme(), slotw, visible_window_count(session));
+          const auto playout = gma2port::pool_layout(bodyw.y, bodyw.h);
+          const int pool_max_rows = std::max(1, playout.max_rows);
+          const int max_scroll = std::max(0, pool_total - pool_max_rows);
+          const int next =
+              std::max(0, std::min(session.pool_scroll_for(wcell) + step, max_scroll));
+          if (next != session.pool_scroll_for(wcell)) {
+            session.window_pool_scroll[wcell] = next;
+            std::fprintf(stderr, "pool-wheel: cell=%zu scroll=%d (total=%d)\n", wcell, next,
+                         pool_total);
+            redraw();
+            break;
+          }
         }
       }
       // ---- the new console layout ---------------------------------------------------
@@ -1826,6 +1889,7 @@ int main(int argc, char** argv) {
               }
               // The executor grid follows the FADER page, exactly as `Page n` makes it.
               session.executor_page = session.fader_page;
+              session.current_page = static_cast<int>(session.fader_page) + 1;
               response_text = std::string(label) + " -> Page " +
                               std::to_string(session.fader_page + 1) + " (fader), " +
                               std::to_string(session.button_page + 1) + " (button)";
@@ -1887,6 +1951,7 @@ int main(int argc, char** argv) {
               const auto clr = gma2port::parse_command("Clear", summary.attribute_names);
               const auto r1 = programmer.apply(clr);
               const auto r2 = console.apply(clr, programmer);
+              clear_visual_selection();
               line.clear();
               response_text = !r2.message.empty() ? r2.message
                               : r1.message.empty() ? std::string("Clear") : r1.message;
@@ -1907,9 +1972,10 @@ int main(int argc, char** argv) {
                   std::string("Grand Master ") + std::to_string(session.grand_master) + "%";
               session.set_response(response_text);
               session.response_ok = true;
-              std::fprintf(stderr, "console: B.O. -> grand master %d%% (output master %.2f)\n",
-                           session.grand_master, console.master());
-            line.clear();
+            // B.O. is a master key: it acts on the desk without touching the typed command buffer.
+            // `line.clear()` here erased an unfinished command (audit R3 §4.2: `Fixture 1 At 37`,
+            // `Store Cue 999` disappeared after B.O.). Only Clear and an executed command clear the
+            // line.
             } else if (!text.empty()) {
               for (char ch : text)
                 line.insert(std::string(1, ch));
@@ -1923,51 +1989,27 @@ int main(int argc, char** argv) {
             // command again (the audit saw B.O. execute the buffer). An action key must not
             // submit anything.
             if (label != "Clear" && label != "B.O.") {
-            const auto parsed = gma2port::parse_command(line.text(), summary.attribute_names);
+            const std::string submitted = line.text();
+            const auto parsed = gma2port::parse_command(submitted, summary.attribute_names);
             auto applied = programmer.apply(parsed);
+            const bool programmer_refused = !applied.ok;
             const auto console_result = console.apply(parsed, programmer);
             if (!console_result.message.empty()) {
               applied.ok = console_result.ok;
               applied.message = console_result.message;
             }
-            // `Select <object> N` changes what the desk is working on, so the SESSION has to hear
-            // it too, not just the console. Without this the command parsed and reported success
-            // while the selected executor stayed unchanged -- a key that answers and does nothing.
-            if (parsed.kind == gma2port::CommandKind::Select && parsed.target.kind ==
-                    gma2port::ObjectKind::Executor && !parsed.target.ranges.empty()) {
-              const int n = parsed.target.ranges.front().from;
-              const int idx = n >= 201 ? n - 201 : n - 1;
-              if (session.executors != nullptr && idx >= 0 &&
-                  static_cast<std::size_t>(idx) < session.executors->size()) {
-                session.selected_executor = idx;
-                std::fprintf(stderr, "session: selected executor %d\n", n);
-              }
-            }
+            // Same screen-side effects as the typed-Enter path: Window/Page/View/Edit/Select
+            // Executor run on the on-screen Please key too (audit R3 §P1: `Window 1 DMX` was
+            // accepted on Return and refused on Please).
+            apply_session_command(parsed, submitted, programmer_refused,
+                                  !console_result.message.empty() && console_result.ok, applied);
             response_text = applied.message;
             session.set_response(response_text);
             session.response_ok = applied.ok;
-            // The GUI Please/Enter key path had no Preview sync while the typed-Enter path does
-            // (audit R2 #7): a Prvw command pressed on the on-screen key left the indicator stale.
-            session.preview_on = console.preview_edit();
             if (label == "Highlight") {
               // DEAD for the printed key, kept only because a command typed as `Highlight` still
               // parses. The hardware key is "Highlt" and is handled in the Toggle branch above.
               session.highlight_on = !session.highlight_on;
-            }
-            // A command still waiting for its argument opens its own dialog. This is what makes
-            // `Store` with nothing typed a real panel instead of a silent no-op: section C asks for
-            // the Choose Store Method + Store Options behaviour, and a waiting command is exactly
-            // the moment the desk shows it.
-            if (parsed.kind == gma2port::CommandKind::Incomplete) {
-              using DK = gma2port::DialogKind;
-              if (label == "Store" || label == "Update")
-                session.dialog = DK::StoreOptions;
-              else if (label == "Assign")
-                session.dialog = DK::Assign;
-              else if (label == "Delete")
-                session.dialog = DK::DeleteCue;
-              session.dialog_selected_row = 0;
-              std::fprintf(stderr, "dialog: opened for waiting '%s'\n", label.c_str());
             }
             std::fprintf(stderr, "console: %s execute -> ok=%d %s\n", label.c_str(),
                          applied.ok ? 1 : 0, applied.message.c_str());
@@ -2082,7 +2124,7 @@ int main(int argc, char** argv) {
                 session.response_ok = false;
                 std::fprintf(stderr, "exec-toolbar: master -> ok=0 (no executor for seq)\n");
               }
-              session.set_response(response_text);
+              session.set_response(response_text, session.response_ok);
               redraw();
               break;
             }
@@ -2090,8 +2132,7 @@ int main(int argc, char** argv) {
               response_text =
                   "Executor Toolbar Rate: no fade-engine multiplier is modelled for sequence cues "
                   "in this port (effect speed is separate)";
-              session.response_ok = false;
-              session.set_response(response_text);
+              session.set_response(response_text, false);
               std::fprintf(stderr, "exec-toolbar: rate -> ok=0 (not modelled)\n");
               redraw();
               break;
@@ -2099,8 +2140,7 @@ int main(int argc, char** argv) {
             if (enc_i == 2) {
               response_text =
                   "Executor Toolbar Off Time: FadeTiming in this port has no out-fade field";
-              session.response_ok = false;
-              session.set_response(response_text);
+              session.set_response(response_text, false);
               std::fprintf(stderr, "exec-toolbar: off time -> ok=0 (not modelled)\n");
               redraw();
               break;
@@ -2457,6 +2497,13 @@ int main(int argc, char** argv) {
               const auto* tabs = gma2port::sheet_tabs(sk, tn);
               if (st.active_tab < tn) {
                 const auto& ctl = tabs[st.active_tab].controls[row];
+                // Title Buttons tab stores only button VISIBILITY (whether the header button is
+                // drawn); the working option it aliases lives on the Display/Layer Mask/Tools tab.
+                // Without this gate, toggling a title button's visibility wrote zeros into the
+                // model: hiding Follow Mask switched follow off, hiding Active Only restored rows,
+                // and hiding Feature Sort reset the feature sort flag (audit R3 §4.3).
+                const bool title_tab = tabs[st.active_tab].name != nullptr &&
+                                       std::strcmp(tabs[st.active_tab].name, "Title Buttons") == 0;
                 if (ctl.unsupported) {
                   // FIX-29: this branch used to print to stderr and nothing else, so a click on a
                   // visibly enabled control produced NO response on screen -- the exact complaint
@@ -2716,24 +2763,12 @@ int main(int argc, char** argv) {
                     const bool fs = std::string(ctl.label) == "Fixture Sort";
                     bool& flag = fs ? session.fixture_display.fixture_sort
                                     : session.fixture_display.feature_sort;
-                    // The renderer ORs the session flag with the Title Buttons toggle row. The
-                    // FIRST click must flip the EFFECTIVE state, not `flag` alone: with the Title
-                    // row defaulted on, `flag = !flag` went 0->1 while the OR stayed true and the
-                    // sheet order did not change until a second click.
-                    const bool effective =
-                        flag || gma2port::sheet_title_button_on(session,
-                                                                gma2port::SheetKind::Fixture,
-                                                                ctl.label);
-                    flag = !effective;
-                    std::size_t tn_sort = 0;
-                    const auto* ftabs = gma2port::sheet_tabs(gma2port::SheetKind::Fixture, tn_sort);
-                    for (std::size_t t = 0; t < tn_sort; ++t) {
-                      if (std::string(ftabs[t].name) != "Title Buttons")
-                        continue;
-                      for (std::size_t c = 0; c < ftabs[t].control_count; ++c)
-                        if (std::string(ftabs[t].controls[c].label) == ctl.label)
-                          (void)st.set_value(t, c, flag ? 1 : 0);
-                    }
+                    // The Display row is the working option; the Title Buttons row only decides
+                    // whether the header button is drawn (manual key_of_sheet_options_title_buttons).
+                    // Never write the Title visibility row here: that coupled the two and the
+                    // duplicate generic handler right below re-read the stale value and flipped the
+                    // flag back within the same click (audit R3 §4.3).
+                    flag = !flag;
                     response_text = std::string(ctl.label) + ": " + (flag ? "On" : "Off");
                     session.set_response(response_text);
                     session.response_ok = true;
@@ -2819,7 +2854,7 @@ int main(int argc, char** argv) {
                 // §A2/A3 Layer Mask Select Layer: the manual's dropdown selects one of the data
                 // layers and is "also be selected using the Layer Control bar" -- the same
                 // SessionState::active_value_layer the bar highlights and the encoder turn reads.
-                if (std::string(ctl.label) == "Select Layer" &&
+                if (!title_tab && std::string(ctl.label) == "Select Layer" &&
                     (sk == gma2port::SheetKind::Fixture ||
                      sk == gma2port::SheetKind::Channel)) {
                   const int lv = st.value(st.active_tab, static_cast<std::size_t>(row));
@@ -2831,7 +2866,7 @@ int main(int argc, char** argv) {
                   session.set_response(response_text);
                   std::fprintf(stderr, "sheet: Select Layer -> %s\n", gma2port::kSheetLayers[idx]);
                 }
-                if (std::string(ctl.label) == "Font" &&
+                if (!title_tab && std::string(ctl.label) == "Font" &&
                     (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel ||
                      sk == gma2port::SheetKind::Dmx ||
                      sk == gma2port::SheetKind::SequenceExec)) {
@@ -2843,7 +2878,7 @@ int main(int argc, char** argv) {
                   session.set_response(response_text);
                   std::fprintf(stderr, "sheet: Font -> %s\n", gma2port::kFontSizes[idx]);
                 }
-                if (std::string(ctl.label) == "Readout" &&
+                if (!title_tab && std::string(ctl.label) == "Readout" &&
                     (sk == gma2port::SheetKind::Fixture || sk == gma2port::SheetKind::Channel ||
                      sk == gma2port::SheetKind::SequenceExec ||
                      sk == gma2port::SheetKind::Dmx)) {
@@ -2861,7 +2896,7 @@ int main(int argc, char** argv) {
                                     " needs fixture-profile ranges; showing Percent instead";
                     session.response_ok = false;
                   }
-                  session.set_response(response_text);
+                  session.set_response(response_text, session.response_ok);
                   std::fprintf(stderr, "sheet: Readout -> %s (supported=%d)\n",
                                gma2port::readout_name(want),
                                gma2port::readout_supported(want) ? 1 : 0);
@@ -2871,7 +2906,7 @@ int main(int argc, char** argv) {
                 // readout and Show Only Selected were rows you could click that changed nothing on
                 // screen. The mapping is by LABEL, taken from the same table the dialog draws, so a
                 // renamed control cannot quietly stop applying.
-                if (sk == gma2port::SheetKind::Dmx) {
+                if (!title_tab && sk == gma2port::SheetKind::Dmx) {
                   const std::string& lbl = ctl.label;
                   const int v = st.value(st.active_tab, static_cast<std::size_t>(row));
                   if (lbl == "Show Additional") {
@@ -2903,7 +2938,7 @@ int main(int argc, char** argv) {
                 // the DMX ones must (§A5 above). `Channel ID` and `Fixture ID` are separate
                 // identifiers and separate columns, so they get separate flags -- one switch cannot
                 // stand for both.
-                if (sk == gma2port::SheetKind::Channel) {
+                if (!title_tab && sk == gma2port::SheetKind::Channel) {
                   const std::string clbl = ctl.label;
                   const int cv = st.value(st.active_tab, static_cast<std::size_t>(row));
                   if (clbl == "Channel ID") {
@@ -3007,22 +3042,6 @@ int main(int argc, char** argv) {
                                         session.channel_display.preset_readout);
                     session.response_ok = true;
                     std::fprintf(stderr, "channel: preset readout -> %d\n", clamped);
-                  } else if (clbl == "Channel Sort") {
-                    // §A3 lists Channel Sort in both Display and Title Buttons. It was drawn as a
-                    // control and reached NO model: pressing it changed a bit nobody painted with, and
-                    // the sheet's row order stayed untouched. It now cycles the orderings the show data
-                    // supports, and the fact that it changed is visible as a different row order.
-                    using S = gma2port::ChannelDisplay::Sort;
-                    session.channel_display.sort =
-                        session.channel_display.sort == S::ChannelId ? S::Address
-                        : session.channel_display.sort == S::Address ? S::Fixture
-                                                                     : S::ChannelId;
-                    gma2port::sort_channel_rows(session.channel_rows, session.channel_display.sort);
-                    const char* sn = session.channel_display.sort == S::Address ? "address"
-                                   : session.channel_display.sort == S::Fixture ? "fixture"
-                                                                                : "channel id";
-                    std::fprintf(stderr, "channel: sort -> %s (%zu rows)\n", sn,
-                                 session.channel_rows.size());
                   }
                 }
                 // §A4: Link Mode decides WHICH executor the Sequence Executor Sheet follows. The model
@@ -3039,7 +3058,7 @@ int main(int argc, char** argv) {
                 // handles below writes LocalMaskRules, which channel renderer's
                 // local_mask_kept_rows() pass reads. Kept separate from the Fixture branch because
                 // the Fixture branch also owns Fixture-only Display labels.
-                if (sk == gma2port::SheetKind::Channel) {
+                if (!title_tab && sk == gma2port::SheetKind::Channel) {
                   const std::string mlbl = ctl.label;
                   const int mv = st.value(st.active_tab, static_cast<std::size_t>(row));
                   if (mlbl == "Fixture Mask") {
@@ -3076,7 +3095,7 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "mask-local(channel): attribute hide-if -> %d\n", mv != 0 ? 1 : 0);
                   }
                 }
-                if (sk == gma2port::SheetKind::Fixture) {
+                if (!title_tab && sk == gma2port::SheetKind::Fixture) {
                   const std::string flbl = ctl.label;
                   const int fv = st.value(st.active_tab, static_cast<std::size_t>(row));
                   if (flbl == "Sheet Style") {
@@ -3102,16 +3121,6 @@ int main(int argc, char** argv) {
                                     (fv != 0 ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: namefield -> %d\n", fv != 0 ? 1 : 0);
-                  } else if (flbl == "Fixture Sort") {
-                    // The manual: "The selected fixtures are displayed first in the sheets and they
-                    // are displayed in the selection order." Honoured exactly, because the programmer
-                    // keeps an ORDERED selection -- this is why the sort is a real one and not a
-                    // cosmetic tick. (The Display row is a Choice in the table but the manual
-                    // documents it as a plain on/off, so any non-zero value means ON.)
-                    session.fixture_display.fixture_sort = fv != 0;
-                    response_text = std::string("Fixture Sort: ") + (fv != 0 ? "On" : "Off");
-                    session.response_ok = true;
-                    std::fprintf(stderr, "fixture: sort -> %d\n", fv != 0 ? 1 : 0);
                   } else if (flbl == "Layer Control") {
                     session.layer_control = fv != 0;
                     response_text = std::string("Layer Control: ") + (fv != 0 ? "On" : "Off");
@@ -3127,14 +3136,6 @@ int main(int argc, char** argv) {
                     response_text = std::string(flbl) + ": " + (on ? "On" : "Off");
                     session.response_ok = true;
                     std::fprintf(stderr, "sheet: %s -> %s\n", flbl.c_str(), on ? "On" : "Off");
-                  } else if (flbl == "Feature Sort") {
-                    // §A2 Title Buttons. Ordering fixtures by the earliest feature they drive, using the
-                    // same columns the sheet draws. A no-op is impossible here: the sheet reports the
-                    // resulting order, so a button that changed nothing would say so.
-                    session.fixture_display.feature_sort = fv != 0;
-                    response_text = std::string("Feature Sort: ") + (fv != 0 ? "On" : "Off");
-                    session.response_ok = true;
-                    std::fprintf(stderr, "fixture: feature sort -> %d\n", fv != 0 ? 1 : 0);
                   } else if (flbl == "Cue Colors") {
                     // Choice: Off / On / My Exec. "My Exec" is refused below because this port does
                     // not model per-user executor assignment, so it cannot be honoured honestly.
@@ -3273,7 +3274,7 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "fixture: fixture id -> %d\n", fv != 0 ? 1 : 0);
                   }
                 }
-                if (sk == gma2port::SheetKind::SequenceExec) {
+                if (!title_tab && sk == gma2port::SheetKind::SequenceExec) {
                   const std::string slbl = ctl.label;
                   const int sv = st.value(st.active_tab, static_cast<std::size_t>(row));
                   if (slbl == "Hide Timing Countdown") {
@@ -3482,7 +3483,7 @@ int main(int argc, char** argv) {
                     session.response_ok = false;
                     break;
                   }
-                  session.set_response(response_text);
+                  session.set_response(response_text, session.response_ok);
                   std::fprintf(stderr, "setup-bar: item %d '%s' ok=%d\n", bar,
                                gma2port::setup_bar_label(item), session.response_ok ? 1 : 0);
                   redraw();
@@ -3576,7 +3577,7 @@ int main(int argc, char** argv) {
                         response_text = std::string(e.label) + ": not implemented in this port";
                         session.response_ok = false;
                       }
-                      session.set_response(response_text);
+                      session.set_response(response_text, session.response_ok);
                       std::fprintf(stderr, "setup-tree: col %d row %d '%s' ok=%d\n", col, row,
                                    e.label != nullptr ? e.label : "?",
                                    session.response_ok ? 1 : 0);
@@ -4023,7 +4024,8 @@ int main(int argc, char** argv) {
                 // scrolled pool select the wrong object -- and, before scrolling existed, the two were
                 // the same number so the defect was invisible.
                 const std::size_t idx =
-                    static_cast<std::size_t>(prow) + static_cast<std::size_t>(session.pool_scroll);
+                    static_cast<std::size_t>(prow) +
+                    static_cast<std::size_t>(session.pool_scroll_for(cell_idx));
                 if (idx >= pitems)
                   break;
                 const bool is_fixture = kind_this == gma2port::PoolKind::Fixture;
@@ -4113,7 +4115,7 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "pool-click: row %d (%s %s) verb=%d action=%d\n", prow,
                              gma2port::pool_kind_keyword(kind), entry.number.c_str(),
                              static_cast<int>(verb), static_cast<int>(pc.action));
-                session.pool_selected_row = static_cast<int>(idx);
+                session.window_pool_selected[cell_idx] = static_cast<int>(idx);
                 // §B4: Copy / Move from a pool is TWO clicks -- source, then target -- and the model
                 // already says so (pool_click returns expects_target). Until now the handler ignored
                 // that flag, so a Copy click reported a copy and copied nothing.
@@ -4761,14 +4763,12 @@ int main(int argc, char** argv) {
                   response_text =
                       std::string("Stage ") + lbl +
                       ": 3D items are drawn as a read-only plan here; nothing is selectable";
-                  session.response_ok = false;
-                  session.set_response(response_text);
+                  session.set_response(response_text, false);
                   break;
                 case gma2port::StageBarButton::Setup:
                   response_text = std::string("Stage ") + lbl +
                                   ": the 3D setup editor is not implemented in this port";
-                  session.response_ok = false;
-                  session.set_response(response_text);
+                  session.set_response(response_text, false);
                   break;
                 case gma2port::StageBarButton::Count:
                   break;

@@ -166,6 +166,12 @@ class SheetOptionsState {
     static constexpr std::size_t kMaxControls = 40;
     // Which tab is showing in the dialog for this instance.
     std::size_t active_tab = 0;
+    // Show-driven filter names chosen through Select Mask / Mask (Local) Load from. The Choice rows
+    // have no fixed table (the labels come from the loaded show's DB_FILTER objects), so their
+    // selection lives here too and travels with Save to Default / Load from Default. Without this
+    // the dialog showed "-" after a restart even though the saved default was restored.
+    std::string mask_filter_name;
+    std::string local_mask_filter_name;
     // §A3: which control row the visible list starts at. A tab with more controls than the dialog can
     // show (Display has 14, the dialog fits 8) needs this, or its tail can never be reached -- and an
     // unreachable row is worse than a missing one, because the sheet paints it as if it were there.

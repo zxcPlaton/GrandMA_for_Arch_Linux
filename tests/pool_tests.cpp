@@ -220,6 +220,13 @@ int main() {
         assert(st.pool_kind_for(0) == gma2port::PoolKind::Group);
         assert(st.pool_kind_for(1) == gma2port::PoolKind::Macro);
         assert(st.pool_kind_for(gma2port::SessionState::kNoWindow) == gma2port::PoolKind::Macro);
+        // Per-window scroll and selection: the two Pool windows do not share them (audit R3 §4.4).
+        st.window_pool_scroll[0] = 3;
+        st.window_pool_selected[0] = 3;
+        assert(st.pool_scroll_for(0) == 3 && st.pool_scroll_for(1) == 0);
+        assert(st.pool_selected_for(0) == 3 && st.pool_selected_for(1) == -1);
+        assert(st.pool_scroll_for(gma2port::SessionState::kNoWindow) == 0);
+        assert(st.pool_selected_for(gma2port::SessionState::kNoWindow) == -1);
         gma2port::Surface s0(400, 300), s1(400, 300);
         ui.render_window(s0, 0, 0, 400, 300, gma2port::SessionState::WindowType::Pool, show, br,
                          st, 0, 0);

@@ -481,7 +481,13 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
       running_macros_.end()) {
     return {false, "Macro " + std::to_string(number) + " calls itself"};
   }
+  // Own the stack entry locally: a macro that Loads a show makes Console::load clear
+  // running_macros_ (the recursive check must not keep the old show's frames). The old frame
+  // then did `running_macros_.pop_back()` on an EMPTY vector -- undefined behaviour, and the
+  // outer frame(s) were lost from the stack. The pop below is guarded by whether the stack
+  // still ends with THIS number and was not cleared by a Load.
   running_macros_.push_back(number);
+  const std::size_t stack_depth = running_macros_.size();
   std::size_t ok_count = 0;
   std::string failure;
   // Copy the command list: a macro that stores another command would reallocate the
@@ -505,7 +511,9 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
     }
     ++ok_count;
   }
-  running_macros_.pop_back();
+  if (running_macros_.size() >= stack_depth && !running_macros_.empty() &&
+      running_macros_.back() == number)
+    running_macros_.pop_back();
   if (!failure.empty()) {
     last_message_ = "Macro " + std::to_string(number) + " stopped at \"" + failure +
                     "\" after " + std::to_string(ok_count) + " command(s)";
@@ -1724,6 +1732,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // Patch types, name and pan/tilt inversion are show data too. Without them a reloaded RGBW
       // lost its colour layout and an inverted mover pointed the wrong way (audit R3 §3.3).
       saved.patch_types = patch_.types();
+      saved.channel_attributes = patch_.channel_attributes();
       for (const auto& p : patch_.entries()) {
         unsigned char bits = 0;
         if (patch_.pan_inverted(p.fixture))
@@ -2116,6 +2125,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (inv != saved.patch_inverted.end())
         staged_patch.set_inverted_bits(p.fixture, inv->second);
     }
+    for (const auto& [key, name] : saved.channel_attributes)
+      staged_patch.set_channel_attribute(key.first, key.second, name);
     std::map<int, Programmer::Preset> staged_presets;
     for (const auto& [number, sp] : saved.presets) {
       Programmer::Preset preset;

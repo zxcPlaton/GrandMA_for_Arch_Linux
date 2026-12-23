@@ -137,8 +137,10 @@ void test_local_mask_rules_apply_show_hide_invert() {
     r.fixture_mask = false;
     assert(gma2port::local_mask_kept_rows(r, f, names, indices, rows, order) == order);
 }
-void test_feature_sort_orders_by_earliest_feature() {
-    // Columns in desk order: Position, Gob01, Color1.
+void test_feature_sort_moves_active_feature_columns_first() {
+    // Manual key_of_sheet_options_display: Feature Sort "will move the attributes of the current
+    // feature so they are displayed next to the name of the fixture or cue". It reorders COLUMNS,
+    // not fixture rows.
     std::vector<gma2port::AttributeColumn> cols;
     gma2port::AttributeColumn pos;
     pos.feature = "Position";
@@ -153,37 +155,26 @@ void test_feature_sort_orders_by_earliest_feature() {
     cols.push_back(gob);
     cols.push_back(col);
 
-    // Fixture 0 has no attributes at all, 1 is a color wheel, 2 is a mover, 3 is another mover.
-    std::vector<std::string> inventories = {
-        "",
-        "COLORRGB1 DIMMER",
-        "PAN TILT GOBO1",
-        "PAN TILT",
-    };
-    const auto order = gma2port::feature_sort_order(inventories, cols);
-
-    assert(order.size() == 4);
-    // Both movers first (Position), then the colour fixture, then the one with nothing.
-    assert(order[0] == 2); // PAN TILT GOBO1
-    assert(order[1] == 3); // PAN TILT
-    assert(order[2] == 1); // COLORRGB1
-    assert(order[3] == 0); // nothing
-    // The two movers keep the show's order: rank is equal, so the sort must be stable.
-    assert(order[0] < order[1]);
+    // Active tab "Color" moves Color1 first; the rest keep their desk order.
+    const auto color = gma2port::feature_sort_columns(cols, "Color");
+    assert(color.size() == 3 && color[0].feature == "Color1" &&
+           color[1].feature == "Position" && color[2].feature == "Gob01");
+    // Active tab "Gobo" moves Gob01 first.
+    const auto gobo = gma2port::feature_sort_columns(cols, "Gobo");
+    assert(gobo.size() == 3 && gobo[0].feature == "Gob01" &&
+           gobo[1].feature == "Position" && gobo[2].feature == "Color1");
+    // A tab with no sheet feature leaves the order untouched (not an invented grouping).
+    const auto ctrl = gma2port::feature_sort_columns(cols, "Control");
+    assert(ctrl.size() == 3 && ctrl[0].feature == "Position" &&
+           ctrl[1].feature == "Gob01" && ctrl[2].feature == "Color1");
+    // Input is not mutated.
+    assert(cols[0].feature == "Position");
 }
 
 void test_feature_sort_with_no_columns_is_identity() {
     const std::vector<gma2port::AttributeColumn> no_cols;
-    const std::vector<std::string> inv = {"PAN", "TILT", "", "GOBO1"};
-    const auto order = gma2port::feature_sort_order(inv, no_cols);
-    assert(order.size() == inv.size());
-    for (std::size_t i = 0; i < order.size(); ++i)
-        assert(order[i] == i); // no columns: nothing to group by, order untouched
-}
-
-void test_feature_sort_empty_input() {
-    const auto order = gma2port::feature_sort_order({}, {});
-    assert(order.empty());
+    const auto out = gma2port::feature_sort_columns(no_cols, "Position");
+    assert(out.empty());
 }
 
 // The measured properties of the shipped reference shows. Installed only where the fixture files are on
@@ -259,9 +250,8 @@ int main(int argc, char** argv) {
     test_find_is_case_insensitive_and_exact();
     test_filter_applies_by_attribute_index();
     test_local_mask_rules_apply_show_hide_invert();
-    test_feature_sort_orders_by_earliest_feature();
+    test_feature_sort_moves_active_feature_columns_first();
     test_feature_sort_with_no_columns_is_identity();
-    test_feature_sort_empty_input();
     if (argc > 1)
         test_reference_shows(argv[1]);
     std::printf("filter tests: ok\n");

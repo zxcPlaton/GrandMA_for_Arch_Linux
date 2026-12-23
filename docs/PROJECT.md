@@ -41,8 +41,8 @@
 | Метрика | Значение |
 |---|---|
 | Версия пакета | **1.33.0** (`packaging/PKGBUILD`) |
-| Коммитов в истории | **491** |
-| Строк C/C++ | **57 233** |
+| Коммитов в истории | **495** |
+| Строк C/C++ | **58 475** |
 | Файлов `port/src` | 47 |
 | Заголовков `port/include/gma2port` | **47** |
 | Тестовых бинарников | **54** (`ctest`: 60/60 по умолчанию; `cli-args` включается `GMA2_TEST_SHOW`) |
@@ -54,7 +54,7 @@
 | Теги | `v1.15.0`, `v1.16.0`, `v1.27.0`…`v1.33.0` |
 
 ```bash
-git rev-list --count HEAD            # 491
+git rev-list --count HEAD            # 495
 find port include src tests -name '*.cpp' -o -name '*.hpp' | xargs wc -l | tail -1
 ls port/include/gma2port/*.hpp | wc -l          # 47
 grep -oE 'add_test\(NAME [a-z0-9-]+' CMakeLists.txt | wc -l
@@ -1330,3 +1330,63 @@ MIT. Проект не содержит и не распространяет ф�
     стартует `false` (как значение Tools-галочки) — первый клик включает полосу. Тест:
     `sheet-options-tests` (refused mask keeps working filter). Сборка без предупреждений,
     `ctest` 60/60, offscreen exit=0.
+24. **Аудит раунд 4, P0 (20.12.2026): перестать терять данные в Save/Load и адресах пресетов
+    (`1a8f6dc`).** Типизированный ключ пресета стал инъективным (`kTypedPresetBase`,
+    `kSlotStride=1000`, `kMaxType=2000000`): `type.slot ≥ 1000` и тип вне диапазона
+    отказываются, плоское и типизированное пространства ключей не пересекаются;
+    `preset_address_of` — обратное декодирование. Временный файл при Save создаётся
+    ЭКСКЛЮЗИВНО рядом с целью (`mkstemp`/O_EXCL), проверяется обратным чтением и только
+    потом заменяет цель — чужой `.tmp` не уничтожается; текст никогда не пишется поверх
+    существующего native/gzip контейнера (определение по сигнатуре, не только суффиксу).
+    `Load` (native и порт-формат) декодирует и валидирует во временные модели до замены
+    сессии; числовой разбор без исключений; `programmer_values_` отделены от `seats_[1]`
+    (выбор прибора больше не затирает playback cue 999), HTP-слияние в `tick()`;
+    native-базы (`native_patch_entries_`, `native_patch_types_`, `native_channel_attributes_`,
+    `native_macros_`, `native_timers_`) заставляют Save честно отказывать после правок,
+    которые нельзя записать. Тесты `console_tests`/`show_save_tests`.
+25. **Аудит раунд 4, P1 (20.12.2026): результаты команд, дефолты, правила фильтров, клип
+    Stage (`57d239a`).** Пакет 1: слияние результатов команд (Store Group/Preset
+    делегирует результату программиста), отказ дефолтов `ok=false`, правила локальной
+    маски, клип Stage, гейты заголовков/дисплеев, порядок `response_ok`. Пакет 2 (рабочее
+    дерево поверх `57d239a`):
+    - **Один путь команд.** Экранные эффекты команд (`Edit`, `View`, `Page`, `Window`,
+      `Select Executor`, диалог незавершённой команды, `preview_on`, очистка
+      `programmer_refused`) вынесены в `apply_session_command` и вызываются и по typed
+      Enter, и по экранной кнопке Please/Enter; `Window 1 DMX` больше не принимается
+      одним путём и не отказывает другим. `Page`/`Fd Pg` синхронизируют `current_page`;
+      `B.O.` не стирает набранную строку (`line.clear()` только у Clear и исполненной
+      команды); Clear снимает визуальный выбор строки/ячейки.
+    - **Дефолты и маски.** `SheetOptionsState` хранит имена выбранных масок
+      (`mask_filter_name`/`local_mask_filter_name`), `SavedDefault` пишет/читает их
+      отдельными строками (`mask k name`, `lmask k name`), `apply_sheet_action` захватывает
+      живой выбор сессии при Save to Default, `apply_sheet_options_to_session`
+      восстанавливает имена и `local_mask_loaded`. Тест в `sheet-options-tests`.
+    - **Title Buttons — только видимость.** Гейт `title_tab`: переключение видимости
+      кнопки вкладки Title Buttons больше не пишет в рабочую модель (Follow Mask, Enable
+      Mask, Active Only, Font, Readout, DMX, Channel/Fixture Display и Sequence Executor).
+      Дублирующие обработчики `Fixture Sort`/`Feature Sort`/`Channel Sort` в generic-блоках
+      удалены: Display-клик переключает флаг один раз, но не трогает строку Title.
+    - **Feature Sort = перенос колонок.** `feature_sort_columns()` (manual
+      `key_of_sheet_options_display`, H:2688–2694) двигает колонки атрибутов текущей
+      вкладки (Position/Gobo/Color/Beam/Focus) вперёд, а не сортирует строки приборов;
+      `fixture_visible_rows` больше не переставляет строки. Offscreen-хуки
+      `GMA2_OFFSCREEN_FEATURE_SORT`/`GMA2_OFFSCREEN_TAB` детерминированно показывают
+      перестановку колонок (Gobo: bbox `(142,267,211,280)`).
+    - **Энкодеры и readout.** `Workspace::EncoderView` несёт `Readout`, `encoder_value_text()`
+      форматирует значение через `readout_text` (Hex/Percent), `draw_encoder_label`
+      принимает готовую строку; ConsoleView заполняет readout у attribute/effect-энкодеров.
+      Тест `encoder-tests`.
+    - **Порт-формат хранит `cattr`.** `SavedShow::channel_attributes` пишется строками
+      `cattr fixture offset name`, читается и восстанавливается в `staged_patch`/`restore`;
+      round-trip тест `show_save_tests`.
+    - **Пул на окно.** `window_pool_scroll`/`window_pool_selected` (доступ через
+      `pool_scroll_for`/`pool_selected_for`) заменили общий `pool_scroll`/`pool_selected_row`;
+      рендерер, клик и колесо работают с ячейкой окна; колесо прокручивает только Pool-окно и
+      не уходит за последнюю строку (`pool_layout`). Тест `pool-tests`.
+    - **Стек макросов.** `Console::run_macro` защищает `pop_back` после `Load` из макроса
+      (стек мог быть очищен): сломано UB, теперь проверка глубины и последнего элемента.
+    - **Статус отказов.** `set_response(text, ok)` вместо `response_ok=false` перед
+      `set_response(text)` в Exec toolbar, Readout, Stage bar и Sheet Options — `shown_ok`
+      больше не врёт при отказе.
+    Проверено: сборка без предупреждений, `ctest` 60/60, offscreen `rpu demo show` exit=0,
+    отсутствующий `.show.gz` exit=1, `Page 2` меняет bbox playback `(15,284,179,397)`.
