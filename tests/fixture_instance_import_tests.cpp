@@ -36,7 +36,7 @@ int main() {
     assert(in_memory.ok && in_memory.instance.patch_address == r.instance.patch_address &&
            in_memory.instance.fixture_type_name == r.instance.fixture_type_name);
     const auto diagnostic = fixture_instance_inspection_diagnostic(in_memory);
-    assert(diagnostic.find("raw patch address 513") != std::string::npos);
+    assert(diagnostic.find("raw patch address 513 (Universe 2 Address 1)") != std::string::npos);
     assert(diagnostic.find("not a footprint") != std::string::npos);
     assert(diagnostic.find("no patch applied") != std::string::npos);
     const auto aborted = inspect_fixture_instance_xml("<MA><Fixture/></MA>");
@@ -59,7 +59,9 @@ int main() {
     assert(resolve_fixture_instance_type(r.instance).status==FixtureInstanceTypeStatus::Ambiguous);
     assert(!t.inspect(root(fixture()+fixture())).ok);
     assert(!t.inspect(root(fixture("Synthetic","1<X/>2"))).ok);
-    assert(!t.inspect(root(fixture("Synthetic","0"))).ok);
+    const auto unpatched = t.inspect(root(fixture("Synthetic","0")));
+    assert(unpatched.ok && unpatched.instance.patch_address == 0);
+    assert(fixture_instance_inspection_diagnostic(unpatched).find("raw patch address 0 (unpatched)") != std::string::npos);
     assert(!t.inspect(root(fixture("Synthetic","999999999999999"))).ok);
     assert(!t.inspect("<MA><FixtureType name='Type library'/></MA>").ok);
     assert(!t.inspect("<!DOCTYPE MA SYSTEM 'file:///etc/passwd'>"+root(fixture())).ok);

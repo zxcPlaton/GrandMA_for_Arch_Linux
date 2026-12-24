@@ -10,8 +10,9 @@
 namespace gma2port {
 
 // Instance export is not a fixture-type definition. Keep the source patch
-// number raw: the observed XML does not itself specify a universe, footprint
-// or channel-to-attribute map.
+// number raw and allow an absolute-address display (MA2 uses 512-channel
+// universes, 0 means unpatched). It still specifies no physical footprint or
+// channel-to-attribute map.
 struct FixtureInstanceInspection {
     std::string name;
     std::uint32_t fixture_id = 0, channel_id = 0, fixture_index = 0;

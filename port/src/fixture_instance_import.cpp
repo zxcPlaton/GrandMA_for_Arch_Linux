@@ -156,8 +156,7 @@ struct State {
         if (at({"MA","Fixture","FixtureType","No"})) {
             if (!number(text,result.instance.fixture_type_no)) fail("invalid referenced type number");
         } else if (at({"MA","Fixture","SubFixture","Patch","Address"})) {
-            if (!number(text,result.instance.patch_address) || result.instance.patch_address == 0 ||
-                result.instance.patch_address > 65535u * 512u) fail("unsupported patch address number");
+            if (!number(text,result.instance.patch_address) || result.instance.patch_address > 65535u * 512u) fail("unsupported patch address number");
         }
         if (!path.empty()) path.pop_back();
     }
