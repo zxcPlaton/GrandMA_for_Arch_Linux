@@ -346,7 +346,13 @@ int main() {
     CHECK(pon.kind == gma2port::CommandKind::Pause && pon.pause_explicit && pon.pause_on);
     const auto poff = gma2port::parse_command("Pause Off Timer 1");
     CHECK(poff.kind == gma2port::CommandKind::Pause && poff.pause_explicit && !poff.pause_on);
-    CHECK(gma2port::parse_command("Pause").kind == gma2port::CommandKind::Invalid);
+    const auto bare_pause = gma2port::parse_command("Pause");
+    CHECK(bare_pause.error.empty() && bare_pause.kind == gma2port::CommandKind::PlaybackFunction);
+    CHECK(bare_pause.target.empty() && bare_pause.playback_function == gma2port::ButtonFunction::Pause);
+    CHECK(bare_pause.playback_switch == -1);
+    const auto bare_unpause = gma2port::parse_command("Pause Off");
+    CHECK(bare_unpause.error.empty() && bare_unpause.kind == gma2port::CommandKind::PlaybackFunction);
+    CHECK(bare_unpause.target.empty() && bare_unpause.playback_switch == 0);
     const auto pe = gma2port::parse_command("Pause Executor 3");
     CHECK(pe.error.empty() && pe.kind == gma2port::CommandKind::PlaybackFunction);
     CHECK(pe.playback_function == gma2port::ButtonFunction::Pause && pe.playback_switch == -1);
