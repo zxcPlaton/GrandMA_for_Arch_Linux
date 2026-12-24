@@ -93,6 +93,13 @@ bool number(std::string_view text, double& out) {
     return r.ec == std::errc{} && r.ptr == text.data() + text.size() &&
            std::isfinite(out) && std::abs(out) <= 1e15;
 }
+bool raw_integer(std::string_view text, int& out, int min, int max) {
+    if (integer(text, out, min, max)) return true;
+    double raw = 0;
+    if (!number(text, raw) || raw < min || raw > max || raw != std::trunc(raw)) return false;
+    out = static_cast<int>(raw);
+    return true;
+}
 bool attribute_ok(std::string_view s) {
     if (s.empty() || s.size() > 96) return false;
     return std::all_of(s.begin(), s.end(), [](unsigned char c) {
@@ -148,6 +155,7 @@ struct Parse {
     std::string root_ns;
     FixtureProfile profile;
     std::set<std::string> names;
+    std::set<std::string> ignored_fields;
     std::array<bool, kMaxOffset> used{};
     std::string error;
     int types = 0, fixtures = 0, module_lists = 0, modules = 0, instance_lists = 0, instances = 0;
@@ -159,6 +167,15 @@ struct Parse {
         aborted = true;
         if (error.empty()) error = std::move(message);
         XML_StopParser(parser, XML_FALSE);
+    }
+    void note_fields(const XML_Char** attrs, std::string_view category,
+                     std::initializer_list<std::string_view> recognized) {
+        for (std::size_t i = 0; attrs[i]; i += 2) {
+            const std::string_view key = attrs[i];
+            if (std::find(recognized.begin(), recognized.end(), key) == recognized.end() &&
+                metadata_ok(key) && ignored_fields.size() < 128)
+                ignored_fields.emplace(std::string(category) + "." + std::string(key));
+        }
     }
     void start(std::string_view name, const XML_Char** attrs) {
         if (stack.size() >= kMaxDepth) { fail("XML depth exceeds 32"); return; }
@@ -256,6 +273,17 @@ struct Parse {
         // A declared break field must not be silently flattened or guessed.
         for (auto field : {"break", "dmx_break", "break_index", "dmx_break_index"})
             if (has_attr(attrs, field)) { fail("explicit DMX break is unsupported"); return; }
+        // Unsupported active DMX transforms cannot be represented by the raw
+        // percentage backend. Refuse them instead of writing inverted/mode-
+        // dependent output as if the raw mapping were equivalent.
+        for (auto field : {"invert", "profile", "dmx_profile", "mode", "mode_channel", "react_to_dim"}) {
+            if (!has_attr(attrs, field)) continue;
+            const auto v = lower(trim(attr(attrs, field)));
+            if (!v.empty() && v != "0" && v != "false" && v != "none" && v != "off") {
+                fail("unsupported active ChannelType transform: " + std::string(field)); return;
+            }
+        }
+        note_fields(attrs, "ChannelType", {"index", "attribute", "feature", "preset", "coarse", "fine", "default"});
         int coarse = 0, fine = 0;
         if (!integer(attr(attrs, "coarse"), coarse, 1, kMaxOffset)) {
             fail("ChannelType coarse offset must be an integer in 1..512"); return;
@@ -280,6 +308,8 @@ struct Parse {
         profile.slots.push_back(std::move(slot));
     }
     void add_function(const XML_Char** attrs) {
+        note_fields(attrs, "ChannelFunction", {"index", "subattribute", "attribute", "name", "feature", "preset",
+                    "from", "to", "physfrom", "physto", "min_dmx_24", "max_dmx_24"});
         auto& functions = profile.slots.back().semantics.functions;
         if (functions.size() >= kMaxFixtureChannelFunctions) { fail("too many channel functions"); return; }
         FixtureChannelFunction f;
@@ -298,8 +328,8 @@ struct Parse {
         }
         int lo = 0, hi = 0;
         f.has_dmx = has_attr(attrs, "min_dmx_24") || has_attr(attrs, "max_dmx_24");
-        if (f.has_dmx && (!integer(attr(attrs, "min_dmx_24"), lo, 0, 16777215) ||
-            !integer(attr(attrs, "max_dmx_24"), hi, lo, 16777215))) {
+        if (f.has_dmx && (!raw_integer(attr(attrs, "min_dmx_24"), lo, 0, 16777215) ||
+            !raw_integer(attr(attrs, "max_dmx_24"), hi, lo, 16777215))) {
             fail("invalid or incomplete ChannelFunction raw 24-bit range"); return;
         }
         f.min_dmx_24 = static_cast<std::uint32_t>(lo);
@@ -307,6 +337,7 @@ struct Parse {
         functions.push_back(std::move(f));
     }
     void add_set(const XML_Char** attrs) {
+        note_fields(attrs, "ChannelSet", {"index", "name", "from_dmx", "to_dmx"});
         auto& slot = profile.slots.back();
         auto& sets = slot.semantics.functions.back().sets;
         if (sets.size() >= kMaxFixtureChannelSets) { fail("too many channel sets"); return; }
@@ -314,8 +345,8 @@ struct Parse {
         int lo = 0, hi = 0;
         const int max = slot.is_16bit ? 65535 : 255;
         if (!integer(attr(attrs, "index"), cs.index, 0, 1000000) ||
-            !integer(attr(attrs, "from_dmx"), lo, 0, max) ||
-            !integer(attr(attrs, "to_dmx"), hi, lo, max)) {
+            !raw_integer(attr(attrs, "from_dmx"), lo, 0, max) ||
+            !raw_integer(attr(attrs, "to_dmx"), hi, lo, max)) {
             fail("missing or invalid ChannelSet index/native DMX range"); return;
         }
         cs.name = attr(attrs, "name");
@@ -382,7 +413,8 @@ int channel_count_label(std::string_view label) {
     return -1;
 }
 
-bool parse_type(const std::string& data, FixtureProfile& out, std::string& error) {
+bool parse_type(const std::string& data, FixtureProfile& out, std::string& error,
+                std::vector<std::string>& warnings) {
     std::unique_ptr<std::remove_pointer_t<XML_Parser>, decltype(&XML_ParserFree)> parser(
         XML_ParserCreateNS(nullptr, kNsSeparator), XML_ParserFree);
     if (!parser) { error = "cannot allocate XML parser"; return false; }
@@ -419,6 +451,8 @@ bool parse_type(const std::string& data, FixtureProfile& out, std::string& error
     p.profile.imported = true;
     p.profile.virtual_dimmer = false;
     std::sort(p.profile.slots.begin(), p.profile.slots.end(), [](const auto& a, const auto& b) { return a.offset < b.offset; });
+    for (const auto& field : p.ignored_fields)
+        warnings.push_back("declared field not interpreted: " + field);
     out = std::move(p.profile);
     return true;
 }
@@ -474,12 +508,14 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
             scan.diagnostics.emplace_back("fixture library exceeds 256 MiB XML total; scan refused");
             return scan;
         }
-        if (!parse_type(data, profile, error)) {
+        std::vector<std::string> warnings;
+        if (!parse_type(data, profile, error, warnings)) {
             scan.diagnostics.push_back(file + ": " + error);
             if (error == "Fixture instance export, not FixtureType library XML")
                 scan.instances.push_back({file, inspect_fixture_instance_xml(data)});
             continue;
         }
+        for (const auto& warning : warnings) scan.diagnostics.push_back(file + ": " + warning);
         for (const auto& slot : profile.slots) {
             total_semantics += slot.semantics.functions.size();
             for (const auto& f : slot.semantics.functions) total_semantics += f.sets.size();

@@ -57,7 +57,7 @@ int main() {
     {
         TempDir t;
         t.file("nested/mover.XML", xml("<ChannelType attribute='PAN' coarse='7' fine='2'>"
-            "<ChannelFunction index='0' from='-270' to='270' physfrom='-1.5' physto='1.5' min_dmx_24='0' max_dmx_24='16777215' subattribute='PAN'><ChannelSet index='0' name='Home' from_dmx='32768' to_dmx='32768'/></ChannelFunction></ChannelType>"
+            "<ChannelFunction index='0' from='-270' to='270' physfrom='-1.5' physto='1.5' min_dmx_24='0' max_dmx_24='16777215' subattribute='PAN'><ChannelSet index='0' name='Home' from_dmx='32768' to_dmx='32768.000000'/></ChannelFunction></ChannelType>"
             "<ChannelType attribute='DIM' coarse='1'/><ChannelType attribute='CUSTOM1' coarse='4'/>",
             "Example 8ch", "2", "<Instance index='0' module_index='0'/>", {},
             "xmlns='http://schemas.malighting.de/grandma2/xml/MA'"));
@@ -96,6 +96,7 @@ int main() {
         assert(!says(s, "channel-count label")); // numeric mode is not footprint
     }
     refuse(xml("<ChannelType attribute='PAN' coarse='1' break='2'/>"), "explicit DMX break");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' invert='true'/>"), "unsupported active ChannelType transform");
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0' min_dmx_24='123' max_dmx_24='1'/></ChannelType>"), "24-bit range");
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0' from='nan' to='360'/></ChannelType>"), "natural/physical range");
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0'><ChannelSet index='0' name='Oversize' from_dmx='256' to_dmx='256'/></ChannelFunction></ChannelType>"), "ChannelSet");
