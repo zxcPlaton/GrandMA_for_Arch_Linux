@@ -51,7 +51,7 @@ constexpr ConsolePanel::Key kKeys[] = {
     // ---- programming block: right of the command block, above the keypad -------------------
     {"Tools", "Tools ", K::Text, B::Program, 0, 0, 1},
     {"Setup", "Setup ", K::Text, B::Program, 0, 1, 1},
-    {"Backup", "Backup ", K::Text, B::Program, 0, 2, 1},
+    {"Backup", "", K::Screen, B::Program, 0, 2, 1},
     {"Assign", "Assign ", K::Text, B::Program, 1, 0, 1},
     {"Align", "Align ", K::Text, B::Program, 1, 1, 1},
     {"Help", "Help ", K::Text, B::Program, 1, 2, 1},

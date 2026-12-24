@@ -1,4 +1,5 @@
 #include "gma2port/console_view.hpp"
+#include "gma2port/backup.hpp"
 #include "gma2port/session_dispatch.hpp"
 #include "gma2port/output.hpp"
 #include "gma2port/setup_bar.hpp"
@@ -30,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -262,8 +264,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (path.empty() && !new_show) {
-    usage();
-    return 2;
+    if (check_only) { usage(); return 2; }
+    new_show = true; // opening the desk itself is a usable empty independent show
   }
 
   const bool own_show = !new_show && gma2port::is_port_show(path);
@@ -500,18 +502,22 @@ int main(int argc, char** argv) {
   // startup and never re-read, so after a Load every pool window still showed the OLD show. The
   // console records the loaded path in source_show(); remember which path the summary was built
   // from and rebuild from it when it changes, on any command path (Enter, Please, keys).
+  gma2port::BackupWindow backup;
+  backup.set_current_path(path);
   std::uint64_t summary_revision = console.load_revision();
   const auto refresh_show_if_loaded = [&]() {
     if (console.load_revision() == summary_revision)
       return;
     summary_revision = console.load_revision();
+    backup.set_current_path(console.loaded_file());
     flashing_executor = -1;
     session.pool_copy_source_number.clear();
     session.window_pool_scroll.fill(0);
     session.window_pool_selected.fill(-1);
     const auto& now_source = console.source_show();
     if (now_source.empty()) {
-      summary = gma2port::summarize_port(console.loaded_file(), console, programmer, bank);
+      summary = gma2port::summarize_port(console.loaded_file().empty() ? "Untitled.show" :
+                                        console.loaded_file(), console, programmer, bank);
       browser.load(summary.hierarchy);
       gma2port::refresh_channel_rows(session, summary, true);
       std::vector<int> fixtures;
@@ -610,6 +616,9 @@ int main(int argc, char** argv) {
     line.submit(submitted);
     const auto parsed = gma2port::parse_command(submitted, summary.attribute_names);
     auto applied = gma2port::dispatch_command(parsed, session, console, programmer);
+    if (applied.ok && (parsed.kind == gma2port::CommandKind::Load ||
+                       parsed.kind == gma2port::CommandKind::Save))
+      backup.set_current_path(parsed.path);
     apply_session_command(parsed, submitted, applied);
     response_text = applied.message;
     session.set_response(response_text, applied.ok);
@@ -621,6 +630,12 @@ int main(int argc, char** argv) {
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
     refresh_show_if_loaded();
+    if (console.source_show().empty() && !backup.current_path().empty() &&
+        summary.file != backup.current_path()) {
+      summary.file = backup.current_path();
+      summary.show_name = std::filesystem::path(summary.file).stem().string();
+    }
+
     if (std::find(session.windows.begin(), session.windows.end(), gma2port::SessionState::WindowType::ChannelSheet) != session.windows.end())
       gma2port::refresh_channel_rows(session, summary, false);
     // The drawn grand master must be the Console's master, whichever key moved it: a
@@ -652,6 +667,7 @@ int main(int argc, char** argv) {
                        // passing layer_control alone left the top strip alongside Multi Control.
                        session.active_value_layer, &window_frames,
                        session.layer_control && !session.multi_control);
+    backup.draw(surface, ui.theme());
     present(win, surface);
     // State trace on stderr: navigation and command effects can be checked from
     // outside the process instead of inferred from pixels.
@@ -990,6 +1006,30 @@ int main(int argc, char** argv) {
                    static_cast<unsigned>(ev.xkey.state), static_cast<unsigned long>(ks), n,
                    n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
 
+      if (backup.visible()) {
+        // Modal path input belongs only to Backup. The command prompt underneath
+        // is preserved, and Enter never confirms a destructive operation.
+        if (ks == XK_Escape) backup.cancel();
+        else if (ks == XK_Return || ks == XK_KP_Enter) backup.submit(console, programmer);
+        else if (backup.editing()) {
+          if (ks == XK_a && (ev.xkey.state & ControlMask)) backup.select_path();
+          else if (ks == XK_BackSpace) backup.backspace();
+          else if (ks == XK_Delete) backup.delete_forward();
+          else if (ks == XK_Left) backup.move_left();
+          else if (ks == XK_Right) backup.move_right();
+          else if (ks == XK_Home) backup.move_home();
+          else if (ks == XK_End) backup.move_end();
+          else if (ks == XK_Up) backup.scroll(-1);
+          else if (ks == XK_Down) backup.scroll(1);
+          else if (n > 0 && static_cast<unsigned char>(buf[0]) >= 32 &&
+                   !(ev.xkey.state & ControlMask))
+            backup.insert(std::string(buf, static_cast<std::size_t>(n)));
+        }
+        session.set_response(backup.status(), backup.status_ok());
+        redraw();
+        break;
+      }
+
       if (ks == XK_Escape) {
         // A COMMAND DIALOG takes Escape FIRST: a modal panel on the desk is dismissed with Escape.
         // Until this branch existed, Escape closed a cell editor and cleared the programmer but left
@@ -1231,6 +1271,26 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
+      if (backup.visible()) {
+        const auto revision = console.load_revision();
+        if (ev.xbutton.button == Button4) backup.scroll(-1);
+        else if (ev.xbutton.button == Button5) backup.scroll(1);
+        else if (ev.xbutton.button == Button1)
+          backup.click(win.width, win.height, ev.xbutton.x, ev.xbutton.y, console, programmer);
+        if (console.load_revision() != revision) {
+          clear_visual_selection();
+          session.dialog = gma2port::DialogKind::Closed;
+          session.edit_fixture = 0;
+          session.preview_on = false;
+          session.highlight_on = false;
+          session.edit_row = -1;
+          session.pool_edit_row = -1;
+        }
+        session.set_response(backup.status(), backup.status_ok());
+        redraw();
+        break; // a click on or outside the modal must never hit underlying controls
+      }
+
       // ---- pool wheel scrolling (§B4) ----------------------------------------------
       //
       // Checked FIRST so the wheel cannot be eaten by a band hit test underneath. Without it a pool
@@ -1744,7 +1804,11 @@ int main(int argc, char** argv) {
             // A view switch. These are NOT commands and never reach the parser: `Masters` used to
             // type itself into the command line and come back "unknown command: Masters".
             using SV = gma2port::SessionState::ScreenView;
-            if (label == "Masters")
+            if (label == "Backup") {
+              backup.open();
+              redraw();
+              break;
+            } else if (label == "Masters")
               switch_screen_view(session, SV::Masters);
             else if (label == "Extern 1")
               switch_screen_view(session, SV::Extern1);
@@ -3296,9 +3360,13 @@ int main(int argc, char** argv) {
                     response_text = "Setup closed";
                     session.response_ok = true;
                     break;
-                  case gma2port::SetupBarItem::Tools:
                   case gma2port::SetupBarItem::Backup:
-                    // No backend: no tools panel and no backup target in this port. A button that
+                    backup.open();
+                    response_text = "Backup";
+                    session.response_ok = true;
+                    break;
+                  case gma2port::SetupBarItem::Tools:
+                    // A button that
                     // silently ignores a press is the decorative control the spec rejects.
                     response_text = std::string(gma2port::setup_bar_label(item)) +
                                     ": not implemented in this port";

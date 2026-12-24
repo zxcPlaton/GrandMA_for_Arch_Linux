@@ -63,6 +63,18 @@ Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)
   timers_[1] = t;
 }
 
+void Console::new_show(Programmer& programmer) {
+  Console fresh(output_);
+  fresh.master_ = master_;
+  fresh.executors_ = executors_;
+  fresh.load_revision_ = load_revision_ + 1;
+  // An empty path denotes a genuinely unsaved show, not a file named Untitled.show.
+  programmer = Programmer{};
+  if (executors_)
+    executors_->new_show();
+  *this = std::move(fresh);
+}
+
 // Shared by both Load formats. A successful show change must release ALL previous
 // programmer, playback, tester and timing contributions, not just the Programmer UI.
 void Console::reset_show_playback(Programmer& programmer) {

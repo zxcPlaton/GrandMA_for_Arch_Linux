@@ -215,6 +215,9 @@ public:
     void set_source_show(std::string path) { source_show_ = std::move(path); }
     [[nodiscard]] const std::string& source_show() const { return source_show_; }
     // Changes on EVERY successful Load, even when reloading the same file.
+    // Explicit New Show action: replace all authored content and playback, but
+    // retain physical master and configured output connection.
+    void new_show(Programmer& programmer);
     [[nodiscard]] std::uint64_t load_revision() const { return load_revision_; }
     [[nodiscard]] const std::string& loaded_file() const { return loaded_file_; }
     // Snapshot the groups/presets that came with the source show. The native writer edits cue
