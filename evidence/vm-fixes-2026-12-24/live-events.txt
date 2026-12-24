@@ -1,0 +1,23 @@
+console: Setup -> Setup: patch and fixture types ok=1
+setup: ok=1 Patch & Fixture Schedule
+setup: ok=0 Finish or clear the pending command before editing the patch
+setup: ok=1 Enter start address and optional Type DIMMER/RGB/RGBW/WASH/SPOT; Please to add one
+cmd: "Patch Fixture 1 At Universe 1 Address 11 type dimmer" -> ok=1 Patched fixture 1 to universe 1 address 11 footprint 1 type DIMMER
+setup: ok=1 Fixture 1
+setup: ok=1 Enter new address, Please to patch
+cmd: "Patch Fixture 1 At Universe 1 Address 12" -> ok=1 Patched fixture 1 to universe 1 address 12 footprint 1 type DIMMER
+setup: ok=1 Fixture Types: supported built-ins and read-only show types
+setup: ok=1 Setup closed
+cmd: "store cue 1" -> ok=1 Stored 1 cue(s)
+console: Setup -> Setup: patch and fixture types ok=1
+backup: opened
+setup: ok=1 Backup
+backup: save ok=1 Saved 1 cue(s) to [synthetic test folder]/Untitled.show
+backup: opened
+backup: save ok=1 Saved 0 cue(s) to [synthetic test folder]/Untitled.show
+backup: load ok=1 Loaded 1 cue(s) from [synthetic test folder]/demo show.show with 1 patch entr(y/ies)
+backup: save ok=1 Saved 1 cue(s) to [synthetic test folder]/copy show.show
+backup: new ok=1
+backup: save ok=1 Saved 0 cue(s) to [synthetic test folder]/fresh.show
+backup: load ok=1 Loaded 1 cue(s) from [synthetic test folder]/copy show.show with 1 patch entr(y/ies)
+backup: save ok=1 Saved 1 cue(s) to [synthetic test folder]/roundtrip.show

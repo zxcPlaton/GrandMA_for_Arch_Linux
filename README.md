@@ -6,24 +6,30 @@ x86-64, независимая реализация поддержанного �
 части формата grandMA2. **Без Wine, Windows, исполняемых файлов MA Lighting и
 исходного шоу.**
 
-> Текущая версия — [v1.34.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.34.0).
+> Текущая версия — [v1.34.1 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.34.1).
 > Это работающая независимая реконструкция, а не оригинальная программа или
 > доказанная полная замена onPC. Совместимость с реальным оборудованием ещё не проверена.
 
 ## Скачать и запустить
 
-**[Скачать v1.34.0 — Linux x86_64 (1,2 МБ)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.34.0/gma2port-v1.34.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
+**[Скачать v1.34.1 — Linux x86_64 (1,27 МБ)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.34.1/gma2port-v1.34.1-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
 
 В терминале Arch Linux, в каталоге со скачанным архивом:
 
 ```bash
 sudo pacman -S --needed libx11 zlib gcc-libs
-tar -xzf gma2port-v1.34.0-linux-x86_64.tar.gz
-cd gma2port-v1.34.0-linux-x86_64
+tar -xzf gma2port-v1.34.1-linux-x86_64.tar.gz
+cd gma2port-v1.34.1-linux-x86_64
 ./bin/gma2-port --new
 ```
 
-Откроется пустое шоу. Для существующей **копии** шоу:
+Откроется пустое шоу. В самом приложении **Backup → Load Show** позволяет выбрать
+файл, **Backup → Save Show** сохраняет своё шоу (например, `test.show`), **New Show**
+создаёт независимое пустое шоу. **Setup → Patch & Fixture Schedule → Add Fixture**
+готовит команду добавления прибора; допишите адрес и тип (например `11 Type DIMMER`),
+затем Please. Физический пульт не нужен.
+
+Для существующей **копии** шоу можно также использовать прямой запуск:
 
 ```bash
 ./bin/gma2-port --open "/путь/к/копии.show.gz"
@@ -41,25 +47,25 @@ gma2-port --new
 `gma2-show`, инструкцию и лицензию MIT; Wine, установочные файлы MA Lighting,
 vendor-шоу и сторонний рантайм приложения не нужны. `--new` и `--open` сами по себе
 не включают сетевой световой выход. SHA-256 опубликованного архива:
-`4444f425cadcb8c941a2e2b0a51e0845863bd66c5bbb2c25a3511cf78fe19640`.
+`150ff729a4e3d27b084f1e158b6feb0d4dd7116bd58b2b462cbd90db76119ec6`.
 
-![Нативное окно gma2-port — синтетическая проверка Playback](evidence/audit-2026-12-24/playback_page2_go31.png)
+![Нативное окно gma2-port — синтетическая проверка Playback](evidence/vm-fixes-2026-12-24/native-workspace.png)
 
-## Состояние релиза v1.34.0
+## Состояние релиза v1.34.1
 
 | Проверка | Результат |
 |---|---|
 | Linux x86-64 Release, GCC 14.2 / Debian 13 | сборка и установленный бинарник запускаются самостоятельно |
-| Автоматические тесты | **62/62 CTest** на Debian |
-| Живые X11-сценарии | **9/9** на Debian, **9/9** с тем же бинарником в Arch Linux userland 2026.12.01 |
+| Автоматические тесты | **63/63 CTest** на Debian |
+| Живые X11-сценарии | **9/9** регрессионных сценариев и два сквозных Backup/Setup прогона того же ELF в Arch Linux userland 2026.12.01 |
 | Независимое шоу | Create New → Patch → Store → Save → новый процесс → Load → Go |
-| Контроль запакованного релиза | повторно скачан с GitHub, SHA-256 совпал с локальным архивом |
+| Контроль запакованного релиза | повторно распакован, исполняемые файлы побайтно совпали с проверенной сборкой |
 
-Точный бинарник релиза (`8c0b6b9`) проверен с loader/libc/libstdc++ и X11-библиотеками
+Точный бинарник hotfix проверен с loader/libc/libstdc++ и X11-библиотеками
 официального Arch Linux bootstrap, используя отдельный аутентифицированный Xvfb.
 Подписи пакетов `libx11`, `libxcb`, `libxau`, `libxdmcp` проверены по официальному
 Arch keyring; результаты и динамические зависимости сохранены в
-[доказательстве Arch runtime](evidence/release-v1.34.0-arch-runtime.json). Это не новый
+[доказательстве Arch runtime](evidence/vm-fixes-2026-12-24/results.json). Это не новый
 Arch-сборочный прогон или проверка обычного Arch desktop/package manager: `makepkg`,
 реальные контроллеры, физические выходы и эквивалентность оригинальному onPC не засчитаны.
 
@@ -68,7 +74,7 @@ cue/sequence и исполнители, часть таймингов и фор�
 Fixture/Channel/DMX Sheet, ограниченные patch-операции и безопасное сохранение собственного
 формата. Art-Net и sACN проверялись только локальными протокольными тестами.
 
-Подробнее: [аудит](docs/audit-2026-12-24.md), [текущая реализация](docs/stage3-behavior.md),
+Подробнее: [исправления после VM](docs/vm-feedback-fixes.md), [аудит](docs/audit-2026-12-24.md), [текущая реализация](docs/stage3-behavior.md),
 [границы native writer](docs/native-address-consistency.md), [архитектура и исследование](docs/PROJECT.md).
 
 ## Независимое создание и открытие шоу
@@ -130,6 +136,9 @@ onPC 3.9.63.11. Native Save по-прежнему редактирует лиш�
 62 проверки и 9 живых сценариев X11 на Debian. После него тот же исполняемый
 файл из v1.34.0 повторно проверен внутри Arch userland: новый независимый `--new --check`
 и 9/9 живых сценариев (см. [результаты](evidence/release-v1.34.0-arch-runtime.json)).
+После проверки пользователя на VM выпущен v1.34.1: работающие Backup и Setup на
+пустом шоу, обновлённый UI; **63/63 CTest** и все предыдущие 9 плюс 2 сквозных
+live-сценария под Arch runtime. См. [hotfix и доказательства](docs/vm-feedback-fixes.md).
 Исторические результаты ниже относятся к прежним ревизиям и не заменяют новую проверку.
 
 ## Что это умеет (расширенный реестр)
@@ -223,7 +232,8 @@ patch/selection и DMX metadata. Полный текущий вердикт — 
 | [`AGENTS.md`](AGENTS.md) | правила работы над проектом |
 | [`evidence/ab-function-test.md`](evidence/ab-function-test.md) | сравнение с настоящей onPC по 60 функциям |
 | [`evidence/ui-diff-report.md`](evidence/ui-diff-report.md) | аудит интерфейса: 30 находок |
-| [`docs/audit-2026-12-24.md`](docs/audit-2026-12-24.md) | текущий аудит: 62 CTest, 9 живых сценариев X11; полная эквивалентность не подтверждена |
+| [`docs/vm-feedback-fixes.md`](docs/vm-feedback-fixes.md) | актуальный hotfix v1.34.1: Backup, Setup, UI, 63 CTest и реальные Arch X11-сценарии |
+| [`docs/audit-2026-12-24.md`](docs/audit-2026-12-24.md) | предыдущий аудит v1.34.0: 62 CTest, 9 живых сценариев X11; полная эквивалентность не подтверждена |
 | [`docs/audit-2026-12-23-round3.md`](docs/audit-2026-12-23-round3.md) | исторический независимый аудит приёмки (GPT-6.3 Astra, 23.12, ревизия `335f70b`): вердикт «не принимать» |
 | [`docs/audit-2026-12-19-fixes.md`](docs/audit-2026-12-19-fixes.md) | план починки по первому аудиту (19.12) |
 | `evidence/*.md` | 37 файлов измерений, включая негативные результаты |
@@ -375,7 +385,7 @@ cd packaging && makepkg -si
 ```bash
 gma2-port --new                               # новое независимое шоу
 gma2-port "my show.show.gz"                    # только просмотр, DMX не идёт
-gma2-port --open "my show.show.gz"             # то же; так пишет desktop-файл
+gma2-port --open "my show.show.gz"             # то же; явно открывает файл
 # Внешние выходы ниже проверялись только на loopback, не на оборудовании:
 gma2-port --artnet 127.0.0.1:6454:0 show.show.gz       # локальный Art-Net test
 gma2-port --sacn 127.0.0.1 show.show.gz                 # локальный sACN test
