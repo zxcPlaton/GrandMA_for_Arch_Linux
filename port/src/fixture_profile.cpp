@@ -96,7 +96,7 @@ bool same_layout(const FixtureProfile& a, const FixtureProfile& b) {
       return upper(s.name) == upper(slot.name);
     });
     if (other == b.slots.end() || slot.offset != other->offset ||
-        effective_fine(slot) != effective_fine(*other))
+        effective_fine(slot) != effective_fine(*other) || slot.semantics != other->semantics)
       return false;
   }
   return true;
@@ -114,6 +114,8 @@ std::string invalid_profile(const FixtureProfile& p) {
   std::set<std::string> attributes;
   bool dimmer = false;
   for (const auto& slot : p.slots) {
+    if (auto reason = validate_fixture_channel_semantics(slot.semantics, slot.is_16bit ? 65535u : 255u); !reason.empty())
+      return reason;
     const auto attr = upper(slot.name);
     if (attr.empty() || !safe_text(attr) ||
         std::any_of(attr.begin(), attr.end(), [](unsigned char c) { return std::isspace(c) != 0; }) ||

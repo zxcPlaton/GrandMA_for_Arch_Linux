@@ -57,7 +57,7 @@ int main() {
     {
         TempDir t;
         t.file("nested/mover.XML", xml("<ChannelType attribute='PAN' coarse='7' fine='2'>"
-            "<ChannelFunction><ChannelSet name='Open'/></ChannelFunction></ChannelType>"
+            "<ChannelFunction index='0' from='-270' to='270' physfrom='-1.5' physto='1.5' min_dmx_24='0' max_dmx_24='16777215' subattribute='PAN'><ChannelSet index='0' name='Home' from_dmx='32768' to_dmx='32768'/></ChannelFunction></ChannelType>"
             "<ChannelType attribute='DIM' coarse='1'/><ChannelType attribute='CUSTOM1' coarse='4'/>",
             "Example 8ch", "2", "<Instance index='0' module_index='0'/>", {},
             "xmlns='http://schemas.malighting.de/grandma2/xml/MA'"));
@@ -73,6 +73,11 @@ int main() {
         assert(p.slots[0].name == "dim" && p.slots[0].offset == 0);
         assert(p.slots[1].name == "custom1" && p.slots[1].offset == 3);
         assert(p.slots[2].name == "pan" && p.slots[2].offset == 6 && p.slots[2].fine_offset == 1 && p.slots[2].is_16bit);
+        const auto& f = p.slots[2].semantics.functions.at(0);
+        assert(f.has_dmx && f.max_dmx_24 == 16777215 && f.has_natural && f.natural_from == -270 &&
+               f.has_physical && f.physical_to == 1.5 && f.subattribute == "PAN");
+        assert(fixture_channel_set_label(p.slots[2].semantics, 32768) == "Home");
+        assert(fixture_channel_set_label(p.slots[2].semantics, 32769).empty());
         assert(says(s, "channel-count label says 8, explicit DMX offsets occupy 7"));
         assert(says(s, "HTML report") && says(s, "Fixture instance export"));
         auto again = scan_fixture_library(t.dir);
@@ -89,6 +94,10 @@ int main() {
         assert(says(s, "safe.xml: duplicate fixture type identity"));
         assert(!says(s, "channel-count label")); // numeric mode is not footprint
     }
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' break='2'/>"), "explicit DMX break");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0' min_dmx_24='123' max_dmx_24='1'/></ChannelType>"), "24-bit range");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0' from='nan' to='360'/></ChannelType>"), "natural/physical range");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0'><ChannelSet index='0' name='Oversize' from_dmx='256' to_dmx='256'/></ChannelFunction></ChannelType>"), "ChannelSet");
     refuse(xml("<ChannelType attribute='PAN' coarse='0'/>"), "coarse offset");
     refuse(xml("<ChannelType attribute='PAN' coarse='513'/>"), "coarse offset");
     refuse(xml("<ChannelType attribute='PAN' coarse='2.5'/>"), "coarse offset");

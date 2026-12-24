@@ -1,4 +1,5 @@
 #pragma once
+#include "gma2port/fixture_channel_semantics.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
@@ -22,6 +23,7 @@ struct AttributeSlot {
     // between a usable moving head and a strobing one.
     bool is_16bit = false;
     int fine_offset = -1; // explicit zero-based fine address; -1 means adjacent when 16-bit
+    FixtureChannelSemantics semantics{};
     bool operator==(const AttributeSlot&) const = default;
 };
 

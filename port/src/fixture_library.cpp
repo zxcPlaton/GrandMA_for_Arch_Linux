@@ -5,6 +5,7 @@
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <cmath>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -26,6 +27,7 @@ constexpr std::size_t kMaxEntries = 32768;
 constexpr int kMaxDirectoryDepth = 8;
 constexpr std::size_t kMaxTotalBytes = 256 * 1024 * 1024;
 constexpr std::size_t kMaxTotalSlots = 262144;
+constexpr std::size_t kMaxSemanticEntries = 524288;
 constexpr std::size_t kMaxMetadata = 256;
 constexpr int kMaxOffset = 512;
 constexpr char kNsSeparator = '\x1f';
@@ -85,6 +87,12 @@ bool integer(std::string_view text, int& out, int min, int max) {
     const auto r = std::from_chars(text.data(), text.data() + text.size(), out);
     return r.ec == std::errc{} && r.ptr == text.data() + text.size() && out >= min && out <= max;
 }
+bool number(std::string_view text, double& out) {
+    if (text.empty()) return false;
+    const auto r = std::from_chars(text.data(), text.data() + text.size(), out);
+    return r.ec == std::errc{} && r.ptr == text.data() + text.size() &&
+           std::isfinite(out) && std::abs(out) <= 1e15;
+}
 bool attribute_ok(std::string_view s) {
     if (s.empty() || s.size() > 96) return false;
     return std::all_of(s.begin(), s.end(), [](unsigned char c) {
@@ -132,7 +140,7 @@ bool read_file(const fs::path& directory, const fs::path& relative, std::string&
     }
 }
 
-enum class Tag { Other, Root, Type, Modules, Module, Instances, Instance, Manufacturer };
+enum class Tag { Other, Root, Type, Modules, Module, Instances, Instance, Manufacturer, Channel, Function, Set };
 struct Frame { Tag tag; std::string text; };
 struct Parse {
     XML_Parser parser = nullptr;
@@ -213,14 +221,24 @@ struct Parse {
             } else if (parent == Tag::Module && local == "ChannelType") {
                 add_channel(attrs);
                 if (!error.empty()) return;
+                tag = Tag::Channel;
+            } else if (parent == Tag::Channel && local == "ChannelFunction") {
+                add_function(attrs);
+                if (!error.empty()) return;
+                tag = Tag::Function;
+            } else if (parent == Tag::Function && local == "ChannelSet") {
+                add_set(attrs);
+                if (!error.empty()) return;
+                tag = Tag::Set;
             } else if (parent == Tag::Manufacturer) {
                 fail("manufacturer must be plain text"); return;
-            } else if ((local == "Module" || local == "Instance" || local == "ChannelType") && types) {
+            } else if ((local == "Module" || local == "Instance" || local == "ChannelType" ||
+                        local == "ChannelFunction" || local == "ChannelSet") && types) {
                 fail("unexpected placement of " + std::string(local)); return;
             }
         } else if (parent == Tag::Root || parent == Tag::Type || parent == Tag::Modules ||
                    parent == Tag::Module || parent == Tag::Instances || parent == Tag::Instance ||
-                   parent == Tag::Manufacturer) {
+                   parent == Tag::Manufacturer || parent == Tag::Channel || parent == Tag::Function || parent == Tag::Set) {
             fail("foreign namespace in fixture structure"); return;
         }
         stack.push_back({tag, {}});
@@ -234,6 +252,10 @@ struct Parse {
         for (std::string_view field : {"ultra", "ultrafine", "ultra_fine", "virtual"}) {
             if (has_attr(attrs, field)) { fail("unsupported ChannelType field: " + std::string(field)); return; }
         }
+        // The current patch has only one independently addressed DMX break.
+        // A declared break field must not be silently flattened or guessed.
+        for (auto field : {"break", "dmx_break", "break_index", "dmx_break_index"})
+            if (has_attr(attrs, field)) { fail("explicit DMX break is unsupported"); return; }
         int coarse = 0, fine = 0;
         if (!integer(attr(attrs, "coarse"), coarse, 1, kMaxOffset)) {
             fail("ChannelType coarse offset must be an integer in 1..512"); return;
@@ -253,7 +275,52 @@ struct Parse {
         slot.offset = static_cast<std::uint16_t>(coarse - 1);
         slot.is_16bit = has_fine;
         slot.fine_offset = has_fine ? fine - 1 : -1;
+        slot.semantics.feature = std::string(attr(attrs, "feature"));
+        slot.semantics.preset = std::string(attr(attrs, "preset"));
         profile.slots.push_back(std::move(slot));
+    }
+    void add_function(const XML_Char** attrs) {
+        auto& functions = profile.slots.back().semantics.functions;
+        if (functions.size() >= kMaxFixtureChannelFunctions) { fail("too many channel functions"); return; }
+        FixtureChannelFunction f;
+        if (!integer(attr(attrs, "index"), f.index, 0, 1000000)) {
+            fail("missing or invalid ChannelFunction index"); return;
+        }
+        f.subattribute = attr(attrs, "subattribute"); f.attribute = attr(attrs, "attribute");
+        f.name = attr(attrs, "name"); f.feature = attr(attrs, "feature"); f.preset = attr(attrs, "preset");
+        auto pair = [&](const char* a, const char* b, bool& has, double& first, double& last) {
+            has = has_attr(attrs, a) || has_attr(attrs, b);
+            return !has || (number(attr(attrs, a), first) && number(attr(attrs, b), last));
+        };
+        if (!pair("from", "to", f.has_natural, f.natural_from, f.natural_to) ||
+            !pair("physfrom", "physto", f.has_physical, f.physical_from, f.physical_to)) {
+            fail("invalid or incomplete ChannelFunction natural/physical range"); return;
+        }
+        int lo = 0, hi = 0;
+        f.has_dmx = has_attr(attrs, "min_dmx_24") || has_attr(attrs, "max_dmx_24");
+        if (f.has_dmx && (!integer(attr(attrs, "min_dmx_24"), lo, 0, 16777215) ||
+            !integer(attr(attrs, "max_dmx_24"), hi, lo, 16777215))) {
+            fail("invalid or incomplete ChannelFunction raw 24-bit range"); return;
+        }
+        f.min_dmx_24 = static_cast<std::uint32_t>(lo);
+        f.max_dmx_24 = static_cast<std::uint32_t>(hi);
+        functions.push_back(std::move(f));
+    }
+    void add_set(const XML_Char** attrs) {
+        auto& slot = profile.slots.back();
+        auto& sets = slot.semantics.functions.back().sets;
+        if (sets.size() >= kMaxFixtureChannelSets) { fail("too many channel sets"); return; }
+        FixtureChannelSet cs;
+        int lo = 0, hi = 0;
+        const int max = slot.is_16bit ? 65535 : 255;
+        if (!integer(attr(attrs, "index"), cs.index, 0, 1000000) ||
+            !integer(attr(attrs, "from_dmx"), lo, 0, max) ||
+            !integer(attr(attrs, "to_dmx"), hi, lo, max)) {
+            fail("missing or invalid ChannelSet index/native DMX range"); return;
+        }
+        cs.name = attr(attrs, "name");
+        cs.from_dmx = static_cast<std::uint32_t>(lo); cs.to_dmx = static_cast<std::uint32_t>(hi);
+        sets.push_back(std::move(cs));
     }
     void end() {
         if (stack.back().tag == Tag::Manufacturer) {
@@ -343,6 +410,11 @@ bool parse_type(const std::string& data, FixtureProfile& out, std::string& error
         return false;
     }
     if (p.module_index != p.instance_module) { error = "Instance references a different Module index"; return false; }
+    for (const auto& slot : p.profile.slots) {
+        if (auto reason = validate_fixture_channel_semantics(slot.semantics, slot.is_16bit ? 65535u : 255u); !reason.empty()) {
+            error = slot.name + ": " + reason; return false;
+        }
+    }
     p.profile.name = "XML:" + id_part(p.profile.manufacturer) + "|" + id_part(p.profile.display_name) + "|" + id_part(p.profile.mode);
     p.profile.imported = true;
     p.profile.virtual_dimmer = false;
@@ -381,7 +453,7 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
     if (ec) { scan.ok = false; scan.diagnostics.emplace_back("cannot enumerate fixture library directory"); return scan; }
     std::sort(paths.begin(), paths.end());
     std::map<std::string, std::vector<FixtureProfile>> candidates;
-    std::size_t total_bytes = 0, total_slots = 0;
+    std::size_t total_bytes = 0, total_slots = 0, total_semantics = 0;
     for (const auto& path : paths) {
         const auto file = path.generic_string();
         const auto extension = lower(path.extension().string());
@@ -405,6 +477,15 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
         if (!parse_type(data, profile, error)) {
             scan.diagnostics.push_back(file + ": " + error);
             continue;
+        }
+        for (const auto& slot : profile.slots) {
+            total_semantics += slot.semantics.functions.size();
+            for (const auto& f : slot.semantics.functions) total_semantics += f.sets.size();
+        }
+        if (total_semantics > kMaxSemanticEntries) {
+            scan.ok = false;
+            scan.diagnostics.emplace_back("fixture library exceeds channel function/set total; scan refused");
+            return scan;
         }
         total_slots += profile.slots.size();
         if (total_slots > kMaxTotalSlots) {

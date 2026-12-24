@@ -19,8 +19,9 @@ struct FixtureChannelSet {
 
 struct FixtureChannelFunction {
     int index = -1;
-    std::string subattribute, name, feature, preset;
-    std::uint32_t min_dmx_24 = 0, max_dmx_24 = 16777215;
+    std::string subattribute, attribute, name, feature, preset;
+    std::uint32_t min_dmx_24 = 0, max_dmx_24 = 0;
+    bool has_dmx = false;
     bool has_natural = false, has_physical = false;
     double natural_from = 0, natural_to = 0;
     double physical_from = 0, physical_to = 0;
@@ -56,9 +57,10 @@ inline std::string validate_fixture_channel_semantics(const FixtureChannelSemant
     for (const auto& f : s.functions) {
         if (f.index < 0 || f.index > 1000000 || !function_ids.insert(f.index).second)
             return "duplicate or invalid channel function index";
-        if (f.min_dmx_24 > f.max_dmx_24 || f.max_dmx_24 > 16777215)
+        if (f.min_dmx_24 > f.max_dmx_24 || f.max_dmx_24 > 16777215 ||
+            (!f.has_dmx && (f.min_dmx_24 || f.max_dmx_24)))
             return "invalid 24-bit channel function range";
-        for (const auto& name : {&f.subattribute, &f.name, &f.feature, &f.preset})
+        for (const auto& name : {&f.subattribute, &f.attribute, &f.name, &f.feature, &f.preset})
             if (!fixture_semantic_text_ok(*name)) return "invalid channel function metadata";
         for (double v : {f.natural_from, f.natural_to, f.physical_from, f.physical_to})
             if (!std::isfinite(v) || std::abs(v) > 1e15) return "invalid channel function number";
