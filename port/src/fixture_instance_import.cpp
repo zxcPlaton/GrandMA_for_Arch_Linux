@@ -52,9 +52,16 @@ struct State {
     std::vector<std::string> path;
     std::string ns, text;
     std::size_t nodes = 0;
+    bool aborted = false;
     bool fixture = false, type = false, no = false, sub = false, patch = false, address = false;
     void fail(const char* msg) {
-        if (result.error.empty()) result.error = msg;
+        if (aborted) return;
+        aborted = true;
+        result.error = msg;
+        XML_StopParser(parser, XML_FALSE);
+    }
+    void abort_exception() noexcept {
+        aborted = true;
         XML_StopParser(parser, XML_FALSE);
     }
     void note(const char* msg) {
@@ -156,7 +163,10 @@ struct State {
     }
 };
 template<class F> void guarded(State* s,F f) noexcept {
-    try { f(); } catch (...) { XML_StopParser(s->parser, XML_FALSE); }
+    // Expat may dispatch an end callback even after StopParser on an empty
+    // element's start callback; do not mutate a failed or incomplete stack.
+    if (s->aborted) return;
+    try { f(); } catch (...) { s->abort_exception(); }
 }
 void XMLCALL start(void* ctx,const XML_Char* name,const XML_Char** attrs) {
     auto* s = static_cast<State*>(ctx); guarded(s,[&]{s->start(name,attrs);});
@@ -180,12 +190,27 @@ struct File {
 } // namespace
 
 FixtureInstanceResult inspect_fixture_instance(const std::filesystem::path& file) {
-    State state;
     File input{open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
     struct stat sb{};
     if (input.fd < 0 || fstat(input.fd,&sb) != 0 || !S_ISREG(sb.st_mode) ||
         sb.st_size < 0 || static_cast<std::uintmax_t>(sb.st_size) > kMaxBytes)
         return {false,{},"unreadable, nonregular, symlink or oversized instance file"};
+    std::array<char,8192> buffer{};
+    std::string xml;
+    for (;;) {
+        const auto n=read(input.fd,buffer.data(),buffer.size());
+        if (n<0 || xml.size() + static_cast<std::size_t>(n)>kMaxBytes)
+            return {false,{},"instance file read or size limit failure"};
+        if(n==0) break;
+        xml.append(buffer.data(),static_cast<std::size_t>(n));
+    }
+    return inspect_fixture_instance_xml(xml);
+}
+
+FixtureInstanceResult inspect_fixture_instance_xml(std::string_view xml) {
+    if (xml.empty() || xml.size() > kMaxBytes)
+        return {false,{},"empty or oversized instance XML"};
+    State state;
     std::unique_ptr<std::remove_pointer_t<XML_Parser>, decltype(&XML_ParserFree)> parser(
         XML_ParserCreateNS(nullptr,kSep), XML_ParserFree);
     if (!parser) return {false,{},"XML parser allocation failed"};
@@ -196,17 +221,9 @@ FixtureInstanceResult inspect_fixture_instance(const std::filesystem::path& file
     XML_SetStartDoctypeDeclHandler(parser.get(),dtd);
     XML_SetExternalEntityRefHandler(parser.get(),external);
     XML_SetParamEntityParsing(parser.get(),XML_PARAM_ENTITY_PARSING_NEVER);
-    std::array<char,8192> buffer{};
-    std::size_t total=0;
-    for (;;) {
-        const auto n=read(input.fd,buffer.data(),buffer.size());
-        if (n<0 || total + static_cast<std::size_t>(n)>kMaxBytes)
-            return {false,{},"instance file read or size limit failure"};
-        total+=static_cast<std::size_t>(n);
-        if (XML_Parse(parser.get(),buffer.data(),static_cast<int>(n),n==0)==XML_STATUS_ERROR)
-            return {false,{},state.result.error.empty() ? "invalid or aborted XML" : state.result.error};
-        if(n==0) break;
-    }
+    if (XML_Parse(parser.get(),xml.data(),static_cast<int>(xml.size()),XML_TRUE)==XML_STATUS_ERROR ||
+        state.aborted)
+        return {false,{},state.result.error.empty() ? "invalid or aborted XML" : state.result.error};
     if (!state.fixture || !state.type || !state.no || !state.sub || !state.patch || !state.address)
         return {false,{},"missing required single-fixture type or patch metadata"};
     state.result.ok=true;
@@ -223,6 +240,30 @@ FixtureInstanceTypeMatch resolve_fixture_instance_type(const FixtureInstanceInsp
         result={FixtureInstanceTypeStatus::Unique,p.name};
     }
     return result;
+}
+
+std::string fixture_instance_inspection_diagnostic(const FixtureInstanceResult& result) {
+    if (!result.ok)
+        return "Fixture instance inspection refused: " + result.error;
+    const auto& i = result.instance;
+    const auto match = resolve_fixture_instance_type(i);
+    std::string out = "Fixture instance '" + i.name + "' (Fixture ID " +
+        std::to_string(i.fixture_id) + ", Channel ID " + std::to_string(i.channel_id) +
+        ", source index " + std::to_string(i.fixture_index) +
+        "); referenced type '" + i.fixture_type_name + "' (source No " +
+        std::to_string(i.fixture_type_no) + "); subfixture " + std::to_string(i.subfixture_index) +
+        ", raw patch address " + std::to_string(i.patch_address) + ", " +
+        std::to_string(i.channel_records) + " channel records (not a footprint)";
+    if (match.status == FixtureInstanceTypeStatus::Unique)
+        out += "; type candidate '" + match.profile_id + "' (mode not verified)";
+    else if (match.status == FixtureInstanceTypeStatus::Ambiguous)
+        out += "; referenced type matches multiple registered profiles";
+    else
+        out += "; referenced type not found in registry";
+    for (const auto& note : i.unsupported_metadata)
+        out += "; " + note;
+    out += "; inspection only, no patch applied";
+    return out;
 }
 
 } // namespace gma2port

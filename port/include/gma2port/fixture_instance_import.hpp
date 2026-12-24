@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gma2port {
@@ -29,6 +30,11 @@ struct FixtureInstanceResult {
 // Read a single regular XML file, without following a final symlink or
 // loading schemas/entities. No registry or show mutations.
 [[nodiscard]] FixtureInstanceResult inspect_fixture_instance(const std::filesystem::path& file);
+// Inspect an already securely read buffer with the same resource restrictions.
+[[nodiscard]] FixtureInstanceResult inspect_fixture_instance_xml(std::string_view xml);
+// A human-readable inspection result only; does not execute or construct a
+// Patch command. Type candidates reflect the registry at the time of the call.
+[[nodiscard]] std::string fixture_instance_inspection_diagnostic(const FixtureInstanceResult& result);
 
 enum class FixtureInstanceTypeStatus { Missing, Ambiguous, Unique };
 struct FixtureInstanceTypeMatch {

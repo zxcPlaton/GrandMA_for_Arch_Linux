@@ -32,6 +32,18 @@ int main() {
     const auto root=[](const std::string& content){return
         "<MA xmlns='http://schemas.malighting.de/grandma2/xml/MA'><Info/>"+content+"</MA>";};
     auto r=t.inspect(root(fixture()));
+    const auto in_memory = inspect_fixture_instance_xml(root(fixture()));
+    assert(in_memory.ok && in_memory.instance.patch_address == r.instance.patch_address &&
+           in_memory.instance.fixture_type_name == r.instance.fixture_type_name);
+    const auto diagnostic = fixture_instance_inspection_diagnostic(in_memory);
+    assert(diagnostic.find("raw patch address 513") != std::string::npos);
+    assert(diagnostic.find("not a footprint") != std::string::npos);
+    assert(diagnostic.find("no patch applied") != std::string::npos);
+    const auto aborted = inspect_fixture_instance_xml("<MA><Fixture/></MA>");
+    assert(!aborted.ok && aborted.error == "missing or invalid fixture name");
+    assert(fixture_instance_inspection_diagnostic(aborted).find("refused") != std::string::npos);
+    assert(!inspect_fixture_instance_xml(std::string(2*1024*1024+1,' ')).ok);
+    assert(!inspect_fixture_instance_xml("<!DOCTYPE MA><MA/>").ok);
     assert(r.ok && r.instance.name=="Fixture A" && r.instance.fixture_id==12 && r.instance.channel_id==0);
     assert(r.instance.fixture_index==4 && r.instance.fixture_type_no==17 && r.instance.fixture_type_name=="Synthetic");
     assert(r.instance.patch_address==513 && r.instance.channel_records==2);
