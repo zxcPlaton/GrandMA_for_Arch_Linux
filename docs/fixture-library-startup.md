@@ -23,7 +23,12 @@ above. The parser scans supported files recursively under its bounded rules,
 does not follow symlinks, and reports skipped/rejected files rather than guessing
 missing data. Each profile is independently registered, and the full diagnostic
 messages are logged on stderr and listed under Setup > Fixture Types > Diagnostics.
-No user or vendor profiles are bundled by this change.
+No user or vendor profiles are bundled by this change. The original MA2
+FixtureType library is `gma2/library/`: operators may pass that folder with
+`--fixtures` or copy plain type XML into the port's own fixtures folder.
+XML for individual Fixture exports is inspected separately as a source reference,
+not registered, not automatically patched. HTML/XSL/CSS reports are not type
+definitions. Packed XMLP requires a plain XML export.
 
 ## Setup workflow
 
@@ -42,10 +47,11 @@ incompatible replacement is not silently selected.
 For imported profiles the suggested `Footprint` is the minimum known physical
 span, not evidence for the entire original fixture mode. Check the real
 device/profile documentation and change the address/footprint before confirming
-if necessary. Unsupported attributes, native fixture transforms, multi-instance
-or multi-module behavior, real fixture hardware compatibility, complete fixture
-wizard/import-from-USB flow and original MA2 show-upload semantics are not
-claimed. The user-managed XML folder is read-only to this importer.
+if necessary. Browse mode (Setup > Fixture Types) opens the selected profile's read-only
+channel detail: physical offsets, default raw values, function ranges and sets.
+Unsupported transforms, multi-instance or multi-module behavior, full native
+natural/physical programming, real hardware compatibility, full fixture wizard/
+import-from-USB flow and original MA2 show-upload semantics are not claimed. The user-managed XML folder is read-only to this importer.
 
 The quoted command also works without UI selection, e.g.
 `Patch Fixture 1 At Universe 1 Address 1 Footprint 3 Type "XML:LAB|SYNTHETIC%20FIXTURE|3"`

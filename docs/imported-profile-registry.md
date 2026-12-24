@@ -77,16 +77,19 @@ MA per-parameter priority or fade algorithm.
 
 Own-format Save embeds each used imported profile and its exact explicit
 slot definitions. Each new `fslot` records a decimal raw default count or
-`-` for explicit absence. For older shows that omitted this column, an
+`-` for explicit absence, plus the third offset for 24-bit slots. `fvirtual`
+represents explicitly declared logical dimmers. `fchannelmeta`, `ffunction`
+and `fset` preserve declared metadata, distinct from physical positions. For older shows that omitted this column, an
 already-registered identical layout may supply the formerly unspecified
 default; otherwise it stays absent. Explicit absence is never upgraded,
 and registered profiles with conflicting defaults are refused. Load validates all records and patch footprints before
 adding profiles to the live registry; a conflicting or missing imported
 definition is refused. Reopening on another installation does not need
 the original XML files. Native-loaded show type mapping and built-in fixture
-profiles keep their prior representation. Imported XML metadata in this
-own-format file is limited to the public-facing type/mode/source identifier
-and explicit channel layout; raw XML is not copied. This is not a native
+profiles keep their prior representation. Imported metadata in this own-format file is limited to type/mode/source
+identity, explicit channel layout, defaults and declared function/set metadata;
+raw XML is not copied. Differently spelled canonical raw attributes under the
+same case-insensitive fixture ID are rejected, preventing cue data loss. This is not a native
 MA2 FixtureType writer, engine equivalence, or physical compatibility claim.
 
 Tests:
