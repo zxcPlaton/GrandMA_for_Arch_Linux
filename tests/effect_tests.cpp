@@ -1,4 +1,8 @@
 #include "gma2port/effect.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/programmer.hpp"
+#include <filesystem>
+#include <unistd.h>
 
 #include <cassert>
 #include <cmath>
@@ -149,6 +153,79 @@ void test_forms_are_distinct_and_unknown_is_refused() {
   std::cout << "ok: effect forms are distinct and an unknown form is refused\n";
 }
 
+void test_extended_catalog_and_waveforms() {
+  using namespace gma2port;
+  for (std::size_t i = 0; i < effect_form_count(); ++i) {
+    const char* name = effect_form_at(i);
+    assert(name && curve_for_form(name));
+    assert(effect_form_index(name) == i);
+  }
+  assert(effect_form_at(effect_form_count()) == nullptr);
+  assert(effect_form_index("Lfo") < effect_form_count());
+  assert(effect_form_index("Ramp Plus") == effect_form_index("Ramp"));
+  assert(effect_form_index("RampTriangle") == effect_form_index("Lfo"));
+  auto value = [](const char* name, double time) {
+    Effect e;
+    e.base = 60;
+    e.width = 40;
+    e.period = 2;
+    e.curve = curve_for_form(name)();
+    return EffectEngine::sample(e, time);
+  };
+  assert(near(value("Cos", 0), 80));
+  assert(near(value("Cos", 0.5), 60));
+  assert(near(value("Cos", 1), 40));
+  assert(near(value("Cos", 1.5), 60));
+  assert(near(value("Cos", 2), 80));
+  assert(near(value("Flat Low", 0), 40));
+  assert(near(value("FlatLow", 0.3), 40));
+  assert(near(value("Flat High", 1), 80));
+  assert(near(value("FlatHigh", 2.3), 80));
+  assert(near(value("Ramp Minus", 0), 80));
+  assert(near(value("RampMinus", 0.5), 70));
+  assert(near(value("RampMinus", 1), 60));
+  assert(near(value("RampMinus", 1.5), 50));
+  assert(near(value("RampMinus", 2), 80));
+  std::cout << "ok: catalog covers every recognized factory, documented shape families and legacy aliases\n";
+}
+
+void test_extended_forms_through_console_save_reload() {
+  using namespace gma2port;
+  Console console;
+  Programmer programmer;
+  char dirname[] = "/tmp/gma2-forms-XXXXXX";
+  assert(mkdtemp(dirname));
+  const auto file = std::filesystem::path(dirname) / "forms.show";
+  auto command = [&](const std::string& line) {
+    const auto parsed = parse_command(line);
+    (void)programmer.apply(parsed);
+    return console.apply(parsed, programmer);
+  };
+  assert(command("Effect 1 Fixture 1 Period 2 Base 60 Width 40 Form Lfo").ok);
+  assert(command("Effect 2 Fixture 2 Period 2 Base 60 Width 40 Form Cos").ok);
+  assert(command("Effect 3 Fixture 3 Period 2 Base 60 Width 40 Form FlatLow").ok);
+  assert(command("Effect 4 Fixture 4 Period 2 Base 60 Width 40 Form FlatHigh").ok);
+  assert(command("Effect 5 Fixture 5 Period 2 Base 60 Width 40 Form RampMinus").ok);
+  assert(command("Save " + file.string()).ok);
+  Console reloaded;
+  Programmer second;
+  assert(reloaded.apply(parse_command("Load " + file.string()), second).ok);
+  for (int n = 1; n <= 5; ++n) {
+    const auto* original = console.effects().find(n);
+    const auto* restored = reloaded.effects().find(n);
+    assert(original && restored && original->form == restored->form);
+    for (double t : {0., 0.125, 0.5, 1., 1.5, 2., 2.25})
+      assert(near(EffectEngine::sample(*original, t), EffectEngine::sample(*restored, t)));
+  }
+  for (double t : {0., 0.5, 1., 1.5, 2.}) {
+    console.tick(t, false);
+    reloaded.tick(t, false);
+    assert(console.dmx_frame(1) == reloaded.dmx_frame(1));
+  }
+  std::filesystem::remove_all(dirname);
+  std::cout << "ok: all added forms through command, save/reload and equal sampled DMX frames\n";
+}
+
 } // namespace
 
 int main() {
@@ -161,6 +238,8 @@ int main() {
   test_phase_offsets_motion();
   test_zero_period_is_safe();
   test_forms_are_distinct_and_unknown_is_refused();
+  test_extended_catalog_and_waveforms();
+  test_extended_forms_through_console_save_reload();
   std::cout << "all effect tests passed\n";
   return 0;
 }

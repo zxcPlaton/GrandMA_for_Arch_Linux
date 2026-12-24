@@ -58,19 +58,18 @@ std::vector<gma2::EffectCurveSegment> default_lfo_curve() {
   return {up, down};
 }
 
-// SIN: a real sine approximated by piecewise quadratics on quarter cycles. The table
-// is built from the same segment type the recovered sampler evaluates, so nothing
-// downstream changes.
-std::vector<gma2::EffectCurveSegment> sine_curve() {
+// Sin/Cos reconstructed from their mathematical shapes. These are native linear
+// approximations, not recovered original spline coefficients.
+static std::vector<gma2::EffectCurveSegment> harmonic_curve(double shift) {
   std::vector<gma2::EffectCurveSegment> segs;
   // Sample the sine finely and fit each span with a linear segment. Linear spans are
   // enough for a dimmer visual and keep the coefficients exact at the sample points.
   constexpr int kSteps = 16;
   for (int i = 0; i < kSteps; ++i) {
     const float start = static_cast<float>(i) / static_cast<float>(kSteps);
-    const double y0 = 0.5 + 0.5 * std::sin(2.0 * 3.14159265358979323846 * start);
+    const double y0 = 0.5 + 0.5 * std::sin(2.0 * 3.14159265358979323846 * (start + shift));
     const double y1 =
-        0.5 + 0.5 * std::sin(2.0 * 3.14159265358979323846 * (start + 1.0F / kSteps));
+        0.5 + 0.5 * std::sin(2.0 * 3.14159265358979323846 * (start + 1.0F / kSteps + shift));
     const double slope = (y1 - y0) * kSteps;
     gma2::EffectCurveSegment s;
     s.start = start;
@@ -83,7 +82,20 @@ std::vector<gma2::EffectCurveSegment> sine_curve() {
   return segs;
 }
 
-// RAMP: sawtooth, linear rise over the whole cycle then an instant reset.
+std::vector<gma2::EffectCurveSegment> sine_curve() { return harmonic_curve(0.0); }
+std::vector<gma2::EffectCurveSegment> cosine_curve() { return harmonic_curve(0.25); }
+
+std::vector<gma2::EffectCurveSegment> flat_low_curve() {
+  return {{0.0F, {0.0F, 0.0F, 0.0F, 0.0F}}};
+}
+std::vector<gma2::EffectCurveSegment> flat_high_curve() {
+  return {{0.0F, {1.0F, 0.0F, 0.0F, 0.0F}}};
+}
+std::vector<gma2::EffectCurveSegment> ramp_minus_curve() {
+  return {{0.0F, {1.0F, -1.0F, 0.0F, 0.0F}}};
+}
+
+// Legacy port Ramp: rising sawtooth (grandMA's Ramp Plus). Preserve old shows.
 std::vector<gma2::EffectCurveSegment> ramp_curve() {
   gma2::EffectCurveSegment rise;
   rise.start = 0.0F;
@@ -125,13 +137,16 @@ std::vector<gma2::EffectCurveSegment> random_curve(int seed) {
 std::vector<gma2::EffectCurveSegment> random_curve_default() { return random_curve(1); }
 
 const char* effect_form_at(std::size_t index) {
-  static const char* const kForms[] = {"Sin", "Ramp", "Pulse", "Random"};
+  static const char* const kForms[] = {
+      "Sin", "Ramp", "Pulse", "Random", "Lfo", "Cos", "FlatLow", "FlatHigh", "RampMinus"};
+  static_assert(sizeof(kForms) / sizeof(kForms[0]) == effect_form_count());
   return index < effect_form_count() ? kForms[index] : nullptr;
 }
 
 std::size_t effect_form_index(const std::string& form) {
+  const auto wanted = curve_for_form(form);
   for (std::size_t i = 0; i < effect_form_count(); ++i) {
-    if (curve_for_form(effect_form_at(i)) == curve_for_form(form) && curve_for_form(form) != nullptr)
+    if (wanted != nullptr && curve_for_form(effect_form_at(i)) == wanted)
       return i;
   }
   return effect_form_count();
@@ -164,13 +179,21 @@ CurveFactory curve_for_form(const std::string& form) {
     f.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
   if (f == "sin" || f == "sine")
     return &sine_curve;
-  if (f == "ramp" || f == "saw")
+  if (f == "cos" || f == "cosine")
+    return &cosine_curve;
+  if (f == "flatlow" || f == "flat low")
+    return &flat_low_curve;
+  if (f == "flathigh" || f == "flat high")
+    return &flat_high_curve;
+  if (f == "rampminus" || f == "ramp minus")
+    return &ramp_minus_curve;
+  if (f == "ramp" || f == "saw" || f == "rampplus" || f == "ramp plus")
     return &ramp_curve;
   if (f == "pulse")
     return &pulse_curve;
   if (f == "random" || f == "rand")
     return &random_curve_default;
-  if (f == "lfo" || f == "triangle" || f == "tri")
+  if (f == "lfo" || f == "triangle" || f == "tri" || f == "ramptriangle")
     return &default_lfo_curve;
   return nullptr;
 }

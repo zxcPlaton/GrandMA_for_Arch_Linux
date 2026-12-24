@@ -958,7 +958,7 @@ void test_layer_encoder_commands() {
   cmd = gma2port::Workspace::effect_layer_encoder_command(1, 0, +1, 5, nullptr, reason);
   assert(cmd.empty());
   assert(reason.find("no effect selected") != std::string::npos);
-  // A real effect: Form cycles across the four forms; Low/High move the bounds; Width clamps.
+  // A real effect: Form cycles across all supported forms; Low/High move the bounds.
   gma2port::Effect e;
   e.number = 1;
   e.base = 50.0;
@@ -967,9 +967,12 @@ void test_layer_encoder_commands() {
   assert(gma2port::effect_low(e) == 30.0 && gma2port::effect_high(e) == 70.0);
   cmd = gma2port::Workspace::effect_layer_encoder_command(1, 0, +1, 5, &e, reason);
   assert(cmd == "Effect 1 Form Ramp");
-  e.form = "Random";
-  cmd = gma2port::Workspace::effect_layer_encoder_command(1, 0, +1, 5, &e, reason);
-  assert(cmd == "Effect 1 Form Sin"); // wraps from the last form to the first
+  for (std::size_t i = 0; i < gma2port::effect_form_count(); ++i) {
+    e.form = gma2port::effect_form_at(i);
+    cmd = gma2port::Workspace::effect_layer_encoder_command(1, 0, +1, 5, &e, reason);
+    const auto next = (i + 1) % gma2port::effect_form_count();
+    assert(cmd == std::string("Effect 1 Form ") + gma2port::effect_form_at(next));
+  } // including wrap from the last form to the first
   cmd = gma2port::Workspace::effect_layer_encoder_command(1, 1, +1, 5, &e, reason);
   assert(cmd == "Effect 1 Low 35.00");
   cmd = gma2port::Workspace::effect_layer_encoder_command(1, 2, -1, 5, &e, reason);

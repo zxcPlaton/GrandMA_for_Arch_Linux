@@ -45,10 +45,10 @@ struct Effect {
 // and leaves the effect unchanged when the two bounds would invert (low > high).
 [[nodiscard]] bool set_effect_low(Effect& e, double low);
 [[nodiscard]] bool set_effect_high(Effect& e, double high);
-// The four supported waveform forms in cycle order (the official editor has 23; these are the four
-// with real curve tables in this port). Unknown names are refused by the parser.
+// Supported waveform forms in encoder cycle order. Unknown names are refused; this is
+// a subset of the official 23 forms, not a reconstruction of every original table.
 [[nodiscard]] const char* effect_form_at(std::size_t index);
-[[nodiscard]] constexpr std::size_t effect_form_count() { return 4; }
+[[nodiscard]] constexpr std::size_t effect_form_count() { return 9; }
 [[nodiscard]] std::size_t effect_form_index(const std::string& form);
 
 // Evaluates effects over time and merges them into a value set.
@@ -94,6 +94,10 @@ private:
 // unchanged. grandMA names these SIN, RAMP, RANDOM, PULSE; a console with only one
 // shape cannot build most effects, so the form is selectable with `Effect n Form X`.
 [[nodiscard]] std::vector<gma2::EffectCurveSegment> sine_curve();
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> cosine_curve();
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> flat_low_curve();
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> flat_high_curve();
+[[nodiscard]] std::vector<gma2::EffectCurveSegment> ramp_minus_curve();
 [[nodiscard]] std::vector<gma2::EffectCurveSegment> ramp_curve();
 [[nodiscard]] std::vector<gma2::EffectCurveSegment> pulse_curve();
 [[nodiscard]] std::vector<gma2::EffectCurveSegment> random_curve(int seed);
