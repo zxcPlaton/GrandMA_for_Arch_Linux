@@ -246,6 +246,103 @@ void port_summary_uses_real_numbers(const TempDir& tmp) {
     assert(summary.fixtures.front().name == "Fixture A");
     std::cout << "ok: own show builds exact browser numbers and retains multi-word profile names\n";
 }
+void patch_moves_are_transactional(const TempDir& tmp) {
+    Desk d;
+    PatchEntry custom{1, 1, 10, 4, "Native/custom fixture"};
+    custom.fixture_id = 101;
+    custom.channel_id = 71;
+    assert(d.console.patch().set(custom));
+    d.console.patch().set_type(1, "Custom profile");
+    d.console.patch().set_channel_attribute(1, 2, "PAN");
+    d.console.patch().set_inverted(1, true, false);
+    d.run("Fixture 1 At Pan 25");
+    d.run("Store Cue 1");
+    d.run("Clear"); d.run("Clear"); d.run("Clear");
+    d.run("Go Cue 1");
+    d.console.tick(0, false);
+    assert(d.console.dmx_frame(1)[11] == 191);
+    d.run("Patch Fixture 2 At Universe 1 Address 30 Footprint 3");
+    // All rejected operations leave the actual patch and output unchanged.
+    for (const char* command : {
+        "Patch Fixture 1 At Universe 1 Address 29",
+        "Patch Fixture 1 At Universe 1 Address 510",
+        "Patch Fixture 1 At Universe 1 Address 10 Footprint 2",
+        "Patch Fixture 1 At Universe 1 Address 10 Type DIMMER",
+        "Patch Fixture 1 At Universe 1 Address 10 Footprint 0",
+        "Patch Fixture 1 At Universe 1 Address 20.5",
+        "Patch Fixture 1 At Universe 1 Address 20 trailing"
+    }) {
+        assert(!d.apply(command).ok);
+        assert(*d.console.patch().find(1) == custom);
+        assert(d.console.patch().channel_attribute_of(1, 2) == "PAN");
+        d.console.tick(0, false);
+        assert(d.console.dmx_frame(1)[11] == 191);
+    }
+    // Move the existing custom fixture to another universe, without naming type or size.
+    d.run("Patch Fixture 1 At Universe 2 Address 40");
+    auto moved = custom; moved.universe = 2; moved.address = 40;
+    assert(*d.console.patch().find(1) == moved);
+    assert(d.console.patch().type_of(1) == "Custom profile");
+    assert(d.console.patch().pan_inverted(1));
+    d.console.tick(1, false);
+    assert(d.console.dmx_frame(1)[11] == 0);
+    assert(d.console.dmx_frame(2)[41] == 191);
+    d.run("Patch Fixture 1 At Universe 2 Address 40 Footprint 5");
+    moved.footprint = 5;
+    assert(*d.console.patch().find(1) == moved);
+    // Explicit type replacement removes an obsolete custom offset if no active/stored
+    // attribute levels would be reinterpreted.
+    d.console.patch().set_type(2, "Other Custom");
+    d.console.patch().set_channel_attribute(2, 1, "PAN");
+    assert(!d.apply("Patch Fixture 2 At Universe 1 Address 30 Footprint 3 Type RGBW").ok);
+    d.run("Patch Fixture 2 At Universe 1 Address 30 Type RGBW");
+    assert(d.console.patch().find(2)->footprint == 4);
+    assert(d.console.patch().channel_attribute_of(2, 1).empty());
+    assert(!d.apply("Patch Fixture 2 At Universe 1 Address 30 Footprint 1").ok);
+    d.run("Fixture 2 At Green 60");
+    d.console.tick(1, false);
+    assert(d.console.dmx_frame(1)[30] == 153);
+    const auto path = (tmp.path/"moved.show").string();
+    d.run("Save " + path);
+    Desk fresh;
+    fresh.load(path);
+    assert(*fresh.console.patch().find(1) == moved);
+    assert(fresh.console.patch().type_of(1) == "Custom profile");
+    assert(fresh.console.patch().channel_attribute_of(1, 2) == "PAN");
+    assert(fresh.console.patch().pan_inverted(1));
+    fresh.run("Go Cue 1");
+    fresh.console.tick(0, false);
+    assert(fresh.console.dmx_frame(2)[41] == 191);
+    assert(fresh.console.dmx_frame(1)[11] == 0);
+    std::cout << "ok: repatch preserves identity, map, inversion and actual output through Save/Load\n";
+}
+
+void absolute_channel_conflicts() {
+    Desk d;
+    d.run("Patch Fixture 1 At Universe 1 Address 10 Footprint 3");
+    StoredCue cue;
+    cue.sequence = 1; cue.number = 1; cue.channels[11] = 65;
+    d.console.put_cue(cue);
+    d.console.set_source_show("synthetic-native.show.gz");
+    d.console.record_native_pool_baseline(d.programmer);
+    const auto previous = *d.console.patch().find(1);
+    assert(!d.apply("Patch Fixture 1 At Universe 2 Address 10").ok);
+    assert(!d.apply("Patch Fixture 1 At Universe 1 Address 20").ok);
+    assert(!d.apply("Patch Fixture 2 At Universe 1 Address 11").ok);
+    assert(*d.console.patch().find(1) == previous);
+    // Unchanged address/footprint is not falsely refused.
+    d.run("Patch Fixture 1 At Universe 1 Address 10");
+    d.run("Go Cue 1");
+    d.console.tick(0, false);
+    assert(d.console.dmx_frame(1)[10] == 166);
+    assert(d.console.dmx_frame(1)[20] == 0);
+    d.run("Channel 50 At 80");
+    assert(!d.apply("Patch Fixture 3 At Universe 1 Address 50").ok);
+    assert(!d.console.patch().find(3));
+    d.run("Patch Fixture 3 At Universe 2 Address 50");
+    std::cout << "ok: raw channel spans refuse movement or acquisition without remapping existing cues\n";
+}
+
 } // namespace
 
 int main() {
@@ -255,4 +352,6 @@ int main() {
     parser_rejects_bad_without_destroying_old_show(dir);
     refuse_unrepresentable_native_changes(dir);
     port_summary_uses_real_numbers(dir);
+    patch_moves_are_transactional(dir);
+    absolute_channel_conflicts();
 }

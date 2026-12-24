@@ -4867,7 +4867,7 @@ int main(int argc, char** argv) {
                   session.dmx_columns, session.sheet_font_size, session.dmx_scroll);
               if (ch > 0) {
                 const auto& sel = programmer.selection();
-                if (!sel.empty()) {
+                if (sel.size() == 1 && programmer.selection_kind() == gma2port::ObjectKind::Fixture) {
                   const int fixture = sel.front();
                   const auto r = console.apply(
                       gma2port::parse_command(
@@ -4875,11 +4875,13 @@ int main(int argc, char** argv) {
                               std::to_string(session.universe) + " Address " + std::to_string(ch),
                           summary.attribute_names),
                       programmer);
+                  session.set_response(r.message, r.ok);
                   std::fprintf(stderr, "dmx-click: u=%u channel=%d fixture=%d ok=%d %s\n",
                                static_cast<unsigned>(session.universe), ch, fixture, r.ok ? 1 : 0,
                                r.message.c_str());
                 } else {
-                  std::fprintf(stderr, "dmx-click: channel=%d no fixture selected\n", ch);
+                  session.set_response("Patch click: select exactly one fixture (not a raw channel)", false);
+                  std::fprintf(stderr, "dmx-click: channel=%d no single fixture selected\n", ch);
                 }
                 redraw();
                 break;
@@ -5351,8 +5353,9 @@ int main(int argc, char** argv) {
                                                session.sheet_font_size);
         if (ch > 0) {
           const auto& sel = programmer.selection();
-          if (sel.empty()) {
-            std::fprintf(stderr, "dmx-click: channel=%d no fixture selected\n", ch);
+          if (sel.size() != 1 || programmer.selection_kind() != gma2port::ObjectKind::Fixture) {
+            session.set_response("Patch click: select exactly one fixture (not a raw channel)", false);
+            std::fprintf(stderr, "dmx-click: channel=%d no single fixture selected\n", ch);
           } else {
             const int fixture = sel.front();
             const auto r = console.apply(
@@ -5360,6 +5363,7 @@ int main(int argc, char** argv) {
                     "Patch Fixture " + std::to_string(fixture) + " At Universe " +
                     std::to_string(session.universe) + " Address " + std::to_string(ch), summary.attribute_names),
                 programmer);
+            session.set_response(r.message, r.ok);
             std::fprintf(stderr, "dmx-click: u=%u channel=%d fixture=%d ok=%d %s\n",
                          static_cast<unsigned>(session.universe), ch, fixture,
                          r.ok ? 1 : 0, r.message.c_str());
@@ -5409,8 +5413,9 @@ int main(int argc, char** argv) {
                          type.c_str());
           } else if (!type.empty()) {
             const auto& sel = programmer.selection();
-            if (sel.empty()) {
-              std::fprintf(stderr, "type-click: %s no fixture selected\n", type.c_str());
+            if (sel.size() != 1 || programmer.selection_kind() != gma2port::ObjectKind::Fixture) {
+              session.set_response("Type click: select exactly one fixture (not a raw channel)", false);
+              std::fprintf(stderr, "type-click: %s no single fixture selected\n", type.c_str());
             } else {
               const int fixture = sel.front();
               // Keep the existing address: changing the type must not silently
@@ -5424,6 +5429,7 @@ int main(int argc, char** argv) {
                   gma2port::parse_command("Patch Fixture " + std::to_string(fixture) +
                                           at + " Type " + type, summary.attribute_names),
                   programmer);
+              session.set_response(r.message, r.ok);
               std::fprintf(stderr, "type-click: type=%s fixture=%d ok=%d %s\n", type.c_str(),
                            fixture, r.ok ? 1 : 0, r.message.c_str());
             }

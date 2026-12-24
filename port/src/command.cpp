@@ -1402,7 +1402,7 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = "Patch: expected a fixture number";
       return cmd;
     }
-    if (toks[i].number < 1) {
+    if (toks[i].number < 1 || toks[i].real != static_cast<double>(toks[i].number)) {
       cmd.error = "Patch: fixture numbers start at 1";
       return cmd;
     }
@@ -1424,7 +1424,8 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = "Patch: expected a universe number";
       return cmd;
     }
-    if (toks[i].number < 1 || toks[i].number > 65535) {
+    if (toks[i].number < 1 || toks[i].number > 65535 ||
+        toks[i].real != static_cast<double>(toks[i].number)) {
       cmd.error = "Patch: universe must be 1..65535";
       return cmd;
     }
@@ -1439,7 +1440,8 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = "Patch: expected an address";
       return cmd;
     }
-    if (toks[i].number < 1 || toks[i].number > 512) {
+    if (toks[i].number < 1 || toks[i].number > 512 ||
+        toks[i].real != static_cast<double>(toks[i].number)) {
       cmd.error = "Patch: address must be 1..512";
       return cmd;
     }
@@ -1453,11 +1455,13 @@ Command parse_command_inner(const std::string& line) {
         cmd.error = "Patch: expected a footprint";
         return cmd;
       }
-      if (toks[i].number < 1 || toks[i].number > 512) {
+      if (toks[i].number < 1 || toks[i].number > 512 ||
+        toks[i].real != static_cast<double>(toks[i].number)) {
         cmd.error = "Patch: footprint must be 1..512";
         return cmd;
       }
       cmd.patch_footprint = static_cast<std::uint16_t>(toks[i].number);
+      cmd.patch_has_footprint = true;
       ++i;
     }
     // Optional type: names the fixture's channel layout so attributes land on real

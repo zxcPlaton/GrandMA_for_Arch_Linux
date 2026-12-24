@@ -57,6 +57,17 @@ def main():
                 assert "ch 49 " not in data, data
             else:
                 assert "\npatch " not in data and "\nch " not in data, data
+            if expected:
+                # The native cue addresses are absolute: a repatch must not silently
+                # move the fixture while the cue stays at the old wire address.
+                before = native.read_bytes()
+                denied = subprocess.run([str(offscreen), str(png), str(native), "",
+                    "Patch Fixture 1 At Universe 1 Address 400",
+                    "Go Cue 1", f"Save {saved}", "submit"],
+                    check=True, capture_output=True, text=True)
+                assert "command=Patch Fixture 1 At Universe 1 Address 400 ok=0" in denied.stdout, denied.stdout
+                assert "absolute raw channel levels" in denied.stdout, denied.stdout
+                assert saved.read_text() == data and native.read_bytes() == before
             print(f"{tag}: entrypoint patch and cue are consistent")
 if __name__ == "__main__":
     main()

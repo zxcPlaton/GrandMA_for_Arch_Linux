@@ -9,6 +9,10 @@
 namespace gma2port {
 
 bool PatchTable::set(const PatchEntry& entry) {
+  if (entry.fixture <= 0 || entry.universe == 0) {
+    error_ = "patch: fixture and universe must be positive";
+    return false;
+  }
   if (entry.footprint == 0) {
     error_ = "patch: footprint must be at least 1";
     return false;
@@ -75,12 +79,7 @@ bool PatchTable::erase(int fixture) {
   // which is how the wrong profile ends up driving a light.
   types_.erase(fixture);
   inverted_.erase(fixture);
-  for (auto ait = channel_attributes_.begin(); ait != channel_attributes_.end();) {
-    if (ait->first.first == fixture)
-      ait = channel_attributes_.erase(ait);
-    else
-      ++ait;
-  }
+  clear_channel_attributes(fixture);
   return true;
 }
 
@@ -94,6 +93,15 @@ void PatchTable::set_type(int fixture, std::string type) {
 std::string PatchTable::type_of(int fixture) const {
   const auto it = types_.find(fixture);
   return it == types_.end() ? std::string() : it->second;
+}
+
+void PatchTable::clear_channel_attributes(int fixture) {
+  for (auto it = channel_attributes_.begin(); it != channel_attributes_.end();) {
+    if (it->first.first == fixture)
+      it = channel_attributes_.erase(it);
+    else
+      ++it;
+  }
 }
 
 void PatchTable::set_channel_attribute(int fixture, int offset, std::string name) {

@@ -91,6 +91,7 @@ public:
     // point. A fixture with no entry falls back to the built-in profiles, which keeps
     // a hand-patched fixture working.
     void set_channel_attribute(int fixture, int offset, std::string name);
+    void clear_channel_attributes(int fixture);
     // The attribute name for (fixture, 0-based channel offset), or empty when the show did not
     // resolve one. The Channel Sheet needs a READER: without it the names could be stored and never
     // shown, and the sheet would draw an unlabelled grid.

@@ -1454,53 +1454,109 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Patch: {
-    if (cmd.target.kind != ObjectKind::Fixture || cmd.target.ranges.empty())
-      return {false, "Patch: needs a fixture number"};
-    PatchEntry e;
-    e.fixture = cmd.target.ranges.front().from;
-    // The typed universe is 1-based, as a user says "Universe 1". The sender adds
-    // the Art-Net offset, so both sides stay in the user's numbering and neither
-    // silently subtracts one twice.
-    e.universe = cmd.patch_universe;
-    e.address = cmd.patch_address;
-    // The fixture's real size. A default of 1 for every fixture would let the next
-    // patch overlap this one, which a real console prevents.
-    e.footprint = cmd.patch_footprint;
-    // A named type decides the channel layout and therefore the footprint. Taking
-    // the footprint from the type rather than from the command means the two can
-    // never disagree, and an unknown type is refused instead of stored.
-    std::string patch_type;
+    if (!cmd.error.empty())
+      return {false, cmd.error};
+    if (cmd.target.kind != ObjectKind::Fixture || cmd.target.ranges.size() != 1 ||
+        cmd.target.ranges.front().from != cmd.target.ranges.front().to)
+      return {false, "Patch: needs one fixture number"};
+    const int fixture = cmd.target.ranges.front().from;
+    const PatchEntry* previous = patch_.find(fixture);
+    // Copy every identity field and the actual footprint; moving a fixture does not
+    // recreate it or reinterpret its native/custom channel layout.
+    PatchEntry entry = previous ? *previous : PatchEntry{};
+    entry.fixture = fixture;
+    entry.universe = cmd.patch_universe;
+    entry.address = cmd.patch_address;
+    const std::string old_type = patch_.type_of(fixture);
+    std::string new_type = old_type;
+    const FixtureProfile* profile = nullptr;
     if (!cmd.patch_type.empty()) {
-      const FixtureProfile* p = find_profile(cmd.patch_type);
-      if (p == nullptr)
-        return {false, "Patch: unknown fixture type " + cmd.patch_type +
-                           " (known: DIMMER, RGB, RGBW, WASH, SPOT)"};
-      patch_type = p->name;
-      e.footprint = p->footprint();
-    } else {
-      // A re-patch that names no type keeps the type the fixture already had.
-      // Dropping it turned an RGBW into a 1-channel dimmer whenever the address
-      // changed -- which is exactly what clicking a new DMX cell does. The fixture
-      // kept working, so nothing looked broken, but it silently lost 3 channels.
-      patch_type = patch_.type_of(e.fixture);
+      profile = find_profile(cmd.patch_type);
+      if (!profile)
+        return {false, "Patch: unknown fixture type " + cmd.patch_type};
+      new_type = profile->name;
+      if (cmd.patch_has_footprint && cmd.patch_footprint != profile->footprint())
+        return {false, "Patch: explicit footprint disagrees with fixture type"};
     }
-    // The footprint follows the type whether it was typed or inherited.
-    if (!patch_type.empty()) {
-      const FixtureProfile* kept = find_profile(patch_type);
-      if (kept != nullptr)
-        e.footprint = kept->footprint();
+    const bool type_changed = new_type != old_type;
+    if (type_changed) {
+      entry.footprint = profile->footprint();
+    } else if (cmd.patch_has_footprint) {
+      entry.footprint = cmd.patch_footprint;
+      const auto* kept = find_profile(old_type);
+      if (kept && (!previous || entry.footprint != previous->footprint) &&
+          entry.footprint != kept->footprint())
+        return {false, "Patch: footprint disagrees with retained fixture type"};
     }
-    if (!patch_.set(e))
-      return {false, patch_.error()};
-    // The type lives in the table, keyed by fixture, so it survives re-patching and
-    // is cleared with the rest of the patch.
-    patch_.set_type(e.fixture, patch_type);
+    if (previous && !type_changed && entry.footprint < previous->footprint) {
+      for (const auto& [key, name] : patch_.channel_attributes())
+        if (key.first == fixture && key.second >= entry.footprint)
+          return {false, "Patch: resized footprint would discard mapped attribute " + name};
+    }
+    // A profile replacement cannot silently discard a recorded attribute look or
+    // alter how a staged colour is interpreted. There is no native conversion of
+    // fixture modes/attribute identifiers here, so refuse replacement until those
+    // looks are removed. A pure address move retains them unchanged.
+    if (previous && type_changed) {
+      const auto has_attributes = [fixture](const AttributeLevels& levels) {
+        return std::any_of(levels.begin(), levels.end(), [fixture](const auto& item) {
+          return item.first.first == fixture;
+        });
+      };
+      bool used = has_attributes(programmer.attributes()) || has_attributes(attributes_) ||
+                  has_attributes(last_attrs_) || has_attributes(preview_attributes_);
+      for (const auto& cue : cues_)
+        used = used || has_attributes(cue.attributes);
+      for (const auto& [number, preset] : programmer.presets())
+        used = used || has_attributes(preset.attributes);
+      for (const auto& [sequence, attrs] : tracked_attrs_)
+        used = used || has_attributes(attrs);
+      for (const auto& [sequence, seat] : attr_seats_)
+        used = used || has_attributes(seat.values());
+      if (used)
+        return {false, "Patch: changing fixture type would reinterpret stored or active attribute levels"};
+    }
+
+    // Validate the entire candidate patch before changing the real table.
+    PatchTable candidate = patch_;
+    if (type_changed)
+      candidate.clear_channel_attributes(fixture);
+    if (!candidate.set(entry))
+      return {false, candidate.error()};
+    candidate.set_type(fixture, new_type);
+
+    // Raw channels bypass the fixture map. A move, resize or mode change cannot
+    // safely relocate those values and a native Save cannot rewrite the patch.
+    // Refuse affected old/new spans (the current raw channel namespace is U1).
+    if ((!previous || previous->address != entry.address || previous->universe != entry.universe ||
+         previous->footprint != entry.footprint || type_changed)) {
+      const auto touches = [&](const std::map<int, double>& levels) {
+        const auto intersects = [&](const PatchEntry& p) {
+          if (p.universe != 1)
+            return false;
+          const auto it = levels.lower_bound(p.address);
+          return it != levels.end() && it->first < static_cast<int>(p.address) + p.footprint;
+        };
+        return intersects(entry) || (previous && intersects(*previous));
+      };
+      bool raw = touches(programmer.raw_channels()) || touches(channels_) ||
+                 touches(last_raw_) || touches(preview_channels_) || touches(tester_);
+      for (const auto& cue : cues_)
+        raw = raw || touches(cue.channels);
+      for (const auto& [sequence, levels] : tracked_channels_)
+        raw = raw || touches(levels);
+      for (const auto& [sequence, seat] : channel_seats_)
+        raw = raw || touches(seat.values());
+      if (raw)
+        return {false, "Patch: affected span has absolute raw channel levels; no safe remap is available"};
+    }
+    patch_ = std::move(candidate);
     dirty_ = true;
-    last_message_ = "Patched fixture " + std::to_string(e.fixture) + " to universe " +
-                    std::to_string(e.universe) + " address " + std::to_string(e.address) +
-                    " footprint " + std::to_string(e.footprint);
-    if (!patch_type.empty())
-      last_message_ += " type " + patch_type;
+    last_message_ = "Patched fixture " + std::to_string(fixture) + " to universe " +
+                    std::to_string(entry.universe) + " address " + std::to_string(entry.address) +
+                    " footprint " + std::to_string(entry.footprint);
+    if (!new_type.empty())
+      last_message_ += " type " + new_type;
     return {true, last_message_};
   }
   case CommandKind::Effect: {

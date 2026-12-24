@@ -198,6 +198,7 @@ struct Command {
     // Channels the fixture occupies. Defaults to 1 (the old behaviour), but a real
     // fixture needs its real size so the next patch cannot land inside it.
     std::uint16_t patch_footprint = 1;
+    bool patch_has_footprint = false; // omitted means preserve the existing fixture size
 
     // Effect authoring. Kept in their own fields so an effect's numbers can never
     // be confused with a selector or an At level; they mean different things.
