@@ -1,5 +1,6 @@
 #include "gma2port/console_view.hpp"
 #include "gma2port/session_dispatch.hpp"
+#include "gma2port/fixture_library_startup.hpp"
 // Offscreen renderer: draws the port's window into a PNG without X11.
 //
 // This exists so the UI can be verified deterministically. A screenshot depends
@@ -158,7 +159,7 @@ bool output_path_is_safe(const char* path) {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::printf("usage: gma2-port-offscreen <out.png> [show.gz|port.show] [filter] [text] [submit]\n");
+    std::printf("usage: gma2-port-offscreen <out.png> [--fixtures directory] [show.gz|port.show|--new] [filter] [text] [submit]\n");
     return 2;
   }
 
@@ -174,6 +175,20 @@ int main(int argc, char** argv) {
     return 3;
   }
 
+  std::optional<std::filesystem::path> fixture_directory;
+  if (argc > 2 && std::strcmp(argv[2], "--fixtures") == 0) {
+    if (argc < 4 || argv[3][0] == '-') {
+      std::fprintf(stderr, "--fixtures needs a directory path\n");
+      return 2;
+    }
+    fixture_directory = argv[3];
+    for (int i = 2; i + 2 < argc; ++i)
+      argv[i] = argv[i + 2];
+    argc -= 2;
+  }
+  const auto fixture_library = gma2port::load_fixture_library_at_startup(argv[0], fixture_directory);
+  if (!fixture_library.explicit_directory_ok)
+    return 2;
   gma2port::ShowSummary summary;
   // Draw the same data the window draws. A second copy of this logic here once
   // produced screenshots that did not correspond to what the live port showed.
@@ -316,6 +331,7 @@ int main(int argc, char** argv) {
   // Declared before the replay so `Window` can set it: the screen is session state and the
   // command must reach the same object the renderer reads.
   gma2port::SessionState session;
+  session.fixture_library_diagnostics = fixture_library.diagnostics;
   session.executors = &bank;
   session.console = &console;
   session.programmer = &programmer;

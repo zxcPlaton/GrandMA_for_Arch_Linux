@@ -8,6 +8,7 @@
 #include "gma2port/font.hpp"
 #include "gma2port/setup_tree.hpp"
 #include "gma2port/setup_bar.hpp"
+#include "gma2port/fixture_catalog.hpp"
 #include "gma2port/attribute_columns.hpp"
 #include "gma2port/cell_edit.hpp"
 #include "gma2port/playback_window.hpp"
@@ -3046,7 +3047,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         const bool allowed = i != 0 || session.patch_mode == PatchMode::Full;
         s.fill_rect(button.x, button.y, button.w, button.h, allowed ? t_.panel : t_.background);
         s.frame_rect(button.x, button.y, button.w, button.h, t_.frame);
-        s.text(button.x + 4, button.y + 5, i == 0 ? "Add Fixture (command)" : "Fixture Types",
+        s.text(button.x + 4, button.y + 5, i == 0 ? "Add Fixture" : "Fixture Types",
                allowed ? t_.text : t_.text_muted, 1);
       }
       s.text(content.x + 302, body_y + 7, patch_mode_name(session.patch_mode), t_.text_dim, 1);
@@ -3056,30 +3057,59 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       break;
     }
     case SessionState::SetupTab::Types: {
-      // Only the supported built-ins are addable in this independent port.
-      const auto button = setup_schedule_button_rect(content, 0);
-      s.fill_rect(button.x, button.y, button.w, button.h, t_.panel);
-      s.frame_rect(button.x, button.y, button.w, button.h, t_.frame);
-      s.text(button.x + 4, button.y + 5, "Patch Schedule", t_.text, 1);
-      s.stroke_text_line(x + 6, body_y + 30, "SUPPORTED BUILT-IN TYPES", t_.accent_dark, 10);
-      int ry = body_y + 47;
-      for (const auto& profile : all_profiles()) {
-        if (ry + 13 > body_y + body_h)
-          break;
-        s.text(x + 8, ry, profile.name + " (" + std::to_string(profile.footprint()) +
-                              " DMX channels)", t_.text, 1);
-        ry += 13;
-      }
-      if (!show.fixture_types.empty() && ry + 26 < body_y + body_h) {
-        s.stroke_text_line(x + 6, ry + 3, "SHOW TYPES (read only)", t_.accent_dark, 10);
-        ry += 18;
-        for (const auto& type : show.fixture_types) {
-          if (ry + 13 > body_y + body_h)
-            break;
-          s.text(x + 8, ry, type, t_.text_dim, 1);
-          ry += 13;
+      const auto layout = fixture_catalog_layout(content);
+      const auto draw_button = [&](const SetupBarRect& rect, std::string label, bool active = false) {
+        if (rect.w <= 0 || rect.h <= 0)
+          return;
+        s.fill_rect(rect.x, rect.y, rect.w, rect.h, active ? t_.accent_dark : t_.panel);
+        s.frame_rect(rect.x, rect.y, rect.w, rect.h, t_.frame);
+        while (!label.empty() && Surface::text_width(label, 1) > rect.w - 6)
+          label.pop_back();
+        s.text(rect.x + 3, rect.y + 5, label, active ? t_.well : t_.text, 1);
+      };
+      draw_button(layout.back, "Patch Schedule");
+      draw_button(layout.filter, session.setup_type_query.empty()
+                      ? "Search manufacturer / type / mode" : session.setup_type_query,
+                  session.setup_type_filter_edit);
+      draw_button(layout.diagnostics, "Diagnostics " +
+                        std::to_string(session.fixture_library_diagnostics.size()),
+                  session.setup_type_diagnostics);
+      draw_button(layout.previous, "<");
+      draw_button(layout.next, ">");
+      const auto rows = fixture_catalog_entries(session.setup_type_query, show.fixture_types);
+      const auto total = session.setup_type_diagnostics
+                             ? session.fixture_library_diagnostics.size() : rows.size();
+      const int first = fixture_catalog_scroll(session.setup_type_scroll, 0, total, layout.visible);
+      const std::string intent = session.setup_type_diagnostics ? "LIBRARY WARNINGS / REFUSALS"
+          : session.setup_type_target_fixture == 0 ? "ADD FIXTURE - choose type / From Library"
+          : session.setup_type_target_fixture > 0 ? "CHANGE FIXTURE TYPE - choose type"
+          : "FIXTURE TYPES - click to inspect canonical ID";
+      std::string heading = intent + "  (" + std::to_string(total) + ")";
+      if (total)
+        heading += "  " + std::to_string(first + 1) + "-" +
+                   std::to_string(std::min(total, static_cast<std::size_t>(first + layout.visible)));
+      s.stroke_text_line(layout.rows_x, body_y + 26, heading, t_.accent_dark, 10);
+      for (int i = 0; i < layout.visible && static_cast<std::size_t>(first + i) < total; ++i) {
+        const auto index = static_cast<std::size_t>(first + i);
+        const int ry = layout.rows_y + i * layout.row_h;
+        s.fill_rect(layout.rows_x, ry, layout.rows_w, layout.row_h,
+                    i % 2 ? t_.background : t_.well);
+        std::string label = session.setup_type_diagnostics ? session.fixture_library_diagnostics[index]
+                                                           : rows[index].label;
+        if (Surface::text_width(label, 1) > layout.rows_w - 8) {
+          while (!label.empty() && Surface::text_width(label + "...", 1) > layout.rows_w - 8)
+            label.pop_back();
+          if (layout.rows_w >= 26)
+            label += "...";
         }
+        s.text(layout.rows_x + 4, ry + 4, label,
+               session.setup_type_diagnostics ? t_.warn :
+               rows[index].profile ? t_.text : t_.text_dim, 1);
       }
+      if (!total)
+        s.text(layout.rows_x, layout.rows_y,
+               session.setup_type_diagnostics ? "No diagnostics" : "No matching profile",
+               t_.text_dim, 1);
       break;
     }
     case SessionState::SetupTab::Network:

@@ -78,6 +78,7 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
       session.view = cmd.view == Command::View::Setup
                          ? SessionState::View::Setup
                          : SessionState::View::Cues;
+      session.setup_type_filter_edit = false;
       if (session.view == SessionState::View::Setup) {
         session.setup_tab = SessionState::SetupTab::Patch;
         session.setup_bar_item = -1;

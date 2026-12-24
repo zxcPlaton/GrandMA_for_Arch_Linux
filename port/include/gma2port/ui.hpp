@@ -717,6 +717,15 @@ struct SessionState {
     DragMode drag_mode = DragMode::Idle;
     int drag_press_x = 0;
     int drag_press_y = 0;
+
+    // Fixture catalog selection belongs to this UI, not the show's patch. The
+    // canonical profile ID is passed to the existing validated Patch command.
+    int setup_type_target_fixture = -1; // -1 browse, 0 add, >0 change type
+    int setup_type_scroll = 0;
+    bool setup_type_diagnostics = false;
+    bool setup_type_filter_edit = false;
+    std::string setup_type_query;
+    std::vector<std::string> fixture_library_diagnostics;
 };
 
 // §E: switching a screen view must PRESERVE what was arranged on the other screens.

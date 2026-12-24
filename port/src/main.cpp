@@ -3,6 +3,8 @@
 #include "gma2port/session_dispatch.hpp"
 #include "gma2port/output.hpp"
 #include "gma2port/setup_bar.hpp"
+#include "gma2port/fixture_library_startup.hpp"
+#include "gma2port/fixture_catalog.hpp"
 #include "gma2port/setup_tree.hpp"
 #include "gma2port/edit_fixture.hpp"
 #include "gma2port/console.hpp"
@@ -121,6 +123,7 @@ void usage() {
               "  gma2-port --new                   start an empty independent show\n"
               "  gma2-port <show file>              open a show in the window\n"
               "  gma2-port --check <show>           print what would be shown, no window\n"
+              "  gma2-port --fixtures <directory>  load XML fixture profiles from this directory\n"
               "  gma2-port --artnet host[:port[:universe]] <show>\n"
               "                                    emit Art-Net while playing cues\n"
               "  gma2-port --dmx-in [artnet|sacn][:port] <show>\n"
@@ -157,6 +160,7 @@ int main(int argc, char** argv) {
   bool check_only = false;
   bool new_show = false;
   std::string path;
+  std::optional<std::filesystem::path> fixture_directory;
   std::string artnet_host = "127.0.0.1";
   std::uint16_t artnet_port = 6454;
   std::uint16_t artnet_universe = 0;
@@ -193,6 +197,12 @@ int main(int argc, char** argv) {
         if (!p.empty())
           dmx_in_port = static_cast<std::uint16_t>(std::stoi(p));
       }
+    } else if (a == "--fixtures") {
+      if (i + 1 >= argc || argv[i + 1][0] == '-' || fixture_directory) {
+        std::fprintf(stderr, "--fixtures needs one directory path\n");
+        return 2;
+      }
+      fixture_directory = argv[++i];
     } else if (a == "--new") {
       new_show = true;
     } else if (a == "--check") {
@@ -268,6 +278,9 @@ int main(int argc, char** argv) {
     new_show = true; // opening the desk itself is a usable empty independent show
   }
 
+  const auto fixture_library = gma2port::load_fixture_library_at_startup(argv[0], fixture_directory);
+  if (!fixture_library.explicit_directory_ok)
+    return 2;
   const bool own_show = !new_show && gma2port::is_port_show(path);
   gma2port::ShowSummary summary;
   try {
@@ -351,6 +364,7 @@ int main(int argc, char** argv) {
   };
 
   gma2port::SessionState session;
+  session.fixture_library_diagnostics = fixture_library.diagnostics;
   session.command = &line;
   session.programmer = &programmer;
   // §A2: the DEFAULT windows get their documented defaults too. `Window n Type` seeds a cell when the
@@ -713,9 +727,11 @@ int main(int argc, char** argv) {
       switch (setup_bar_item(static_cast<std::size_t>(bar))) {
       case SetupBarItem::Setup:
       case SetupBarItem::SetupHome:
+        session.setup_type_filter_edit = false;
         session.setup_tab = Tab::Patch;
         return reply("Setup Home", true);
       case SetupBarItem::Close:
+        session.setup_type_filter_edit = false;
         session.setup_bar_item = -1;
         session.setup_tab = Tab::Patch;
         if (cell == SessionState::kNoWindow)
@@ -724,6 +740,7 @@ int main(int argc, char** argv) {
           session.windows[cell] = SessionState::WindowType::Empty;
         return reply("Setup closed", true);
       case SetupBarItem::Backup:
+        session.setup_type_filter_edit = false;
         session.view = SessionState::View::Cues;
         backup.open();
         return reply("Backup", true);
@@ -736,12 +753,83 @@ int main(int argc, char** argv) {
     const auto content = setup_content_rect(body.x, body.y, body.w, body.h);
     if (!contains(content))
       return false;
+    const auto open_catalog = [&](int target) {
+      session.setup_tab = Tab::Types;
+      session.setup_type_target_fixture = target;
+      session.setup_type_query.clear();
+      session.setup_type_scroll = 0;
+      session.setup_type_diagnostics = false;
+      session.setup_type_filter_edit = false;
+    };
     if (session.setup_tab == Tab::Types) {
-      if (contains(setup_schedule_button_rect(content, 0))) {
+      const auto layout = fixture_catalog_layout(content);
+      if (contains(layout.back)) {
         session.setup_tab = Tab::Schedule;
+        session.setup_type_filter_edit = false;
         return reply("Patch Schedule", true);
       }
-      return true;
+      if (contains(layout.filter)) {
+        session.setup_type_filter_edit = !session.setup_type_diagnostics;
+        return reply("Type to filter by manufacturer, name, mode or ID", true);
+      }
+      if (contains(layout.diagnostics)) {
+        session.setup_type_diagnostics = !session.setup_type_diagnostics;
+        session.setup_type_scroll = 0;
+        session.setup_type_filter_edit = false;
+        return reply(session.setup_type_diagnostics ? "Fixture library diagnostics" : "Fixture Types", true);
+      }
+      const auto rows = fixture_catalog_entries(session.setup_type_query, summary.fixture_types);
+      const auto total = session.setup_type_diagnostics
+                             ? session.fixture_library_diagnostics.size() : rows.size();
+      if (contains(layout.previous) || contains(layout.next)) {
+        session.setup_type_scroll = fixture_catalog_scroll(session.setup_type_scroll,
+              contains(layout.previous) ? -std::max(1,layout.visible) : std::max(1,layout.visible),
+              total, layout.visible);
+        return true;
+      }
+      const int visible_row = fixture_catalog_row_at(layout,mx,my);
+      const int row = visible_row + fixture_catalog_scroll(session.setup_type_scroll, 0,
+                                                           total, layout.visible);
+      if (visible_row < 0 || row < 0 ||
+          static_cast<std::size_t>(row) >= total)
+        return true;
+      session.setup_type_filter_edit = false;
+      if (session.setup_type_diagnostics)
+        return reply(session.fixture_library_diagnostics[static_cast<std::size_t>(row)], false);
+      const auto& entry = rows[static_cast<std::size_t>(row)];
+      if (!entry.profile)
+        return reply(entry.label + ": choose a supported library or built-in profile to patch", false);
+      const auto& profile = *entry.profile;
+      if (session.setup_type_target_fixture < 0)
+        return reply(fixture_catalog_label(profile) + " ID: " + profile.name, true);
+      if (!line.empty())
+        return reply("Finish or clear the pending command before editing the patch", false);
+      int fixture = session.setup_type_target_fixture;
+      int universe = session.universe;
+      int address = 0;
+      if (fixture == 0) {
+        fixture = 1;
+        while (console.patch().find(fixture) && fixture < 1000000)
+          ++fixture;
+        if (console.patch().find(fixture))
+          return reply("No available fixture number", false);
+        address = fixture_catalog_first_address(console.patch(), universe, profile.footprint());
+        if (!address)
+          return reply("No free span in current universe; choose a different universe in the DMX view", false);
+      } else {
+        const auto* entry = console.patch().find(fixture);
+        if (!entry)
+          return reply("This fixture is no longer patched", false);
+        universe = entry->universe;
+        address = entry->address;
+      }
+      const auto command = fixture_catalog_patch_command(fixture, universe, address, profile);
+      if (command.empty())
+        return reply("Profile ID cannot be represented in a Patch command", false);
+      session.setup_tab = Tab::Schedule;
+      return prefill(command, profile.imported
+          ? "XML known slots only: verify physical Footprint and address, then Please to apply"
+          : "Review fixture number and address, then Please to apply");
     }
     if (session.setup_tab != Tab::Schedule) {
       const auto layout = setup_layout(body.x + 2, content.y + 2, body.w - 4, content.h - 4);
@@ -773,18 +861,14 @@ int main(int argc, char** argv) {
     if (contains(setup_schedule_button_rect(content, 0))) {
       if (session.patch_mode == PatchMode::Live)
         return reply("Add Fixture: not available in Patch only (Live)", false);
-      int fixture = 1;
-      while (console.patch().find(fixture) && fixture < std::numeric_limits<int>::max())
-        ++fixture;
-      if (console.patch().find(fixture))
-        return reply("Add Fixture: no available fixture number", false);
-      return prefill("Patch Fixture " + std::to_string(fixture) + " At Universe " +
-                     std::to_string(session.universe) + " Address ",
-                     "Enter start address and optional Type DIMMER/RGB/RGBW/WASH/SPOT; Please to add one");
+      if (!line.empty())
+        return reply("Finish or clear the pending command before editing the patch", false);
+      open_catalog(0);
+      return reply("Add Fixture: choose a supported fixture type", true);
     }
     if (contains(setup_schedule_button_rect(content, 1))) {
-      session.setup_tab = Tab::Types;
-      return reply("Fixture Types: supported built-ins and read-only show types", true);
+      open_catalog(-1);
+      return reply("Fixture Types: select a profile to inspect its ID; diagnostics list refused XML", true);
     }
     const auto table = setup_schedule_table_rect(content);
     if (!contains(table) || table.h <= 44)
@@ -863,9 +947,10 @@ int main(int argc, char** argv) {
         if (mx >= tx + tw * 22 / 100) {
           if (session.patch_mode == PatchMode::Live)
             return reply("Fixture Type: not available in Patch only (Live)", false);
-          return prefill(base + std::to_string(entry->universe) + " Address " +
-                         std::to_string(entry->address) + " Type ",
-                         "Enter supported fixture type, Please to patch");
+          if (!line.empty())
+            return reply("Finish or clear the pending command before editing the patch", false);
+          open_catalog(fixture);
+          return reply("Choose a supported replacement fixture type", true);
         }
         const auto result = dispatch_command(parse_command("Fixture " + std::to_string(fixture),
                                  summary.attribute_names), session, console, programmer);
@@ -877,6 +962,11 @@ int main(int argc, char** argv) {
 
   // Both keyboard Return and the virtual Please key commit the active editor first.
   const auto enter_action = [&]() {
+        if (session.setup_type_filter_edit) {
+          session.setup_type_filter_edit = false;
+          redraw();
+          return;
+        }
         // §A2 Display Columns: a numeric Sheet Options field commits on Enter. Checked before the
         // command line so the digits typed into the field never become a command.
         if (session.sheet_option_edit_control >= 0) {
@@ -1219,6 +1309,25 @@ int main(int argc, char** argv) {
         break;
       }
 
+      if (session.setup_tab == gma2port::SessionState::SetupTab::Types &&
+          session.setup_type_filter_edit &&
+          (session.view == gma2port::SessionState::View::Setup ||
+           (session.focus_window < session.windows.size() &&
+            session.windows[session.focus_window] == gma2port::SessionState::WindowType::Setup))) {
+        if (ks == XK_Escape || ks == XK_Return || ks == XK_KP_Enter)
+          session.setup_type_filter_edit = false;
+        else if (ks == XK_BackSpace) {
+          if (!session.setup_type_query.empty())
+            session.setup_type_query.pop_back();
+          session.setup_type_scroll = 0;
+        } else if (n > 0 && buf[0] >= 32 && buf[0] < 127 &&
+                   session.setup_type_query.size() < 120) {
+          session.setup_type_query.append(buf, static_cast<std::size_t>(n));
+          session.setup_type_scroll = 0;
+        }
+        redraw();
+        break;
+      }
       if (ks == XK_Escape) {
         // A COMMAND DIALOG takes Escape FIRST: a modal panel on the desk is dismissed with Escape.
         // Until this branch existed, Escape closed a cell editor and cleared the programmer but left
@@ -1493,6 +1602,15 @@ int main(int argc, char** argv) {
             ev.xbutton.y >= area.y && ev.xbutton.y < area.y + area.h) {
           if (ev.xbutton.button == Button1) {
             (void)setup_click(area, ev.xbutton.x, ev.xbutton.y, gma2port::SessionState::kNoWindow);
+            redraw();
+          } else if ((ev.xbutton.button == Button4 || ev.xbutton.button == Button5) &&
+                     session.setup_tab == gma2port::SessionState::SetupTab::Types) {
+            const auto layout = gma2port::fixture_catalog_layout(
+                gma2port::setup_content_rect(area.x,area.y,area.w,area.h));
+            const auto total = session.setup_type_diagnostics ? session.fixture_library_diagnostics.size()
+                : gma2port::fixture_catalog_entries(session.setup_type_query, summary.fixture_types).size();
+            session.setup_type_scroll = gma2port::fixture_catalog_scroll(session.setup_type_scroll,
+                ev.xbutton.button == Button4 ? -1 : 1, total, layout.visible);
             redraw();
           }
           break;
