@@ -75,12 +75,13 @@ try:
     desk.cmd("Patch Fixture 1 At Universe 1 Address 1 Footprint 8", please=(1031, 564))
     # Re-select its same profile from the Type column. The manual reserved extra
     # channel must survive, rather than silently shrinking the physical footprint.
-    click(330, 315, "choose a supported fixture type")
+    click(330, 315, "Choose a supported replacement fixture type")
     click(300, 281, "Type to filter by manufacturer")
     desk.type("Synthetic")
     desk.key("Return")
-    click(240, 318, "Please to apply")
-    desk.wait_log("Footprint 8")
+    start = len(desk.logs())
+    click(240, 318, "reserved DMX channels")
+    desk.wait_log("Footprint 8", start=start)
     desk.grab("retained_footprint_prefilled")
     click(1031, 564, "-> ok=1 Patched fixture")
     click(727, 257, "Setup closed")
