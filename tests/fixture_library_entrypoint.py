@@ -16,7 +16,11 @@ XML = '''<?xml version="1.0" encoding="UTF-8"?>
     <manufacturer>Test Rig</manufacturer>
     <Modules><Module index="0">
       <ChannelType attribute="DIM" coarse="1"/>
-      <ChannelType attribute="PAN" coarse="7" fine="2"/>
+      <ChannelType attribute="PAN" coarse="7" fine="2" default="32768" feature="POSITION" preset="POSITION">
+        <ChannelFunction index="0" subattribute="PAN" attribute="PAN" min_dmx_24="0" max_dmx_24="16777215" from="-270" to="270" physfrom="-1" physto="1">
+          <ChannelSet index="0" name="Home" from_dmx="32768" to_dmx="32768"/>
+        </ChannelFunction>
+      </ChannelType>
       <ChannelType attribute="CUSTOM1" coarse="4"/>
     </Module></Modules>
     <Instances><Instance index="0" module_index="0"/></Instances>
@@ -58,7 +62,9 @@ with tempfile.TemporaryDirectory(prefix='gma2-fixture-entrypoint-') as tmp:
               'Store Cue 1', f'Save "{own}"'], elsewhere, env)
     saved = own.read_text()
     assert f'fprofile "{TYPE_ID}"' in saved, saved
-    assert f'fslot "{TYPE_ID}" "pan" 6 1 1' in saved, saved
+    assert f'fslot "{TYPE_ID}" "pan" 6 1 1 32768' in saved, saved
+    assert f'fchannelmeta "{TYPE_ID}" "pan" "POSITION" "POSITION"' in saved, saved
+    assert f'fset "{TYPE_ID}" "pan" 0 0 "Home" 32768 32768' in saved, saved
     assert 'patch 1 universe=1 address=11 footprint=8' in saved, saved
     assert 'a 1 custom1 25' in saved, saved
     # New process and an explicit empty folder override the external library.
@@ -68,7 +74,9 @@ with tempfile.TemporaryDirectory(prefix='gma2-fixture-entrypoint-') as tmp:
               'Fixture 1 At CUSTOM1 42', 'Store Cue 2', f'Save "{copy}"'], elsewhere, env)
     reopened = copy.read_text()
     assert f'fprofile "{TYPE_ID}"' in reopened, reopened
-    assert f'fslot "{TYPE_ID}" "pan" 6 1 1' in reopened, reopened
+    assert f'fslot "{TYPE_ID}" "pan" 6 1 1 32768' in reopened, reopened
+    assert f'fchannelmeta "{TYPE_ID}" "pan" "POSITION" "POSITION"' in reopened, reopened
+    assert f'fset "{TYPE_ID}" "pan" 0 0 "Home" 32768 32768' in reopened, reopened
     assert 'a 1 custom1 42' in reopened, reopened
     assert 'patch 1 universe=1 address=11 footprint=8' in reopened, reopened
     assert (d / 'first.png').read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
