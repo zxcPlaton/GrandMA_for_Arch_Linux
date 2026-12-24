@@ -1,3 +1,4 @@
+#include <algorithm>
 // §A6: the Patch & Fixture Schedule's bottom bar and its layer model.
 //
 // Two things can go wrong here and neither shows in a screenshot: a bar whose buttons are painted at one
@@ -187,9 +188,9 @@ int main() {
       gma2port::PatchFixtureClipboard clip;
       int removed_calls = 0;
       const auto res = gma2port::patch_fixtures_apply(
-          {}, PatchFixtureButton::Delete, clip, [&](int) {
+          {}, PatchFixtureButton::Delete, clip, [&](const std::vector<int>&) {
             ++removed_calls;
-            return true;
+            return std::pair{true, std::string("removed")};
           });
       check(!res.ok, "a fixture operation on an empty selection refuses");
       check(removed_calls == 0, "an empty selection unpatched nothing");
@@ -202,9 +203,9 @@ int main() {
       gma2port::PatchFixtureClipboard clip;
       int removed_calls = 0;
       const auto res = gma2port::patch_fixtures_apply(
-          {1, 2}, PatchFixtureButton::Copy, clip, [&](int) {
+          {1, 2}, PatchFixtureButton::Copy, clip, [&](const std::vector<int>&) {
             ++removed_calls;
-            return true;
+            return std::pair{true, std::string("removed")};
           });
       check(res.ok, "Copy succeeds on a selection");
       check(removed_calls == 0, "Copy unpatched nothing");
@@ -212,31 +213,35 @@ int main() {
       check(!clip.is_cut, "Copy is not marked as a cut");
     }
 
-    // Delete unpatches exactly the selection and reports the ones the patch did not have.
+    // Delete validates the entire selection before committing.
     {
       gma2port::PatchFixtureClipboard clip;
       std::vector<int> gone;
-      const auto res = gma2port::patch_fixtures_apply(
-          {1, 2, 99}, PatchFixtureButton::Delete, clip, [&](int f) {
-            if (f == 99)
-              return false; // not patched
-            gone.push_back(f);
-            return true;
-          });
-      check(res.ok, "Delete succeeds when at least one selected fixture was patched");
-      check(gone == std::vector<int>({1, 2}), "Delete unpatched exactly the patched selection");
-      check(res.removed.size() == 2 && res.refused.size() == 1,
-            "Delete separates what it removed from what was not patched");
+      const auto apply = [&](const std::vector<int>& ids) {
+        if (std::find(ids.begin(), ids.end(), 99) != ids.end())
+          return std::pair{false, std::string("fixture 99 not patched")};
+        gone = ids;
+        return std::pair{true, std::string("removed")};
+      };
+      const auto refused = gma2port::patch_fixtures_apply({1, 2, 99}, PatchFixtureButton::Delete, clip, apply);
+      check(!refused.ok && gone.empty() && refused.removed.empty() &&
+            refused.refused.size() == 3, "Delete refuses the whole selection");
+      const auto accepted = gma2port::patch_fixtures_apply({1, 2}, PatchFixtureButton::Delete, clip, apply);
+      check(accepted.ok && gone == std::vector<int>({1, 2}), "Delete commits one complete batch");
     }
 
-    // Cut unpatches AND fills the clipboard.
+    // Cut cannot discard full patch records into a number-only clipboard.
     {
       gma2port::PatchFixtureClipboard clip;
+      clip.fixtures = {99};
+      clip.is_cut = false;
+      int calls = 0;
       const auto res = gma2port::patch_fixtures_apply(
-          {7, 8}, PatchFixtureButton::Cut, clip, [](int) { return true; });
-      check(res.ok, "Cut succeeds");
-      check(clip.fixtures == std::vector<int>({7, 8}), "Cut keeps what it took");
-      check(clip.is_cut, "Cut is marked as a cut");
+          {7, 8}, PatchFixtureButton::Cut, clip, [&](const std::vector<int>&) {
+              ++calls; return std::pair{true, std::string("removed")};
+          });
+      check(!res.ok && calls == 0, "Cut refuses before unpatching anything");
+      check(clip.fixtures == std::vector<int>({99}) && !clip.is_cut, "Cut refusal preserves clipboard");
     }
 
     // Paste with no duplicate-patch operation REFUSES rather than silently renumbering real fixtures.
@@ -245,9 +250,9 @@ int main() {
       clip.fixtures = {3, 4};
       int removed_calls = 0;
       const auto res = gma2port::patch_fixtures_apply(
-          {1}, PatchFixtureButton::Paste, clip, [&](int) {
+          {1}, PatchFixtureButton::Paste, clip, [&](const std::vector<int>&) {
             ++removed_calls;
-            return true;
+            return std::pair{true, std::string("removed")};
           });
       check(!res.ok, "Paste refuses instead of claiming a change it cannot make");
       check(removed_calls == 0, "Paste unpatched nothing");
@@ -256,7 +261,7 @@ int main() {
       // An EMPTY clipboard refuses too, and for a different reason.
       gma2port::PatchFixtureClipboard empty;
       const auto res2 = gma2port::patch_fixtures_apply(
-          {1}, PatchFixtureButton::Paste, empty, [](int) { return true; });
+          {1}, PatchFixtureButton::Paste, empty, [](const std::vector<int>&) { return std::pair{true, std::string("removed")}; });
       check(!res2.ok && res2.reason.find("empty") != std::string::npos,
             "Paste on an empty clipboard refuses with its own reason");
     }

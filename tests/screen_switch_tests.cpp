@@ -338,6 +338,8 @@ int main() {
         // It follows the programme, not a snapshot: a new selection changes the answer.
         assert(prog.apply(gma2port::parse_command("Fixture 9", {})).ok);
         assert(gma2port::patch_selected_from(st) == std::vector<int>({9}));
+        assert(prog.apply(gma2port::parse_command("Channel 9", {})).ok);
+        assert(gma2port::patch_selected_from(st).empty());
 
         // No programmer at all: empty, so the operations refuse rather than inventing a selection.
         SessionState bare;

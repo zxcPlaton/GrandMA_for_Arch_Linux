@@ -132,8 +132,9 @@ void test_footprint_is_reserved() {
   assert(p.set(PatchEntry{1, 1, 10, 6})); // 10..15
   assert(!p.set(PatchEntry{2, 1, 15, 1})); // last channel of fixture 1
   assert(p.set(PatchEntry{2, 1, 16, 1}));
-  // Only the first channel carries the level; the rest stay dark until attribute
-  // output exists, which is stated in the docs rather than filled with guesses.
+  // Explicit intensity at offset zero drives only that slot; the rest stay
+  // dark rather than inventing other parameters.
+  p.set_channel_attribute(1, 0, "DIM");
   const auto frame = percent_to_dmx_patched({{1, 100.0}}, p, 1);
   assert(frame[9] == 255);
   assert(frame[10] == 0);
@@ -349,7 +350,42 @@ void test_inverted_pan_mirrors_the_wire_only() {
   assert(!patch.tilt_inverted(99));
 }
 
+void test_dimmer_mapping_is_evidence_based() {
+  using namespace gma2port;
+  PatchTable p;
+  assert(p.set(PatchEntry{1, 1, 10, 4}));
+  p.set_type(1, "Custom");
+  p.set_channel_attribute(1, 0, "PAN");
+  p.set_channel_attribute(1, 2, "DIM");
+  auto frame = percent_to_dmx_patched({{1, 50.0}}, p, 1);
+  assert(frame[9] == 0 && frame[11] == 128);
+  assert(resolve_dimmer(p, 1).offset == 2);
+  // Duplicate dimmer labels are ambiguous, not permission to choose either.
+  p.set_channel_attribute(1, 3, "DIMMER");
+  frame = percent_to_dmx_patched({{1, 50.0}}, p, 1);
+  assert(frame[9] == 0 && frame[11] == 0 && frame[12] == 0);
+  p.clear_channel_attributes(1);
+  p.set_channel_attribute(1, 4, "DIM"); // beyond footprint, must not write neighbour
+  frame = percent_to_dmx_patched({{1, 50.0}}, p, 1);
+  assert(frame[9] == 0 && frame[13] == 0);
+  p.clear_channel_attributes(1);
+  assert(resolve_dimmer(p, 1).kind == DimmerKind::Unavailable);
+  p.set_type(1, "DIMMER");
+  p.set_channel_attribute(1, 0, "PAN");
+  assert(resolve_dimmer(p, 1).kind == DimmerKind::Unavailable);
+  p.clear_channel_attributes(1);
+  p.set_type(1, "RGBW");
+  p.set_channel_attribute(1, 0, "RED");
+  frame = percent_to_dmx_patched({{1, 50.0}}, p, 1, {{{1,"red"}, 100.0}});
+  assert(frame[9] == 128);
+  p.set_channel_attribute(1, 2, "DIM");
+  frame = percent_to_dmx_patched({{1, 50.0}}, p, 1, {{{1,"red"}, 100.0}});
+  assert(frame[9] == 255 && frame[11] == 128); // explicit physical intensity beats virtual
+  std::cout << "ok: explicit DIM wins, invalid/ambiguous layouts do not guess, virtual RGBW remains\n";
+}
+
 int main() {
+  test_dimmer_mapping_is_evidence_based();
   test_set_and_find();
   test_refuses_past_512();
   test_refuses_zero_footprint_and_address();

@@ -263,7 +263,7 @@ int patch_fixture_at(int bar_x, int bar_y, int bar_w, int px, int py) {
 
 PatchFixtureApply patch_fixtures_apply(const std::vector<int>& selection, PatchFixtureButton button,
                                        PatchFixtureClipboard& clipboard,
-                                       const std::function<bool(int)>& remove) {
+                                       const std::function<std::pair<bool, std::string>(const std::vector<int>&)>& remove) {
     PatchFixtureApply out;
     // The spec's sentence is about the SELECTION, so an empty selection is refused by name rather than
     // quietly acting on every fixture in the patch.
@@ -273,34 +273,22 @@ PatchFixtureApply patch_fixtures_apply(const std::vector<int>& selection, PatchF
         return out;
     }
     switch (button) {
-    case PatchFixtureButton::Delete:
-        for (const int f : selection) {
-            if (remove(f))
-                out.removed.push_back(f);
-            else
-                out.refused.push_back(f);
-        }
-        out.ok = !out.removed.empty();
-        out.reason = "deleted " + std::to_string(out.removed.size()) + " fixture(s)" +
-                     (out.refused.empty()
-                          ? ""
-                          : ", " + std::to_string(out.refused.size()) + " were not patched");
+    case PatchFixtureButton::Delete: {
+        const auto [ok, reason] = remove(selection);
+        out.ok = ok;
+        out.reason = reason;
+        if (ok)
+            out.removed = selection;
+        else
+            out.refused = selection;
         return out;
+    }
     case PatchFixtureButton::Cut:
-        for (const int f : selection) {
-            if (remove(f)) {
-                out.removed.push_back(f);
-                clipboard.fixtures.push_back(f);
-            } else {
-                out.refused.push_back(f);
-            }
-        }
-        clipboard.is_cut = true;
-        out.ok = !out.removed.empty();
-        out.reason = "cut " + std::to_string(out.removed.size()) + " fixture(s) to the clipboard" +
-                     (out.refused.empty()
-                          ? ""
-                          : ", " + std::to_string(out.refused.size()) + " were not patched");
+        // A number-only clipboard cannot restore the fixture's patch identity,
+        // footprint, type, attributes or inversion. Never remove those records
+        // while claiming to have cut them to a usable clipboard.
+        out.refused = selection;
+        out.reason = "Cut Fixture: restoring complete patch records is not implemented";
         return out;
     case PatchFixtureButton::Copy:
         // A Copy must not unpatch anything: that would make it a Cut, which is the quiet data loss this
@@ -360,8 +348,8 @@ bool patch_bar_allowed(PatchMode mode, PatchBarButton button) {
 }
 
 bool patch_fixture_allowed(PatchMode mode, PatchFixtureButton button) {
-    // Delete and Cut unpatch real fixtures -- structural. Copy/Paste only move numbers around the
-    // clipboard, so they are harmless and stay available for reference.
+    // Delete is structural. Cut remains a structural operation even while
+    // refused by the incomplete clipboard backend. Copy/Paste do not unpatch.
     switch (button) {
     case PatchFixtureButton::Copy:
     case PatchFixtureButton::Paste:

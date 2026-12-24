@@ -20,6 +20,7 @@
 // other buttons refuse by name where they have no backend, per "не имитируй её выполнение".
 #include <cstddef>
 #include <functional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -85,19 +86,17 @@ struct PatchFixtureClipboard {
 
 // Applies a Fixtures-bar button to `selection`, the programmer's currently selected fixtures.
 //
-// `remove` is called for each fixture the operation must unpatch. It is a callback rather than a
-// PatchTable& so this model stays testable without a console, and so the ONE place that owns the patch
-// table remains the caller. Delete and Cut call it; Copy and Paste never do -- a Copy that unpatched
-// would be a Cut.
+// `remove` validates and commits the entire selection transactionally. Cut
+// refuses until the clipboard can restore full patch records, not just numbers.
 struct PatchFixtureApply {
     std::vector<int> removed;
-    std::vector<int> refused; // selected fixtures the patch table did not have
+    std::vector<int> refused; // entire selection on transactional refusal
     bool ok = false;
     std::string reason;
 };
 PatchFixtureApply patch_fixtures_apply(const std::vector<int>& selection, PatchFixtureButton button,
                                        PatchFixtureClipboard& clipboard,
-                                       const std::function<bool(int)>& remove);
+                                       const std::function<std::pair<bool, std::string>(const std::vector<int>&)>& remove);
 
 // ---- the layer model -------------------------------------------------------------------------
 

@@ -4670,7 +4670,8 @@ int gma2port::cue_sheet_sequence(const SessionState& session) {
 std::vector<int> gma2port::patch_selected_from(const SessionState& session) {
   // Read the programmer's LIVE selection. A stored copy would go stale the moment the operator selects
   // something else, and the Fixtures bar would then act on a set nobody can see on screen.
-  if (session.programmer == nullptr)
+  if (session.programmer == nullptr ||
+      session.programmer->selection_kind() != ObjectKind::Fixture)
     return {};
   return session.programmer->selection();
 }

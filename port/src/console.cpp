@@ -857,6 +857,98 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
   return {false, "Unsupported executor function"};
 }
 
+Console::Result Console::unpatch_selected(const Programmer& programmer) {
+  if (programmer.selection_kind() != ObjectKind::Fixture || programmer.selection().empty())
+    return {false, "Unpatch: select fixtures, not raw channels"};
+  const auto& selection = programmer.selection();
+  std::vector<const PatchEntry*> removing;
+  for (const int fixture : selection) {
+    const auto* entry = patch_.find(fixture);
+    if (!entry)
+      return {false, "Unpatch: fixture " + std::to_string(fixture) + " is not patched"};
+    if (std::find(removing.begin(), removing.end(), entry) == removing.end())
+      removing.push_back(entry);
+  }
+  // With no patch the current engine deliberately falls back to identity output.
+  // Removing the last entry must not re-enable previously unpatched fixture IDs.
+  const bool last_patch = removing.size() == patch_.size();
+  const auto affects = [&](int fixture) {
+    return last_patch || std::find(selection.begin(), selection.end(), fixture) != selection.end();
+  };
+  const auto referenced_values = [&](const std::map<int, double>& values) {
+    return std::any_of(values.begin(), values.end(), [&](const auto& item) { return affects(item.first); });
+  };
+  const auto referenced_attrs = [&](const AttributeLevels& attrs) {
+    return std::any_of(attrs.begin(), attrs.end(), [&](const auto& item) { return affects(item.first.first); });
+  };
+  const auto referenced_list = [&](const std::vector<int>& fixtures) {
+    return std::any_of(fixtures.begin(), fixtures.end(), affects);
+  };
+  const auto raw_span = [&](const std::map<int, double>& raw) {
+    return std::any_of(removing.begin(), removing.end(), [&](const PatchEntry* e) {
+      if (e->universe != 1)
+        return false;
+      const auto it = raw.lower_bound(e->address);
+      return it != raw.end() && it->first < static_cast<int>(e->address) + e->footprint;
+    });
+  };
+  for (const auto& cue : cues_) {
+    if (referenced_values(cue.values) || referenced_attrs(cue.attributes) || raw_span(cue.channels))
+      return {false, "Unpatch: affected fixture or raw span is referenced by stored cue " +
+                        std::to_string(cue.sequence) + "." + std::to_string(cue.number)};
+  }
+  for (const auto& [number, preset] : programmer.presets())
+    if (referenced_values(preset.values) || referenced_attrs(preset.attributes))
+      return {false, "Unpatch: affected fixture is referenced by stored preset " +
+                        Programmer::preset_address_text(number)};
+  for (const auto& [number, fixtures] : programmer.groups())
+    if (referenced_list(fixtures))
+      return {false, "Unpatch: affected fixture is referenced by stored group " + std::to_string(number)};
+  for (const auto& effect : effects_.effects())
+    if (referenced_list(effect.fixtures))
+      return {false, "Unpatch: affected fixture is referenced by effect " + std::to_string(effect.number)};
+  if (referenced_values(programmer.raw_values()) || referenced_values(programmer.released_values()) ||
+      referenced_values(programmer_values_) || referenced_attrs(programmer.attributes()) ||
+      referenced_attrs(attributes_) || raw_span(programmer.raw_channels()) ||
+      raw_span(channels_) || raw_span(tester_))
+    return {false, "Unpatch: affected fixture or raw span has manual/programmer/tester values"};
+  if (referenced_values(preview_values_) || referenced_attrs(preview_attributes_) ||
+      raw_span(preview_channels_))
+    return {false, "Unpatch: affected fixture or raw span has preview levels"};
+  if ((highlight_on_ || solo_on_) &&
+      (last_patch || (view_selection_kind_ == ObjectKind::Fixture && referenced_list(view_selection_))))
+    return {false, "Unpatch: switch off Highlight/Solo before removing affected fixtures"};
+  if (referenced_values(last_output_) || referenced_attrs(last_attrs_) || raw_span(last_raw_))
+    return {false, "Unpatch: affected fixture or raw span has live output"};
+  for (const auto& [sequence, values] : tracked_)
+    if (referenced_values(values))
+      return {false, "Unpatch: affected fixture has tracked sequence levels"};
+  for (const auto& [sequence, attrs] : tracked_attrs_)
+    if (referenced_attrs(attrs))
+      return {false, "Unpatch: affected fixture has tracked attribute levels"};
+  for (const auto& [sequence, raw] : tracked_channels_)
+    if (raw_span(raw))
+      return {false, "Unpatch: affected span has tracked raw channel levels"};
+  for (const auto& [sequence, seat] : seats_)
+    if (referenced_values(seat.values()))
+      return {false, "Unpatch: affected fixture has active fade levels"};
+  for (const auto& [sequence, seat] : attr_seats_)
+    if (referenced_attrs(seat.values()))
+      return {false, "Unpatch: affected fixture has active attribute fades"};
+  for (const auto& [sequence, seat] : channel_seats_)
+    if (raw_span(seat.values()))
+      return {false, "Unpatch: affected span has active raw fades"};
+
+  PatchTable candidate = patch_;
+  for (const auto* entry : removing)
+    if (!candidate.erase(entry->fixture))
+      return {false, "Unpatch: patch changed during validation"};
+  patch_ = std::move(candidate);
+  dirty_ = true;
+  last_message_ = "Unpatched " + std::to_string(removing.size()) + " fixture(s)";
+  return {true, last_message_};
+}
+
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   if (!cmd.error.empty() && cmd.kind != CommandKind::Incomplete)
     return {false, cmd.error};
@@ -2848,16 +2940,9 @@ std::map<int, double> Console::tick(double now, bool emit) {
     const auto* entry = patch_.find(fixture);
     if (!entry || entry->universe != 1)
       return 0;
-    int off = patch_.channel_of_attribute(fixture, "dim");
-    if (off < 0)
-      off = patch_.channel_of_attribute(fixture, "dimmer");
-    if (off >= 0 && off < static_cast<int>(entry->footprint))
-      return entry->address + off;
-    const auto* profile = find_profile(patch_.type_of(fixture));
-    off = profile ? profile->offset_of("dim") : (entry->footprint == 1 ? 0 : -1);
-    if (off >= 0 && off < static_cast<int>(entry->footprint) &&
-        patch_.channel_attribute_of(fixture, off).empty())
-      return entry->address + off;
+    const auto dimmer = resolve_dimmer(patch_, fixture);
+    if (dimmer.kind == DimmerKind::Physical)
+      return entry->address + dimmer.offset;
     return 0;
   };
   auto selected_fixture = [&](int fixture) {
@@ -2900,15 +2985,23 @@ std::map<int, double> Console::tick(double now, bool emit) {
       const auto& [fixture, attribute] = key;
       if (selected_fixture(fixture))
         continue;
-      if (attribute == "dim" || attribute == "dimmer")
+      if (is_dimmer_attribute(attribute))
         level = 0.0;
       // This port's known RGB/RGBW fixture profiles implement dimming as
       // multiplication of their colour levels. Supply a temporary zero master
       // even when the source has colour values but no explicit dimmer key.
-      const auto* profile = find_profile(patch_.type_of(fixture));
-      if (profile && profile->offset_of("dim") < 0)
+      if (resolve_dimmer(patch_, fixture).kind == DimmerKind::Virtual)
         merged_view[fixture] = 0.0;
     }
+  }
+  // Explicit intensity attributes use the same view and grand master as the
+  // fixture dimmer map; non-intensity attributes remain untouched.
+  for (auto& [key, level] : attrs) {
+    if (!is_dimmer_attribute(key.second))
+      continue;
+    if (highlight_on_ && selected_fixture(key.first))
+      level = 100.0;
+    level = std::clamp(level * master_, 0.0, 100.0);
   }
   // The grand master scales the whole rig. Applying it before the sink is what
   // makes a master at 0 actually dark rather than merely drawn.

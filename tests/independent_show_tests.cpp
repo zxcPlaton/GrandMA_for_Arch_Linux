@@ -343,6 +343,118 @@ void absolute_channel_conflicts() {
     std::cout << "ok: raw channel spans refuse movement or acquisition without remapping existing cues\n";
 }
 
+void unpatch_is_atomic_and_keeps_routing(const TempDir& tmp) {
+    Desk d;
+    d.run("Patch Fixture 1 At Universe 1 Address 10");
+    d.run("Patch Fixture 2 At Universe 1 Address 20");
+    d.run("Fixture 2 At 50");
+    d.run("Store Cue 1");
+    d.run("Clear"); d.run("Clear"); d.run("Clear");
+    d.run("Go Cue 1");
+    d.console.tick(0, false);
+    assert(d.console.dmx_frame(1)[19] == 128);
+    d.run("Channel 1");
+    assert(!d.console.unpatch_selected(d.programmer).ok);
+    assert(d.console.patch().size() == 2);
+    d.run("Fixture 1 Thru 2");
+    assert(!d.console.unpatch_selected(d.programmer).ok);
+    assert(d.console.patch().size() == 2);
+    d.run("Fixture 1 + 99");
+    assert(!d.console.unpatch_selected(d.programmer).ok);
+    assert(d.console.patch().size() == 2);
+    d.run("Fixture 1");
+    assert(d.console.unpatch_selected(d.programmer).ok);
+    assert(d.console.patch().size() == 1 && !d.console.patch().find(1));
+    d.console.tick(0, false);
+    assert(d.console.dmx_frame(1)[19] == 128);
+    assert(d.console.dmx_frame(1)[1] == 0);
+    const auto path = (tmp.path/"unpatched.show").string();
+    d.run("Save " + path);
+    Desk fresh;
+    fresh.load(path);
+    assert(!fresh.console.patch().find(1) && fresh.console.patch().find(2));
+    fresh.run("Go Cue 1");
+    fresh.console.tick(0, false);
+    assert(fresh.console.dmx_frame(1)[19] == 128);
+    // Last-entry deletion must not switch hidden fixture levels to identity output.
+    Desk last;
+    last.run("Patch Fixture 1 At Universe 1 Address 10");
+    last.run("Fixture 99 At 80");
+    last.console.tick(0, false);
+    assert(last.console.dmx_frame(1)[98] == 0);
+    last.run("Fixture 1");
+    assert(!last.console.unpatch_selected(last.programmer).ok);
+    assert(last.console.patch().size() == 1);
+    last.console.tick(1, false);
+    assert(last.console.dmx_frame(1)[98] == 0);
+    last.run("Clear"); last.run("Clear"); last.run("Clear");
+    last.console.tick(2, false);
+    last.run("Fixture 1");
+    assert(last.console.unpatch_selected(last.programmer).ok);
+    assert(last.console.patch().size() == 0);
+    last.console.tick(3, false);
+    assert(last.console.dmx_frame(1)[98] == 0);
+    std::cout << "ok: raw/missing/mixed batch refusal, safe unpatch and last-patch output invariant\n";
+}
+
+void unpatch_blocks_other_references() {
+    for (const char* command : {
+        "Fixture 1 At 50", "Fixture 1 At Red 50", "Channel 11 At 80",
+        "Effect 1 Period 2 Fixture 1"
+    }) {
+        Desk d;
+        d.run("Patch Fixture 1 At Universe 1 Address 10 Type RGBW");
+        d.run("Patch Fixture 2 At Universe 1 Address 20");
+        d.run(command);
+        d.run("Fixture 1");
+        assert(!d.console.unpatch_selected(d.programmer).ok);
+        assert(d.console.patch().size() == 2);
+    }
+    Desk raw;
+    raw.run("Patch Fixture 1 At Universe 1 Address 10 Type RGBW");
+    raw.run("Patch Fixture 2 At Universe 1 Address 20");
+    StoredCue cue;
+    cue.sequence = 1; cue.number = 1; cue.channels[11] = 65;
+    raw.console.put_cue(cue);
+    raw.run("Fixture 1");
+    assert(!raw.console.unpatch_selected(raw.programmer).ok);
+    assert(raw.console.patch().size() == 2);
+    raw.run("Go Cue 1");
+    raw.console.tick(0, false);
+    assert(raw.console.dmx_frame(1)[10] == 166);
+    std::cout << "ok: programmer, attributes, raw cue/channel and effect references refuse unpatch\n";
+}
+
+void custom_dimmer_console_frames() {
+    Desk d;
+    assert(d.console.patch().set(PatchEntry{1,1,10,4,"Custom"}));
+    d.console.patch().set_type(1, "Unknown custom");
+    d.console.patch().set_channel_attribute(1, 0, "PAN");
+    d.console.patch().set_channel_attribute(1, 2, "DIM");
+    d.run("Patch Fixture 2 At Universe 1 Address 20");
+    d.run("Fixture 1 At 50");
+    d.run("Fixture 2 At 30");
+    d.console.tick(0,false);
+    assert(d.console.dmx_frame(1)[9] == 0);
+    assert(d.console.dmx_frame(1)[11] == 128);
+    assert(d.console.dmx_frame(1)[19] == 77);
+    d.run("Channel 12");
+    d.run("Highlight");
+    d.console.tick(1,false);
+    assert(d.console.dmx_frame(1)[9] == 0 && d.console.dmx_frame(1)[11] == 255);
+    d.run("Highlight");
+    d.run("Solo");
+    d.console.tick(2,false);
+    assert(d.console.dmx_frame(1)[9] == 0 && d.console.dmx_frame(1)[11] == 128);
+    assert(d.console.dmx_frame(1)[19] == 0);
+    d.run("Solo");
+    d.run("Fixture 1");
+    d.run("Highlight");
+    d.console.tick(3,false);
+    assert(d.console.dmx_frame(1)[9] == 0 && d.console.dmx_frame(1)[11] == 255);
+    std::cout << "ok: custom physical dimmer is shared by output, Highlight and Solo\n";
+}
+
 } // namespace
 
 int main() {
@@ -354,4 +466,7 @@ int main() {
     port_summary_uses_real_numbers(dir);
     patch_moves_are_transactional(dir);
     absolute_channel_conflicts();
+    unpatch_is_atomic_and_keeps_routing(dir);
+    unpatch_blocks_other_references();
+    custom_dimmer_console_frames();
 }

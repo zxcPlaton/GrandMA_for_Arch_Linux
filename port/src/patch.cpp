@@ -177,6 +177,51 @@ std::uint16_t PatchTable::max_universe() const {
   return u;
 }
 
+bool is_dimmer_attribute(std::string name) {
+  for (char& c : name)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return name == "dim" || name == "dimmer";
+}
+
+DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture) {
+  const auto* entry = patch.find(fixture);
+  if (!entry)
+    return {};
+  int explicit_offset = -1;
+  const auto& attrs = patch.channel_attributes();
+  for (auto it = attrs.lower_bound({fixture, 0});
+       it != attrs.end() && it->first.first == fixture; ++it) {
+    const auto& [key, name] = *it;
+    if (!is_dimmer_attribute(name))
+      continue;
+    // Multiple or invalid intensity offsets are ambiguous, not permission to
+    // choose the first or fall back to a potentially unrelated channel.
+    if (explicit_offset >= 0 || key.second < 0 || key.second >= entry->footprint)
+      return {};
+    explicit_offset = key.second;
+  }
+  if (explicit_offset >= 0)
+    return {DimmerKind::Physical, explicit_offset};
+  const auto type = patch.type_of(fixture);
+  const auto* profile = find_profile(type);
+  if (profile) {
+    const int off = profile->offset_of("dim");
+    if (off < 0) {
+      if (profile->footprint() <= entry->footprint)
+        return {DimmerKind::Virtual, -1};
+      return {};
+    }
+    if (off < entry->footprint && patch.channel_attribute_of(fixture, off).empty())
+      return {DimmerKind::Physical, off};
+    return {};
+  }
+  // An authored anonymous one-channel patch is the port's plain dimmer.
+  // Unknown/custom types and multi-channel patches need an explicit map.
+  if (type.empty() && entry->footprint == 1 && patch.channel_attribute_of(fixture, 0).empty())
+    return {DimmerKind::Physical, 0};
+  return {};
+}
+
 std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& values,
                                                 const PatchTable& patch,
                                                 std::uint16_t universe,
@@ -196,23 +241,11 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     if (e == nullptr || e->universe != universe)
       continue;
     const std::size_t base = static_cast<std::size_t>(e->address) - 1;
-    // A typed fixture keeps its dimmer at that type's "dim" channel. A type with
-    // no dim attribute (RGB, RGBW) has no dimmer channel at all: there the level is
-    // a master that scales the colour channels instead. Writing it to offset 0
-    // would clobber red, so `Fixture 1 At 50` would recolour the fixture rather
-    // than dim it.
-    int dim_off = 0;
-    const std::string ftype = patch.type_of(fixture);
-    if (!ftype.empty()) {
-      if (const FixtureProfile* profile = find_profile(ftype)) {
-        const int d = profile->offset_of("dim");
-        if (d < 0 && profile->slots.size() > 1) {
-          continue; // handled as a master in the attribute loop below
-        }
-        dim_off = d < 0 ? 0 : d;
-      }
-    }
-    write(base + static_cast<std::size_t>(dim_off), percent);
+    const auto dimmer = resolve_dimmer(patch, fixture);
+    if (dimmer.kind == DimmerKind::Physical)
+      write(base + static_cast<std::size_t>(dimmer.offset), percent);
+    // Virtual dimmer is applied to supported colour attributes below; an
+    // unavailable dimmer writes nothing rather than guessing offset zero.
   }
 
   // Pan/tilt mirroring happens at the last possible moment, so the stored value stays
@@ -248,36 +281,35 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     // name (measured: type_of is empty for every show fixture), so before this the
     // attribute loop skipped them all and `At Gobo1 50` reached no channel at all.
     // Now the offset comes from the file's own attribute index.
-    const int show_off = patch.channel_of_attribute(fixture, attribute);
-    // The stored offset is only valid inside the fixture's own footprint. Writing it unchecked let a
-    // stale attribute map (or a show whose attribute index exceeds the new footprint) drive a
-    // NEIGHBOURING fixture's channel.
-    if (show_off >= 0 && show_off < static_cast<int>(e->footprint)) {
-      const std::size_t addr = static_cast<std::size_t>(e->address) - 1 +
-                               static_cast<std::size_t>(show_off);
-      write(addr, mirrored(fixture, attribute, percent));
+    const auto dimmer = resolve_dimmer(patch, fixture);
+    if (is_dimmer_attribute(attribute)) {
+      if (dimmer.kind == DimmerKind::Physical)
+        write(static_cast<std::size_t>(e->address - 1 + dimmer.offset), percent);
       continue;
     }
-    const std::string ftype = patch.type_of(fixture);
-    if (ftype.empty())
-      continue;
-    const FixtureProfile* profile = find_profile(ftype);
-    if (profile == nullptr)
-      continue;
-    const int off = profile->offset_of(attribute);
-    // An attribute this fixture type does not have is ignored here; the console
-    // refuses it at command time instead, so it never reaches this loop.
-    if (off < 0 || off >= static_cast<int>(e->footprint))
-      continue;
-    double level = percent;
-    // A colour-only fixture's dimmer is a master over its colour channels, which is
-    // what the real console does. A dimmer of 0 therefore leaves the fixture dark
-    // even though red is staged at 100.
-    if (profile->offset_of("dim") < 0) {
+    const auto* profile = find_profile(patch.type_of(fixture));
+    const auto level_for = [&] {
+      if (dimmer.kind != DimmerKind::Virtual || !profile || profile->offset_of(attribute) < 0)
+        return percent;
       const auto v = values.find(fixture);
       const double master = v == values.end() ? 100.0 : v->second;
-      level = percent * std::clamp(master, 0.0, 100.0) / 100.0;
+      return percent * std::clamp(master, 0.0, 100.0) / 100.0;
+    };
+    const int show_off = patch.channel_of_attribute(fixture, attribute);
+    if (show_off >= 0) {
+      if (show_off < static_cast<int>(e->footprint)) {
+        const std::size_t addr = static_cast<std::size_t>(e->address - 1 + show_off);
+        write(addr, mirrored(fixture, attribute, level_for()));
+      }
+      continue; // invalid explicit offset is not a license to guess a fallback
     }
+    if (!profile)
+      continue;
+    const int off = profile->offset_of(attribute);
+    if (off < 0 || off >= static_cast<int>(e->footprint) ||
+        !patch.channel_attribute_of(fixture, off).empty())
+      continue;
+    double level = level_for();
     // A 16-bit attribute occupies two channels: coarse then fine. Writing only the
     // coarse byte quantises the value to 256 steps, which is what makes a mover
     // jump instead of glide. The low byte carries the remainder.
@@ -286,6 +318,9 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     // Pan/tilt mirroring, same lambda as the show's own channel path above.
     level = mirrored(fixture, attribute, level);
     if (fine_off >= 0) {
+      if (fine_off >= static_cast<int>(e->footprint) ||
+          !patch.channel_attribute_of(fixture, fine_off).empty())
+        continue;
       const double clamped = std::clamp(level, 0.0, 100.0);
       const long wide = std::lround(clamped * 65535.0 / 100.0);
       const std::size_t ci = base + static_cast<std::size_t>(off);

@@ -320,6 +320,9 @@ public:
     // Patch table. Fixtures are patched to real universe/address pairs so output
     // addresses the right channels instead of assuming fixture N is channel N,
     // which is wrong for every real show.
+    // Structural removal is an all-or-nothing operation on the current fixture
+    // selection. It refuses references that would lose or reroute existing output.
+    [[nodiscard]] Result unpatch_selected(const Programmer& programmer);
     [[nodiscard]] PatchTable& patch() { return patch_; }
     [[nodiscard]] const PatchTable& patch() const { return patch_; }
 

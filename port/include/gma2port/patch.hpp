@@ -154,6 +154,16 @@ private:
     std::string error_;
 };
 
+// A single intensity routing decision for DMX, Highlight and Solo. Virtual
+// intensity exists only for a documented color-only built-in profile.
+enum class DimmerKind { Unavailable, Physical, Virtual };
+struct DimmerMapping {
+    DimmerKind kind = DimmerKind::Unavailable;
+    int offset = -1;
+};
+[[nodiscard]] bool is_dimmer_attribute(std::string name);
+[[nodiscard]] DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture);
+
 // Writes programmer percentages into a full DMX frame for one universe, using
 // the patch table. `universe` is 1-based, matching both the command and the patch
 // entry. Fixtures that are not patched are skipped rather than being placed at a

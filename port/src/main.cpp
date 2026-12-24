@@ -4462,10 +4462,26 @@ int main(int argc, char** argv) {
                   }
                   // The operations act on the SELECTION (the spec's sentence), and they unpatch
                   // through the one table that owns the entries.
+                  if (programmer.selection_kind() == gma2port::ObjectKind::Channel) {
+                    session.set_response("Patch fixtures: raw Channel selection is not a fixture selection", false);
+                    redraw();
+                    break;
+                  }
                   const auto fres = gma2port::patch_fixtures_apply(
                       gma2port::patch_selected_from(session), fbutton,
                       session.patch_fixture_clipboard,
-                      [&](int fixture) { return console.patch().erase(fixture); });
+                      [&](const std::vector<int>&) {
+                        const auto result = console.unpatch_selected(programmer);
+                        return std::pair{result.ok, result.message};
+                      });
+                  if (fres.ok && !fres.removed.empty()) {
+                    for (auto& layer : session.patch_layers.layers)
+                      layer.fixtures.erase(std::remove_if(layer.fixtures.begin(), layer.fixtures.end(),
+                          [&](int fixture) {
+                            return std::find(fres.removed.begin(), fres.removed.end(), fixture) !=
+                                   fres.removed.end();
+                          }), layer.fixtures.end());
+                  }
                   response_text = std::string(gma2port::patch_fixture_button_label(fbutton)) +
                                   ": " + fres.reason;
                   session.set_response(response_text);
