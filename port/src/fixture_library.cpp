@@ -292,8 +292,8 @@ struct Parse {
         if (!attribute_ok(raw)) { fail("ChannelType has invalid or missing attribute name"); return; }
         std::string name = lower(raw);
         if (!names.insert(name).second) { fail("duplicate channel attribute: " + name); return; }
-        // Declared wider/virtual mappings are not 8/16-bit physical controls.
-        for (std::string_view field : {"ultra", "ultrafine", "ultra_fine", "virtual"}) {
+        // Only the documented explicit coarse/fine/ultra form is supported.
+        for (std::string_view field : {"ultrafine", "ultra_fine", "virtual"}) {
             if (has_attr(attrs, field)) { fail("unsupported ChannelType field: " + std::string(field)); return; }
         }
         // The current patch has only one independently addressed DMX break.
@@ -310,8 +310,8 @@ struct Parse {
                 fail("unsupported active ChannelType transform: " + std::string(field)); return;
             }
         }
-        note_fields(attrs, "ChannelType", {"index", "attribute", "feature", "preset", "coarse", "fine", "default"});
-        int coarse = 0, fine = 0;
+        note_fields(attrs, "ChannelType", {"index", "attribute", "feature", "preset", "coarse", "fine", "ultra", "default"});
+        int coarse = 0, fine = 0, ultra = 0;
         if (!integer(attr(attrs, "coarse"), coarse, 1, kMaxOffset)) {
             fail("ChannelType coarse offset must be an integer in 1..512"); return;
         }
@@ -319,23 +319,28 @@ struct Parse {
         if (has_fine && !integer(attr(attrs, "fine"), fine, 1, kMaxOffset)) {
             fail("ChannelType fine offset must be an integer in 1..512"); return;
         }
+        const bool has_ultra = has_attr(attrs, "ultra");
+        if (has_ultra && (!has_fine || !integer(attr(attrs, "ultra"), ultra, 1, kMaxOffset))) {
+            fail("ChannelType ultra offset requires explicit fine and integer in 1..512"); return;
+        }
         auto occupy = [&](int pos) {
             auto& flag = used[static_cast<std::size_t>(pos - 1)];
             if (flag) { fail("duplicate physical DMX position " + std::to_string(pos)); return false; }
             flag = true; return true;
         };
-        if (!occupy(coarse) || (has_fine && !occupy(fine))) return;
+        if (!occupy(coarse) || (has_fine && !occupy(fine)) || (has_ultra && !occupy(ultra))) return;
         AttributeSlot slot;
         slot.name = std::move(name);
         slot.offset = static_cast<std::uint16_t>(coarse - 1);
         slot.is_16bit = has_fine;
         slot.fine_offset = has_fine ? fine - 1 : -1;
+        slot.ultra_offset = has_ultra ? ultra - 1 : -1;
         slot.semantics.feature = std::string(attr(attrs, "feature"));
         slot.semantics.preset = std::string(attr(attrs, "preset"));
         if (has_attr(attrs, "default")) {
             std::uint32_t value = 0;
-            if (!raw_default(attr(attrs, "default"), has_fine ? 65535u : 255u, value)) {
-                fail("ChannelType default must be a nonnegative DMX value within declared 8/16-bit resolution");
+            if (!raw_default(attr(attrs, "default"), slot.native_max(), value)) {
+                fail("ChannelType default must be a nonnegative DMX value within declared 8/16/24-bit resolution");
                 return;
             }
             slot.default_dmx = value;
@@ -378,7 +383,7 @@ struct Parse {
         if (sets.size() >= kMaxFixtureChannelSets) { fail("too many channel sets"); return; }
         FixtureChannelSet cs;
         int lo = 0, hi = 0;
-        const int max = slot.is_16bit ? 65535 : 255;
+        const int max = static_cast<int>(slot.native_max());
         if (!integer(attr(attrs, "index"), cs.index, 0, 1000000) ||
             !raw_integer(attr(attrs, "from_dmx"), lo, 0, max) ||
             !raw_integer(attr(attrs, "to_dmx"), hi, lo, max)) {
@@ -478,7 +483,7 @@ bool parse_type(const std::string& data, FixtureProfile& out, std::string& error
     }
     if (p.module_index != p.instance_module) { error = "Instance references a different Module index"; return false; }
     for (const auto& slot : p.profile.slots) {
-        if (auto reason = validate_fixture_channel_semantics(slot.semantics, slot.is_16bit ? 65535u : 255u); !reason.empty()) {
+        if (auto reason = validate_fixture_channel_semantics(slot.semantics, slot.native_max()); !reason.empty()) {
             error = slot.name + ": " + reason; return false;
         }
     }

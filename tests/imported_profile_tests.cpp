@@ -23,6 +23,15 @@ struct Desk {
 };
 static const std::string id = "XML:SYNTHETIC|PROFILE|11";
 static const std::string defaults_id = "XML:SYNTHETIC|DEFAULTS|1";
+static const std::string ultra_id = "XML:SYNTHETIC|ULTRA|1";
+static void verify_ultra(Desk& d, bool cue) {
+    d.console.tick(0,false);
+    const auto frame = d.console.dmx_frame(1);
+    assert(frame[72] == (cue ? 0x80 : 0x12) && frame[69] == (cue ? 0 : 0x34) && frame[76] == (cue ? 0 : 0x56));
+    assert(frame[74] == (cue ? 0x4c : 0x65) && frame[70] == (cue ? 0xcc : 0x43) && frame[71] == (cue ? 0xcd : 0x21));
+    assert(frame[73] == 0 && frame[75] == 0 && frame[77] == 0);
+}
+
 static void verify_defaults(Desk& d, int dim, int red) {
     d.console.tick(0,false);
     const auto frame = d.console.dmx_frame(1);
@@ -36,6 +45,17 @@ static void verify_frame(Desk& d) {
     assert(frame[23] == 64 && frame[27] == 0 && frame[28] == 0 && frame[29] == 0 && frame[30] == 0);
 }
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--reopen-ultra") {
+        assert(!find_profile(ultra_id));
+        Desk d;
+        assert(d.run(std::string("Load ") + argv[2]));
+        const auto* p = find_profile(ultra_id);
+        assert(p && p->footprint() == 8 && p->ultra_offset_of("dim") == 7 && p->ultra_offset_of("pan") == 2);
+        verify_ultra(d, false);
+        assert(d.run("Go Cue 1"));
+        verify_ultra(d, true);
+        return 0;
+    }
     if (argc == 3 && std::string(argv[1]) == "--reopen-defaults") {
         assert(!find_profile(defaults_id));
         Desk d;
@@ -238,6 +258,33 @@ int main(int argc, char** argv) {
         verify_defaults(intensity,0,255);
         assert(intensity.run("Off Fixture 1"));
         verify_defaults(intensity,128,255);
+    }
+    {
+        FixtureProfile ultra;
+        ultra.name = ultra_id; ultra.imported = true;
+        ultra.slots = {{"dim",3,true,0,0x123456},{"pan",5,true,1,0x654321}};
+        ultra.slots[0].ultra_offset = 7;
+        ultra.slots[1].ultra_offset = 2;
+        assert(register_fixture_profiles({ultra}).ok);
+        Desk desk;
+        assert(!desk.run("Patch Fixture 1 At Universe 1 Address 70 Footprint 7 Type " + ultra_id));
+        assert(desk.run("Patch Fixture 1 At Universe 1 Address 70 Type " + ultra_id));
+        verify_ultra(desk, false);
+        assert(desk.run("Fixture 1 At 50"));
+        assert(desk.run("Fixture 1 At Pan 30"));
+        verify_ultra(desk, true);
+        assert(desk.run("Store Cue 1"));
+        const auto ultra_path = std::string(dir) + "/ultra.show";
+        assert(desk.run("Save " + ultra_path));
+        SavedShow embedded;
+        assert(load_show(ultra_path, embedded, error));
+        assert(embedded.fixture_profiles.size() == 1 && embedded.fixture_profiles.front() == ultra);
+        auto invalid_ultra = embedded;
+        invalid_ultra.fixture_profiles[0].slots[0].ultra_offset = 0;
+        assert(!save_show(rejected_path,invalid_ultra,error));
+        const auto child = ::fork(); assert(child >= 0);
+        if (child == 0) { ::execl(argv[0],argv[0],"--reopen-ultra",ultra_path.c_str(),nullptr); _exit(127); }
+        assert(::waitpid(child,&status,0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     }
     std::filesystem::remove_all(dir);
     std::puts("ok: imported fixture Patch/At/Store/Save and fresh-process Load/Go reconstruct exact physical profile");

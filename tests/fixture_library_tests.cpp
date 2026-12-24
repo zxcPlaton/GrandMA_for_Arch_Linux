@@ -125,7 +125,25 @@ int main() {
     refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='3'/><ChannelType attribute='DIM' coarse='3'/>"), "duplicate physical DMX position");
     refuse(xml("<ChannelType attribute='PAN' coarse='1'/><ChannelType attribute='pan' coarse='2'/>"), "duplicate channel attribute");
     refuse(xml("<ChannelType coarse='1'/>"), "attribute name");
-    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='2' ultra='3'/>"), "unsupported ChannelType field");
+    {
+        TempDir t;
+        t.file("ultra.xml", xml("<ChannelType attribute='PAN' coarse='5' fine='2' ultra='8' default='16777215'>"
+            "<ChannelFunction index='0' min_dmx_24='0' max_dmx_24='16777215'>"
+            "<ChannelSet index='0' name='Maximum' from_dmx='16777215' to_dmx='16777215'/>"
+            "</ChannelFunction></ChannelType>"));
+        const auto scan = scan_fixture_library(t.dir);
+        assert(scan.ok && scan.profiles.size() == 1);
+        const auto& p = scan.profiles.front();
+        const auto& slot = p.slots.front();
+        assert(p.footprint() == 8 && slot.offset == 4 && slot.fine_offset == 1 && slot.ultra_offset == 7);
+        assert(slot.native_max() == 16777215 && slot.default_dmx == 16777215);
+        assert(slot.semantics.functions.at(0).sets.at(0).to_dmx == 16777215);
+    }
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' ultra='3'/>"), "ultra offset requires");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='2' ultra='513'/>"), "ultra offset requires");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='2' ultra='2'/>"), "duplicate physical DMX position");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='2' ultra='3'/><ChannelType attribute='DIM' coarse='3'/>"), "duplicate physical DMX position");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='2' ultra='3' default='16777216'/>"), "ChannelType default");
     refuse(xml(dim, "Example", "2", "<Instance index='0' module_index='1'/>"), "references a different Module");
     refuse(xml(dim, "Example", "2", "<Instance index='0' module_index='0' patch='2'/>"), "unsupported Instance field");
     refuse(xml(dim, "Example", "2", "<Instance index='0' module_index='0'><Patch/></Instance>"), "unsupported nested Instance data");

@@ -295,7 +295,9 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     for (const auto& slot : p.slots) {
       f << "fslot " << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' '
         << slot.offset << ' ' << (slot.is_16bit ? 1 : 0) << ' ' << slot.fine_offset << ' '
-        << (slot.default_dmx ? std::to_string(*slot.default_dmx) : "-") << "\n";
+        << (slot.default_dmx ? std::to_string(*slot.default_dmx) : "-");
+      if (slot.ultra_offset >= 0) f << ' ' << slot.ultra_offset;
+      f << "\n";
       const auto prefix = [&] (const char* record) {
         f << record << ' ' << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' ';
       };
@@ -759,6 +761,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           coarse < 0 || coarse >= 512 || (wide != 0 && wide != 1) ||
           slot.fine_offset < -1 || slot.fine_offset >= 512)
         return (error = "line " + std::to_string(line_no) + ": bad embedded fixture slot"), false;
+      slot.offset = static_cast<std::uint16_t>(coarse);
+      slot.is_16bit = wide == 1;
       is >> std::ws;
       if (is.eof()) {
         legacy_defaults.emplace(fold_profile_id(id), slot.name);
@@ -766,17 +770,21 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         std::string default_token;
         if (!(is >> default_token))
           return (error = "bad embedded fixture slot default"), false;
-        std::uint32_t value = 0;
+        is >> std::ws;
+        if (!is.eof()) {
+          if (!(is >> slot.ultra_offset) || slot.ultra_offset < 0 || slot.ultra_offset >= 512 ||
+              !slot.is_16bit || slot.fine_offset < 0)
+            return (error = "bad embedded fixture ultra offset"), false;
+          is >> std::ws;
+          if (!is.eof()) return (error = "trailing embedded fixture slot data"), false;
+        }
         if (default_token != "-") {
-          if (!parse_u32_field(default_token, value) || value > (wide == 1 ? 65535u : 255u))
+          std::uint32_t value = 0;
+          if (!parse_u32_field(default_token, value) || value > slot.native_max())
             return (error = "embedded fixture default exceeds declared slot resolution"), false;
           slot.default_dmx = value;
         }
-        is >> std::ws;
-        if (!is.eof()) return (error = "trailing embedded fixture slot data"), false;
       }
-      slot.offset = static_cast<std::uint16_t>(coarse);
-      slot.is_16bit = wide == 1;
       auto it = std::find_if(result.fixture_profiles.begin(), result.fixture_profiles.end(),
           [&](const auto& p) { return fold_profile_id(p.name) == fold_profile_id(id); });
       if (it == result.fixture_profiles.end())
@@ -1118,7 +1126,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       if (explicit_channel_metadata.count({fold_profile_id(p.name), slot.name})) continue;
       const auto exact = std::find_if(registered->slots.begin(), registered->slots.end(), [&](const auto& s) {
         return s.name == slot.name && s.offset == slot.offset && s.is_16bit == slot.is_16bit &&
-               s.fine_offset == slot.fine_offset;
+               s.fine_offset == slot.fine_offset && s.ultra_offset == slot.ultra_offset;
       });
       if (exact != registered->slots.end()) slot.semantics = exact->semantics;
     }
@@ -1134,7 +1142,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
               [&](const auto& candidate) {
                 return candidate.name == slot.name && candidate.offset == slot.offset &&
                        candidate.is_16bit == slot.is_16bit &&
-                       candidate.fine_offset == slot.fine_offset;
+                       candidate.fine_offset == slot.fine_offset &&
+                       candidate.ultra_offset == slot.ultra_offset;
               });
           if (old != registered->slots.end()) slot.default_dmx = old->default_dmx;
         }

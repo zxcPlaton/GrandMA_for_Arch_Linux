@@ -235,7 +235,7 @@ DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture) {
     if (!imported_mapping_valid(patch, fixture))
       return {};
     const int off = profile->offset_of("dim");
-    return off >= 0 ? DimmerMapping{DimmerKind::Physical, off, profile->fine_offset_of("dim")}
+    return off >= 0 ? DimmerMapping{DimmerKind::Physical, off, profile->fine_offset_of("dim"), profile->ultra_offset_of("dim")}
                     : DimmerMapping{};
   }
   int explicit_offset = -1;
@@ -283,20 +283,30 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
         std::lround(std::clamp(percent, 0.0, 100.0) * 255.0 / 100.0));
   };
 
-  const auto write_slot = [&frame, &write](const PatchEntry& entry, int off, int fine, double percent) {
-    if (off < 0 || off >= entry.footprint || fine >= entry.footprint)
+  // Validate all bytes before writing any; a malformed wide mapping must never
+  // partially update a neighbouring physical channel.
+  const auto write_packed = [&frame](const PatchEntry& entry, int off, int fine, int ultra,
+                                     std::uint32_t raw) {
+    if (entry.address == 0 || off < 0 || off >= entry.footprint || fine < -1 || ultra < -1 ||
+        fine >= entry.footprint || ultra >= entry.footprint ||
+        (fine >= 0 && fine == off) || (ultra >= 0 && (fine < 0 || ultra == off || ultra == fine)))
       return;
     const auto base = static_cast<std::size_t>(entry.address - 1);
-    if (fine < 0) {
-      write(base + static_cast<std::size_t>(off), percent);
-      return;
-    }
-    const auto coarse_index = base + static_cast<std::size_t>(off);
-    const auto fine_index = base + static_cast<std::size_t>(fine);
-    if (coarse_index >= frame.size() || fine_index >= frame.size()) return;
-    const long wide = std::lround(std::clamp(percent, 0.0, 100.0) * 65535.0 / 100.0);
-    frame[coarse_index] = static_cast<std::uint8_t>((wide >> 8) & 0xFF);
-    frame[fine_index] = static_cast<std::uint8_t>(wide & 0xFF);
+    const auto ci = base + static_cast<std::size_t>(off);
+    const auto max = ultra >= 0 ? 16777215u : fine >= 0 ? 65535u : 255u;
+    if (raw > max || ci >= frame.size() ||
+        (fine >= 0 && base + static_cast<std::size_t>(fine) >= frame.size()) ||
+        (ultra >= 0 && base + static_cast<std::size_t>(ultra) >= frame.size())) return;
+    frame[ci] = static_cast<std::uint8_t>(raw >> (ultra >= 0 ? 16 : fine >= 0 ? 8 : 0));
+    if (fine >= 0) frame[base + static_cast<std::size_t>(fine)] = static_cast<std::uint8_t>(raw >> (ultra >= 0 ? 8 : 0));
+    if (ultra >= 0) frame[base + static_cast<std::size_t>(ultra)] = static_cast<std::uint8_t>(raw);
+  };
+  const auto write_slot = [&write_packed](const PatchEntry& entry, int off, int fine, int ultra,
+                                         double percent) {
+    if (!std::isfinite(percent)) return;
+    const auto max = ultra >= 0 ? 16777215u : fine >= 0 ? 65535u : 255u;
+    const auto raw = static_cast<std::uint32_t>(std::lround(std::clamp(percent, 0.0, 100.0) * max / 100.0));
+    write_packed(entry, off, fine, ultra, raw);
   };
 
   // Profile defaults are the bottom output layer, not a contributor to HTP.
@@ -308,13 +318,13 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     const auto* profile = find_profile(patch.type_of(entry.fixture));
     for (const auto& slot : profile->slots) {
       if (!slot.default_dmx) continue;
-      const auto initial = profile->default_percent(slot.name);
-      if (!initial) continue;
-      double level = *initial;
+      if (*slot.default_dmx > slot.native_max()) continue;
+      auto raw = *slot.default_dmx;
       if ((profile->canonical_attribute("pan") == slot.name && patch.pan_inverted(entry.fixture)) ||
           (profile->canonical_attribute("tilt") == slot.name && patch.tilt_inverted(entry.fixture)))
-        level = 100.0 - level;
-      write_slot(entry, static_cast<int>(slot.offset), profile->fine_offset_of(slot.name), level);
+        raw = slot.native_max() - raw;
+      write_packed(entry, static_cast<int>(slot.offset), profile->fine_offset_of(slot.name),
+                   slot.ultra_offset, raw);
     }
   }
 
@@ -326,7 +336,7 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
       continue;
     const auto dimmer = resolve_dimmer(patch, fixture);
     if (dimmer.kind == DimmerKind::Physical)
-      write_slot(*e, dimmer.offset, dimmer.fine_offset, percent);
+      write_slot(*e, dimmer.offset, dimmer.fine_offset, dimmer.ultra_offset, percent);
     // Virtual dimmer is applied to supported colour attributes below; an
     // unavailable dimmer writes nothing rather than guessing offset zero.
   }
@@ -374,13 +384,13 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
       if (attr.empty() || attr != attribute || is_dimmer_attribute(attr))
         continue;
       const double level = mirrored(fixture, attr, percent);
-      write_slot(*e, profile->offset_of(attr), profile->fine_offset_of(attr), level);
+      write_slot(*e, profile->offset_of(attr), profile->fine_offset_of(attr), profile->ultra_offset_of(attr), level);
       continue;
     }
     const auto dimmer = resolve_dimmer(patch, fixture);
     if (is_dimmer_attribute(attribute)) {
       if (dimmer.kind == DimmerKind::Physical)
-        write_slot(*e, dimmer.offset, dimmer.fine_offset, percent);
+        write_slot(*e, dimmer.offset, dimmer.fine_offset, dimmer.ultra_offset, percent);
       continue;
     }
     const auto level_for = [&] {
@@ -405,28 +415,13 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
         !patch.channel_attribute_of(fixture, off).empty())
       continue;
     double level = level_for();
-    // A 16-bit attribute occupies two channels: coarse then fine. Writing only the
-    // coarse byte quantises the value to 256 steps, which is what makes a mover
-    // jump instead of glide. The low byte carries the remainder.
     const int fine_off = profile->fine_offset_of(attribute);
-    const std::size_t base = static_cast<std::size_t>(e->address) - 1;
-    // Pan/tilt mirroring, same lambda as the show's own channel path above.
+    const int ultra_off = profile->ultra_offset_of(attribute);
     level = mirrored(fixture, attribute, level);
-    if (fine_off >= 0) {
-      if (fine_off >= static_cast<int>(e->footprint) ||
-          !patch.channel_attribute_of(fixture, fine_off).empty())
-        continue;
-      const double clamped = std::clamp(level, 0.0, 100.0);
-      const long wide = std::lround(clamped * 65535.0 / 100.0);
-      const std::size_t ci = base + static_cast<std::size_t>(off);
-      const std::size_t fi = base + static_cast<std::size_t>(fine_off);
-      if (ci < frame.size())
-        frame[ci] = static_cast<std::uint8_t>((wide >> 8) & 0xFF);
-      if (fi < frame.size())
-        frame[fi] = static_cast<std::uint8_t>(wide & 0xFF);
+    if ((fine_off >= 0 && (fine_off >= e->footprint || !patch.channel_attribute_of(fixture, fine_off).empty())) ||
+        (ultra_off >= 0 && (ultra_off >= e->footprint || !patch.channel_attribute_of(fixture, ultra_off).empty())))
       continue;
-    }
-    write(base + static_cast<std::size_t>(off), level);
+    write_slot(*e, off, fine_off, ultra_off, level);
   }
   return frame;
 }

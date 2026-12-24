@@ -57,13 +57,14 @@ namespace {
 // The backend emits only these offsets. An explicit attribute map wins; its
 // invalid/overridden entries are not permission to guess a profile fallback.
 // A built-in 16-bit slot needs both unclaimed, in-range bytes.
-std::pair<int, int> attribute_offsets(const PatchTable& patch, const PatchEntry& entry,
+struct PhysicalOffsets { int coarse = -1, fine = -1, ultra = -1; };
+PhysicalOffsets attribute_offsets(const PatchTable& patch, const PatchEntry& entry,
                                       const FixtureProfile* profile,
                                       const std::string& attribute) {
   if (is_dimmer_attribute(attribute)) {
     const auto dimmer = resolve_dimmer(patch, entry.fixture);
     return dimmer.kind == DimmerKind::Physical
-        ? std::pair{dimmer.offset, dimmer.fine_offset} : std::pair{-1, -1};
+        ? PhysicalOffsets{dimmer.offset, dimmer.fine_offset, dimmer.ultra_offset} : PhysicalOffsets{};
   }
   if (profile && profile->imported && !imported_mapping_valid(patch, entry.fixture))
     return {-1, -1};
@@ -80,7 +81,11 @@ std::pair<int, int> attribute_offsets(const PatchTable& patch, const PatchEntry&
   if (fine >= 0 && (fine >= entry.footprint ||
                     !patch.channel_attribute_of(entry.fixture, fine).empty()))
     return {-1, -1};
-  return {coarse, fine};
+  const int ultra = profile->ultra_offset_of(attribute);
+  if (ultra >= 0 && (ultra >= entry.footprint ||
+                    !patch.channel_attribute_of(entry.fixture, ultra).empty()))
+    return {};
+  return {coarse, fine, ultra};
 }
 
 } // namespace
@@ -97,13 +102,15 @@ std::string patched_channel_attribute(const PatchTable& patch, const PatchEntry&
   if (dimmer.kind == DimmerKind::Physical) {
     if (dimmer.offset == offset) return "dim";
     if (dimmer.fine_offset == offset) return "dim fine";
+    if (dimmer.ultra_offset == offset) return "dim ultra";
   }
   if (profile) {
     for (const auto& slot : profile->slots) {
       if (is_dimmer_attribute(slot.name)) continue;
-      const auto [coarse, fine] = attribute_offsets(patch, entry, profile, slot.name);
+      const auto [coarse, fine, ultra] = attribute_offsets(patch, entry, profile, slot.name);
       if (coarse == offset) return slot.name;
       if (fine == offset) return slot.name + " fine";
+      if (ultra == offset) return slot.name + " ultra";
     }
   }
   return {};
@@ -139,21 +146,21 @@ DmxCellMetadata dmx_cell_metadata(const PatchTable& patch, const Programmer* pro
       // winning source after all playback priorities, effects and Tester.
       if (programmer->raw_values().count(entry.fixture)) {
         if (dimmer.kind == DimmerKind::Physical &&
-            (dimmer.offset == offset || dimmer.fine_offset == offset))
+            (dimmer.offset == offset || dimmer.fine_offset == offset || dimmer.ultra_offset == offset))
           out.programmer_owns = true;
         // A known virtual dimmer multiplies supported colour attributes, not
         // every byte in the footprint. The renderer still displays actual DMX.
         if (dimmer.kind == DimmerKind::Virtual && profile &&
             profile->offset_of(out.attribute) >= 0) {
-          const auto [coarse, fine] = attribute_offsets(patch, entry, profile, out.attribute);
-          out.programmer_owns = coarse == offset || fine == offset;
+          const auto [coarse, fine, ultra] = attribute_offsets(patch, entry, profile, out.attribute);
+          out.programmer_owns = coarse == offset || fine == offset || ultra == offset;
         }
       }
       const auto& attrs = programmer->attributes();
       for (auto it = attrs.lower_bound({entry.fixture, std::string()});
            !out.programmer_owns && it != attrs.end() && it->first.first == entry.fixture; ++it) {
-        const auto [coarse, fine] = attribute_offsets(patch, entry, profile, it->first.second);
-        out.programmer_owns = coarse == offset || fine == offset;
+        const auto [coarse, fine, ultra] = attribute_offsets(patch, entry, profile, it->first.second);
+        out.programmer_owns = coarse == offset || fine == offset || ultra == offset;
       }
     }
     break;

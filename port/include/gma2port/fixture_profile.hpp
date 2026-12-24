@@ -18,16 +18,19 @@ namespace gma2port {
 struct AttributeSlot {
     std::string name; // as the user types it, e.g. "red"
     std::uint16_t offset = 0;
-    // True when the attribute is 16-bit and occupies this channel plus the next
-    // one as its fine (LSB) part. A mover addressed through one 8-bit channel
-    // snaps in 1.4-degree steps instead of gliding, which is the difference
-    // between a usable moving head and a strobing one.
+    // At least 16-bit: an explicit fine channel, or the legacy built-in
+    // adjacent fine channel. When ultra is present the fine channel must
+    // also be explicit; all three positions may be non-adjacent.
     bool is_16bit = false;
     int fine_offset = -1; // explicit zero-based fine address; -1 means adjacent when 16-bit
     // Raw width-specific DMX default, absent when the source says nothing.
-    // 8-bit: 0..255, 16-bit: packed coarse/fine 0..65535.
+    // 8/16/24-bit: packed raw value at the declared resolution.
     std::optional<std::uint32_t> default_dmx = std::nullopt;
     FixtureChannelSemantics semantics{};
+    int ultra_offset = -1; // explicit zero-based third (least significant) byte, or absent
+    [[nodiscard]] std::uint32_t native_max() const {
+        return ultra_offset >= 0 ? 16777215u : is_16bit ? 65535u : 255u;
+    }
     bool operator==(const AttributeSlot&) const = default;
 };
 
@@ -55,12 +58,13 @@ struct FixtureProfile {
         for (const auto& s : slots) {
             end = std::max(end, static_cast<int>(s.offset) + 1);
             if (s.is_16bit)
-                end = std::max(end, (s.fine_offset >= 0 ? s.fine_offset :
-                                    static_cast<int>(s.offset) + 1) + 1);
+                end = std::max(end, std::min(s.fine_offset >= 0 ? s.fine_offset :
+                                    static_cast<int>(s.offset) + 1, 65534) + 1);
+            if (s.ultra_offset >= 0) end = std::max(end, std::min(s.ultra_offset, 65534) + 1);
         }
         return static_cast<std::uint16_t>(std::min(end, 65535));
     }
-    // True when this type has a 16-bit attribute, so callers know to write fine.
+    // True when this type has a 16- or 24-bit attribute, so callers know to write fine.
     [[nodiscard]] bool has_16bit() const {
         for (const auto& s : slots)
             if (s.is_16bit)
@@ -69,6 +73,7 @@ struct FixtureProfile {
     }
     // Offset of the fine channel for `attribute`, or -1.
     [[nodiscard]] int fine_offset_of(const std::string& attribute) const;
+    [[nodiscard]] int ultra_offset_of(const std::string& attribute) const;
 };
 
 // Looks up a fixture type by name, case-insensitively. Returns nullptr for an

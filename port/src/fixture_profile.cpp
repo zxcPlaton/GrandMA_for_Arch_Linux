@@ -96,7 +96,7 @@ bool same_layout(const FixtureProfile& a, const FixtureProfile& b) {
       return upper(s.name) == upper(slot.name);
     });
     if (other == b.slots.end() || slot.offset != other->offset ||
-        effective_fine(slot) != effective_fine(*other) || slot.default_dmx != other->default_dmx ||
+        effective_fine(slot) != effective_fine(*other) || slot.ultra_offset != other->ultra_offset || slot.default_dmx != other->default_dmx ||
         slot.semantics != other->semantics)
       return false;
   }
@@ -115,7 +115,7 @@ std::string invalid_profile(const FixtureProfile& p) {
   std::set<std::string> attributes;
   bool dimmer = false;
   for (const auto& slot : p.slots) {
-    if (auto reason = validate_fixture_channel_semantics(slot.semantics, slot.is_16bit ? 65535u : 255u); !reason.empty())
+    if (auto reason = validate_fixture_channel_semantics(slot.semantics, slot.native_max()); !reason.empty())
       return reason;
     const auto attr = upper(slot.name);
     if (attr.empty() || !safe_text(attr) ||
@@ -136,7 +136,7 @@ std::string invalid_profile(const FixtureProfile& p) {
       if (dimmer) return "ambiguous intensity attributes";
       dimmer = true;
     }
-    if (slot.default_dmx && *slot.default_dmx > (slot.is_16bit ? 65535u : 255u))
+    if (slot.default_dmx && *slot.default_dmx > (slot.native_max()))
       return "default DMX value exceeds declared slot resolution";
     const auto coarse = static_cast<int>(slot.offset);
     if (coarse >= 512 || !offsets.insert(coarse).second)
@@ -146,6 +146,10 @@ std::string invalid_profile(const FixtureProfile& p) {
     const auto fine = effective_fine(slot);
     if (slot.is_16bit && (fine < 0 || fine >= 512 || !offsets.insert(fine).second))
       return "fine offset exceeds universe or overlaps";
+    if (slot.ultra_offset < -1 || (slot.ultra_offset >= 0 &&
+        (!slot.is_16bit || slot.fine_offset < 0 || slot.ultra_offset >= 512 ||
+         !offsets.insert(slot.ultra_offset).second)))
+      return "ultra offset requires explicit fine and cannot exceed universe or overlap";
   }
   return {};
 }
@@ -182,7 +186,7 @@ std::optional<double> FixtureProfile::default_percent(const std::string& attribu
   const auto canonical = canonical_attribute(attribute);
   for (const auto& slot : slots)
     if (slot.name == canonical && slot.default_dmx) {
-      const auto max = slot.is_16bit ? 65535u : 255u;
+      const auto max = slot.native_max();
       if (*slot.default_dmx > max) return std::nullopt;
       return static_cast<double>(*slot.default_dmx) * 100.0 / static_cast<double>(max);
     }
@@ -208,6 +212,14 @@ int FixtureProfile::fine_offset_of(const std::string& attribute) const {
   for (const auto& slot : slots)
     if (slot.name == canonical)
       return effective_fine(slot);
+  return -1;
+}
+
+int FixtureProfile::ultra_offset_of(const std::string& attribute) const {
+  const auto canonical = canonical_attribute(attribute);
+  if (canonical.empty()) return -1;
+  for (const auto& slot : slots)
+    if (slot.name == canonical) return slot.ultra_offset;
   return -1;
 }
 

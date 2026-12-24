@@ -195,6 +195,42 @@ int main() {
     assert(frame[101] == 0 && frame[103] == 0 && frame[105] == 0 && frame[106] == 0);
     std::puts("ok: imported sparse fine and dimmer metadata match exact output bytes and ownership");
   }
+  {
+    FixtureProfile imported;
+    imported.name = "XML:TEST|ULTRA|1";
+    imported.imported = true;
+    imported.slots = {{"dim",3,true,0},{"pan",5,true,1}};
+    imported.slots[0].ultra_offset = 7;
+    imported.slots[1].ultra_offset = 2;
+    imported.slots[1].default_dmx = 0x123456;
+    assert(imported.footprint() == 8 && register_fixture_profiles({imported}).ok);
+    auto conflict = imported; conflict.slots[1].ultra_offset = 4;
+    assert(!register_fixture_profiles({conflict}).ok); // ID layout conflict
+    conflict.name += "BAD"; conflict.slots[1].ultra_offset = 7;
+    assert(!register_fixture_profiles({conflict}).ok); // shared byte
+    conflict.slots[1].ultra_offset = 4; conflict.slots[1].fine_offset = -1;
+    assert(!register_fixture_profiles({conflict}).ok); // 24 bit must explicitly declare fine
+    PatchTable patch;
+    assert(patch.set(PatchEntry{1,1,100,8}));
+    patch.set_type(1, imported.name);
+    auto frame = percent_to_dmx_patched({}, patch, 1, {});
+    assert(frame[104] == 0x12 && frame[100] == 0x34 && frame[101] == 0x56);
+    Programmer pr;
+    assert(pr.apply(parse_command("Fixture 1 At 50"), &patch).ok);
+    assert(pr.apply(parse_command("Fixture 1 At Pan 30"), &patch).ok);
+    frame = percent_to_dmx_patched(pr.raw_values(), patch, 1, pr.attributes());
+    const std::string expected[] = {"dim fine", "pan fine", "pan ultra", "dim", "", "pan", "", "dim ultra"};
+    for (int i = 0; i < 8; ++i) {
+      const auto meta = dmx_cell_metadata(patch, &pr, 1, 100+i);
+      assert(meta.attribute == expected[i]);
+      assert(meta.attribute == patched_channel_attribute(patch, *patch.find(1), i));
+      assert(meta.programmer_owns == (i!=4 && i!=6));
+    }
+    assert(frame[102] == 0x80 && frame[99] == 0 && frame[106] == 0); // 50% = 0x800000
+    assert(frame[104] == 0x4c && frame[100] == 0xcc && frame[101] == 0xcd); // 30% = 0x4ccccd
+    assert(frame[103] == 0 && frame[105] == 0);
+    std::puts("ok: 24-bit explicit sparse offsets, default/At bytes, labels and ownership");
+  }
   std::printf("all dmx sheet tests passed\n");
   return 0;
 }

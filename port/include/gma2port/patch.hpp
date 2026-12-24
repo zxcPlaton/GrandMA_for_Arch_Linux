@@ -161,6 +161,7 @@ struct DimmerMapping {
     DimmerKind kind = DimmerKind::Unavailable;
     int offset = -1;
     int fine_offset = -1;
+    int ultra_offset = -1;
 };
 // Empty string is valid; authored imported attributes must use their exact
 // declared non-intensity key, never a UI alias or a duplicate dimmer namespace.
