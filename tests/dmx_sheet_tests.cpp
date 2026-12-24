@@ -168,6 +168,33 @@ int main() {
     std::printf("ok: actual patch metadata, per-address ownership and selection namespace\n");
   }
 
+  // Sparse imported fine slots may come before coarse, not after them. Both
+  // bytes of a physical intensity share programmer ownership.
+  {
+    FixtureProfile imported;
+    imported.name = "XML:TEST|SPARSE|1";
+    imported.imported = true;
+    imported.slots = {{"dim",3,true,0},{"pan",5,true,1},{"colorrgb1",6}};
+    assert(register_fixture_profiles({imported}).ok);
+    PatchTable patch;
+    assert(patch.set(PatchEntry{1,1,100,8}));
+    patch.set_type(1, imported.name);
+    Programmer pr;
+    assert(pr.apply(parse_command("Fixture 1 At 40"), &patch).ok);
+    assert(pr.apply(parse_command("Fixture 1 At Pan 20"), &patch).ok);
+    const auto frame = percent_to_dmx_patched(pr.raw_values(), patch, 1, pr.attributes());
+    const std::string expected[] = {"dim fine", "pan fine", "", "dim", "", "pan", "colorrgb1", ""};
+    for (int i = 0; i < 8; ++i) {
+      const auto meta = dmx_cell_metadata(patch, &pr, 1, 100+i);
+      assert(meta.attribute == expected[i]);
+      assert(meta.attribute == patched_channel_attribute(patch, *patch.find(1), i));
+      assert(meta.programmer_owns == (i==0 || i==1 || i==3 || i==5));
+    }
+    assert(frame[99] == 102 && frame[102] == 102); // 40% is 0x6666
+    assert(frame[100] == 51 && frame[104] == 51); // 20% is 0x3333
+    assert(frame[101] == 0 && frame[103] == 0 && frame[105] == 0 && frame[106] == 0);
+    std::puts("ok: imported sparse fine and dimmer metadata match exact output bytes and ownership");
+  }
   std::printf("all dmx sheet tests passed\n");
   return 0;
 }

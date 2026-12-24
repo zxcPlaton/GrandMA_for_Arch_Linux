@@ -267,6 +267,29 @@ int main() {
     std::printf("ok: Channel Sheet Columns grid maps painted cells to hit tests\n");
   }
 
+  {
+    FixtureProfile imported;
+    imported.name = "XML:TEST|SPARSE|1";
+    imported.imported = true;
+    imported.slots = {{"dim",3,true,0},{"pan",5,true,1},{"colorrgb1",6}};
+    assert(register_fixture_profiles({imported}).ok);
+    Console con{std::shared_ptr<OutputSink>{}};
+    Programmer prog;
+    SessionState st;
+    st.console = &con;
+    st.programmer = &prog;
+    assert(con.patch().set(PatchEntry{1,1,100,8}));
+    con.patch().set_type(1, imported.name);
+    refresh_channel_rows(st, ShowSummary{}, true);
+    const std::string expected[] = {"dim fine", "pan fine", "", "dim", "", "pan", "colorrgb1", ""};
+    assert(st.channel_rows.size() == 8);
+    for (int i=0; i<8; ++i) {
+      const auto& row = st.channel_rows[static_cast<std::size_t>(i)];
+      assert(row.address == 100+i && row.attribute == expected[i]);
+    }
+    std::puts("ok: Channel Sheet labels sparse fine offsets, not adjacent gaps or another coarse slot");
+  }
+
   // Independent Channel Sheet: real fixture patch and raw Cue addresses work without any native
   // cue decoder. Universe 2 must not accidentally borrow addresses/IDs/selection from U1.
   {

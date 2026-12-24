@@ -62,8 +62,11 @@ std::pair<int, int> attribute_offsets(const PatchTable& patch, const PatchEntry&
                                       const std::string& attribute) {
   if (is_dimmer_attribute(attribute)) {
     const auto dimmer = resolve_dimmer(patch, entry.fixture);
-    return {dimmer.kind == DimmerKind::Physical ? dimmer.offset : -1, -1};
+    return dimmer.kind == DimmerKind::Physical
+        ? std::pair{dimmer.offset, dimmer.fine_offset} : std::pair{-1, -1};
   }
+  if (profile && profile->imported && !imported_mapping_valid(patch, entry.fixture))
+    return {-1, -1};
   const int explicit_offset = patch.channel_of_attribute(entry.fixture, attribute);
   if (explicit_offset >= 0)
     return {explicit_offset < entry.footprint ? explicit_offset : -1, -1};
@@ -81,6 +84,30 @@ std::pair<int, int> attribute_offsets(const PatchTable& patch, const PatchEntry&
 }
 
 } // namespace
+
+std::string patched_channel_attribute(const PatchTable& patch, const PatchEntry& entry, int offset) {
+  if (offset < 0 || offset >= entry.footprint)
+    return {};
+  const auto* profile = find_profile(patch.type_of(entry.fixture));
+  if (profile && profile->imported && !imported_mapping_valid(patch, entry.fixture))
+    return {};
+  if (auto actual = patch.channel_attribute_of(entry.fixture, offset); !actual.empty())
+    return actual;
+  const auto dimmer = resolve_dimmer(patch, entry.fixture);
+  if (dimmer.kind == DimmerKind::Physical) {
+    if (dimmer.offset == offset) return "dim";
+    if (dimmer.fine_offset == offset) return "dim fine";
+  }
+  if (profile) {
+    for (const auto& slot : profile->slots) {
+      if (is_dimmer_attribute(slot.name)) continue;
+      const auto [coarse, fine] = attribute_offsets(patch, entry, profile, slot.name);
+      if (coarse == offset) return slot.name;
+      if (fine == offset) return slot.name + " fine";
+    }
+  }
+  return {};
+}
 
 DmxCellMetadata dmx_cell_metadata(const PatchTable& patch, const Programmer* programmer,
                                   int universe, int channel) {
@@ -104,29 +131,15 @@ DmxCellMetadata dmx_cell_metadata(const PatchTable& patch, const Programmer* pro
     out.fixture_id = entry.fixture_id;
     out.channel_id = entry.channel_id;
     out.fixture_name = entry.name;
-    out.attribute = patch.channel_attribute_of(entry.fixture, offset);
+    out.attribute = patched_channel_attribute(patch, entry, offset);
     const auto dimmer = resolve_dimmer(patch, entry.fixture);
     const auto* profile = find_profile(patch.type_of(entry.fixture));
-    // Metadata precedence: the exact stored channel mapping first, then the
-    // real resolved dimmer, then the backend's supported built-in slot.
-    if (out.attribute.empty()) {
-      if (dimmer.kind == DimmerKind::Physical && dimmer.offset == offset) {
-        out.attribute = "dim";
-      } else if (profile) {
-        for (const auto& slot : profile->slots) {
-          const auto [coarse, fine] = attribute_offsets(patch, entry, profile, slot.name);
-          if (coarse == offset || fine == offset) {
-            out.attribute = slot.name + (fine == offset ? " fine" : "");
-            break;
-          }
-        }
-      }
-    }
     if (programmer && !out.programmer_owns) {
       // Programmer membership is a contribution, not proof that it is the
       // winning source after all playback priorities, effects and Tester.
       if (programmer->raw_values().count(entry.fixture)) {
-        if (dimmer.kind == DimmerKind::Physical && dimmer.offset == offset)
+        if (dimmer.kind == DimmerKind::Physical &&
+            (dimmer.offset == offset || dimmer.fine_offset == offset))
           out.programmer_owns = true;
         // A known virtual dimmer multiplies supported colour attributes, not
         // every byte in the footprint. The renderer still displays actual DMX.

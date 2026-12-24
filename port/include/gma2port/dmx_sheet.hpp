@@ -38,7 +38,13 @@ const char* dmx_additional_name(DmxAdditional a);
                                         Readout readout = Readout::Decimal);
 
 class PatchTable;
+struct PatchEntry;
 class Programmer;
+
+// Both sheets use the same physical attribute label, including explicit fine
+// offsets and blank reserved channels. Offset is zero-based within entry.
+[[nodiscard]] std::string patched_channel_attribute(const PatchTable& patch,
+                                                    const PatchEntry& entry, int offset);
 
 // Actual patch metadata and active manual contribution at a physical address.
 // IDs are the stored public IDs, not the port's dense internal fixture key.

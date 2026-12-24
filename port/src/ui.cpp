@@ -5,6 +5,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/assign_executor.hpp"
 #include "gma2port/fixture_profile.hpp"
+#include "gma2port/dmx_sheet.hpp"
 #include "gma2port/font.hpp"
 #include "gma2port/setup_tree.hpp"
 #include "gma2port/setup_bar.hpp"
@@ -536,8 +537,6 @@ void refresh_channel_rows(SessionState& session, const ShowSummary& show, bool r
   const auto& patch = session.console->patch();
   for (const auto& fixture : patch.entries()) {
     if (fixture.universe != session.universe) continue;
-    const auto type = patch.type_of(fixture.fixture);
-    const auto* profile = type.empty() ? &dimmer_profile() : find_profile(type);
     for (std::uint16_t offset = 0; offset < fixture.footprint; ++offset) {
       const auto address = static_cast<std::uint16_t>(fixture.address + offset);
       if (address < 1 || address > 512) continue;
@@ -548,18 +547,7 @@ void refresh_channel_rows(SessionState& session, const ShowSummary& show, bool r
       // author may have provided an explicit Channel ID; associate it only with its first row.
       if (session.console->source_show().empty() && row.channel_id == 0 && offset == 0)
         row.channel_id = fixture.channel_id;
-      row.attribute = patch.channel_attribute_of(fixture.fixture, offset);
-      if (row.attribute.empty() && profile)
-        for (const auto& slot : profile->slots) {
-          if (slot.offset == offset) {
-            row.attribute = slot.name;
-            break;
-          }
-          if (slot.is_16bit && slot.offset + 1 == offset) {
-            row.attribute = slot.name + " fine";
-            break;
-          }
-        }
+      row.attribute = patched_channel_attribute(patch, fixture, offset);
     }
   }
   session.channel_rows.clear();
