@@ -53,6 +53,7 @@ inline FixtureLibraryStartup load_fixture_library_at_startup(
     };
     bool any_directory = false;
     std::set<fs::path> visited;
+    std::vector<FixtureLibraryInstance> inspected;
     for (const auto& path : paths) {
         std::error_code ec;
         const bool directory = fs::is_directory(path, ec);
@@ -91,6 +92,8 @@ inline FixtureLibraryStartup load_fixture_library_at_startup(
             } else {
                 scan_success = true;
                 visited.insert(identity);
+                for (const auto& instance : scan.instances)
+                    inspected.push_back({(path / instance.source).string(), instance.result});
                 // Register independently so a conflicting definition cannot hide
                 // unrelated usable files. The registry refuses collisions with
                 // built-in or previously loaded profile identities.
@@ -125,6 +128,10 @@ inline FixtureLibraryStartup load_fixture_library_at_startup(
         result.sources.push_back(summary);
         std::fprintf(stderr, "fixture-library: %s\n", summary.c_str());
     }
+    // Resolve only after all selected directories have registered type profiles,
+    // so an export can reference a uniquely known type in another library root.
+    for (const auto& instance : inspected)
+        report(instance.source + ": " + fixture_instance_inspection_diagnostic(instance.result));
     if (!any_directory && !explicit_path)
         report("No fixture library directory found; using built-ins");
     std::fprintf(stderr, "fixture-library: %zu profile(s) added, %zu diagnostic(s)\n",

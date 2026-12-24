@@ -476,6 +476,8 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
         }
         if (!parse_type(data, profile, error)) {
             scan.diagnostics.push_back(file + ": " + error);
+            if (error == "Fixture instance export, not FixtureType library XML")
+                scan.instances.push_back({file, inspect_fixture_instance_xml(data)});
             continue;
         }
         for (const auto& slot : profile.slots) {

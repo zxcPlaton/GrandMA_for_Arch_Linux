@@ -80,6 +80,7 @@ int main() {
         assert(fixture_channel_set_label(p.slots[2].semantics, 32769).empty());
         assert(says(s, "channel-count label says 8, explicit DMX offsets occupy 7"));
         assert(says(s, "HTML report") && says(s, "Fixture instance export"));
+        assert(s.instances.size() == 1 && !s.instances[0].result.ok);
         auto again = scan_fixture_library(t.dir);
         assert(again.profiles[0].name == p.name && again.diagnostics == s.diagnostics);
     }

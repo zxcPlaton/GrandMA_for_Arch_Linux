@@ -1,14 +1,21 @@
 #pragma once
 
 #include "gma2port/fixture_profile.hpp"
+#include "gma2port/fixture_instance_import.hpp"
 #include <filesystem>
 #include <string>
 #include <vector>
 
 namespace gma2port {
 
+struct FixtureLibraryInstance {
+    std::string source;
+    FixtureInstanceResult result;
+};
+
 struct FixtureLibraryScan {
     std::vector<FixtureProfile> profiles;
+    std::vector<FixtureLibraryInstance> instances; // inspection only, never registered or patched
     std::vector<std::string> diagnostics; // relative file path + warning/refusal reason
     bool ok = true; // false means the entire directory scan was refused (not a single bad file)
 };
