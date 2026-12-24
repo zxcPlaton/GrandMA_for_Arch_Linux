@@ -463,7 +463,34 @@ void test_align_spreads_values_across_the_selection() {
   CHECK(!gma2port::parse_command("Fixture 1 Thru 3 At 50").align);
 }
 
+void test_selection_order_and_groups() {
+  using namespace gma2port;
+  Programmer p;
+  const auto cmd = parse_command("Fixture 3 + 1 + 3");
+  CHECK((cmd.target.numbers() == std::vector<int>{1,3}));
+  CHECK((cmd.target.ordered_numbers() == std::vector<int>{3,1}));
+  CHECK(p.apply(cmd).ok);
+  CHECK((p.selection() == std::vector<int>{3,1}));
+  CHECK(run(p, "Store Group 1").ok);
+  CHECK(run(p, "Fixture 2 + 3").ok);
+  CHECK(run(p, "Store Group 2").ok);
+  CHECK(run(p, "Group 1").ok);
+  CHECK((p.selection() == std::vector<int>{3,1}));
+  CHECK(run(p, "Group 2 + 1").ok);
+  CHECK((p.selection() == std::vector<int>{2,3,1}));
+  CHECK(run(p, "Group 1 At 20 Thru 80").ok);
+  CHECK(p.raw_values().at(3) == 20.0);
+  CHECK(p.raw_values().at(1) == 80.0);
+  CHECK(run(p, "Channel 5 + 2 + 5 At 10 Thru 90").ok);
+  CHECK((p.selection() == std::vector<int>{5,2}));
+  CHECK(p.selection_kind() == ObjectKind::Channel);
+  CHECK(p.raw_channels().at(5) == 10.0 && p.raw_channels().at(2) == 90.0);
+  CHECK(run(p, "At 25").ok);
+  CHECK(p.raw_channels().at(5) == 25.0 && p.raw_channels().at(2) == 25.0);
+}
+
 int main() {
+  test_selection_order_and_groups();
   test_at_absolute_sets_values();
   test_at_full_and_zero();
   test_relative_is_relative_to_staged_value();

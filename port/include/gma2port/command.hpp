@@ -52,6 +52,8 @@ struct Selector {
     [[nodiscard]] bool empty() const { return kind == ObjectKind::None; }
     // Flattens the ranges into individual numbers.
     [[nodiscard]] std::vector<int> numbers() const;
+    // Selection order, with duplicate members removed at their first occurrence.
+    [[nodiscard]] std::vector<int> ordered_numbers() const;
 };
 
 // The value side of `At`.

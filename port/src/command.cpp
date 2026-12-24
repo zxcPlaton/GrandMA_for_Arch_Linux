@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <set>
 
 namespace gma2port {
 
@@ -302,6 +303,22 @@ std::vector<int> Selector::numbers() const {
       out.push_back(n);
   std::sort(out.begin(), out.end());
   out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
+std::vector<int> Selector::ordered_numbers() const {
+  std::vector<int> out;
+  std::set<int> seen;
+  for (const auto& range : ranges) {
+    if (range.from > range.to)
+      continue;
+    for (int n = range.from;; ++n) {
+      if (seen.insert(n).second)
+        out.push_back(n);
+      if (n == range.to)
+        break;
+    }
+  }
   return out;
 }
 

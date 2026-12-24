@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <set>
 
 namespace gma2port {
 
@@ -400,11 +401,14 @@ Programmer::Result Programmer::select(const Command& cmd) {
     if (cmd.target.ranges.empty())
       return {false, "Group: needs a number"};
     std::vector<int> fixtures;
-    for (const int n : cmd.target.numbers()) {
+    std::set<int> seen;
+    for (const int n : cmd.target.ordered_numbers()) {
       const auto members = group_fixtures(n);
       if (members.empty())
         return {false, "Group " + std::to_string(n) + " does not exist"};
-      fixtures.insert(fixtures.end(), members.begin(), members.end());
+      for (const int fixture : members)
+        if (seen.insert(fixture).second)
+          fixtures.push_back(fixture);
     }
     selection_ = fixtures;
     selection_kind_ = ObjectKind::Fixture;
@@ -414,7 +418,7 @@ Programmer::Result Programmer::select(const Command& cmd) {
     return {false, std::string("cannot select a ") + object_kind_name(cmd.target.kind) +
                        " in the programmer"};
   }
-  selection_ = cmd.target.numbers();
+  selection_ = cmd.target.ordered_numbers();
   selection_kind_ = cmd.target.kind;
   return {true, std::string(object_kind_name(cmd.target.kind)) + " " +
                     join_numbers(selection_, 8)};
@@ -426,11 +430,14 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   Command resolved = cmd;
   if (cmd.target.kind == ObjectKind::Group) {
     std::vector<int> fixtures;
-    for (const int n : cmd.target.numbers()) {
+    std::set<int> seen;
+    for (const int n : cmd.target.ordered_numbers()) {
       const auto members = group_fixtures(n);
       if (members.empty())
         return {false, "Group " + std::to_string(n) + " does not exist"};
-      fixtures.insert(fixtures.end(), members.begin(), members.end());
+      for (const int fixture : members)
+        if (seen.insert(fixture).second)
+          fixtures.push_back(fixture);
     }
     resolved.target.kind = ObjectKind::Fixture;
     resolved.target.ranges.clear();
@@ -459,7 +466,7 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
       resolved.target.ranges.push_back(r);
     }
   }
-  const auto nums = resolved.target.numbers();
+  const auto nums = resolved.target.ordered_numbers();
   if (nums.empty())
     return {false, "no objects to set"};
 
@@ -515,7 +522,7 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   const char* noun = resolved.target.kind == ObjectKind::Channel ? "channel" : "fixture";
 
   // Align: spread levels evenly from the low value to the high one across the
-  // selection in number order. One fixture gets the low value: there is no spread to
+  // selection in operator-entered order. One fixture gets the low value: there is no spread to
   // make, and inventing the midpoint would be a different command.
   if (cmd.align) {
     const double lo = cmd.at.mode == AtMode::Full ? 100.0 : cmd.at.percent;
