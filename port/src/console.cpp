@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 namespace gma2port {
 
@@ -608,7 +609,7 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
   const auto revision = load_revision_;
   for (const auto& line : commands) {
     const auto parsed = parse_command(line);
-    const auto prog_r = programmer.apply(parsed);
+    const auto prog_r = programmer.apply(parsed, &patch_);
     const auto con_r = apply(parsed, programmer);
     // Whichever layer spoke owns the verdict: the console takes precedence because it
     // is the one that can actually store and play. Falling back to the programmer is
@@ -1583,19 +1584,25 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (!profile)
         return {false, "Patch: unknown fixture type " + cmd.patch_type};
       new_type = profile->name;
-      if (cmd.patch_has_footprint && cmd.patch_footprint != profile->footprint())
-        return {false, "Patch: explicit footprint disagrees with fixture type"};
+    } else {
+      profile = find_profile(old_type);
     }
     const bool type_changed = new_type != old_type;
+    if (profile && cmd.patch_has_footprint) {
+      const auto min = profile->footprint();
+      if ((profile->imported && cmd.patch_footprint < min) ||
+          (!profile->imported && cmd.patch_footprint != min &&
+           (type_changed || !cmd.patch_type.empty() || !previous || cmd.patch_footprint != previous->footprint)))
+        return {false, "Patch: explicit footprint disagrees with fixture type (minimum " +
+                           std::to_string(min) + ")"};
+    }
     if (type_changed) {
-      entry.footprint = profile->footprint();
+      entry.footprint = cmd.patch_has_footprint ? cmd.patch_footprint : profile->footprint();
     } else if (cmd.patch_has_footprint) {
       entry.footprint = cmd.patch_footprint;
-      const auto* kept = find_profile(old_type);
-      if (kept && (!previous || entry.footprint != previous->footprint) &&
-          entry.footprint != kept->footprint())
-        return {false, "Patch: footprint disagrees with retained fixture type"};
     }
+    if (profile && profile->imported && entry.footprint < profile->footprint())
+      return {false, "Patch: imported fixture footprint does not cover its declared offsets"};
     if (previous && !type_changed && entry.footprint < previous->footprint) {
       for (const auto& [key, name] : patch_.channel_attributes())
         if (key.first == fixture && key.second >= entry.footprint)
@@ -1625,6 +1632,18 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         return {false, "Patch: changing fixture type would reinterpret stored or active attribute levels"};
     }
 
+    if (profile && profile->imported && profile->offset_of("dim") < 0) {
+      bool has_intensity = programmer.raw_values().count(fixture) || programmer_values_.count(fixture) ||
+                           preview_values_.count(fixture) || last_output_.count(fixture);
+      for (const auto& cue : cues_) has_intensity = has_intensity || cue.values.count(fixture);
+      for (const auto& [number, preset] : programmer.presets())
+        has_intensity = has_intensity || preset.values.count(fixture);
+      for (const auto& [sequence, values] : tracked_)
+        has_intensity = has_intensity || values.count(fixture);
+      if (has_intensity)
+        return {false, "Patch: imported type has no declared dimmer for existing intensity data"};
+    }
+
     // Validate the entire candidate patch before changing the real table.
     PatchTable candidate = patch_;
     if (type_changed)
@@ -1632,6 +1651,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (!candidate.set(entry))
       return {false, candidate.error()};
     candidate.set_type(fixture, new_type);
+    if (profile && profile->imported && !imported_mapping_valid(candidate, fixture))
+      return {false, "Patch: imported profile conflicts with existing explicit channel map"};
 
     // Raw channels bypass the fixture map. A move, resize or mode change cannot
     // safely relocate those values and a native Save cannot rewrite the patch.
@@ -1665,6 +1686,15 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                     " footprint " + std::to_string(entry.footprint);
     if (!new_type.empty())
       last_message_ += " type " + new_type;
+    if (profile && profile->imported) {
+      last_message_ += " (known physical minimum " + std::to_string(profile->footprint()) +
+                       " channels; no undeclared slots assigned";
+      if (entry.footprint > profile->footprint())
+        last_message_ += ", reserved " + std::to_string(entry.footprint - profile->footprint()) +
+                         " extra channel(s)";
+      last_message_ += ")";
+    }
+
     return {true, last_message_};
   }
   case CommandKind::Effect: {
@@ -2233,6 +2263,14 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // Patch types, name and pan/tilt inversion are show data too. Without them a reloaded RGBW
       // lost its colour layout and an inverted mover pointed the wrong way (audit R3 §3.3).
       saved.patch_types = patch_.types();
+      std::set<std::string> embedded;
+      for (const auto& [fixture, type] : saved.patch_types) {
+        static_cast<void>(fixture);
+        if (const auto* profile = find_profile(type); profile && profile->imported &&
+            embedded.insert(profile->name).second)
+          saved.fixture_profiles.push_back(*profile);
+      }
+
       saved.channel_attributes = patch_.channel_attributes();
       for (const auto& p : patch_.entries()) {
         unsigned char bits = 0;
@@ -2630,6 +2668,11 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       preset.attributes = sp.attributes;
       staged_presets[number] = std::move(preset);
     }
+    // The parser validated exact embedded mappings, and patch overlap checks
+    // above are complete. Only now add those definitions to the live registry.
+    const auto registered = register_fixture_profiles(saved.fixture_profiles);
+    if (!registered.ok)
+      return {false, "Load: " + registered.message};
     // Everything loaded and validated: now swap into the live session in one step.
     cues_ = std::move(staged_cues);
     effects_ = std::move(staged_effects);

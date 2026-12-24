@@ -1,5 +1,7 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -19,24 +21,37 @@ struct AttributeSlot {
     // snaps in 1.4-degree steps instead of gliding, which is the difference
     // between a usable moving head and a strobing one.
     bool is_16bit = false;
+    int fine_offset = -1; // explicit zero-based fine address; -1 means adjacent when 16-bit
+    bool operator==(const AttributeSlot&) const = default;
 };
 
 // A fixture type: a name plus its ordered channel layout.
 struct FixtureProfile {
     std::string name; // canonical upper-case name, e.g. "RGBW"
     std::vector<AttributeSlot> slots;
+    std::string manufacturer, display_name, mode, source;
+    bool imported = false;
+    bool virtual_dimmer = false;
+    bool operator==(const FixtureProfile&) const = default;
+
+    // Exact declared attribute name (including documented default aliases
+    // of imported ColorRGB slots), or empty if absent.
+    [[nodiscard]] std::string canonical_attribute(const std::string& attribute) const;
 
     [[nodiscard]] bool has(const std::string& attribute) const;
     // Offset of `attribute`, or -1 when this fixture type does not have it.
     [[nodiscard]] int offset_of(const std::string& attribute) const;
-    // Total channels occupied, counting the fine channel of every 16-bit slot.
-    // slots.size() alone would under-count a mover by two and let the next patch
-    // land inside its tilt-fine channel.
+    // Minimum physical span, not number of attributes. Explicit gaps remain
+    // reserved and an imported mode may reserve additional unknown channels.
     [[nodiscard]] std::uint16_t footprint() const {
-        std::uint16_t n = 0;
-        for (const auto& s : slots)
-            n = static_cast<std::uint16_t>(n + 1 + (s.is_16bit ? 1 : 0));
-        return n;
+        int end = 0;
+        for (const auto& s : slots) {
+            end = std::max(end, static_cast<int>(s.offset) + 1);
+            if (s.is_16bit)
+                end = std::max(end, (s.fine_offset >= 0 ? s.fine_offset :
+                                    static_cast<int>(s.offset) + 1) + 1);
+        }
+        return static_cast<std::uint16_t>(std::min(end, 65535));
     }
     // True when this type has a 16-bit attribute, so callers know to write fine.
     [[nodiscard]] bool has_16bit() const {
@@ -56,6 +71,16 @@ struct FixtureProfile {
 // The types the port actually implements, in a stable order. Deliberately small:
 // every entry here is backed by real channel output, not a menu stub.
 [[nodiscard]] const std::vector<FixtureProfile>& all_profiles();
+
+struct ProfileRegistration {
+    bool ok = false;
+    std::size_t added = 0;
+    std::string message;
+};
+// Registry is modified only on the application thread at startup/show load.
+// Validation is all-or-nothing; exact layout duplicates are idempotent.
+[[nodiscard]] ProfileRegistration validate_fixture_profiles(const std::vector<FixtureProfile>& profiles);
+[[nodiscard]] ProfileRegistration register_fixture_profiles(const std::vector<FixtureProfile>& profiles);
 
 // The single-channel default used when a patch names no type.
 [[nodiscard]] const FixtureProfile& dimmer_profile();

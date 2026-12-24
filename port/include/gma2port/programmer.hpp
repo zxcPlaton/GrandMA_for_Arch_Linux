@@ -36,7 +36,7 @@ public:
         bool ok = false;
         std::string message;
     };
-    [[nodiscard]] Result apply(const Command& cmd);
+    [[nodiscard]] Result apply(const Command& cmd, const PatchTable* patch = nullptr);
 
     // Current selection, as the console shows it above the command line.
     [[nodiscard]] const std::vector<int>& selection() const { return selection_; }
@@ -161,7 +161,7 @@ public:
     // mutation instead of silently wrapping into another type.
     std::size_t store_preset_at(int type, int slot);
     // Applies a TYPED preset address to `targets`.
-    Result apply_preset_at(int type, int slot, const std::vector<int>& targets);
+    Result apply_preset_at(int type, int slot, const std::vector<int>& targets, const PatchTable* patch = nullptr);
     // The key a "<type>.<slot>" address maps to in presets(). Exposed so the pool, the command path and
     // Save/Load share one formula instead of three copies that can drift.
     [[nodiscard]] static int preset_key(int type, int slot);
@@ -191,7 +191,7 @@ public:
     // Applies preset `number` to `targets`, in stored order. Applying in order is
     // what makes a preset reusable across rig positions instead of pinned to the
     // fixture numbers it was recorded from.
-    Result apply_preset(int number, const std::vector<int>& targets);
+    Result apply_preset(int number, const std::vector<int>& targets, const PatchTable* patch = nullptr);
     [[nodiscard]] const std::map<int, Preset>& presets() const { return presets_; }
 
     // Copies or moves preset `from` to `to`. Same return codes as copy_group: 0 missing source,
@@ -227,7 +227,7 @@ public:
 
 private:
     Result select(const Command& cmd);
-    Result set_at(const Command& cmd);
+    Result set_at(const Command& cmd, const PatchTable* patch);
     Result off(const Command& cmd);
     // The map an edit targets: fixtures or raw channels.
     [[nodiscard]] std::map<int, double>& edit_map(ObjectKind kind);

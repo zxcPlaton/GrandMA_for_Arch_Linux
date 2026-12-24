@@ -160,7 +160,9 @@ enum class DimmerKind { Unavailable, Physical, Virtual };
 struct DimmerMapping {
     DimmerKind kind = DimmerKind::Unavailable;
     int offset = -1;
+    int fine_offset = -1;
 };
+[[nodiscard]] bool imported_mapping_valid(const PatchTable& patch, int fixture);
 [[nodiscard]] bool is_dimmer_attribute(std::string name);
 [[nodiscard]] DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture);
 

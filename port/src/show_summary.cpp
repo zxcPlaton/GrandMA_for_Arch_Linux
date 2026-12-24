@@ -984,6 +984,10 @@ ShowSummary summarize_port(const std::string& path, const Console& console,
     static_cast<void>(key);
     attrs.insert(name);
   }
+  for (const auto& type : types)
+    if (const auto* profile = find_profile(type); profile && profile->imported)
+      for (const auto& slot : profile->slots)
+        attrs.insert(slot.name);
   out.attribute_names.assign(attrs.begin(), attrs.end());
   out.attribute_indices.assign(attrs.size(), 0xffffffffu);
   for (const auto& [number, fixtures] : programmer.groups()) {

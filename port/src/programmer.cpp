@@ -150,15 +150,15 @@ std::size_t Programmer::store_preset_at(int type, int slot) {
 }
 
 Programmer::Result Programmer::apply_preset_at(int type, int slot,
-                                              const std::vector<int>& targets) {
+                                              const std::vector<int>& targets, const PatchTable* patch) {
   if (!preset_key_valid(type, slot))
     return {false, "Preset " + std::to_string(type) + "." + std::to_string(slot) +
                        " is out of range (type 0.." + std::to_string(kMaxType) +
                        ", slot 0.." + std::to_string(kSlotStride - 1) + ")"};
-  return apply_preset(preset_key(type, slot), targets);
+  return apply_preset(preset_key(type, slot), targets, patch);
 }
 
-Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& targets) {
+Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& targets, const PatchTable* patch) {
   // Print the address the user typed, not the internal key: a typed preset reads "1.2", a flat one reads
   // "1" as before. Printing 101002 in the response line would be an implementation detail leaking into
   // the one place an operator reads.
@@ -203,6 +203,38 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     }
   }
 
+  std::map<std::pair<int, std::string>, std::string> canonical;
+  if (patch) {
+    auto valid_intensity = [&](int target) {
+      const auto* profile = find_profile(patch->type_of(target));
+      return !profile || !profile->imported ||
+             resolve_dimmer(*patch, target).kind == DimmerKind::Physical;
+    };
+    if (p.values.count(0))
+      for (const int target : targets)
+        if (!valid_intensity(target))
+          return {false, "Preset: imported fixture " + std::to_string(target) + " has no usable dimmer"};
+    for (const auto& [src, percent] : p.values) {
+      static_cast<void>(percent);
+      const auto t = source_to_target.find(src);
+      if (src != 0 && t != source_to_target.end() && !valid_intensity(t->second))
+        return {false, "Preset: imported fixture " + std::to_string(t->second) + " has no usable dimmer"};
+    }
+    std::set<std::pair<int, std::string>> mapped;
+    for (const auto& [key, percent] : p.attributes) {
+      static_cast<void>(percent);
+      const auto t = source_to_target.find(key.first);
+      if (t == source_to_target.end()) continue;
+      const auto* profile = find_profile(patch->type_of(t->second));
+      if (!profile || !profile->imported) continue;
+      const auto attr = profile->canonical_attribute(key.second);
+      if (!imported_mapping_valid(*patch, t->second) || attr.empty() ||
+          !mapped.emplace(t->second, attr).second)
+        return {false, "Preset: imported fixture " + std::to_string(t->second) +
+                       " cannot uniquely map " + key.second};
+      canonical.emplace(key, attr);
+    }
+  }
   std::size_t applied = 0;
   // A source key 0 is a selection-relative preset (a simple dimmer preset whose tail has no
   // target channel): its level applies to EVERY selected target rather than the first one.
@@ -227,8 +259,10 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     const auto t = source_to_target.find(key.first);
     if (t == source_to_target.end())
       continue;
-    attributes_[{t->second, key.second}] = percent;
-    attribute_preset_[{t->second, key.second}] = number;
+    const auto it_name = canonical.find(key);
+    const auto& name = it_name == canonical.end() ? key.second : it_name->second;
+    attributes_[{t->second, name}] = percent;
+    attribute_preset_[{t->second, name}] = number;
     ++applied;
   }
   selection_ = targets;
@@ -426,7 +460,7 @@ Programmer::Result Programmer::select(const Command& cmd) {
                     join_numbers(selection_, 8)};
 }
 
-Programmer::Result Programmer::set_at(const Command& cmd) {
+Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patch) {
   // `Group 1 At 50` sets every member. A group is a fixture selection, so it has
   // to behave exactly like naming those fixtures.
   Command resolved = cmd;
@@ -484,11 +518,35 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   // A knob that reports success and moves nothing is the worst case in this project's list.
   const std::string attr_name = cmd.attribute;
   const bool is_intensity = attr_name.empty() || attr_name == "dim" || attr_name == "dimmer";
+  // Imported types have an explicit, validated channel map. Validate the entire
+  // selected batch before touching any value, so unsupported parameters do not
+  // become dead programmer/cue entries. Legacy native/unpatched behaviour is unchanged.
+  std::map<int, std::string> canonical;
+  if (patch && resolved.target.kind == ObjectKind::Fixture) {
+    for (const int fixture : nums) {
+      const auto* profile = find_profile(patch->type_of(fixture));
+      if (!profile || !profile->imported)
+        continue;
+      if (!imported_mapping_valid(*patch, fixture))
+        return {false, "Fixture " + std::to_string(fixture) + ": invalid imported channel mapping"};
+      if (is_intensity) {
+        if (resolve_dimmer(*patch, fixture).kind != DimmerKind::Physical)
+          return {false, "Fixture " + std::to_string(fixture) + ": imported type has no declared dimmer"};
+      } else {
+        const auto name = profile->canonical_attribute(attr_name);
+        if (name.empty())
+          return {false, "Fixture " + std::to_string(fixture) + ": imported type has no attribute " + attr_name};
+        canonical.emplace(fixture, name);
+      }
+    }
+  }
   if (!is_intensity) {
     if (resolved.target.kind != ObjectKind::Fixture)
       return {false, "attributes are only implemented for fixtures, not " +
                          std::string(object_kind_name(resolved.target.kind))};
     for (const int n : nums) {
+      const auto it_name = canonical.find(n);
+      const auto& name = it_name == canonical.end() ? cmd.attribute : it_name->second;
       double v = 0.0;
       switch (cmd.at.mode) {
       case AtMode::Full:
@@ -502,7 +560,7 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
         break;
       case AtMode::RelativeAdd:
       case AtMode::RelativeSub: {
-        const auto it = attributes_.find({n, cmd.attribute});
+        const auto it = attributes_.find({n, name});
         const double base = it == attributes_.end() ? 0.0 : it->second;
         v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
                                                : base - cmd.at.percent;
@@ -510,8 +568,8 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
         break;
       }
       }
-      attributes_[{n, cmd.attribute}] = v;
-      attribute_preset_.erase({n, cmd.attribute});
+      attributes_[{n, name}] = v;
+      attribute_preset_.erase({n, name});
     }
     selection_ = nums;
     selection_kind_ = resolved.target.kind;
@@ -629,7 +687,7 @@ Programmer::Result Programmer::off(const Command& cmd) {
   return {true, "Off: " + std::to_string(removed) + " removed"};
 }
 
-Programmer::Result Programmer::apply(const Command& cmd) {
+Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch) {
   if (!cmd.error.empty() && cmd.kind != CommandKind::Incomplete) {
     last_message_ = cmd.error;
     last_ok_ = false;
@@ -708,13 +766,17 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // `Preset 1` recalls a stored look. It is a selection-style command because it
     // acts on the current selection rather than naming fixtures itself.
     if (cmd.target.kind == ObjectKind::Preset) {
+      if (!selection_.empty() && selection_kind_ != ObjectKind::Fixture) {
+        r = {false, "Preset: select fixtures, not raw channels"};
+        break;
+      }
       // A typed address ("5.1") must be applied as typed. The flat `numbers()` view truncates it to 5,
       // which is why this branch reads preset_addresses first -- measured: `Preset 5.1` and `Preset 5.9`
       // both arrive as 5 through numbers().
       if (!cmd.target.preset_addresses.empty()) {
         const auto [type, slot] = cmd.target.preset_addresses.front();
         if (slot > 0) {
-          r = apply_preset_at(type, slot, selection_);
+          r = apply_preset_at(type, slot, selection_, patch);
           break;
         }
         // "Preset 5" with no slot: type only. That is not an address this model can resolve, and
@@ -735,13 +797,13 @@ Programmer::Result Programmer::apply(const Command& cmd) {
                         "; typed addresses use t.s)"};
         break;
       }
-      r = apply_preset(numbers.front(), selection_);
+      r = apply_preset(numbers.front(), selection_, patch);
       break;
     }
     r = select(cmd);
     break;
   case CommandKind::SetAt:
-    r = set_at(cmd);
+    r = set_at(cmd, patch);
     break;
   case CommandKind::Timing:
     // Fade/Delay set the timing the next Store records. That is the console's

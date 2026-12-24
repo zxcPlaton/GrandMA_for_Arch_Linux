@@ -183,10 +183,32 @@ bool is_dimmer_attribute(std::string name) {
   return name == "dim" || name == "dimmer";
 }
 
+bool imported_mapping_valid(const PatchTable& patch, int fixture) {
+  const auto* entry = patch.find(fixture);
+  const auto* profile = find_profile(patch.type_of(fixture));
+  if (!entry || !profile || !profile->imported)
+    return false;
+  const auto& attrs = patch.channel_attributes();
+  const auto it = attrs.lower_bound({fixture, 0});
+  // Imported profiles define complete *known* routing, including fine offsets.
+  // Never combine them with a second explicit map of unknown provenance.
+  return entry->footprint >= profile->footprint() &&
+         (it == attrs.end() || it->first.first != fixture);
+}
+
 DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture) {
   const auto* entry = patch.find(fixture);
   if (!entry)
     return {};
+  const auto type = patch.type_of(fixture);
+  const auto* profile = find_profile(type);
+  if (profile && profile->imported) {
+    if (!imported_mapping_valid(patch, fixture))
+      return {};
+    const int off = profile->offset_of("dim");
+    return off >= 0 ? DimmerMapping{DimmerKind::Physical, off, profile->fine_offset_of("dim")}
+                    : DimmerMapping{};
+  }
   int explicit_offset = -1;
   const auto& attrs = patch.channel_attributes();
   for (auto it = attrs.lower_bound({fixture, 0});
@@ -202,12 +224,10 @@ DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture) {
   }
   if (explicit_offset >= 0)
     return {DimmerKind::Physical, explicit_offset};
-  const auto type = patch.type_of(fixture);
-  const auto* profile = find_profile(type);
   if (profile) {
     const int off = profile->offset_of("dim");
     if (off < 0) {
-      if (profile->footprint() <= entry->footprint)
+      if (profile->virtual_dimmer && profile->footprint() <= entry->footprint)
         return {DimmerKind::Virtual, -1};
       return {};
     }
@@ -234,16 +254,31 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
         std::lround(std::clamp(percent, 0.0, 100.0) * 255.0 / 100.0));
   };
 
+  const auto write_slot = [&frame, &write](const PatchEntry& entry, int off, int fine, double percent) {
+    if (off < 0 || off >= entry.footprint || fine >= entry.footprint)
+      return;
+    const auto base = static_cast<std::size_t>(entry.address - 1);
+    if (fine < 0) {
+      write(base + static_cast<std::size_t>(off), percent);
+      return;
+    }
+    const auto coarse_index = base + static_cast<std::size_t>(off);
+    const auto fine_index = base + static_cast<std::size_t>(fine);
+    if (coarse_index >= frame.size() || fine_index >= frame.size()) return;
+    const long wide = std::lround(std::clamp(percent, 0.0, 100.0) * 65535.0 / 100.0);
+    frame[coarse_index] = static_cast<std::uint8_t>((wide >> 8) & 0xFF);
+    frame[fine_index] = static_cast<std::uint8_t>(wide & 0xFF);
+  };
+
   for (const auto& [fixture, percent] : values) {
     const PatchEntry* e = patch.find(fixture);
     // Unpatched fixtures are skipped. Placing them at a guessed address would
     // silently drive real hardware someone did not aim at.
     if (e == nullptr || e->universe != universe)
       continue;
-    const std::size_t base = static_cast<std::size_t>(e->address) - 1;
     const auto dimmer = resolve_dimmer(patch, fixture);
     if (dimmer.kind == DimmerKind::Physical)
-      write(base + static_cast<std::size_t>(dimmer.offset), percent);
+      write_slot(*e, dimmer.offset, dimmer.fine_offset, percent);
     // Virtual dimmer is applied to supported colour attributes below; an
     // unavailable dimmer writes nothing rather than guessing offset zero.
   }
@@ -284,10 +319,21 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     const auto dimmer = resolve_dimmer(patch, fixture);
     if (is_dimmer_attribute(attribute)) {
       if (dimmer.kind == DimmerKind::Physical)
-        write(static_cast<std::size_t>(e->address - 1 + dimmer.offset), percent);
+        write_slot(*e, dimmer.offset, dimmer.fine_offset, percent);
       continue;
     }
     const auto* profile = find_profile(patch.type_of(fixture));
+    if (profile && profile->imported) {
+      if (!imported_mapping_valid(patch, fixture))
+        continue;
+      const auto attr = profile->canonical_attribute(attribute);
+      if (attr.empty())
+        continue;
+      const double level = mirrored(fixture, attr, percent);
+      write_slot(*e, profile->offset_of(attr), profile->fine_offset_of(attr), level);
+      continue;
+    }
+
     const auto level_for = [&] {
       if (dimmer.kind != DimmerKind::Virtual || !profile || profile->offset_of(attribute) < 0)
         return percent;

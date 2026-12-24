@@ -113,6 +113,7 @@ struct SavedShow {
     // PatchEntry so that struct stays a four-field aggregate; without this a saved
     // RGBW would reload as a plain dimmer and its colours would go dark.
     std::map<int, std::string> patch_types;
+    std::vector<FixtureProfile> fixture_profiles; // exact imported profiles used by this show
     // Pan/tilt inversion, keyed by fixture: bit 1 pan, bit 2 tilt. A mirrored axis is
     // a property of how a mover is hung, so it is show data. Losing it on reload would
     // point every mover the wrong way and look like a broken patch.

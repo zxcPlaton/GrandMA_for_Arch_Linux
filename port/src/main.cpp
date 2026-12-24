@@ -1310,7 +1310,7 @@ int main(int argc, char** argv) {
         // which is the single most expensive way this port could differ from the real
         // console. Quitting moved to Ctrl+Q and to the window close button.
         const auto parsed = gma2port::parse_command("Clear", summary.attribute_names);
-        auto applied = programmer.apply(parsed);
+        auto applied = programmer.apply(parsed, &console.patch());
         const auto console_result = console.apply(parsed, programmer);
         if (!console_result.message.empty()) {
           applied.ok = console_result.ok;
@@ -1329,7 +1329,7 @@ int main(int argc, char** argv) {
         // H is the console's Highlight key. Restricted to an empty command line so
         // typing a word containing h is never swallowed by a shortcut.
         const auto parsed = gma2port::parse_command("Highlight", summary.attribute_names);
-        auto applied = programmer.apply(parsed);
+        auto applied = programmer.apply(parsed, &console.patch());
         const auto console_result = console.apply(parsed, programmer);
         if (!console_result.message.empty()) {
           applied.ok = console_result.ok;
@@ -1989,7 +1989,7 @@ int main(int argc, char** argv) {
               const std::string cmd_text =
                   console.preview_loaded() ? "PreviewEdit" : "Preview";
               const auto pv = gma2port::parse_command(cmd_text, summary.attribute_names);
-              const auto pv_prog = programmer.apply(pv);
+              const auto pv_prog = programmer.apply(pv, &console.patch());
               const auto pv_res = console.apply(pv, programmer);
               session.preview_on = console.preview_edit();
               if (!pv_res.message.empty()) {
@@ -2105,7 +2105,7 @@ int main(int argc, char** argv) {
               // of the handler. Measured on B.O.: the log printed the new level, the captured frame
               // was byte-identical, and NO `state:` line followed -- redraw() had not run.
               const auto clr = gma2port::parse_command("Clear", summary.attribute_names);
-              const auto r1 = programmer.apply(clr);
+              const auto r1 = programmer.apply(clr, &console.patch());
               const auto r2 = console.apply(clr, programmer);
               clear_visual_selection();
               line.clear();
@@ -2352,7 +2352,7 @@ int main(int argc, char** argv) {
             break;
           }
           const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
-          auto applied = programmer.apply(parsed);
+          auto applied = programmer.apply(parsed, &console.patch());
           const auto console_result = console.apply(parsed, programmer);
           if (!console_result.message.empty()) {
             applied.ok = console_result.ok;
@@ -4153,7 +4153,7 @@ int main(int argc, char** argv) {
                     // reporting success while the output never moved.
                     const auto cmd = gma2port::parse_command("Preset " + entry.number,
                                                             summary.attribute_names);
-                    const auto pr = programmer.apply(cmd);
+                    const auto pr = programmer.apply(cmd, &console.patch());
                     const auto cr = console.apply(cmd, programmer);
                     response_text = cr.message.empty() ? pr.message : cr.message;
                     session.response_ok = cr.message.empty() ? pr.ok : cr.ok;
@@ -4858,7 +4858,7 @@ int main(int argc, char** argv) {
                 }
                 const auto cmd = gma2port::parse_command("Select Fixture " + fxnum,
                                                          summary.attribute_names);
-                auto sres = programmer.apply(cmd);
+                auto sres = programmer.apply(cmd, &console.patch());
                 const auto cres = console.apply(cmd, programmer);
                 if (!cres.message.empty()) {
                   sres.ok = cres.ok;
@@ -5016,7 +5016,7 @@ int main(int argc, char** argv) {
             const int number = 201 + absolute;
             auto run_command = [&](const std::string& cmd) {
               const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
-              auto applied = programmer.apply(parsed);
+              auto applied = programmer.apply(parsed, &console.patch());
               const auto console_result = console.apply(parsed, programmer);
               if (!console_result.message.empty()) {
                 applied.ok = console_result.ok;
@@ -5128,7 +5128,7 @@ int main(int argc, char** argv) {
             const std::string cmd = std::string("At ") +
                                     (side < 0 ? "-" : "+") + "5 " + attr;
             const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
-            auto applied = programmer.apply(parsed);
+            auto applied = programmer.apply(parsed, &console.patch());
             const auto console_result = console.apply(parsed, programmer);
             if (!console_result.message.empty()) {
               applied.ok = console_result.ok;
@@ -5219,7 +5219,7 @@ int main(int argc, char** argv) {
           }
           const auto parsed =
               gma2port::parse_command(cmd, summary.attribute_names);
-          auto applied = programmer.apply(parsed);
+          auto applied = programmer.apply(parsed, &console.patch());
           const auto console_result = console.apply(parsed, programmer);
           if (!console_result.message.empty()) {
             applied.ok = console_result.ok;
@@ -5555,7 +5555,7 @@ int main(int argc, char** argv) {
                     // Sequence is carried in the command only when it is not 1, because
                     // the console's default sequence is 1 and `Delete Cue 3` already means
                     // sequence 1.
-                    auto applied = programmer.apply(parsed);
+                    auto applied = programmer.apply(parsed, &console.patch());
                     const auto console_result = console.apply(parsed, programmer);
                     if (!console_result.message.empty()) {
                       applied.ok = console_result.ok;

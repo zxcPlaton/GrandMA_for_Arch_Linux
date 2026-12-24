@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
+#include <set>
+#include <optional>
 
 namespace gma2port {
 namespace {
@@ -25,11 +28,13 @@ std::vector<FixtureProfile> build_profiles() {
 
   FixtureProfile rgb;
   rgb.name = "RGB";
+  rgb.virtual_dimmer = true;
   rgb.slots = {{"red", 0}, {"green", 1}, {"blue", 2}};
   p.push_back(rgb);
 
   FixtureProfile rgbw;
   rgbw.name = "RGBW";
+  rgbw.virtual_dimmer = true;
   rgbw.slots = {{"red", 0}, {"green", 1}, {"blue", 2}, {"white", 3}};
   p.push_back(rgbw);
 
@@ -54,47 +59,173 @@ std::vector<FixtureProfile> build_profiles() {
   return p;
 }
 
+std::vector<FixtureProfile>& registry() {
+  static auto profiles = build_profiles();
+  return profiles;
+}
+
+std::map<std::string, std::size_t>& profile_index() {
+  static auto index = [] {
+    std::map<std::string, std::size_t> result;
+    const auto& profiles = registry();
+    for (std::size_t i = 0; i < profiles.size(); ++i)
+      result.emplace(upper(profiles[i].name), i);
+    return result;
+  }();
+  return index;
+}
+
+bool safe_text(const std::string& text) {
+  return std::none_of(text.begin(), text.end(), [](unsigned char ch) {
+    return ch < 32 || ch == 127;
+  });
+}
+
+int effective_fine(const AttributeSlot& slot) {
+  return slot.is_16bit ? (slot.fine_offset >= 0 ? slot.fine_offset :
+                        static_cast<int>(slot.offset) + 1) : -1;
+}
+
+bool same_layout(const FixtureProfile& a, const FixtureProfile& b) {
+  if (a.imported != b.imported || a.virtual_dimmer != b.virtual_dimmer ||
+      a.slots.size() != b.slots.size())
+    return false;
+  for (const auto& slot : a.slots) {
+    const auto other = std::find_if(b.slots.begin(), b.slots.end(), [&](const auto& s) {
+      return upper(s.name) == upper(slot.name);
+    });
+    if (other == b.slots.end() || slot.offset != other->offset ||
+        effective_fine(slot) != effective_fine(*other))
+      return false;
+  }
+  return true;
+}
+
+std::string invalid_profile(const FixtureProfile& p) {
+  if (!p.imported || p.virtual_dimmer)
+    return "only explicitly imported physical profiles may be registered";
+  if (p.name.empty() || !safe_text(p.name) || !safe_text(p.manufacturer) ||
+      !safe_text(p.display_name) || !safe_text(p.mode) || !safe_text(p.source))
+    return "invalid profile name or metadata";
+  if (p.slots.empty())
+    return "no explicit channel slots";
+  std::set<int> offsets;
+  std::set<std::string> attributes;
+  bool dimmer = false;
+  for (const auto& slot : p.slots) {
+    const auto attr = upper(slot.name);
+    if (attr.empty() || !safe_text(attr) ||
+        std::any_of(attr.begin(), attr.end(), [](unsigned char c) { return std::isspace(c) != 0; }) ||
+        !attributes.insert(attr).second)
+      return "duplicate or invalid attribute name";
+    if (attr == "DIM" || attr == "DIMMER") {
+      if (dimmer) return "ambiguous intensity attributes";
+      dimmer = true;
+    }
+    const auto coarse = static_cast<int>(slot.offset);
+    if (coarse >= 512 || !offsets.insert(coarse).second)
+      return "coarse offset exceeds universe or overlaps";
+    if (slot.fine_offset < -1 || (!slot.is_16bit && slot.fine_offset != -1))
+      return "invalid fine offset or fine offset without 16-bit attribute";
+    const auto fine = effective_fine(slot);
+    if (slot.is_16bit && (fine < 0 || fine >= 512 || !offsets.insert(fine).second))
+      return "fine offset exceeds universe or overlaps";
+  }
+  return {};
+}
 } // namespace
+
+std::string FixtureProfile::canonical_attribute(const std::string& attribute) const {
+  auto want = upper(attribute);
+  const auto exact = [&](const std::string& name) -> std::string {
+    for (const auto& slot : slots)
+      if (upper(slot.name) == name)
+        return slot.name;
+    return {};
+  };
+  if (const auto match = exact(want); !match.empty())
+    return match;
+  if (want == "DIM") return exact("DIMMER");
+  if (want == "DIMMER") return exact("DIM");
+  if (imported) {
+    // Official grandMA2 default ColorRGB mapping (release notes 2.8).
+    // Only alias an actually declared channel; never synthesize one.
+    if (want == "RED") return exact("COLORRGB1");
+    if (want == "GREEN") return exact("COLORRGB2");
+    if (want == "BLUE") return exact("COLORRGB3");
+    if (want == "AMBER") return exact("COLORRGB4");
+    if (want == "WHITE") return exact("COLORRGB5");
+  } else if (want == "COLOR" || want == "COLOUR" || want == "COL") {
+    return exact("RED");
+  }
+  return {};
+}
 
 bool FixtureProfile::has(const std::string& attribute) const {
   return offset_of(attribute) >= 0;
 }
 
 int FixtureProfile::offset_of(const std::string& attribute) const {
-  const std::string want = upper(attribute);
-  for (const auto& slot : slots) {
-    if (upper(slot.name) == want)
+  const auto canonical = canonical_attribute(attribute);
+  if (canonical.empty()) return -1;
+  for (const auto& slot : slots)
+    if (slot.name == canonical)
       return static_cast<int>(slot.offset);
-  }
-  // "colour"/"color"/"col" are all the same control to a user. Aliasing them here
-  // keeps the parser from needing a table of every spelling.
-  if (want == "COLOR" || want == "COLOUR" || want == "COL")
-    return offset_of("red");
   return -1;
 }
 
 int FixtureProfile::fine_offset_of(const std::string& attribute) const {
-  const std::string want = upper(attribute);
-  for (const auto& slot : slots) {
-    if (upper(slot.name) == want)
-      return slot.is_16bit ? static_cast<int>(slot.offset) + 1 : -1;
-  }
+  const auto canonical = canonical_attribute(attribute);
+  if (canonical.empty()) return -1;
+  for (const auto& slot : slots)
+    if (slot.name == canonical)
+      return effective_fine(slot);
   return -1;
 }
 
 const FixtureProfile* find_profile(const std::string& name) {
-  static const std::vector<FixtureProfile> profiles = build_profiles();
-  const std::string want = upper(name);
-  for (const auto& p : profiles) {
-    if (p.name == want)
-      return &p;
-  }
-  return nullptr;
+  const auto& index = profile_index();
+  const auto it = index.find(upper(name));
+  return it == index.end() ? nullptr : &registry()[it->second];
 }
 
-const std::vector<FixtureProfile>& all_profiles() {
-  static const std::vector<FixtureProfile> profiles = build_profiles();
-  return profiles;
+const std::vector<FixtureProfile>& all_profiles() { return registry(); }
+
+ProfileRegistration validate_fixture_profiles(const std::vector<FixtureProfile>& profiles) {
+  std::map<std::string, const FixtureProfile*> staged;
+  for (const auto& p : profiles) {
+    if (auto error = invalid_profile(p); !error.empty())
+      return {false, 0, "Fixture profile '" + p.name + "': " + error};
+    if (const auto* existing = find_profile(p.name)) {
+      if (!same_layout(*existing, p))
+        return {false, 0, "Conflicting fixture profile ID: " + p.name};
+      continue;
+    }
+    auto [it, inserted] = staged.emplace(upper(p.name), &p);
+    if (!inserted && !same_layout(*it->second, p))
+      return {false, 0, "Conflicting fixture profile ID: " + p.name};
+  }
+  const auto added = staged.size();
+  return {true, added, "Validated " + std::to_string(added) + " new fixture profile(s)"};
+}
+
+ProfileRegistration register_fixture_profiles(const std::vector<FixtureProfile>& profiles) {
+  const auto verdict = validate_fixture_profiles(profiles);
+  if (!verdict.ok)
+    return verdict;
+  // Copy before append: callers may pass a vector derived from the registry.
+  std::vector<FixtureProfile> additions;
+  std::set<std::string> seen;
+  for (const auto& p : profiles)
+    if (!find_profile(p.name) && seen.insert(upper(p.name)).second)
+      additions.push_back(p);
+  auto& r = registry();
+  auto& index = profile_index();
+  for (const auto& p : additions) {
+    index.emplace(upper(p.name), r.size());
+    r.push_back(p);
+  }
+  return {true, additions.size(), "Registered " + std::to_string(additions.size()) + " fixture profile(s)"};
 }
 
 const FixtureProfile& dimmer_profile() {

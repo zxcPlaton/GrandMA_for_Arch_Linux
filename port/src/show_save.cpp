@@ -1,6 +1,7 @@
 #include "gma2port/show_save.hpp"
 
 #include <climits>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -108,11 +109,96 @@ bool parse_u32_field(const std::string& s, std::uint32_t& out) {
   }
 }
 
+std::string fold_profile_id(std::string name) {
+  for (char& ch : name)
+    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  return name;
+}
+
+bool validate_saved_profiles(const SavedShow& show, std::string& error) {
+  if (const auto verdict = validate_fixture_profiles(show.fixture_profiles); !verdict.ok) {
+    error = verdict.message;
+    return false;
+  }
+  std::map<std::string, const FixtureProfile*> definitions;
+  for (const auto& profile : show.fixture_profiles)
+    if (!definitions.emplace(fold_profile_id(profile.name), &profile).second) {
+      error = "Duplicate embedded fixture profile " + profile.name;
+      return false;
+    }
+  std::map<int, const FixtureProfile*> imported_fixtures;
+  std::set<std::string> used;
+  for (const auto& patch : show.patches) {
+    const auto t = show.patch_types.find(patch.fixture);
+    if (t == show.patch_types.end()) continue;
+    const auto id = fold_profile_id(t->second);
+    const auto embedded = definitions.find(id);
+    const auto* registered = find_profile(t->second);
+    if (embedded == definitions.end()) {
+      if (id.starts_with("XML:") || (registered && registered->imported)) {
+        error = "Imported fixture " + std::to_string(patch.fixture) + " is missing its embedded profile: " + t->second;
+        return false;
+      }
+      continue; // existing native/custom/untyped formats keep their previous meaning
+    }
+    const auto* p = embedded->second;
+    if (patch.footprint < p->footprint()) {
+      error = "Imported fixture " + std::to_string(patch.fixture) + " footprint is smaller than its declared profile";
+      return false;
+    }
+    imported_fixtures.emplace(patch.fixture, p);
+    used.insert(id);
+  }
+  if (used.size() != definitions.size()) {
+    error = "Embedded fixture profile is not referenced by a patched fixture";
+    return false;
+  }
+  for (const auto& [key, name] : show.channel_attributes) {
+    static_cast<void>(name);
+    if (imported_fixtures.count(key.first)) {
+      error = "Imported fixture has a conflicting explicit channel attribute map";
+      return false;
+    }
+  }
+  const auto validate_levels = [&](const auto& values, const auto& attrs) {
+    for (const auto& [fixture, value] : values) {
+      static_cast<void>(value);
+      const auto it = imported_fixtures.find(fixture);
+      if (it != imported_fixtures.end() && it->second->offset_of("dim") < 0) {
+        error = "Imported fixture " + std::to_string(fixture) + " has intensity but no declared dimmer";
+        return false;
+      }
+    }
+    std::set<std::pair<int, std::string>> resolved;
+    for (const auto& [key, value] : attrs) {
+      static_cast<void>(value);
+      const auto it = imported_fixtures.find(key.first);
+      if (it == imported_fixtures.end())
+        continue;
+      const auto canonical = it->second->canonical_attribute(key.second);
+      if (canonical.empty() || !resolved.emplace(key.first, canonical).second) {
+        error = "Imported fixture " + std::to_string(key.first) +
+                " has an undeclared or duplicate channel attribute " + key.second;
+        return false;
+      }
+    }
+    return true;
+  };
+  for (const auto& cue : show.cues)
+    if (!validate_levels(cue.values, cue.attributes)) return false;
+  for (const auto& [number, preset] : show.presets) {
+    static_cast<void>(number);
+    if (!validate_levels(preset.values, preset.attributes)) return false;
+  }
+  return true;
+}
+
 } // namespace
 
 bool same_show_data(const SavedShow& a, const SavedShow& b) {
   return a.cues == b.cues && a.effects == b.effects && a.executors == b.executors &&
          a.patches == b.patches && a.patch_types == b.patch_types &&
+         a.fixture_profiles == b.fixture_profiles &&
          a.patch_inverted == b.patch_inverted && a.groups == b.groups &&
          a.group_labels == b.group_labels && a.presets == b.presets &&
          a.preset_labels == b.preset_labels && a.channel_attributes == b.channel_attributes &&
@@ -140,6 +226,8 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
 }
 
 bool save_show(const std::string& path, const SavedShow& show, std::string& error) {
+  if (!validate_saved_profiles(show, error))
+    return false;
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
   if (!f) {
     error = "cannot open " + path + " for writing";
@@ -187,6 +275,16 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       << " seq=" << x.sequence << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0)
       << " button=" << button_function_name(x.button_function)
       << "\n";
+  }
+  // Persist the precise imported layout rather than relying on a fixture XML
+  // being present when the show is reopened on another installation.
+  for (const auto& p : show.fixture_profiles) {
+    f << "fprofile " << std::quoted(p.name) << ' ' << std::quoted(p.manufacturer)
+      << ' ' << std::quoted(p.display_name) << ' ' << std::quoted(p.mode)
+      << ' ' << std::quoted(p.source) << "\n";
+    for (const auto& slot : p.slots)
+      f << "fslot " << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' '
+        << slot.offset << ' ' << (slot.is_16bit ? 1 : 0) << ' ' << slot.fine_offset << "\n";
   }
   // Patch, one line per fixture. Writing nothing when there is no patch is correct:
   // an absent patch means the identity mapping, and a reader can tell that apart
@@ -598,6 +696,38 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       result.patches.push_back(p);
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if (kind == "fprofile") {
+      FixtureProfile p;
+      p.imported = true;
+      if (!(is >> std::quoted(p.name) >> std::quoted(p.manufacturer) >>
+            std::quoted(p.display_name) >> std::quoted(p.mode) >> std::quoted(p.source)) ||
+          p.name.empty())
+        return (error = "line " + std::to_string(line_no) + ": bad embedded fixture profile"), false;
+      is >> std::ws;
+      if (!is.eof()) return (error = "trailing embedded fixture profile data"), false;
+      if (std::any_of(result.fixture_profiles.begin(), result.fixture_profiles.end(),
+          [&](const auto& existing) { return fold_profile_id(existing.name) == fold_profile_id(p.name); }))
+        return (error = "duplicate embedded fixture profile"), false;
+      result.fixture_profiles.push_back(std::move(p));
+      cur_cue = nullptr; cur_effect = nullptr; cur_preset = nullptr;
+    } else if (kind == "fslot") {
+      std::string id;
+      AttributeSlot slot;
+      int coarse = -1, wide = -1;
+      if (!(is >> std::quoted(id) >> std::quoted(slot.name) >> coarse >> wide >> slot.fine_offset) ||
+          coarse < 0 || coarse >= 512 || (wide != 0 && wide != 1) ||
+          slot.fine_offset < -1 || slot.fine_offset >= 512)
+        return (error = "line " + std::to_string(line_no) + ": bad embedded fixture slot"), false;
+      is >> std::ws;
+      if (!is.eof()) return (error = "trailing embedded fixture slot data"), false;
+      slot.offset = static_cast<std::uint16_t>(coarse);
+      slot.is_16bit = wide == 1;
+      auto it = std::find_if(result.fixture_profiles.begin(), result.fixture_profiles.end(),
+          [&](const auto& p) { return fold_profile_id(p.name) == fold_profile_id(id); });
+      if (it == result.fixture_profiles.end())
+        return (error = "embedded fixture slot has no profile"), false;
+      it->slots.push_back(std::move(slot));
+      cur_cue = nullptr; cur_effect = nullptr; cur_preset = nullptr;
     } else if (kind == "ptype") {
       int fixture = 0;
       std::string type;
@@ -880,6 +1010,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     error = "read error in " + path;
     return false;
   }
+  if (!validate_saved_profiles(result, error))
+    return false;
   out = std::move(result);
   return true;
 }
@@ -927,6 +1059,13 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   for (const auto& p : console.patch().entries())
     s.patches.push_back(p);
   s.patch_types = console.patch().types();
+  std::set<std::string> embedded;
+  for (const auto& [fixture, type] : s.patch_types) {
+    static_cast<void>(fixture);
+    if (const auto* p = find_profile(type); p && p->imported && embedded.insert(fold_profile_id(p->name)).second)
+      s.fixture_profiles.push_back(*p);
+  }
+
   // Mirroring belongs to the patch, so it is snapshotted with it.
   for (const auto& p : console.patch().entries()) {
     unsigned char bits = 0;
@@ -946,6 +1085,17 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
 }
 
 void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
+  std::string error;
+  if (!validate_saved_profiles(show, error)) {
+    std::fprintf(stderr, "warning: restore rejected fixture profiles: %s\n", error.c_str());
+    return;
+  }
+  const auto registered = register_fixture_profiles(show.fixture_profiles);
+  if (!registered.ok) {
+    std::fprintf(stderr, "warning: restore rejected fixture profiles: %s\n", registered.message.c_str());
+    return;
+  }
+
   // Replace, do not merge: a stale leftover patch would silently seize channels
   // the saved show never mentioned.
   console.patch().clear();

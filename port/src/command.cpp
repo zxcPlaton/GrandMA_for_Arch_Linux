@@ -1,4 +1,5 @@
 #include "gma2port/command.hpp"
+#include "gma2port/fixture_profile.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -259,6 +260,9 @@ bool is_attribute_name(const std::string& word) {
     if (n.size() == word.size() && lower(n) == word)
       return true;
   }
+  for (const auto& profile : all_profiles())
+    if (profile.imported && profile.has(word))
+      return true;
   return false;
 }
 
