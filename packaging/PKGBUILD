@@ -14,6 +14,7 @@ url="https://github.com/zxcPlaton/GrandMA_for_Arch_Linux"
 license=('MIT')
 depends=('libx11' 'zlib' 'gcc-libs')
 makedepends=('cmake' 'gcc' 'ninja')
+checkdepends=('python')  # synthetic native entry-point test
 source=("$pkgname-$pkgver.tar.gz::https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/archive/refs/heads/main.tar.gz")
 sha256sums=('SKIP')
 

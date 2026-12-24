@@ -265,7 +265,11 @@ for_my_deepseek   55822 / 57552  (97 %)
 
 ## Сборка
 
+В Arch Linux нужны базовые средства сборки, CMake, Ninja, X11 и zlib; Python
+запускает синтетическую проверку native-декодера, не является зависимостью приложения.
+
 ```bash
+sudo pacman -S --needed base-devel cmake ninja libx11 zlib python
 git clone https://github.com/zxcPlaton/GrandMA_for_Arch_Linux
 cd GrandMA_for_Arch_Linux
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
