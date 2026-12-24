@@ -1,9 +1,42 @@
 #include "gma2port/executor.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <utility>
 
 namespace gma2port {
+
+const char* button_function_name(ButtonFunction f) {
+  switch (f) {
+  case ButtonFunction::Go: return "Go";
+  case ButtonFunction::GoBack: return "GoBack";
+  case ButtonFunction::Pause: return "Pause";
+  case ButtonFunction::Off: return "Off";
+  case ButtonFunction::Toggle: return "Toggle";
+  case ButtonFunction::Flash: return "Flash";
+  }
+  return "";
+}
+
+std::optional<ButtonFunction> parse_button_function(std::string_view word) {
+  std::string name;
+  for (const unsigned char ch : word)
+    name.push_back(static_cast<char>(std::tolower(ch)));
+  if (name == "go" || name == "go+") return ButtonFunction::Go;
+  if (name == "goback" || name == "gob" || name == "go-") return ButtonFunction::GoBack;
+  if (name == "pause") return ButtonFunction::Pause;
+  if (name == "off") return ButtonFunction::Off;
+  if (name == "toggle" || name == "tog") return ButtonFunction::Toggle;
+  if (name == "flash" || name == "fla") return ButtonFunction::Flash;
+  return std::nullopt;
+}
+
+bool ExecutorBank::assign_button(std::size_t index, ButtonFunction function) {
+  if (index >= executors_.size())
+    return false;
+  executors_[index].button_function = function;
+  return true;
+}
 
 void ExecutorBank::assign_sequences(const std::vector<std::string>& labels) {
   executors_.clear();

@@ -3105,7 +3105,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       double level = 0.0;
       if (bank_i < bank_size) {
         const auto& ex = session.executors->executors()[bank_i];
-        button_on = ex.button_on;
+        button_on = session.console ? session.console->sequence_active(ex.sequence) : ex.button_on;
         level = session.executors->fader(bank_i);
       }
       if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
@@ -3127,7 +3127,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       s.stroke_text_line(cx + 4, cy + 3, std::to_string(bank_i + 1), t_.text, th);
       if (kind == gma2port::PlaybackWindowKind::ActionButtons)
         s.stroke_text_line(cx + 4, cy + 16,
-                           bank_i < bank_size ? (button_on ? "ON" : "OFF") : "-",
+                           bank_i < bank_size && session.executors->sequence_of(bank_i) > 0
+                               ? button_function_name(session.executors->executors()[bank_i].button_function)
+                               : "Empty",
                            button_on ? t_.well : t_.text_dim, th);
       ++drawn;
     }

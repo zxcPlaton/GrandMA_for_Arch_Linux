@@ -46,10 +46,8 @@ struct AssignChoice {
 std::vector<AssignChoice> assign_choices(AssignType type, const Console* console,
                                          const Programmer* programmer);
 
-// Button functions a button executor can be assigned (C2). Only the documented ones.
-enum class ButtonFunction { Go, GoBack, Pause, Off, Toggle, Flash };
-constexpr std::size_t kButtonFunctionCount = 6;
-const char* button_function_name(ButtonFunction f);
+// Button functions live in ExecutorBank, so the editor, command line and file writer
+// agree on a single model.
 
 // Executor button/fader widths 1..5.
 constexpr int kMaxExecutorWidth = 5;
@@ -142,6 +140,8 @@ struct DialogRow {
     std::string value; // current value/target, shown right-aligned when non-empty
     bool heading = false; // a group heading, not selectable
     bool selected = false;
+    std::optional<ButtonFunction> button_function = std::nullopt;
+    int assign_object_number = 0;
 };
 
 struct DialogLayout {
@@ -179,7 +179,8 @@ DialogLayout dialog_layout(int host_x, int host_y, int host_w, int host_h);
 std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
                                    const Programmer* programmer, const UpdateOptions& update_opts,
                                    const StoreOptions& store_opts,
-                                   AssignType assign_type = AssignType::Sequence);
+                                   AssignType assign_type = AssignType::Sequence,
+                                   int assign_executor = -1);
 
 // What activating a dialog row does. A row that only highlights is not a choice: §C requires the
 // Store Method / Update target / Delete mode to actually change the command's behaviour.

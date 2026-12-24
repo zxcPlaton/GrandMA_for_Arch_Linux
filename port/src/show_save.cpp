@@ -132,7 +132,7 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
       empty.sequence = 0;
       slots.push_back(std::move(empty));
     }
-    slots[i] = Executor{saved.number, saved.sequence, saved.label, saved.fader, false};
+    slots[i] = Executor{saved.number, saved.sequence, saved.label, saved.fader, false, saved.button_function};
   }
   ExecutorBank bank;
   bank.restore_slots(std::move(slots));
@@ -185,6 +185,7 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   for (const auto& x : show.executors) {
     f << "executor " << x.number << " " << std::quoted(x.label)
       << " seq=" << x.sequence << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0)
+      << " button=" << button_function_name(x.button_function)
       << "\n";
   }
   // Patch, one line per fixture. Writing nothing when there is no patch is correct:
@@ -516,6 +517,11 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
             error = "line " + std::to_string(line_no) + ": bad executor sequence";
             return false;
           }
+        } else if (key == "button") {
+          const auto fn = parse_button_function(val);
+          if (!fn)
+            return (error = "line " + std::to_string(line_no) + ": unknown executor button function"), false;
+          x.button_function = *fn;
         } else if (key == "on") {
           if (val != "0" && val != "1")
             return (error = "line " + std::to_string(line_no) + ": bad executor on"), false;
@@ -911,6 +917,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sx.label = x.label;
     sx.fader = bank.authored_fader(static_cast<std::size_t>(x.number - 1));
     sx.button_on = x.button_on;
+    sx.button_function = x.button_function;
     s.executors.push_back(sx);
   }
   // Channel -> attribute links travel with the patch.

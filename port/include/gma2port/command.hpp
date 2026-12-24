@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/fade.hpp"
+#include "gma2port/executor.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -82,6 +83,7 @@ enum class CommandKind {
     // timing, unlike Store which replaces the cue wholesale.
     Update, // Update Cue 1
     Go,       // Go Sequence 1 / Go
+    PlaybackFunction, // executor key: Flash/Pause/Toggle/GoBack/On
     Goto,     // Goto Cue 5
     Delete,   // Delete Cue 1
     Copy,     // Copy Cue 1 At Cue 2
@@ -235,6 +237,11 @@ struct Command {
     // A new field rather than reusing container: container already means "the
     // sequence a cue lives in", and overloading it would make a typo silent.
     int assign_sequence = 0;
+    std::optional<ButtonFunction> assign_button_function;
+    bool assign_empty = false;
+    ButtonFunction playback_function = ButtonFunction::Go;
+    // -1 toggles, 0 releases/turns off, 1 holds/turns on.
+    int playback_switch = -1;
     // Speed master factor for `Speed <x>`. Kept apart from timing_seconds: one is a
     // duration to record, the other a rate multiplier, and sharing a field would make
     // `Speed 2` and `Fade 2` indistinguishable downstream.

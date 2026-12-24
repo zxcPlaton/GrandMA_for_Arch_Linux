@@ -22,6 +22,8 @@ set(commands
   "Channel 10 At 50"
   "Store Cue 999"
   "Assign Executor 202 Sequence 7"
+  "Assign Flash Executor 201"
+  "Assign Pause Executor 202"
   "Effect 2 Period 2 Base 50 Width 40 Fixture 1"
   "Effect 2 Form Ramp"
   "Macro 19 \"Fixture 1 At 25\""
@@ -38,10 +40,14 @@ if(NOT rc EQUAL 0 OR NOT out MATCHES "1\\.999" OR NOT out MATCHES "gma2port-show
   message(FATAL_ERROR "opening own show failed: ${rc}\n${out}\n${err}")
 endif()
 execute_process(COMMAND "${OFFSCREEN}" "${dir}/reopened.png" "${show}" ""
-  "Go Cue 999" "Macro 19" "Save \"${reopened}\""
+  "Go Cue 999" "Pause On Sequence 1" "Pause Off Sequence 1" "Macro 19" "Save \"${reopened}\""
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT rc EQUAL 0 OR out MATCHES "ok=0" OR NOT out MATCHES "Macro 19 ran 1 command" OR NOT EXISTS "${reopened}")
   message(FATAL_ERROR "reopen/play/save failed: ${rc}\n${out}\n${err}")
+endif()
+file(READ "${show}" saved_text)
+if(NOT saved_text MATCHES "button=Flash" OR NOT saved_text MATCHES "button=Pause")
+  message(FATAL_ERROR "assigned modes missing from the saved show")
 endif()
 file(SHA256 "${show}" hash_before)
 file(SHA256 "${reopened}" hash_after)

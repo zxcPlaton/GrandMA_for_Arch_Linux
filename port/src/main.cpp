@@ -538,7 +538,7 @@ int main(int argc, char** argv) {
   int dragging_master = -1;
   // Executor currently held with Shift (Flash). -1 when nothing is held, so a
   // stray ButtonRelease cannot restore the wrong executor.
-  int flashing_executor = -1;
+  int flashing_executor = -1; // index of a primary key actually held
 
   // #23: `Load other.show.gz` goes through the console, which replaces the patch, cues and
   // presets -- but the ShowSummary, browser, executor bank and Channel Sheet were built once at
@@ -550,6 +550,7 @@ int main(int argc, char** argv) {
     if (console.load_revision() == summary_revision)
       return;
     summary_revision = console.load_revision();
+    flashing_executor = -1;
     const auto& now_source = console.source_show();
     if (now_source.empty()) {
       summary = gma2port::summarize_port(console.loaded_file(), console, programmer, bank);
@@ -1786,6 +1787,14 @@ int main(int argc, char** argv) {
                 if (session.dialog == DialogKind::Assign && row >= 0 &&
                     static_cast<std::size_t>(row) < gma2port::kAssignTypeCount) {
                   session.assign_type = static_cast<gma2port::AssignType>(row);
+                  if (session.assign_type == AssignType::Empty && session.assign_executor >= 0) {
+                    const auto cmd = parse_command("Assign Empty Executor " +
+                                                  std::to_string(session.assign_executor + 201));
+                    const auto result = console.apply(cmd, programmer);
+                    session.set_response(result.message, result.ok);
+                    redraw();
+                    break;
+                  }
                   response_text = std::string("Assign type ") +
                                   gma2port::assign_type_name(session.assign_type);
                   session.set_response(response_text);
@@ -1797,7 +1806,25 @@ int main(int argc, char** argv) {
                 }
                 const auto drs =
                     dialog_rows(session.dialog, &console, &programmer, session.update_options,
-                                session.store_options, session.assign_type);
+                                session.store_options, session.assign_type, session.assign_executor);
+                if (session.dialog == DialogKind::Assign && session.assign_executor >= 0 &&
+                    static_cast<std::size_t>(row) < drs.size()) {
+                  const auto& picked = drs[static_cast<std::size_t>(row)];
+                  std::string text;
+                  if (picked.button_function)
+                    text = std::string("Assign ") + button_function_name(*picked.button_function) +
+                           " Executor " + std::to_string(session.assign_executor + 201);
+                  else if (picked.assign_object_number > 0 && session.assign_type == AssignType::Sequence)
+                    text = "Assign Executor " + std::to_string(session.assign_executor + 201) +
+                           " Sequence " + std::to_string(picked.assign_object_number);
+                  if (!text.empty()) {
+                    const auto result = console.apply(parse_command(text), programmer);
+                    response_text = result.message;
+                    session.set_response(response_text, result.ok);
+                    redraw();
+                    break;
+                  }
+                }
                 const auto act = activate_dialog_row(
                     session.dialog, drs, static_cast<std::size_t>(row), session.update_options,
                     session.store_options);
@@ -3866,9 +3893,9 @@ int main(int argc, char** argv) {
                   break;
                 }
                 {
-                  const auto go = gma2port::parse_command(
-                      "Go Sequence " + std::to_string(run_seq), summary.attribute_names);
-                  const auto gr = console.apply(go, programmer);
+                  const auto gr = console.press_executor(bank_hit, true, (ev.xbutton.state & ShiftMask) != 0);
+                  if (gr.ok && bank.flashing(bank_hit))
+                    flashing_executor = static_cast<int>(bank_hit);
                   response_text = gr.message.empty()
                                       ? "Executor " + std::to_string(bank_hit + 1) + ": Go"
                                       : gr.message;
@@ -5197,9 +5224,12 @@ int main(int argc, char** argv) {
         // the editor were unreachable and selecting an executor started it.
         const auto ehit = Workspace::executor_hit(win.width, win.height, th, mx, my);
         if (ehit && session.executors != nullptr) {
-          const auto idx = static_cast<std::size_t>(ehit.index);
+          const auto page = ehit.zone == Workspace::ExecutorZone::Key
+                                ? session.button_page : session.fader_page;
+          const auto idx = page * Workspace::kExecutorCells + static_cast<std::size_t>(ehit.index);
           if (idx < session.executors->size()) {
-            const int number = 201 + ehit.index;
+            const int absolute = static_cast<int>(idx);
+            const int number = 201 + absolute;
             auto run_command = [&](const std::string& cmd) {
               const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
               auto applied = programmer.apply(parsed);
@@ -5221,12 +5251,12 @@ int main(int argc, char** argv) {
               // merging them is how "Select" became a play button in the original attempt.
               if (gma2port::pending_verb_from_word(line.text()) ==
                   gma2port::PendingVerb::Select) {
-                session.selected_executor = ehit.index;
+                session.selected_executor = absolute;
                 // §F2: "Менять цель команд, относящихся к выбранному исполнителю." The session field
                 // alone colours a rectangle; the console owns the command target, so the selection has
                 // to reach it or selecting an executor retargets nothing.
                 if (session.executors != nullptr) {
-                  const auto sidx = static_cast<std::size_t>(ehit.index);
+                  const auto sidx = idx;
                   if (sidx < session.executors->size()) {
                     const int sel_seq = session.executors->sequence_of(sidx);
                     // §F2 needs a MUTATION, and `session.console` is a `const Console*` by design --
@@ -5245,7 +5275,7 @@ int main(int argc, char** argv) {
               }
               // The title band is the Assign Menu (§C2): it says what the executor IS. It does not
               // start anything, and it does not select.
-              session.assign_executor = ehit.index;
+              session.assign_executor = absolute;
               session.editor_executor = gma2port::SessionState::kNoExecutor;
               // Open the ACTUAL Assign dialog. Until now this branch only set the state that colours
               // the title red, and the dialog -- which is fully implemented in command_dialogs -- was
@@ -5261,13 +5291,13 @@ int main(int argc, char** argv) {
                            number);
             } else if (ehit.zone == Workspace::ExecutorZone::Middle) {
               // The middle band is the temporary Sequence Executor Editor.
-              session.editor_executor = ehit.index;
+              session.editor_executor = absolute;
               // §F2/B1: the editor box, the title colour and the Workspace executor view each read a
               // field. The MIDDLE-zone click used to set only `editor_executor` while the box and the
               // colour read `executor_editor`, so the middle of a Mini Executor opened nothing -- the
               // click that §B1 names as the only way in when Direct Action is off. Both fields are set
               // here so every reader sees the same open editor.
-              session.executor_editor = ehit.index;
+              session.executor_editor = absolute;
               session.assign_executor = gma2port::SessionState::kNoExecutor;
               response_text = "Edit Executor " + std::to_string(number);
               session.set_response(response_text);
@@ -5280,8 +5310,14 @@ int main(int argc, char** argv) {
                 // §A4 Link Last Go follows "the executor whose Go this user pressed last", so the
                 // Go key has to RECORD it. Without this the link mode had nothing to follow and the
                 // sheet could only ever be blank.
-                session.last_go_executor = ehit.index;
-                run_command("Go Executor " + std::to_string(number));
+                const auto result = console.press_executor(idx, true, (ev.xbutton.state & ShiftMask) != 0);
+                if (result.ok && bank.flashing(idx))
+                  flashing_executor = absolute;
+                session.last_go_executor = console.last_go_executor();
+                response_text = result.message;
+                session.set_response(response_text, result.ok);
+                std::fprintf(stderr, "workspace: executor %d key ok=%d %s\n",
+                             number, result.ok ? 1 : 0, result.message.c_str());
               } else {
                 run_command("Off Executor " + std::to_string(number));
               }
@@ -5476,27 +5512,13 @@ int main(int argc, char** argv) {
           dragging_executor = static_cast<int>(idx);
           std::fprintf(stderr, "fader: exec=%zu level=%.2f\n", idx, bank.fader(idx));
         } else {
-          // In the button area: Go that executor's sequence. The hard-coded
-          // "Go Cue 1" meant every executor went to cue 1 of sequence 1, so a
-          // click on executor 5 started the wrong sequence.
-          auto& e = const_cast<gma2port::Executor&>(bank.executors()[idx]);
-          e.button_on = true;
-          // Shift-click is the console's Flash: temporary full while held. Without
-          // a modifier there was no way to reach Flash at all, even though the
-          // bank implements it.
-          if ((ev.xbutton.state & ShiftMask) != 0) {
-            bank.set_flash(idx, true);
+          const auto result = console.press_executor(idx, true, (ev.xbutton.state & ShiftMask) != 0);
+          if (result.ok && bank.flashing(idx))
             flashing_executor = static_cast<int>(idx);
-            console.set_sequence_master(e.sequence, bank.fader(idx));
-            std::fprintf(stderr, "flash: exec=%zu seq=%d level=1.00\n", idx, e.sequence);
-          } else {
-            const auto r = console.apply(
-                gma2port::parse_command("Go Sequence " + std::to_string(e.sequence) +
-                                        " Cue 1", summary.attribute_names),
-                programmer);
-            std::fprintf(stderr, "go: exec=%zu seq=%d ok=%d %s\n", idx, e.sequence,
-                         r.ok ? 1 : 0, r.message.c_str());
-          }
+          response_text = result.message;
+          session.set_response(response_text, result.ok);
+          std::fprintf(stderr, "executor key: %zu ok=%d %s\n", idx, result.ok ? 1 : 0,
+                       result.message.c_str());
         }
         redraw();
         break;
@@ -5850,12 +5872,9 @@ int main(int argc, char** argv) {
       // latched at full, which is the opposite of what Flash means.
       if (flashing_executor >= 0) {
         const auto idx = static_cast<std::size_t>(flashing_executor);
-        bank.set_flash(idx, false);
-        if (idx < bank.size()) {
-          const int seq = bank.executors()[idx].sequence;
-          console.set_sequence_master(seq, bank.fader(idx));
-        }
-        std::fprintf(stderr, "flash-off: exec=%zu level=%.2f\n", idx, bank.fader(idx));
+        const auto result = console.press_executor(idx, false);
+        if (!result.message.empty())
+          session.set_response(result.message, result.ok);
         flashing_executor = -1;
         redraw();
       }

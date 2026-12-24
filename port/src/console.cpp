@@ -22,6 +22,37 @@ std::string timer_seconds_text(double seconds) {
   std::snprintf(buf, sizeof(buf), "%.2f s", seconds < 0.0 ? 0.0 : seconds);
   return buf;
 }
+// Own-format tracking: reconstruct the picture by cue order, not by the operator's
+// last traversal history. A port Block cue contains a full look. Native block flags
+// are not decoded, so native cues retain their measured delta semantics.
+struct CuePicture {
+  std::map<int, double> values;
+  std::map<int, double> channels;
+  CueAttributes attributes;
+};
+
+CuePicture tracked_picture(const std::vector<StoredCue>& cues, int sequence, int number) {
+  std::vector<const StoredCue*> chain;
+  for (const auto& c : cues)
+    if (c.sequence == sequence && c.number <= number)
+      chain.push_back(&c);
+  std::sort(chain.begin(), chain.end(), [](const auto* a, const auto* b) {
+    return a->number < b->number;
+  });
+  CuePicture picture;
+  for (const auto* cue : chain) {
+    if (cue->block)
+      picture = {};
+    for (const auto& [key, level] : cue->values)
+      picture.values[key] = level;
+    for (const auto& [key, level] : cue->channels)
+      picture.channels[key] = level;
+    for (const auto& [key, level] : cue->attributes)
+      picture.attributes[key] = level;
+  }
+  return picture;
+}
+
 } // namespace
 
 Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)) {
@@ -46,6 +77,9 @@ void Console::reset_show_playback(Programmer& programmer) {
   seats_.clear();
   attr_seats_.clear();
   channel_seats_.clear();
+  while (!flashes_.empty())
+    cancel_flash(flashes_.begin()->first);
+  paused_sequences_.clear();
   masters_.clear();
   last_output_.clear();
   last_raw_.clear();
@@ -122,6 +156,8 @@ std::size_t Console::release_sequence(int sequence) {
   // Off removes ALL of them. Stopping only the fade engine would leave the tracked picture
   // in place, so the sequence would look released while its values kept reaching the wire --
   // which is the exact "Off does nothing" failure this fixes.
+  cancel_flash(sequence);
+  paused_sequences_.erase(sequence);
   std::size_t released = 0;
   released += seats_.erase(sequence);
   released += attr_seats_.erase(sequence);
@@ -165,9 +201,9 @@ void Console::clear_tester() {
 }
 
 bool Console::sequence_active(int sequence) const {
-  return seats_.count(sequence) != 0 || channel_seats_.count(sequence) != 0 ||
-         tracked_channels_.count(sequence) != 0 || tracked_.count(sequence) != 0 ||
-         attr_seats_.count(sequence) != 0 || tracked_attrs_.count(sequence) != 0;
+  return current_cue_of(sequence) > 0 &&
+         (seats_.count(sequence) != 0 || channel_seats_.count(sequence) != 0 ||
+          attr_seats_.count(sequence) != 0);
 }
 
 std::size_t Console::delete_cue(int sequence, int number) {  const auto before = cues_.size();
@@ -507,6 +543,10 @@ void Console::set_master(double level) {
 }
 
 void Console::set_sequence_master(int sequence, double level) {
+  // Bank fader changes during a held Flash alter the authored value, not the
+  // virtual Flash master. cancel_flash applies the authored level on release.
+  if (sequence <= 0 || flashes_.count(sequence))
+    return;
   masters_[sequence] = std::clamp(level, 0.0, 1.0);
   dirty_ = true;
 }
@@ -585,51 +625,27 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
   return {true, last_message_};
 }
 
-Console::Result Console::go(int sequence, int cue_number, double now, const char* verb) {
+Console::Result Console::go(int sequence, int cue_number, double now, const char* verb, bool snap) {
   const StoredCue* cue = find_cue(sequence, cue_number);
   if (cue == nullptr) {
     return {false, std::string(verb) + ": cue " + std::to_string(cue_number) + " in sequence " +
                        std::to_string(sequence) + " does not exist"};
   }
 
-  // Tracking: the cue holds only what it changes, so the picture after this Go is
-  // the previous tracked state with the cue's own values written over it. Starting
-  // the fade from `cue->values` alone would fade every fixture the cue does not
-  // mention to zero -- the classic non-tracking mistake, where cue 2 blacks out
-  // everything cue 1 lit.
+  // Go/Goto/GoBack and Preview share the same ordered picture. Skipped cues still
+  // track; going backwards can no longer leave a value from a later cue on stage.
+  const auto picture = tracked_picture(cues_, sequence, cue_number);
   auto& tracked = tracked_[sequence];
-  for (const auto& [fixture, percent] : cue->values)
-    tracked[fixture] = percent;
-
-  // Raw DMX tracking runs in its own key space. A cue loaded from a show file holds
-  // addresses, so its picture accumulates here. Before this, those addresses were
-  // tracked as if they were fixture numbers: 14 cues loaded, Go succeeded, and the
-  // emitted universe was entirely zero.
   auto& tracked_ch = tracked_channels_[sequence];
-  for (const auto& [address, percent] : cue->channels)
-    tracked_ch[address] = percent;
-
-  FadeTarget target;
-  target.timing = cue->timing;
-  target.target = tracked;
-  // The sequence's own engine starts, so another sequence already playing keeps
-  // fading instead of being replaced by this Go.
-  seats_[sequence].start(target, now);
-  // Raw DMX levels run through their own engine with the cue's own timing. Before this,
-  // `tracked_channels_` was merged straight into the frame, so a 4s native cue snapped at Go.
-  FadeTarget ch_target;
-  ch_target.timing = cue->timing;
-  ch_target.target = tracked_ch;
-  channel_seats_[sequence].start(ch_target, now);
-  // Colour and position fade on the same timing as the dimmer, which is what a
-  // cue means: one transition, not a snap plus a fade.
   auto& tracked_attr = tracked_attrs_[sequence];
-  for (const auto& [key, percent] : cue->attributes)
-    tracked_attr[key] = percent;
-  AttributeFadeTarget attr_target;
-  attr_target.timing = cue->timing;
-  attr_target.target = tracked_attr;
-  attr_seats_[sequence].start(attr_target, now);
+  tracked = picture.values;
+  tracked_ch = picture.channels;
+  tracked_attr = picture.attributes;
+  FadeTiming timing = snap ? FadeTiming{} : cue->timing;
+  paused_sequences_.erase(sequence);
+  seats_[sequence].start(FadeTarget{timing, tracked}, now);
+  channel_seats_[sequence].start(FadeTarget{timing, tracked_ch}, now);
+  attr_seats_[sequence].start(AttributeFadeTarget{timing, tracked_attr}, now);
   playhead_ = cue_number;
   playhead_sequence_ = sequence;
   playheads_[sequence] = cue_number;
@@ -639,8 +655,8 @@ Console::Result Console::go(int sequence, int cue_number, double now, const char
   // other would make a Follow chain drift by exactly its fade time.
   cue_started_[sequence] = now;
   {
-    const double fade = cue->timing.fade.value_or(0.0);
-    const double delay = cue->timing.delay.value_or(0.0);
+    const double fade = timing.fade.value_or(0.0);
+    const double delay = timing.delay.value_or(0.0);
     cue_finished_[sequence] = now + delay + fade;
   }
   // A snap cue finishes its fade immediately, so the UI's "fade is running" test
@@ -663,12 +679,182 @@ Console::Result Console::go(int sequence, int cue_number, double now, const char
     last_message_ += " - nothing to output (tracked state is empty)";
     return {true, last_message_};
   }
-  if (cue->timing.fade.value_or(0.0) <= 0.0 && cue->timing.delay.value_or(0.0) <= 0.0) {
+  if (timing.fade.value_or(0.0) <= 0.0 && timing.delay.value_or(0.0) <= 0.0) {
     // A snap cue legitimately finishes at once; naming it avoids looking broken.
     last_message_ += " - snap (no fade time)";
   }
   return {true, last_message_};
 }
+int Console::adjacent_cue(int sequence, int number, bool forward) const {
+  int chosen = 0;
+  for (const auto& cue : cues_) {
+    if (cue.sequence != sequence)
+      continue;
+    if (forward && cue.number > number && (chosen == 0 || cue.number < chosen))
+      chosen = cue.number;
+    if (!forward && cue.number < number && cue.number > chosen)
+      chosen = cue.number;
+  }
+  return chosen;
+}
+
+double Console::sequence_master(int sequence) const {
+  if (flashes_.count(sequence))
+    return 1.0;
+  const auto it = masters_.find(sequence);
+  return it == masters_.end() ? 1.0 : it->second;
+}
+
+void Console::cancel_flash(int sequence) {
+  const auto it = flashes_.find(sequence);
+  if (it == flashes_.end())
+    return;
+  const auto hold = it->second;
+  flashes_.erase(it);
+  if (executors_ && hold.index < executors_->size()) {
+    executors_->set_flash(hold.index, false);
+    const auto authored = executors_->authored_fader(hold.index);
+    if (authored != hold.authored) {
+      masters_[sequence] = authored;
+      dirty_ = true;
+      return;
+    }
+  }
+  if (hold.previous_master)
+    masters_[sequence] = *hold.previous_master;
+  else
+    masters_.erase(sequence);
+  dirty_ = true;
+}
+
+Console::Result Console::pause_sequence(int sequence, int switch_state) {
+  if (!sequence_active(sequence))
+    return {false, "Pause: Sequence " + std::to_string(sequence) + " is not running"};
+  const auto found = paused_sequences_.find(sequence);
+  const bool paused = found != paused_sequences_.end();
+  const bool want = switch_state == -1 ? !paused : switch_state == 1;
+  if (want != paused) {
+    // All three planes must pause together with the Time/Follow clocks.
+    if (want) {
+      paused_sequences_[sequence] = last_now_;
+      seats_[sequence].pause(last_now_);
+      channel_seats_[sequence].pause(last_now_);
+      attr_seats_[sequence].pause(last_now_);
+    } else {
+      const auto elapsed = std::max(0.0, last_now_ - found->second);
+      if (auto t = cue_started_.find(sequence); t != cue_started_.end())
+        t->second += elapsed;
+      if (auto t = cue_finished_.find(sequence); t != cue_finished_.end())
+        t->second += elapsed;
+      paused_sequences_.erase(found);
+      seats_[sequence].resume(last_now_);
+      channel_seats_[sequence].resume(last_now_);
+      attr_seats_[sequence].resume(last_now_);
+    }
+    dirty_ = true;
+  }
+  return {true, "Sequence " + std::to_string(sequence) + (want ? ": paused" : ": resumed")};
+}
+
+Console::Result Console::press_executor(std::size_t index, bool pressed, bool force_flash) {
+  if (!executors_ || index >= executors_->size())
+    return {false, "Executor does not exist"};
+  if (!pressed) {
+    const auto sequence = executors_->sequence_of(index);
+    const auto hold = flashes_.find(sequence);
+    if (hold != flashes_.end() && hold->second.index == index)
+      return executor_action(index, ButtonFunction::Flash, 0);
+    return {true, {}};
+  }
+  const auto function = force_flash ? ButtonFunction::Flash
+                                    : executors_->executors()[index].button_function;
+  return executor_action(index, function, function == ButtonFunction::Flash ? 1 : -1);
+}
+
+Console::Result Console::executor_action(std::size_t index, ButtonFunction function,
+                                         int switch_state) {
+  if (!executors_ || index >= executors_->size())
+    return {false, "Executor does not exist"};
+  const int seq = executors_->sequence_of(index);
+  if (seq <= 0)
+    return {false, "Executor " + std::to_string(index + 201) + ": no sequence assigned"};
+  const int current = current_cue_of(seq);
+  switch (function) {
+  case ButtonFunction::Flash: {
+    const auto existing = flashes_.find(seq);
+    const bool own = existing != flashes_.end() && existing->second.index == index;
+    if (existing != flashes_.end() && !own)
+      return {false, "Flash: another executor already holds this shared sequence"};
+    const bool want = switch_state == -1 ? !own : switch_state == 1;
+    if (want == own)
+      return {true, want ? "Flash already active" : "Flash already released"};
+    if (!want) {
+      const bool temporary = existing->second.temporary;
+      cancel_flash(seq);
+      if (temporary)
+        static_cast<void>(release_sequence(seq));
+      return {true, "Flash Off Executor " + std::to_string(index + 201)};
+    }
+    const bool temporary = !sequence_active(seq);
+    if (temporary) {
+      const auto first = adjacent_cue(seq, 0, true);
+      if (first == 0)
+        return {false, "Flash: empty sequence"};
+      const auto result = go(seq, first, last_now_, "Flash", true);
+      if (!result.ok)
+        return result;
+    }
+    FlashHold hold;
+    hold.index = index;
+    hold.temporary = temporary;
+    hold.authored = executors_->authored_fader(index);
+    if (const auto it = masters_.find(seq); it != masters_.end())
+      hold.previous_master = it->second;
+    flashes_[seq] = hold;
+    executors_->set_flash(index, true);
+    dirty_ = true;
+    return {true, "Flash On Executor " + std::to_string(index + 201)};
+  }
+  case ButtonFunction::Pause:
+    return pause_sequence(seq, switch_state);
+  case ButtonFunction::Off:
+    static_cast<void>(release_sequence(seq));
+    return {true, "Off Sequence " + std::to_string(seq)};
+  case ButtonFunction::Toggle: {
+    const bool active = sequence_active(seq);
+    const bool want = switch_state == -1 ? !active : switch_state == 1;
+    if (!want) {
+      static_cast<void>(release_sequence(seq));
+      return {true, "Off Sequence " + std::to_string(seq)};
+    }
+    if (active)
+      return {true, "Sequence " + std::to_string(seq) + " already On"};
+    const auto first = adjacent_cue(seq, 0, true);
+    if (!first)
+      return {false, "On: empty sequence"};
+    const auto result = go(seq, first, last_now_, "On");
+    if (result.ok)
+      set_sequence_master(seq, executors_->authored_fader(index));
+    return result;
+  }
+  case ButtonFunction::Go:
+  case ButtonFunction::GoBack: {
+    const bool forwards = function == ButtonFunction::Go;
+    const auto next = adjacent_cue(seq, current, forwards);
+    if (next == 0)
+      return {false, std::string(button_function_name(function)) + ": no adjacent cue in Sequence " +
+                     std::to_string(seq)};
+    const auto result = go(seq, next, last_now_, button_function_name(function));
+    if (result.ok) {
+      set_sequence_master(seq, executors_->authored_fader(index));
+      last_go_executor_ = static_cast<int>(index);
+    }
+    return result;
+  }
+  }
+  return {false, "Unsupported executor function"};
+}
+
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   switch (cmd.kind) {
   case CommandKind::Timing: {
@@ -766,6 +952,45 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return store(cmd, programmer);
   case CommandKind::Update:
     return update(cmd, programmer);
+  case CommandKind::PlaybackFunction: {
+    if (cmd.target.ranges.empty())
+      return {false, "Playback function needs a target"};
+    std::vector<std::size_t> indices;
+    for (int number : cmd.target.numbers()) {
+      if (number <= 0)
+        return {false, "Playback function: invalid object number"};
+      if (cmd.target.kind == ObjectKind::Sequence) {
+        if (cmd.playback_function != ButtonFunction::Pause)
+          return {false, "Only Pause is supported on sequences here"};
+        if (!sequence_active(number))
+          return {false, "Pause: sequence is not running"};
+        continue;
+      }
+      const auto index = static_cast<std::size_t>(number >= 201 ? number - 201 : number - 1);
+      if (!executors_ || index >= executors_->size() || executors_->sequence_of(index) <= 0)
+        return {false, "Executor " + std::to_string(number) + ": no assigned sequence"};
+      if (std::find(indices.begin(), indices.end(), index) == indices.end())
+        indices.push_back(index);
+    }
+    if (cmd.target.kind == ObjectKind::Sequence) {
+      Result result;
+      for (int number : cmd.target.numbers())
+        result = pause_sequence(number, cmd.playback_switch);
+      return result;
+    }
+    Result result;
+    std::size_t performed = 0;
+    for (const auto index : indices) {
+      result = executor_action(index, cmd.playback_function, cmd.playback_switch);
+      if (!result.ok) {
+        if (performed != 0)
+          result.message += " (" + std::to_string(performed) + " earlier executor(s) changed)";
+        return result;
+      }
+      ++performed;
+    }
+    return result;
+  }
   case CommandKind::Go:
   case CommandKind::Goto: {
     // `Go Timer N` starts a timer; timers are not cues and do not touch seats_/playheads_.
@@ -792,7 +1017,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // `Go Sequence 2 Cue 1` names both. `Go Sequence 3` names only the sequence
     // and means "next cue of sequence 3", so a bare Sequence target is treated as
     // that sequence with no cue number. A bare `Go Cue 1` defaults to sequence 1.
-    int seq = 1;
+    int seq = selected_sequence_ > 0 ? selected_sequence_ : 1;
+    std::optional<std::size_t> addressed_executor;
     // `Goto Cue 5 Executor 201`: the executor decides WHICH sequence the cue number belongs to.
     // Checked first because it is the most specific thing the operator named -- letting the generic
     // "sequence 1" default win here would jump cue 5 of the wrong sequence, which is the exact
@@ -812,30 +1038,19 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         return {false, "Goto Executor " + std::to_string(executor_number) +
                            ": no sequence assigned"};
       seq = assigned;
+      addressed_executor = index;
     } else if (cmd.container.kind == ObjectKind::Sequence && !cmd.container.ranges.empty())
       seq = cmd.container.ranges.front().from;
     else if (cmd.target.kind == ObjectKind::Sequence && !cmd.target.ranges.empty())
       seq = cmd.target.ranges.front().from;
     else if (cmd.target.kind == ObjectKind::Executor && !cmd.target.ranges.empty()) {
-      // `Go Executor 201` names an EXECUTOR, not a sequence. Taking it as a cue target made Go
-      // answer "only cues can be triggered" while the executor key appeared to do nothing.
-      const int executor_number = cmd.target.ranges.front().from;
-      if (executors_ == nullptr)
-        return {false, "Go Executor: no executor bank in this session"};
-      const std::size_t index = executor_number >= 201
-                                    ? static_cast<std::size_t>(executor_number - 201)
-                                    : static_cast<std::size_t>(executor_number - 1);
-      if (index >= executors_->size())
-        return {false, "Go Executor " + std::to_string(executor_number) + ": no such executor"};
-      const int assigned = executors_->sequence_of(index);
-      if (assigned <= 0)
-        return {false, "Go Executor " + std::to_string(executor_number) +
-                           ": no sequence assigned"};
-      // §A4 Link Last Go: record it HERE, where the Go actually fires, so the command line and the
-      // executor key agree. Recording it only in the click handler made Link Last Go work by mouse
-      // and silently do nothing when the same Go was typed.
-      last_go_executor_ = static_cast<int>(index);
-      seq = assigned;
+      if (cmd.kind == CommandKind::Goto)
+        return {false, "Goto needs a cue number"};
+      const auto n = cmd.target.ranges.front().from;
+      if (n <= 0)
+        return {false, "Go: invalid executor"};
+      const auto index = static_cast<std::size_t>(n >= 201 ? n - 201 : n - 1);
+      return executor_action(index, ButtonFunction::Go);
     }
     const bool sequence_only = cmd.target.kind == ObjectKind::Sequence;
     // A resolved executor behaves exactly like `Go Sequence N`: advance to its next cue. The
@@ -854,15 +1069,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     const auto playhead_it = playheads_.find(seq);
     const int seq_playhead = playhead_it != playheads_.end() ? playhead_it->second : 0;
     if (cmd.target.empty() || sequence_only || executor_only) {
-      int next = 0;
-      for (const auto& c : cues_) {
-        if (c.sequence != seq)
-          continue;
-        if (c.number > seq_playhead) {
-          next = c.number;
-          break;
-        }
-      }
+      const auto next = adjacent_cue(seq, seq_playhead, true);
       if (next == 0)
         return {false, "Go: no cue after " + std::to_string(seq_playhead) + " in sequence " +
                            std::to_string(seq)};
@@ -873,8 +1080,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (cmd.target.kind != ObjectKind::Cue)
       return {false, "Go: only cues can be triggered"};
     // Name the verb the operator typed, so a failed Goto does not report itself as a Go.
-    return go(seq, cmd.target.ranges.front().from, last_now_,
-              cmd.kind == CommandKind::Goto ? "Goto" : "Go");
+    const auto result = go(seq, cmd.target.ranges.front().from, last_now_,
+                           cmd.kind == CommandKind::Goto ? "Goto" : "Go");
+    if (result.ok && addressed_executor) {
+      set_sequence_master(seq, executors_->authored_fader(*addressed_executor));
+      last_go_executor_ = static_cast<int>(*addressed_executor);
+    }
+    return result;
   }
   case CommandKind::Empty:
     return {true, {}};
@@ -1063,12 +1275,16 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                         std::to_string(from) + " -> itself: nothing to do";
         return {true, last_message_};
       }
-      const auto src = static_cast<std::size_t>(from - 1);
-      const auto dst = static_cast<std::size_t>(to - 1);
+      const auto src = static_cast<std::size_t>(from >= 201 ? from - 201 : from - 1);
+      const auto dst = static_cast<std::size_t>(to >= 201 ? to - 201 : to - 1);
+      if (src == dst)
+        return {true, "Same executor slot: nothing to do"};
       if (src >= executors_->size())
         return {false, std::string(verb) + " Executor: no executor " + std::to_string(from)};
       if (dst >= executors_->size())
         return {false, std::string(verb) + " Executor: no executor " + std::to_string(to)};
+      if (executors_->flashing(src) || executors_->flashing(dst))
+        return {false, "Release Flash before copying or moving executors"};
       const int seq = executors_->sequence_of(src);
       // An executor pointing at nothing has nothing to copy: reporting a copy would leave the operator
       // with a destination that still plays nothing.
@@ -1078,10 +1294,15 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const bool replaced = executors_->sequence_of(dst) > 0;
       if (!executors_->assign_sequence(dst, seq))
         return {false, std::string(verb) + " Executor: assignment refused"};
+      static_cast<void>(executors_->assign_button(dst, executors_->executors()[src].button_function));
+      executors_->set_fader(dst, executors_->authored_fader(src));
       // A MOVE clears the source; a COPY leaves it, which is legal on the desk (several executors may
       // drive one sequence).
-      if (move)
+      if (move) {
         static_cast<void>(executors_->clear_assignment(src));
+        static_cast<void>(executors_->assign_button(src, ButtonFunction::Go));
+      }
+      dirty_ = true;
       last_message_ = std::string(move ? "Moved" : "Copied") + " executor " +
                       std::to_string(from) + " -> " + std::to_string(to) + " (sequence " +
                       std::to_string(seq) + ")";
@@ -1446,6 +1667,20 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Top: {
+    if (cmd.target.kind == ObjectKind::Executor && !cmd.target.ranges.empty()) {
+      const auto n = cmd.target.ranges.front().from;
+      if (n <= 0 || !executors_)
+        return {false, "Top: no executor"};
+      const auto index = static_cast<std::size_t>(n >= 201 ? n - 201 : n - 1);
+      const auto seq = executors_->sequence_of(index);
+      const auto first = adjacent_cue(seq, 0, true);
+      if (seq <= 0 || first <= 0)
+        return {false, "Top: no assigned cue"};
+      auto result = go(seq, first, last_now_, "Top");
+      if (result.ok)
+        set_sequence_master(seq, executors_->authored_fader(index));
+      return result;
+    }
     if (cmd.target.kind != ObjectKind::Timer || cmd.target.ranges.empty())
       return {false, "Top: only Top Timer is implemented in this port"};
     const int number = cmd.target.ranges.front().from;
@@ -1547,26 +1782,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (find_cue(sequence, cue_number) == nullptr)
       return {false, "Preview: cue " + std::to_string(cue_number) + " in sequence " +
                          std::to_string(sequence) + " does not exist"};
-    // Accumulate the tracked picture up to the cue: a cue holds what it changes, so the picture
-    // at cue N is every earlier cue in the same sequence with N's deltas applied.
-    std::vector<const StoredCue*> chain;
-    for (const auto& c : cues_)
-      if (c.sequence == sequence && c.number <= cue_number)
-        chain.push_back(&c);
-    std::sort(chain.begin(), chain.end(), [](const StoredCue* a, const StoredCue* b) {
-      return a->number < b->number;
-    });
-    preview_values_.clear();
-    preview_channels_.clear();
-    preview_attributes_.clear();
-    for (const StoredCue* c : chain) {
-      for (const auto& [fixture, percent] : c->values)
-        preview_values_[fixture] = percent;
-      for (const auto& [address, percent] : c->channels)
-        preview_channels_[address] = percent;
-      for (const auto& [key, percent] : c->attributes)
-        preview_attributes_[key] = percent;
-    }
+    auto picture = tracked_picture(cues_, sequence, cue_number);
+    preview_values_ = std::move(picture.values);
+    preview_channels_ = std::move(picture.channels);
+    preview_attributes_ = std::move(picture.attributes);
     preview_sequence_ = sequence;
     preview_cue_ = cue_number;
     preview_loaded_ = true;
@@ -1733,18 +1952,58 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {true, last_message_};
     }
     const auto numbers = cmd.target.numbers();
-    if (numbers.empty() || cmd.assign_sequence <= 0)
-      return {false, "Assign: needs an executor and a sequence"};
+    if (numbers.empty())
+      return {false, "Assign: needs an executor"};
     if (executors_ == nullptr)
       return {false, "Assign: no executor bank in this view"};
+    if (cmd.assign_button_function || cmd.assign_empty) {
+      std::vector<std::size_t> indices;
+      for (const auto n : numbers) {
+        const auto i = n <= 0 ? executors_->size() :
+                       static_cast<std::size_t>(n >= 201 ? n - 201 : n - 1);
+        if (i >= executors_->size())
+          return {false, "Assign: no executor " + std::to_string(n)};
+        if (executors_->flashing(i))
+          return {false, "Assign: release Flash before changing the executor"};
+        if (std::find(indices.begin(), indices.end(), i) == indices.end())
+          indices.push_back(i);
+      }
+      for (const auto i : indices) {
+        if (cmd.assign_empty) {
+          const auto old = executors_->sequence_of(i);
+          static_cast<void>(executors_->clear_assignment(i));
+          const auto& all = executors_->executors();
+          if (old > 0 && std::none_of(all.begin(), all.end(), [old](const auto& e) {
+                return e.sequence == old;
+              }))
+            static_cast<void>(release_sequence(old));
+        } else {
+          static_cast<void>(executors_->assign_button(i, *cmd.assign_button_function));
+        }
+      }
+      dirty_ = true;
+      return {true, std::string("Assigned ") + (cmd.assign_empty ? "Empty" :
+                          button_function_name(*cmd.assign_button_function)) + " to " +
+                        std::to_string(indices.size()) + " executor(s)"};
+    }
+    if (cmd.assign_sequence <= 0)
+      return {false, "Assign: needs a sequence"};
     int moved = 0;
     for (const int n : numbers) {
       if (n <= 0)
         continue;
       const auto idx = n >= 201 ? static_cast<std::size_t>(n - 201)
                                 : static_cast<std::size_t>(n - 1);
-      if (executors_->assign_sequence(idx, cmd.assign_sequence))
+      if (idx >= executors_->size() || executors_->flashing(idx))
+        continue;
+      const auto old = executors_->sequence_of(idx);
+      if (executors_->assign_sequence(idx, cmd.assign_sequence)) {
         ++moved;
+        const auto& all = executors_->executors();
+        if (old > 0 && old != cmd.assign_sequence &&
+            std::none_of(all.begin(), all.end(), [old](const auto& e) { return e.sequence == old; }))
+          static_cast<void>(release_sequence(old));
+      }
     }
     if (moved == 0)
       return {false, "Assign: no executor " + std::to_string(numbers.front())};
@@ -1816,6 +2075,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           sx.label = executors_->executors()[i].label;
           sx.fader = executors_->authored_fader(i);
           sx.button_on = false; // running executor latches are not authored show data
+          sx.button_function = executors_->executors()[i].button_function;
           saved.executors.push_back(sx);
         }
       }
@@ -1973,9 +2233,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                                ": channel attributes changed since Load. The native writer cannot "
                                "write them; save to a port show instead"};
           if (executors_) {
-            std::map<int, std::pair<int, std::string>> assignments;
+            std::map<int, std::tuple<int, std::string, ButtonFunction>> assignments;
             for (const auto& executor : executors_->executors())
-              assignments[executor.number] = {executor.sequence, executor.label};
+              assignments[executor.number] = {executor.sequence, executor.label,
+                                              executor.button_function};
             if (assignments != native_executor_assignments_)
               return {false, "Save: refusing native " + cmd.path +
                                  ": executor assignments changed; native writer cannot write them"};
@@ -2396,13 +2657,16 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
 bool Console::trigger_pending() const {
   for (const auto& [seq, started] : cue_started_) {
     static_cast<void>(started);
+    if (paused_sequences_.count(seq) ||
+        (flashes_.count(seq) && flashes_.at(seq).temporary))
+      continue;
     // This sequence's OWN position: a shared playhead made a trigger chain in sequence 2
     // look up sequence 1's cue numbers.
     const auto ph = playheads_.find(seq);
     const auto* cur = ph != playheads_.end() ? find_cue(seq, ph->second) : nullptr;
     if (cur == nullptr)
       continue;
-    const auto* next = find_cue(seq, cur->number + 1);
+    const auto* next = find_cue(seq, adjacent_cue(seq, cur->number, true));
     if (next == nullptr)
       continue;
     if (next->timing.trigger != CueTrigger::Go)
@@ -2446,6 +2710,9 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // third of a second of unintended slowness.
   for (const auto& [seq, started] : cue_started_) {
     static_cast<void>(started);
+    if (paused_sequences_.count(seq) ||
+        (flashes_.count(seq) && flashes_.at(seq).temporary))
+      continue;
     // Bound the walk: a malformed show could otherwise chain forever inside one tick
     // and hang the window.
     for (int guard = 0; guard < 512; ++guard) {
@@ -2455,7 +2722,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
     const auto* cur = ph != playheads_.end() ? find_cue(seq, ph->second) : nullptr;
       if (cur == nullptr)
         break;
-      const auto* next = find_cue(seq, cur->number + 1);
+      const auto* next = find_cue(seq, adjacent_cue(seq, cur->number, true));
       if (next == nullptr)
         break;
       if (next->timing.trigger == CueTrigger::Go)
@@ -2483,10 +2750,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
   std::map<int, double> values;
   for (auto& [seq, fade] : seats_) {
     const auto seq_values = fade.tick(now);
-    double level = 1.0;
-    const auto it = masters_.find(seq);
-    if (it != masters_.end())
-      level = it->second;
+    const auto level = sequence_master(seq);
     for (const auto& [fixture, percent] : seq_values) {
       const double scaled_seq = std::clamp(percent * level, 0.0, 100.0);
       auto out_it = values.find(fixture);
@@ -2531,10 +2795,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
   AttributeLevels attrs = attributes_;
   for (auto& [seq, fade] : attr_seats_) {
     const auto seq_attrs = fade.tick(now);
-    double level = 1.0;
-    const auto it = masters_.find(seq);
-    if (it != masters_.end())
-      level = it->second;
+    const auto level = sequence_master(seq);
     for (const auto& [key, percent] : seq_attrs) {
       const double v = std::clamp(percent * level, 0.0, 100.0);
       auto out_it = attrs.find(key);
@@ -2565,10 +2826,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
     raw[address] = std::clamp(percent * master_, 0.0, 100.0);
   for (auto& [seq, ch_fade] : channel_seats_) {
     const auto seq_ch = ch_fade.tick(now);
-    double level = 1.0;
-    const auto m = masters_.find(seq);
-    if (m != masters_.end())
-      level = m->second;
+    const auto level = sequence_master(seq);
     for (const auto& [address, percent] : seq_ch) {
       const double v = std::clamp(percent * level * master_, 0.0, 100.0);
       auto out_it = raw.find(address);

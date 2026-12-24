@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <map>
+#include <tuple>
 #include <memory>
 #include <string>
 #include <vector>
@@ -236,7 +237,8 @@ public:
         native_executor_assignments_.clear();
         if (executors_)
             for (const auto& executor : executors_->executors())
-                native_executor_assignments_[executor.number] = {executor.sequence, executor.label};
+                native_executor_assignments_[executor.number] = {executor.sequence, executor.label,
+                                                                  executor.button_function};
     }
 
     // Timing the next Store will record, as set by Fade/Delay.
@@ -306,6 +308,13 @@ public:
     // True when this sequence is currently holding the output. The UI needs it to draw
     // an executor as running without guessing from a button flag.
     [[nodiscard]] bool sequence_active(int sequence) const;
+    [[nodiscard]] bool sequence_paused(int sequence) const {
+        return paused_sequences_.count(sequence) != 0;
+    }
+    [[nodiscard]] int adjacent_cue(int sequence, int number, bool forward) const;
+    [[nodiscard]] Result press_executor(std::size_t index, bool pressed, bool force_flash = false);
+    [[nodiscard]] Result executor_action(std::size_t index, ButtonFunction function,
+                                        int switch_state = -1);
 
     // Patch table. Fixtures are patched to real universe/address pairs so output
     // addresses the right channels instead of assuming fixture N is channel N,
@@ -368,7 +377,11 @@ private:
     // `verb` names the command the operator actually typed ("Goto" or "Go"). Both share this
     // path because the JUMP is the same, but a Goto that fails must not report itself as a Go:
     // the operator typed Goto precisely because they wanted the named cue and nothing else.
-    Result go(int sequence, int cue_number, double now, const char* verb = "Go");
+    Result go(int sequence, int cue_number, double now, const char* verb = "Go",
+              bool snap = false);
+    Result pause_sequence(int sequence, int switch_state);
+    void cancel_flash(int sequence);
+    [[nodiscard]] double sequence_master(int sequence) const;
 
     std::vector<StoredCue> cues_;
     PatchTable patch_;
@@ -399,6 +412,14 @@ private:
     std::map<int, FadeEngine> channel_seats_;
     // Per-sequence master from its executor fader, 0..1.
     std::map<int, double> masters_;
+    std::map<int, double> paused_sequences_;
+    struct FlashHold {
+        std::size_t index = 0;
+        bool temporary = false;
+        double authored = 1.0;
+        std::optional<double> previous_master;
+    };
+    std::map<int, FlashHold> flashes_;
     // Last frame handed to the caller, for output_values().
     std::map<int, double> last_output_;
     // Raw channel levels and attribute levels of the same last ticked frame. dmx_frame()
@@ -433,7 +454,7 @@ private:
     std::map<std::pair<int, int>, std::string> native_channel_attributes_;
     std::map<int, std::vector<std::string>> native_macros_;
     std::map<int, TimerState> native_timers_;
-    std::map<int, std::pair<int, std::string>> native_executor_assignments_;
+    std::map<int, std::tuple<int, std::string, ButtonFunction>> native_executor_assignments_;
     // The programmer's contribution to the output. It used to be written straight into
     // seats_[1].set_values(), which is also sequence 1's fade engine: selecting another fixture
     // or `Off Fixture 1` wiped the level cue 999 was playing (audit R3 §3.3). Kept apart and

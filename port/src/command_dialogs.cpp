@@ -26,24 +26,6 @@ const char* assign_type_name(AssignType t) {
     return "";
 }
 
-const char* button_function_name(ButtonFunction f) {
-    switch (f) {
-    case ButtonFunction::Go:
-        return "Go";
-    case ButtonFunction::GoBack:
-        return "GoBack";
-    case ButtonFunction::Pause:
-        return "Pause";
-    case ButtonFunction::Off:
-        return "Off";
-    case ButtonFunction::Toggle:
-        return "Toggle";
-    case ButtonFunction::Flash:
-        return "Flash";
-    }
-    return "";
-}
-
 // Builds the list of objects that ACTUALLY EXIST for a given assignable type.
 //
 // The rule from the spec: "Выбор типа открывает список реально существующих объектов" and "списки
@@ -311,7 +293,8 @@ DialogLayout dialog_layout(int host_x, int host_y, int host_w, int host_h) {
 
 std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
                                    const Programmer* programmer, const UpdateOptions& update_opts,
-                                   const StoreOptions& store_opts, AssignType assign_type) {
+                                   const StoreOptions& store_opts, AssignType assign_type,
+                                   int assign_executor) {
     std::vector<DialogRow> rows;
     switch (kind) {
     case DialogKind::Closed:
@@ -327,6 +310,23 @@ std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
             r.label = assign_type_name(t);
             r.selected = (t == assign_type);
             rows.push_back(r);
+        }
+        if (assign_executor >= 0 && console && console->executors() &&
+            static_cast<std::size_t>(assign_executor) < console->executors()->size()) {
+            const auto& executor = console->executors()->executors()[static_cast<std::size_t>(assign_executor)];
+            DialogRow heading;
+            heading.heading = true;
+            heading.label = "Primary button function";
+            rows.push_back(heading);
+            for (std::size_t i = 0; i < kButtonFunctionCount; ++i) {
+                const auto fn = static_cast<ButtonFunction>(i);
+                DialogRow row;
+                row.label = button_function_name(fn);
+                row.button_function = fn;
+                row.selected = executor.button_function == fn;
+                row.value = row.selected ? "Assigned" : "";
+                rows.push_back(row);
+            }
         }
         DialogRow sep;
         sep.heading = true;
@@ -345,6 +345,7 @@ std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
         for (const auto& c : choices) {
             DialogRow r;
             r.label = c.label;
+            r.assign_object_number = c.number;
             rows.push_back(r);
         }
         return rows;

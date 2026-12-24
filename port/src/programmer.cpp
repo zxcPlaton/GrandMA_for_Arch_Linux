@@ -909,6 +909,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
   case CommandKind::Label:
     r = {false, "Label needs the console: run it through Console"};
     break;
+  case CommandKind::PlaybackFunction:
   case CommandKind::Go:
   case CommandKind::Goto:
     r = {false, "Go needs the cue engine: run it through Console"};

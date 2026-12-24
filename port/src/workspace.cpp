@@ -1173,9 +1173,9 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         ExecutorView view;
         if (i < exec_count)
             view = executors[i];
-        const std::string assigned = view.label != nullptr ? view.label : "";
-        const bool live = view.running || !assigned.empty();
-        const std::string text = assigned.empty() ? (view.running ? "Go" : "Empty") : assigned;
+        const std::string assigned = view.button_label != nullptr ? view.button_label : "";
+        const bool live = !assigned.empty();
+        const std::string text = live ? assigned : "Empty";
         const int radius = std::min(3, std::min(r.w, r.h) / 2);
         s.rounded_rect(r.x, r.y, r.w, r.h, radius, t.key_face);
         // A quiet outline for an unassigned cell: the old accent frame made all twenty look active.

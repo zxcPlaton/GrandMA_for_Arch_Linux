@@ -347,7 +347,9 @@ int main() {
     const auto poff = gma2port::parse_command("Pause Off Timer 1");
     CHECK(poff.kind == gma2port::CommandKind::Pause && poff.pause_explicit && !poff.pause_on);
     CHECK(gma2port::parse_command("Pause").kind == gma2port::CommandKind::Invalid);
-    CHECK(gma2port::parse_command("Pause Executor 3").error.find("Pause Executor") != std::string::npos);
+    const auto pe = gma2port::parse_command("Pause Executor 3");
+    CHECK(pe.error.empty() && pe.kind == gma2port::CommandKind::PlaybackFunction);
+    CHECK(pe.playback_function == gma2port::ButtonFunction::Pause && pe.playback_switch == -1);
     CHECK(gma2port::parse_command("Top Timer 1").kind == gma2port::CommandKind::Top);
     CHECK(gma2port::parse_command("Restart Timer 1").kind == gma2port::CommandKind::Restart);
     CHECK(gma2port::parse_command("Restart").kind == gma2port::CommandKind::Invalid);

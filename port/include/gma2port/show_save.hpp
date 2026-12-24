@@ -64,6 +64,7 @@ struct SavedExecutor {
     std::string label;
     double fader = 1.0;
     bool button_on = false;
+    ButtonFunction button_function = ButtonFunction::Go;
 };
 
 struct SavedEffect {

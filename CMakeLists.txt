@@ -377,3 +377,8 @@ add_test(NAME independent-cli COMMAND ${CMAKE_COMMAND}
  -DOFFSCREEN=$<TARGET_FILE:gma2-port-offscreen>
  -DQA_ROOT=${CMAKE_CURRENT_BINARY_DIR}
  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/independent_cli.cmake)
+
+add_executable(executor-functions-tests tests/executor_functions_tests.cpp)
+target_link_libraries(executor-functions-tests PRIVATE gma2port_ui)
+target_compile_options(executor-functions-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME executor-functions-unit COMMAND executor-functions-tests)

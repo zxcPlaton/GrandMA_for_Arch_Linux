@@ -190,18 +190,24 @@ void draw_console_layout(Surface& s, Ui& ui,
   static std::string exec_cue[Workspace::kExecutorCells];
   const std::size_t per = Workspace::kExecutorCells;
   for (std::size_t i = 0; i < per; ++i) {
-    std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + i);
+    const auto idx = session.fader_page * per + i;
+    const auto key_idx = session.button_page * per + i;
+    std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + idx);
     exec_num[i][sizeof(exec_num[i]) - 1] = '\0';
     execs[i] = Workspace::ExecutorView{exec_num[i], "", "", 0, false};
     // The title colour is state, not decoration: selected, pinned, assign-menu open, editor open.
-    if (session.selected_executor == static_cast<int>(i))
+    if (session.selected_executor == static_cast<int>(idx))
       execs[i].state = Workspace::ExecutorState::Selected;
-    if (session.assign_executor == static_cast<int>(i))
+    if (session.assign_executor == static_cast<int>(idx))
       execs[i].state = Workspace::ExecutorState::AssignOpen;
-    if (session.editor_executor == static_cast<int>(i))
+    if (session.editor_executor == static_cast<int>(idx))
       execs[i].state = Workspace::ExecutorState::EditorOpen;
     if (session.executors != nullptr) {
-      const std::size_t idx = i;
+      if (key_idx < session.executors->size()) {
+        const auto& key = session.executors->executors()[key_idx];
+        if (key.sequence > 0)
+          execs[i].button_label = button_function_name(key.button_function);
+      }
       if (idx < session.executors->size()) {
         const auto& e = session.executors->executors()[idx];
         exec_label[i] = e.label;
@@ -674,7 +680,7 @@ void draw_console_layout(Surface& s, Ui& ui,
 
     const auto rows = dialog_rows(session.dialog, session.console, session.programmer,
                                             session.update_options, session.store_options,
-                                            session.assign_type);
+                                            session.assign_type, session.assign_executor);
     int y = lay.rows_top;
     int drawn = 0;
     for (std::size_t i = 0; i < rows.size() && drawn < lay.max_rows; ++i) {

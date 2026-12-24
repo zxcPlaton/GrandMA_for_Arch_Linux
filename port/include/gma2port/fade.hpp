@@ -64,7 +64,10 @@ public:
     [[nodiscard]] std::map<Key, double> tick(double now);
 
     // True while a transition is still moving values.
-    [[nodiscard]] bool running() const { return running_; }
+    [[nodiscard]] bool running() const { return running_ && !paused_; }
+    [[nodiscard]] bool paused() const { return paused_; }
+    void pause(double now);
+    void resume(double now);
     // True when the last transition has reached its target.
     [[nodiscard]] bool finished() const { return started_ && !running_; }
 
@@ -84,6 +87,8 @@ private:
     double fade_ = 0.0;
     double last_time_ = 0.0;
     bool running_ = false;
+    bool paused_ = false;
+    double paused_at_ = 0.0;
     bool started_ = false;
 };
 

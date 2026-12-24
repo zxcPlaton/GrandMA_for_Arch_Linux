@@ -25,6 +25,7 @@ void FadeEngineT<Key>::set_values(const std::map<Key, double>& v) {
 }
 
 template <typename Key> void FadeEngineT<Key>::start(const FadeTargetT<Key>& target, double now) {
+  paused_ = false;
   start_values_ = current_;
   target_values_ = target.target;
   for (auto& kv : target_values_)
@@ -62,6 +63,8 @@ template <typename Key> void FadeEngineT<Key>::start(const FadeTargetT<Key>& tar
 template <typename Key> double FadeEngineT<Key>::progress(double now) const {
   if (!started_)
     return 0.0;
+  if (paused_)
+    now = paused_at_;
   if (!running_)
     return 1.0;
   const double elapsed = now - start_time_ - delay_;
@@ -75,6 +78,8 @@ template <typename Key> double FadeEngineT<Key>::progress(double now) const {
 }
 
 template <typename Key> std::map<Key, double> FadeEngineT<Key>::tick(double now) {
+  if (paused_)
+    return current_;
   // Time only moves forward. A caller that steps back would otherwise make
   // values jump backwards; ignoring the call is the honest response.
   if (now < last_time_)
@@ -106,6 +111,24 @@ template <typename Key> std::map<Key, double> FadeEngineT<Key>::tick(double now)
     running_ = false;
   }
   return current_;
+}
+
+template <typename Key> void FadeEngineT<Key>::pause(double now) {
+  if (paused_ || !started_)
+    return;
+  now = std::max(now, last_time_);
+  static_cast<void>(tick(now));
+  paused_at_ = now;
+  paused_ = true;
+}
+
+template <typename Key> void FadeEngineT<Key>::resume(double now) {
+  if (!paused_)
+    return;
+  now = std::max(now, paused_at_);
+  start_time_ += now - paused_at_;
+  last_time_ = now;
+  paused_ = false;
 }
 
 // Exactly the two key types the console uses. Anything else would be a template

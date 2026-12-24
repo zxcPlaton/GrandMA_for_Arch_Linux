@@ -2,22 +2,30 @@
 
 #include <cstddef>
 #include <map>
+#include <optional>
+#include <string_view>
 #include <string>
 #include <vector>
 
 namespace gma2port {
 
+enum class ButtonFunction { Go, GoBack, Pause, Off, Toggle, Flash };
+constexpr std::size_t kButtonFunctionCount = 6;
+[[nodiscard]] const char* button_function_name(ButtonFunction f);
+[[nodiscard]] std::optional<ButtonFunction> parse_button_function(std::string_view word);
+
 // One executor: a fader and a button, as on the console's right-hand column.
 //
 // The fader scales whatever the executor is playing (its master level). The
-// button is Go. This is the part of grandMA a user touches constantly, so it is
-// modelled directly instead of being approximated by the command line.
+// primary button is assignable (Go by default). The playback engine handles
+// its action, rather than approximating the button as a command-line label.
 struct Executor {
     int number = 1;
     int sequence = 1;
     std::string label;
     double fader = 1.0; // 0..1 master applied to this sequence's output
     bool button_on = false;
+    ButtonFunction button_function = ButtonFunction::Go;
 };
 
 // A bank of executors, one per sequence.
@@ -58,6 +66,10 @@ public:
     [[nodiscard]] bool clear_assignment(std::size_t index);
     // Sequence executor `index` drives, or 0 when the index does not exist.
     [[nodiscard]] int sequence_of(std::size_t index) const;
+    [[nodiscard]] bool assign_button(std::size_t index, ButtonFunction function);
+    [[nodiscard]] bool flashing(std::size_t index) const {
+        return index < flashing_.size() && flashing_[index];
+    }
 
     // Press/release the flash button. While held the executor goes to full and
     // the previous level is restored on release.

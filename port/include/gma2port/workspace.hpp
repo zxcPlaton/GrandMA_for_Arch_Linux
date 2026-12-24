@@ -176,6 +176,7 @@ public:
         int level = 0;
         bool running = false;
         ExecutorState state = ExecutorState::Normal;
+        const char* button_label = "";
     };
     // The title band colours for a state, extracted from the renderer so all five documented colours
     // can be TESTED rather than only looked at. They are the whole point of the state field, and a

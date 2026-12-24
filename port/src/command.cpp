@@ -932,8 +932,41 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
-  // Pause: function keyword that pauses timers (and, on the desk, other running objects this
-  // port does not pause). `Pause Timer N`, `Pause On Timer N`, `Pause Off Timer N`.
+  if (head == "goback" || head == "gob" || head == "go-" ||
+      (head == "go" && toks.size() > 1 && toks[1].text == "-") ||
+      head == "flash" || head == "fla" || head == "toggle" || head == "tog" || head == "on") {
+    cmd.kind = CommandKind::PlaybackFunction;
+    ++i;
+    if (head == "go") {
+      ++i;
+      cmd.playback_function = ButtonFunction::GoBack;
+    } else if (head == "on") {
+      cmd.playback_function = ButtonFunction::Toggle;
+      cmd.playback_switch = 1;
+    } else {
+      cmd.playback_function = *parse_button_function(head);
+    }
+    if (cmd.playback_function == ButtonFunction::Flash && i < toks.size()) {
+      const auto qualifier = lower(toks[i].text);
+      if (qualifier == "on" || qualifier == "off") {
+        cmd.playback_switch = qualifier == "on" ? 1 : 0;
+        ++i;
+      }
+    }
+    if (i >= toks.size() || kind_from_word(lower(toks[i].text)) != ObjectKind::Executor) {
+      cmd.error = "Playback function: expected Executor N";
+      return cmd;
+    }
+    ++i;
+    cmd.target.kind = ObjectKind::Executor;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+      return cmd;
+    if (cmd.target.ranges.empty() || i != toks.size())
+      cmd.error = "Playback function: expected an executor list without extra options";
+    return cmd;
+  }
+  // Pause toggles a timer or sequence, directly or through an executor. On/Off
+  // sets rather than toggles the pause state.
   if (head == "pause") {
     ++i;
     if (i < toks.size()) {
@@ -962,14 +995,20 @@ Command parse_command_inner(const std::string& line) {
         }
         return cmd;
       }
-      // `Pause Executor 3` is a real desk command for chasers, which this port has no pause
-      // backend for: keep the named refusal rather than silently accepting it.
-      if (k == ObjectKind::Executor) {
-        cmd.error = "Pause Executor: playback cannot be paused in this port";
+      if (k == ObjectKind::Executor || k == ObjectKind::Sequence) {
+        cmd.kind = CommandKind::PlaybackFunction;
+        cmd.playback_function = ButtonFunction::Pause;
+        cmd.playback_switch = cmd.pause_explicit ? (cmd.pause_on ? 1 : 0) : -1;
+        cmd.target.kind = k;
+        ++i;
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+          return cmd;
+        if (cmd.target.ranges.empty() || i != toks.size())
+          cmd.error = "Pause: expected an executor or sequence list";
         return cmd;
       }
     }
-    cmd.error = "Pause: no pause backend in this port (playback cannot be paused)";
+    cmd.error = "Pause: expected Timer, Sequence or Executor";
     return cmd;
   }
   // Top: `Top Timer N` resets the timer to its start (the desk's Top keyword jumps to the top of
@@ -992,7 +1031,17 @@ Command parse_command_inner(const std::string& line) {
       }
       return cmd;
     }
-    cmd.error = "Top: only Top Timer is implemented in this port (cue-list Top is not)";
+    if (i < toks.size() && kind_from_word(lower(toks[i].text)) == ObjectKind::Executor) {
+      cmd.kind = CommandKind::Top;
+      cmd.target.kind = ObjectKind::Executor;
+      ++i;
+      if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+        return cmd;
+      if (cmd.target.ranges.empty() || i != toks.size())
+        cmd.error = "Top Executor needs a number";
+      return cmd;
+    }
+    cmd.error = "Top: expected Timer or Executor";
     return cmd;
   }
   // Restart: `Restart Timer N` restarts a timer. The bare keyword restarts the APPLICATION on the
@@ -1553,6 +1602,29 @@ Command parse_command_inner(const std::string& line) {
   if (head == "assign") {
     cmd.kind = CommandKind::Assign;
     ++i;
+    if (i < toks.size()) {
+      const auto what = lower(toks[i].text);
+      const auto fn = parse_button_function(what);
+      if (fn || what == "empty") {
+        cmd.assign_button_function = fn;
+        cmd.assign_empty = what == "empty";
+        ++i;
+        if (i < toks.size() && lower(toks[i].text) == "at")
+          ++i;
+        // This port exposes one assignable primary key per slot, not three physical buttons.
+        if (i >= toks.size() || kind_from_word(lower(toks[i].text)) != ObjectKind::Executor) {
+          cmd.error = "Assign function: expected Executor N (primary key)";
+          return cmd;
+        }
+        ++i;
+        cmd.target.kind = ObjectKind::Executor;
+        if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, nullptr))
+          return cmd;
+        if (cmd.target.ranges.empty() || i != toks.size())
+          cmd.error = "Assign function: expected an executor list";
+        return cmd;
+      }
+    }
     const ObjectKind k = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
                                           : ObjectKind::None;
     if (k == ObjectKind::Timer) {
