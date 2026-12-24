@@ -1,0 +1,39 @@
+NAME="Arch Linux"
+PRETTY_NAME="Arch Linux"
+ID=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;23;147;209"
+HOME_URL="https://archlinux.org/"
+DOCUMENTATION_URL="https://wiki.archlinux.org/"
+SUPPORT_URL="https://bbs.archlinux.org/"
+BUG_REPORT_URL="https://gitlab.archlinux.org/groups/archlinux/-/issues"
+PRIVACY_POLICY_URL="https://terms.archlinux.org/docs/privacy-policy/"
+LOGO=archlinux-logo
+IMAGE_ID=archlinux
+IMAGE_VERSION=2026.12.01
+	linux-vdso.so.1 (0x00007f76788b5000)
+	libX11.so.6 => /mnt/usr/lib/libX11.so.6 (0x00007f7678756000)
+	libz.so.1 => /usr/lib/libz.so.1 (0x00007f767873b000)
+	libexpat.so.1 => /usr/lib/libexpat.so.1 (0x00007f767870c000)
+	libstdc++.so.6 => /usr/lib/libstdc++.so.6 (0x00007f7678000000)
+	libm.so.6 => /usr/lib/libm.so.6 (0x00007f7677ec9000)
+	libgcc_s.so.1 => /usr/lib/libgcc_s.so.1 (0x00007f76786dd000)
+	libc.so.6 => /usr/lib/libc.so.6 (0x00007f7677c00000)
+	libxcb.so.1 => /mnt/usr/lib/libxcb.so.1 (0x00007f76783d5000)
+	/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2 (0x00007f76788b7000)
+	libXau.so.6 => /mnt/usr/lib/libXau.so.6 (0x00007f76786d8000)
+	libXdmcp.so.6 => /mnt/usr/lib/libXdmcp.so.6 (0x00007f76786d0000)
+fixture-library: scanning /opt/fixtures
+fixture-library: Library: /opt/fixtures (0 added, 0 diagnostic(s))
+fixture-library: 0 profile(s) added, 0 diagnostic(s)
+file:    Untitled.show
+version: gma2port-show 2
+show:    Untitled
+objects: 0
+text:    0
+stations:  0
+sequences: 1
+cues:      0
+tree:      0 nodes, depth 0
+browser rows: 1
+  1  SEQUENCE 1

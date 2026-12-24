@@ -1,0 +1,116 @@
+{
+  "date_utc": "2026-12-24",
+  "code_revision": "e57d748",
+  "build": "Debian 13 GCC 14.2 Release, CMake 4.5.1; no compiler warnings; no vendor executable or data bundled",
+  "arch_runtime": {
+    "bootstrap": "2026.12.01",
+    "bootstrap_sha256": "9aae9261f3cbbbec396f73ca0173834f0f451e33679ad753f1a80a0dec7eeb0c",
+    "verified_packages": [
+      "libx11-1.8.14-1-x86_64",
+      "libxcb-1.17.0-1-x86_64",
+      "libxau-1.0.12-1-x86_64",
+      "libxdmcp-1.1.5-2-x86_64"
+    ],
+    "scope": "same Debian-built ELF under official Arch loader/libraries and isolated authenticated Xvfb; not Arch compiler/package/desktop or physical equipment test",
+    "dependencies": [
+      "libX11.so.6",
+      "libz.so.1",
+      "libexpat.so.1",
+      "libstdc++.so.6",
+      "libm.so.6",
+      "libgcc_s.so.1",
+      "libc.so.6"
+    ]
+  },
+  "automated_ctest": {
+    "passed": 69,
+    "total": 69,
+    "seconds": 0.53,
+    "parallel_jobs": 7
+  },
+  "live_x11": [
+    {
+      "test": "actual Please submitted a Window command"
+    },
+    {
+      "test": "Please committed numeric DMX editor"
+    },
+    {
+      "test": "Solo key and fixture mouse selection affect live DMX cells",
+      "baseline_to_solo": [
+        0,
+        50,
+        53
+      ],
+      "selection_change": [
+        47,
+        50,
+        0
+      ],
+      "back_to_baseline": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "test": "fixture order and first Clear visible",
+      "changed_pixels": 3530
+    },
+    {
+      "test": "raw-channel mask rendered and hit the intended owner"
+    },
+    {
+      "test": "Channel Sort live cell follows selection order; dialog boundary does not scroll underlying sheet"
+    },
+    {
+      "test": "real Playback Big page 2 button started executor 31/sequence 31"
+    },
+    {
+      "test": "real Action Buttons page 2 used the same slot"
+    },
+    {
+      "test": "Stage Follow refused visibly rather than pretending to select all scenery"
+    },
+    {
+      "test": "direct Setup click, pending prompt, real Schedule Add/Edit, Types, Close, Setup-to-Backup Save"
+    },
+    {
+      "test": "actual Backup key preserves pending prompt, Save/New/Load through mouse, own show roundtrip"
+    },
+    {
+      "test": "folder beside bin -> XML catalog filtered -> real patch -> same type retains reserved footprint -> generic attribute -> Backup Save"
+    }
+  ],
+  "catalog_detail_acceptance": "actual profile detail click; declared functions/sets visible; page navigation, wheel, return preserving search; real patch, reserved footprint and own show save",
+  "private_user_sample_check": {
+    "archive_entries": 14,
+    "physical_xml": 4,
+    "supported_fixture_type_profiles": 1,
+    "non_type_fixture_instances_inspected": 3,
+    "instance_type_definitions_missing": 3,
+    "html_reports_ignored_as_types": 2,
+    "address_conversions_matched_two_reports": 2,
+    "known_physical_slots_exact": 10,
+    "explicit_default_raw_values_exact": 3,
+    "channel_function_records_exact": 10,
+    "named_channel_sets_exact": 20,
+    "reserved_span": 11,
+    "native_frame_check": "declared default RGB present, programmed red zero overrides; saved Cue and fresh process reopened without XML library reproduce same frame",
+    "product_startup": "exact extracted ELF in Arch resolves one type, inspects three missing type references, never automatically patches"
+  },
+  "audit_fixes": [
+    "case-folded duplicate canonical attribute name could discard output after own-show Load; exact raw slot identity now required",
+    "nonzero additive emitter defaults without physical or explicit virtual DIM refused",
+    "active unsupported snap/invert/non-dimmer master transforms refused",
+    "duplicate or orphan own-show fixture type records refused"
+  ],
+  "portable_archive": {
+    "name": "gma2port-v1.36.0-linux-x86_64.tar.gz",
+    "size": 1428262,
+    "sha256": "627d9548d6e292797bcbbb3537350972c690864e3217e273c88de95f0259db6d",
+    "binary_sha256": "f24c5162cef4ea6e6de8ac0da9dc8d6f5daf9a0ce45bb05a86d1ab3cce7815da",
+    "comparison_and_empty_library_startup": "passed"
+  },
+  "limitations": "The supplied archive is a small personal sample, not the complete MA2 library. Single module/instance, 8/16/24-bit physical slots, declared defaults, simple explicit additive RGB virtual DIM, and function/set metadata only. Complex virtual, multi-instance/channel functions, DMX breaks, wheels, packed XMLP and original hardware semantics not implemented or proven. No private source XML, actual show, screenshots of user data or vendor report styles are published."
+}

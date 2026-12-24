@@ -6,20 +6,20 @@ x86-64, независимая реализация поддержанного �
 части формата grandMA2. **Без Wine, Windows, исполняемых файлов MA Lighting и
 исходного шоу.**
 
-> Текущая версия — [v1.35.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.35.0).
+> Текущая версия — [v1.36.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.36.0).
 > Это работающая независимая реконструкция, а не оригинальная программа или
 > доказанная полная замена onPC. Совместимость с реальным оборудованием ещё не проверена.
 
 ## Скачать и запустить
 
-**[Скачать v1.35.0 — Linux x86_64 (1,38 МБ)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.35.0/gma2port-v1.35.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
+**[Скачать v1.36.0 — Linux x86_64 (1,43 МБ)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.36.0/gma2port-v1.36.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
 
 В терминале Arch Linux, в каталоге со скачанным архивом:
 
 ```bash
 sudo pacman -S --needed libx11 zlib gcc-libs expat
-tar -xzf gma2port-v1.35.0-linux-x86_64.tar.gz
-cd gma2port-v1.35.0-linux-x86_64
+tar -xzf gma2port-v1.36.0-linux-x86_64.tar.gz
+cd gma2port-v1.36.0-linux-x86_64
 ./bin/gma2-port --new
 ```
 
@@ -32,7 +32,10 @@ cd gma2port-v1.35.0-linux-x86_64
   Add Fixture → From Library**, найдите и выберите нужный тип, проверьте адрес
   и полную длину `Footprint`, затем Please. Настоящие типы загружаются автоматически
   в пределах реализованного формата. В Setup → Fixture Types → Diagnostics видны
-  причины пропусков. HTML-отчёты и XML отдельных экземпляров не заменяют FixtureType.
+  причины пропусков. HTML-отчёты и XML отдельных экземпляров не заменяют FixtureType. Экспорты
+  экземпляров проверяются отдельно, показывая исходные ID, адрес и ссылку на
+  тип, не выполняя автоматический Patch. Нужен обычный FixtureType XML из
+  оригинальной `gma2/library/` (в MA2 Export FixtureType отличается от Export Fixture).
 - Копии шоу можно положить в `shows/` или любую другую папку,
   открыть через **Backup → Load Show**. **Backup → Save Show** сохраняет своё шоу
   даже с внешними использованными импортированными профилями; **New Show**
@@ -58,26 +61,26 @@ gma2-port --new
 `gma2-show`, две папки для собственных данных, инструкцию и лицензию MIT; Wine,
 установочные файлы MA Lighting, vendor-шоу и сторонний рантайм приложения не нужны.
 `--new` и `--open` сами по себе не включают сетевой световой выход. SHA-256 архива:
-`1338ed8cb7e97f716013d57d447122cef26a71d0e3be0f591458f70ff4419303`.
+`627d9548d6e292797bcbbb3537350972c690864e3217e273c88de95f0259db6d`.
 
-![Нативное окно gma2-port — синтетическая проверка Playback](evidence/fixture-import-2026-12-24/playback_page2_go31.png)
+![Нативное окно gma2-port — синтетическая проверка Playback](evidence/fixture-library-stage2-2026-12-24/playback_page2_go31.png)
 
-## Состояние релиза v1.35.0
+## Состояние релиза v1.36.0
 
 | Проверка | Результат |
 |---|---|
 | Linux x86-64 Release, GCC 14.2 / Debian 13 | сборка и установленный бинарник запускаются самостоятельно |
-| Автоматические тесты | **68/68 CTest** на Debian |
+| Автоматические тесты | **69/69 CTest** на Debian |
 | Живые X11-сценарии | **12/12** групп: 9 регрессий, Setup, Backup и новый XML-каталог в Arch Linux userland 2026.12.01 |
 | Независимое шоу | Create New → Patch → Store → Save → новый процесс → Load → Go |
-| Библиотека XML | сканирование папки рядом с bin → каталог/поиск → настоящий Patch → Save; профиль встраивается в своё шоу и загружается без исходного XML |
+| Библиотека XML | сканирование папки рядом с bin → каталог/поиск → настоящий Patch → Save; профиль встраивается в своё шоу и загружается без исходного XML; метаданные/functions/sets/defaults сохранены |
 | Контроль запакованного релиза | повторно распакован, исполняемые файлы побайтно совпали с проверенной сборкой |
 
 Точный бинарник проверен с loader/libc/libstdc++ и X11-библиотеками официального
 Arch Linux bootstrap, используя отдельный аутентифицированный Xvfb. Подписи
 пакетов `libx11`, `libxcb`, `libxau`, `libxdmcp` проверены по официальному
 Arch keyring; результаты и динамические зависимости сохранены в
-[доказательстве Arch runtime](evidence/fixture-import-2026-12-24/results.json).
+[доказательстве Arch runtime](evidence/fixture-library-stage2-2026-12-24/results.json).
 Это не новая сборка под Arch или тест обычного desktop/package manager: `makepkg`,
 реальные контроллеры, физические выходы и эквивалентность оригинальному onPC не засчитаны.
 
@@ -86,10 +89,12 @@ cue/sequence и исполнители, часть таймингов и фор�
 Fixture/Channel/DMX Sheet, ограниченные patch-операции и безопасное сохранение собственного
 формата. Art-Net и sACN проверялись только локальными протокольными тестами.
 
-**Граница нового импорта:** поддерживается один физический модуль/инстанс и точные
-coarse/fine offsets. Более сложные Fixture Types, virtual attributes, физические
-диапазоны/defaults, DMX breaks и поведение оригинальных многомодульных приборов
-пока не реализованы полностью. Пользовательские библиотеки не входят в релиз.
+**Граница нового импорта:** один модуль/инстанс, точные coarse/fine/ultra (8/16/24-bit),
+явные Default, ограниченный виртуальный DIM аддитивного RGB и чтение/сохранение
+метаданных ChannelFunction/ChannelSet с read-only инспектором. Сложные виртуальные
+атрибуты, multi-module/multi-instance, DMX breaks, snap, mode channels, packed XMLP,
+колёса и полноценное natural/physical программирование пока не восстановлены.
+Своя библиотека и оригинальные шоу не входят в релиз.
 [Инструкция к fixtures и shows](docs/fixture-library-import.md).
 
 Подробнее: [исправления после VM](docs/vm-feedback-fixes.md), [аудит](docs/audit-2026-12-24.md), [текущая реализация](docs/stage3-behavior.md),
