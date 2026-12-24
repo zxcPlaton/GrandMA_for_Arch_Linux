@@ -237,16 +237,22 @@ int main() {
         st.selected_executor = 0;
         assert(cue_sheet_sequence(st) == 1);
 
-        const auto warn_px = [](const gma2port::Surface& sf) {
-            long n = 0;
-            for (int y = 0; y < 300; ++y)
-                for (int x = 0; x < 1400; ++x) {
-                    const std::uint32_t c = sf.at(x, y);
-                    const unsigned r = (c >> 16) & 255u, g = (c >> 8) & 255u, b = c & 255u;
-                    if (r > 150 && r < 220 && g > 100 && g < 160 && b < 70)
-                        ++n;
+        // A frame is a *continuous* line of the exact semantic warning color. Antialiased
+        // gold glyphs/bevels can legitimately produce isolated amber pixels, so a broad hue
+        // census across the entire window no longer distinguishes the played cue.
+        const auto warn_run = [&ui](const gma2port::Surface& sf) {
+            int longest = 0;
+            const auto ink = ui.theme().warn;
+            for (int y = 0; y < sf.height(); ++y) {
+                int run = 0;
+                for (int x = 0; x < sf.width(); ++x) {
+                    if (sf.at(x, y) == ink) {
+                        ++run;
+                        if (run > longest) longest = run;
+                    } else run = 0;
                 }
-            return n;
+            }
+            return longest;
         };
 
         // Before any Go there is NO active cue, so there must be no frame. Drawing one on cue 1 just
@@ -254,14 +260,14 @@ int main() {
         gma2port::Surface before(1400, 300);
         ui.render_window(before, 0, 0, 1400, 300, SessionState::WindowType::CueSheet, show, br, st,
                          0);
-        assert(warn_px(before) == 0);
+        assert(warn_run(before) < before.width() / 4);
 
         assert(con.apply(gma2port::parse_command("Go Cue 1", {}), prog).ok);
         assert(con.current_cue() == 1);
         gma2port::Surface after(1400, 300);
         ui.render_window(after, 0, 0, 1400, 300, SessionState::WindowType::CueSheet, show, br, st,
                          0);
-        assert(warn_px(after) > 0);
+        assert(warn_run(after) >= after.width() / 4);
         std::printf("ok: the active cue is framed, and nothing is framed before a Go\n");
     }
 
@@ -279,16 +285,13 @@ int main() {
         SessionState st;
         st.executors = &bank;
 
-        const auto warn_px = [](const gma2port::Surface& sf) {
-            long n = 0;
-            for (int y = 0; y < 300; ++y)
-                for (int x = 0; x < 600; ++x) {
-                    const std::uint32_t c = sf.at(x, y);
-                    const unsigned r = (c >> 16) & 255u, g = (c >> 8) & 255u, b = c & 255u;
-                    if (r > 150 && r < 220 && g > 100 && g < 160 && b < 70)
-                        ++n;
-                }
-            return n;
+        // Read the exact middle of the painted first cell border. An antialiased caption
+        // elsewhere can be amber without arming anything; the real Direct Action frame
+        // occupies this geometry and has the explicit semantic color.
+        const auto frame_ink = [](const gma2port::Surface& sf, PlaybackWindowKind kind) {
+            const auto cr = playback_cell_rect(0, 0, sf.width(), sf.height(), kind, 0);
+            assert(cr.w > 4 && cr.h > 4);
+            return sf.at(cr.x + cr.w / 2, cr.y);
         };
         const auto idx = static_cast<std::size_t>(gma2port::PlaybackWindowKind::ActionButtons);
 
@@ -296,18 +299,18 @@ int main() {
         gma2port::Surface off(600, 300);
         ui.render_window(off, 0, 0, 600, 300, SessionState::WindowType::ActionButtons, show, br, st,
                          0);
-        const long off_px = warn_px(off);
+        const auto off_px = frame_ink(off, PlaybackWindowKind::ActionButtons);
 
         st.playback_settings[idx].direct_action = true;
         gma2port::Surface on(600, 300);
         ui.render_window(on, 0, 0, 600, 300, SessionState::WindowType::ActionButtons, show, br, st,
                          0);
-        const long on_px = warn_px(on);
+        const auto on_px = frame_ink(on, PlaybackWindowKind::ActionButtons);
 
         // Direct Action OFF must draw NO armed frame; ON must draw some. Both directions, because a
         // renderer that always painted would pass a one-sided check.
-        assert(off_px == 0);
-        assert(on_px > 0);
+        assert(off_px == ui.theme().frame);
+        assert(on_px == ui.theme().warn);
 
         // And a FADER window never arms a cell this way -- a bare press there is not a Go either.
         const auto big = static_cast<std::size_t>(gma2port::PlaybackWindowKind::PlaybackBig);
@@ -315,8 +318,8 @@ int main() {
         gma2port::Surface bigsf(600, 300);
         ui.render_window(bigsf, 0, 0, 600, 300, SessionState::WindowType::PlaybackBig, show, br, st,
                          0);
-        assert(warn_px(bigsf) == 0);
-        std::printf("ok: Direct Action is visible (armed %ld px vs %ld px off)\n", on_px, off_px);
+        assert(frame_ink(bigsf, PlaybackWindowKind::PlaybackBig) == ui.theme().frame);
+        std::printf("ok: Direct Action is visible on the actual cell frame\n");
     }
 
     // --- §A6: the Fixtures bar acts on the LIVE selection ----------------------------------
