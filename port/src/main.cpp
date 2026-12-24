@@ -364,7 +364,9 @@ int main(int argc, char** argv) {
   };
 
   gma2port::SessionState session;
-  session.fixture_library_diagnostics = fixture_library.diagnostics;
+  session.fixture_library_diagnostics = fixture_library.sources;
+  session.fixture_library_diagnostics.insert(session.fixture_library_diagnostics.end(),
+      fixture_library.diagnostics.begin(), fixture_library.diagnostics.end());
   session.command = &line;
   session.programmer = &programmer;
   // §A2: the DEFAULT windows get their documented defaults too. `Window n Type` seeds a cell when the
@@ -794,39 +796,50 @@ int main(int argc, char** argv) {
           static_cast<std::size_t>(row) >= total)
         return true;
       session.setup_type_filter_edit = false;
-      if (session.setup_type_diagnostics)
-        return reply(session.fixture_library_diagnostics[static_cast<std::size_t>(row)], false);
+      if (session.setup_type_diagnostics) {
+        const auto& diagnostic = session.fixture_library_diagnostics[static_cast<std::size_t>(row)];
+        return reply(diagnostic, diagnostic.starts_with("Library: "));
+      }
       const auto& entry = rows[static_cast<std::size_t>(row)];
       if (!entry.profile)
         return reply(entry.label + ": choose a supported library or built-in profile to patch", false);
       const auto& profile = *entry.profile;
       if (session.setup_type_target_fixture < 0)
-        return reply(fixture_catalog_label(profile) + " ID: " + profile.name, true);
+        return reply(fixture_catalog_label(profile) + " ID: " + profile.name +
+                     (profile.imported ? " Source: " + profile.source : ""), true);
       if (!line.empty())
         return reply("Finish or clear the pending command before editing the patch", false);
       int fixture = session.setup_type_target_fixture;
-      int universe = session.universe;
-      int address = 0;
       if (fixture == 0) {
         fixture = 1;
         while (console.patch().find(fixture) && fixture < 1000000)
           ++fixture;
         if (console.patch().find(fixture))
           return reply("No available fixture number", false);
-        address = fixture_catalog_first_address(console.patch(), universe, profile.footprint());
-        if (!address)
-          return reply("No free span in current universe; choose a different universe in the DMX view", false);
-      } else {
-        const auto* entry = console.patch().find(fixture);
-        if (!entry)
-          return reply("This fixture is no longer patched", false);
-        universe = entry->universe;
-        address = entry->address;
+      } else if (!console.patch().find(fixture)) {
+        return reply("This fixture is no longer patched", false);
       }
-      const auto command = fixture_catalog_patch_command(fixture, universe, address, profile);
+      const auto plan = fixture_catalog_patch_plan(console.patch(), fixture, session.universe, profile);
+      if (!plan.address)
+        return reply("No valid span for the intended footprint in this universe; patch unchanged", false);
+      const auto command = fixture_catalog_patch_command(fixture, plan.universe, plan.address,
+                                                         profile, plan.footprint, plan.same_type);
       if (command.empty())
-        return reply("Profile ID cannot be represented in a Patch command", false);
+        return reply("Profile or footprint cannot be represented in a Patch command", false);
       session.setup_tab = Tab::Schedule;
+      if (plan.same_type)
+        return prefill(command, "Same fixture type: retaining " + std::to_string(plan.footprint) +
+                       " reserved DMX channels and current address; Please to apply");
+      if (plan.previous_footprint) {
+        std::string hint = "Type change: " + std::to_string(plan.previous_footprint) + " -> " +
+                           std::to_string(plan.footprint) + " DMX channels";
+        if (plan.address != plan.previous_address)
+          hint += ", proposed address " + std::to_string(plan.address) + " (was " +
+                  std::to_string(plan.previous_address) + ")";
+        if (profile.imported)
+          hint += "; XML known slots only, verify physical Footprint";
+        return prefill(command, hint + "; review before Please");
+      }
       return prefill(command, profile.imported
           ? "XML known slots only: verify physical Footprint and address, then Please to apply"
           : "Review fixture number and address, then Please to apply");

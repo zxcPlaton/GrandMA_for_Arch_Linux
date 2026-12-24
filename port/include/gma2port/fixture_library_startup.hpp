@@ -15,6 +15,7 @@ struct FixtureLibraryStartup {
     std::size_t added = 0;
     bool explicit_directory_ok = true;
     std::vector<std::string> diagnostics;
+    std::vector<std::string> sources; // scanned directory summaries for the UI
 };
 
 // Use the real executable location, not the current working directory. Portable
@@ -61,37 +62,68 @@ inline FixtureLibraryStartup load_fixture_library_at_startup(
                 report(path.string() + ": not an accessible fixtures directory");
             } else if (ec && ec != std::errc::no_such_file_or_directory) {
                 report(path.string() + ": " + ec.message());
+            } else {
+                result.sources.push_back("Library: " + path.string() + " (not present)");
             }
             continue;
         }
         any_directory = true;
         const auto canonical = fs::weakly_canonical(path, ec);
-        if (!visited.insert(ec ? path : canonical).second)
+        const auto identity = ec ? path : canonical;
+        if (visited.count(identity))
             continue;
         std::fprintf(stderr, "fixture-library: scanning %s\n", path.c_str());
+        const auto added_before = result.added;
+        const auto diagnostics_before = result.diagnostics.size();
+        bool scan_success = false;
         try {
             const auto scan = scan_fixture_library(path);
             for (const auto& diagnostic : scan.diagnostics)
                 report(path.string() + ": " + diagnostic);
-            // Register independently so a conflicting definition cannot hide
-            // unrelated usable files. The registry refuses collisions with
-            // built-in or previously loaded profile identities.
-            for (const auto& profile : scan.profiles) {
-                const auto registration = register_fixture_profiles({profile});
-                if (!registration.ok) {
-                    report(path.string() + "/" + profile.source + ": " + registration.message);
-                    continue;
+            if (!scan.ok) {
+                // A fatal enumeration/root/resource failure is not an empty
+                // valid library. Never register partially returned profiles.
+                // Do not mark the canonical directory visited: e.g. a refused
+                // symlink may precede a later legitimate default root.
+                report(path.string() + ": library scan failed; no profiles registered from this root");
+                if (explicit_path)
+                    result.explicit_directory_ok = false;
+            } else {
+                scan_success = true;
+                visited.insert(identity);
+                // Register independently so a conflicting definition cannot hide
+                // unrelated usable files. The registry refuses collisions with
+                // built-in or previously loaded profile identities.
+                for (const auto& profile : scan.profiles) {
+                    const auto registration = register_fixture_profiles({profile});
+                    if (!registration.ok) {
+                        report(path.string() + "/" + profile.source + ": " + registration.message);
+                        continue;
+                    }
+                    if (registration.added == 0) {
+                        report(path.string() + "/" + profile.source + ": ID " + profile.name +
+                               " already registered; existing definition and metadata unchanged");
+                        continue;
+                    }
+                    result.added += registration.added;
+                    std::fprintf(stderr, "fixture-library: accepted %s (%s; known %u DMX channels)\n",
+                                 profile.name.c_str(), profile.display_name.c_str(),
+                                 static_cast<unsigned>(profile.footprint()));
                 }
-                result.added += registration.added;
-                std::fprintf(stderr, "fixture-library: accepted %s (%s; known %u DMX channels)\n",
-                             profile.name.c_str(), profile.display_name.c_str(),
-                             static_cast<unsigned>(profile.footprint()));
             }
         } catch (const std::exception& e) {
+            scan_success = false;
             report(path.string() + ": scan failed: " + e.what());
             if (explicit_path)
                 result.explicit_directory_ok = false;
         }
+        const auto summary = "Library: " + path.string() +
+            (identity == path ? std::string() : " -> " + identity.string()) +
+            (scan_success ? " (" : " (failed scan, ") +
+            std::to_string(result.added - added_before) + " added, " +
+            std::to_string(result.diagnostics.size() - diagnostics_before) + " diagnostic(s))";
+        result.sources.push_back(summary);
+        std::fprintf(stderr, "fixture-library: %s\n", summary.c_str());
     }
     if (!any_directory && !explicit_path)
         report("No fixture library directory found; using built-ins");

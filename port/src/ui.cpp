@@ -3068,7 +3068,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const auto total = session.setup_type_diagnostics
                              ? session.fixture_library_diagnostics.size() : rows.size();
       const int first = fixture_catalog_scroll(session.setup_type_scroll, 0, total, layout.visible);
-      const std::string intent = session.setup_type_diagnostics ? "LIBRARY WARNINGS / REFUSALS"
+      const std::string intent = session.setup_type_diagnostics ? "LIBRARY SOURCES / WARNINGS"
           : session.setup_type_target_fixture == 0 ? "ADD FIXTURE - choose type / From Library"
           : session.setup_type_target_fixture > 0 ? "CHANGE FIXTURE TYPE - choose type"
           : "FIXTURE TYPES - click to inspect canonical ID";
@@ -3091,7 +3091,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             label += "...";
         }
         s.text(layout.rows_x + 4, ry + 4, label,
-               session.setup_type_diagnostics ? t_.warn :
+               session.setup_type_diagnostics
+                   ? (session.fixture_library_diagnostics[index].starts_with("Library: ") ? t_.text_dim : t_.warn) :
                rows[index].profile ? t_.text : t_.text_dim, 1);
       }
       if (!total)

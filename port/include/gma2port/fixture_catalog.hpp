@@ -98,36 +98,98 @@ inline int fixture_catalog_scroll(int scroll, int delta, std::size_t total, int 
     return std::clamp(scroll + delta, 0, std::max(0, static_cast<int>(capped) - visible));
 }
 
-// First free span is just a suggested address; the command is still explicit
-// and is validated by Console on Please. Imported profiles describe known
-// slots only: a larger user-specified physical footprint may be necessary.
-inline int fixture_catalog_first_address(const PatchTable& patch, int universe, int width) {
+// A candidate span uses a physical footprint, not a decoded-attribute count.
+// Ignore the edited fixture itself, but never another fixture's reservation.
+inline bool fixture_catalog_span_fits(const PatchTable& patch, int universe, int address,
+                                      int width, int ignore_fixture = 0) {
+    if (universe < 1 || universe > 65535 || width < 1 || width > 512 ||
+        address < 1 || address > 513 - width)
+        return false;
+    return std::none_of(patch.entries().begin(), patch.entries().end(),
+        [&](const PatchEntry& entry) {
+            return (ignore_fixture <= 0 || entry.fixture != ignore_fixture) && entry.universe == universe &&
+                   address < entry.address + entry.footprint &&
+                   entry.address < address + width;
+        });
+}
+
+// First free span is only a suggestion; Console validates the explicit
+// command on Please. Existing imported fixtures can reserve more than known
+// slots, so a same-type edit must retain their entire physical footprint.
+inline int fixture_catalog_first_address(const PatchTable& patch, int universe, int width,
+                                         int ignore_fixture = 0) {
     if (universe < 1 || width < 1 || width > 512)
         return 0;
-    for (int address = 1; address <= 513 - width; ++address) {
-        const bool overlaps = std::any_of(patch.entries().begin(), patch.entries().end(),
-            [&](const PatchEntry& entry) {
-                return entry.universe == universe && address < entry.address + entry.footprint &&
-                       entry.address < address + width;
-            });
-        if (!overlaps)
+    for (int address = 1; address <= 513 - width; ++address)
+        if (fixture_catalog_span_fits(patch, universe, address, width, ignore_fixture))
             return address;
-    }
     return 0;
 }
 
+struct FixtureCatalogPatchPlan {
+    int universe = 0;
+    int address = 0; // zero means no compatible span
+    int footprint = 0;
+    bool same_type = false;
+    int previous_address = 0;
+    int previous_footprint = 0;
+};
+
+inline FixtureCatalogPatchPlan fixture_catalog_patch_plan(const PatchTable& patch, int fixture,
+                                                           int requested_universe,
+                                                           const FixtureProfile& profile) {
+    FixtureCatalogPatchPlan plan;
+    plan.universe = requested_universe;
+    plan.footprint = profile.footprint();
+    if (const auto* previous = patch.find(fixture)) {
+        plan.universe = previous->universe;
+        plan.previous_address = previous->address;
+        plan.previous_footprint = previous->footprint;
+        plan.same_type = fixture_catalog_fold(patch.type_of(fixture)) ==
+                         fixture_catalog_fold(profile.name);
+        if (plan.same_type) {
+            // Refuse inconsistent existing metadata rather than proposing a
+            // resize on what the operator intended as an identity/no-op edit.
+            if (previous->footprint < profile.footprint())
+                return plan;
+            plan.footprint = previous->footprint;
+        }
+        if (fixture_catalog_span_fits(patch, plan.universe, previous->address,
+                                      plan.footprint, fixture))
+            plan.address = previous->address;
+        else if (!plan.same_type)
+            plan.address = fixture_catalog_first_address(patch, plan.universe,
+                                                         plan.footprint, fixture);
+    } else {
+        plan.address = fixture_catalog_first_address(patch, plan.universe, plan.footprint);
+    }
+    return plan;
+}
+
 inline std::string fixture_catalog_patch_command(int fixture, int universe, int address,
-                                                  const FixtureProfile& profile) {
+                                                  const FixtureProfile& profile,
+                                                  int footprint = 0,
+                                                  bool retain_type = false) {
     // Canonical XML IDs are encoded without quote/control characters. Refuse
     // other names that cannot be represented by the command tokenizer.
-    if (fixture < 1 || universe < 1 || address < 1 || profile.name.empty() ||
+    if (!footprint)
+        footprint = profile.footprint();
+    if (fixture < 1 || universe < 1 || universe > 65535 ||
+        footprint < 1 || footprint > 512 || address < 1 || address > 513 - footprint ||
+        footprint < profile.footprint() ||
+        (!profile.imported && !retain_type && footprint != profile.footprint()) ||
+        profile.name.empty() ||
         profile.name.find_first_of("\"\r\n") != std::string::npos)
         return {};
     std::string line = "Patch Fixture " + std::to_string(fixture) + " At Universe " +
                        std::to_string(universe) + " Address " + std::to_string(address);
     if (profile.imported)
-        line += " Footprint " + std::to_string(profile.footprint());
-    return line + " Type \"" + profile.name + "\"";
+        line += " Footprint " + std::to_string(footprint);
+    // Same canonical profile: omit the redundant type token, so a stored
+    // spelling difference cannot accidentally be interpreted as replacement.
+    if (!retain_type)
+        line += " Type \"" + profile.name + "\"";
+    return line;
 }
 
 } // namespace gma2port

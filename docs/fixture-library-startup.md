@@ -58,3 +58,25 @@ The offscreen entrypoint accepts `gma2-port-offscreen image.png --fixtures
 path and command backend. The synthetic catalog test exercises quote parsing,
 exact known footprint, generated command and free address, row hit-test,
 filter and native read-only entry behavior.
+
+## Reservation and scan-status follow-up
+
+Re-selecting the same registered profile (canonical ID matched case-insensitively)
+keeps the existing physical reservation even if the known XML span is smaller.
+The prepared command explicitly retains the imported fixture's larger footprint
+and omits the redundant Type token so the stored spelling/explicit mappings
+remain unchanged. A genuine type replacement uses the new known span and, if
+the current start address cannot accommodate it, proposes a first fitting span
+without overlapping another patch. The response names both the old and new
+footprint and any proposed address change; the operator still reviews and presses
+Please. Existing Console validation may refuse a move or replacement that
+would reinterpret active/stored attributes or raw channels.
+
+The diagnostics catalog also lists each scanned/default library location,
+the number registered, and the number of diagnostics. A repeated identical
+profile ID leaves the previous definition and provenance unchanged and now
+reports that fact; conflicting definitions are refused rather than overwritten.
+A fatal root/enumeration/resource scan failure refuses an explicitly supplied
+`--fixtures` path (nonzero exit) and registers nothing from that root; a failed
+implicit/default directory is visible but does not stop scanning other valid
+roots. Bad individual files still skip with a diagnostic.

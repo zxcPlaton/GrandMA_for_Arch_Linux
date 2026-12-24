@@ -1,7 +1,13 @@
 #include "gma2port/fixture_catalog.hpp"
 #include "gma2port/command.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/programmer.hpp"
+#include "gma2port/fixture_library_startup.hpp"
 #include <cassert>
 #include <iostream>
+#include <filesystem>
+#include <fstream>
+#include <cstdlib>
 
 using namespace gma2port;
 int main() {
@@ -23,6 +29,55 @@ int main() {
     assert(fixture_catalog_first_address(patch, 2, 6) == 6);
     assert(fixture_catalog_first_address(patch, 1, 6) == 1);
     assert(fixture_catalog_first_address(patch, 2, 513) == 0);
+    // Existing imported type reserves eleven physical channels although only
+    // ten are decoded. Re-selecting the same case-insensitive ID must not free
+    // the eleventh address or route through a type replacement with active data.
+    FixtureProfile reserved = imported;
+    reserved.name = "XML:TEST|RESERVED|MODE";
+    reserved.slots = {{"dim", 0}, {"red", 9}};
+    assert(register_fixture_profiles({reserved}).ok);
+    Console console;
+    Programmer programmer;
+    auto run = [&](const std::string& line) {
+        const auto cmd = parse_command(line);
+        assert(cmd.kind != CommandKind::Invalid);
+        static_cast<void>(programmer.apply(cmd, &console.patch()));
+        return console.apply(cmd, programmer).ok;
+    };
+    assert(run("Patch Fixture 70 At Universe 1 Address 502 Footprint 11 Type \"" + reserved.name + "\""));
+    console.patch().set_type(70, fixture_catalog_fold(reserved.name));
+    assert(run("Fixture 70 At Red 50"));
+    auto plan = fixture_catalog_patch_plan(console.patch(), 70, 2, reserved);
+    assert(plan.same_type && plan.universe == 1 && plan.address == 502 && plan.footprint == 11);
+    auto reselect = fixture_catalog_patch_command(70, plan.universe, plan.address,
+                                                  reserved, plan.footprint, plan.same_type);
+    const auto edit = parse_command(reselect);
+    assert(edit.kind == CommandKind::Patch && edit.patch_has_footprint && edit.patch_footprint == 11);
+    assert(edit.patch_type.empty()); // no spurious case-sensitive type replacement
+    assert(run(reselect));
+    assert(console.patch().find(70)->footprint == 11);
+    assert(console.patch().type_of(70) == fixture_catalog_fold(reserved.name));
+    assert(programmer.attributes().at({70,"red"}) == 50);
+    assert(!console.patch().set(PatchEntry{71, 1, 512, 1})); // reservation still blocks neighbor
+    assert(fixture_catalog_first_address(console.patch(), 1, 11) == 1);
+
+    // Genuine replacement may need a different start address; suggestions
+    // account for its new full span and do not overlap neighboring fixtures.
+    FixtureProfile replacement = imported;
+    replacement.name = "XML:TEST|REPLACEMENT|MODE";
+    replacement.slots = {{"dim", 0}, {"red", 11}};
+    PatchTable replacement_patch;
+    assert(replacement_patch.set(PatchEntry{7, 2, 20, 11}));
+    assert(replacement_patch.set(PatchEntry{8, 2, 31, 12}));
+    replacement_patch.set_type(7, reserved.name);
+    plan = fixture_catalog_patch_plan(replacement_patch, 7, 1, replacement);
+    assert(!plan.same_type && plan.previous_address == 20 && plan.previous_footprint == 11);
+    assert(plan.universe == 2 && plan.address == 1 && plan.footprint == 12);
+    const auto change = parse_command(fixture_catalog_patch_command(7, plan.universe, plan.address,
+                                                                    replacement, plan.footprint));
+    assert(change.kind == CommandKind::Patch && change.patch_type == replacement.name);
+    assert(change.patch_footprint == 12 && change.patch_address == 1);
+
     const auto layout = fixture_catalog_layout({1, 100, 740, 200});
     assert(layout.visible > 0);
     assert(fixture_catalog_row_at(layout, layout.rows_x, layout.rows_y) == 0);
@@ -32,5 +87,54 @@ int main() {
     const auto readonly = fixture_catalog_entries("native", {"Native model"});
     assert(readonly.size() == 1 && readonly[0].profile == nullptr);
     assert(readonly[0].label.find("read only") != std::string::npos);
+    // Startup shows actual scanned directory metadata, continues on a bad
+    // individual XML, refuses a fatal directory, and never replaces an ID.
+    namespace fs = std::filesystem;
+    struct TempDir {
+        fs::path path;
+        TempDir() {
+            std::string pattern = (fs::temp_directory_path() / "catalog-startup-XXXXXX").string();
+            const auto* made = ::mkdtemp(pattern.data());
+            assert(made);
+            path = made;
+        }
+        ~TempDir() { std::error_code ec; fs::remove_all(path, ec); }
+    } temp;
+    const auto make_xml = [&](const fs::path& dir, const char* filename, int coarse) {
+        fs::create_directories(dir);
+        std::ofstream out(dir / filename);
+        out << "<MA><FixtureType name='Retain Startup' mode='1'><manufacturer>Lab</manufacturer>"
+            << "<Modules><Module index='0'><ChannelType attribute='DIM' coarse='" << coarse
+            << "'/></Module></Modules><Instances><Instance index='0' module_index='0'/>"
+            << "</Instances></FixtureType></MA>";
+        assert(out.good());
+    };
+    const auto original = temp.path / "original";
+    const auto conflict = temp.path / "conflict";
+    const auto duplicate = temp.path / "duplicate";
+    make_xml(original, "first.xml", 1);
+    std::ofstream(original / "bad.xml") << "<MA><FixtureType";
+    auto report = load_fixture_library_at_startup("unused", original);
+    assert(report.explicit_directory_ok && report.added == 1 && !report.diagnostics.empty());
+    assert(report.sources.size() == 1 && report.sources[0].find(original.string()) != std::string::npos);
+    const std::string id = "XML:LAB|RETAIN%20STARTUP|1";
+    assert(find_profile(id) && find_profile(id)->source == "first.xml");
+    make_xml(conflict, "conflict.xml", 2);
+    report = load_fixture_library_at_startup("unused", conflict);
+    assert(report.explicit_directory_ok && report.added == 0);
+    assert(std::any_of(report.diagnostics.begin(), report.diagnostics.end(),
+                       [](const std::string& d){ return d.find("Conflicting fixture profile ID") != std::string::npos; }));
+    make_xml(duplicate, "duplicate.xml", 1);
+    report = load_fixture_library_at_startup("unused", duplicate);
+    assert(report.explicit_directory_ok && report.added == 0);
+    assert(std::any_of(report.diagnostics.begin(), report.diagnostics.end(),
+                       [](const std::string& d){ return d.find("metadata unchanged") != std::string::npos; }));
+    assert(find_profile(id)->source == "first.xml" && find_profile(id)->footprint() == 1);
+    const auto link = temp.path / "linked";
+    fs::create_directory_symlink(original, link);
+    report = load_fixture_library_at_startup("unused", link);
+    assert(!report.explicit_directory_ok && report.added == 0);
+    assert(std::any_of(report.diagnostics.begin(), report.diagnostics.end(),
+                       [](const std::string& d){ return d.find("scan failed") != std::string::npos; }));
     std::cout << "ok: fixture catalog canonical command, known footprint, address and row geometry\n";
 }

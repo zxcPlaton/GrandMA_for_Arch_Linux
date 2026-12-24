@@ -331,7 +331,9 @@ int main(int argc, char** argv) {
   // Declared before the replay so `Window` can set it: the screen is session state and the
   // command must reach the same object the renderer reads.
   gma2port::SessionState session;
-  session.fixture_library_diagnostics = fixture_library.diagnostics;
+  session.fixture_library_diagnostics = fixture_library.sources;
+  session.fixture_library_diagnostics.insert(session.fixture_library_diagnostics.end(),
+      fixture_library.diagnostics.begin(), fixture_library.diagnostics.end());
   session.executors = &bank;
   session.console = &console;
   session.programmer = &programmer;
