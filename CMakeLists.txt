@@ -89,11 +89,12 @@ if(BUILD_TESTING)
 endif()
 
 # --- Native port: independent UI, no Wine, no toolkit ----------------------
-# Own Xlib window + own software renderer. Links only X11, zlib and libc.
+# Own Xlib window + own software renderer and a bounded Expat fixture XML reader.
 find_package(X11 REQUIRED)
-add_library(gma2port_ui port/src/backup.cpp port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/sheet_bars.cpp port/src/sheet_scroll.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp port/src/filters.cpp port/src/attribute_columns.cpp port/src/pool.cpp port/src/masters.cpp port/src/playback_window.cpp port/src/dmx_sheet.cpp port/src/readout.cpp port/src/channel_sheet.cpp port/src/setup_bar.cpp port/src/edit_fixture.cpp port/src/patch_layers.cpp port/src/assign_executor.cpp port/src/presets.cpp port/src/console_view.cpp port/src/stage_view.cpp)
+find_package(EXPAT REQUIRED)
+add_library(gma2port_ui port/src/backup.cpp port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/fixture_library.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/sheet_bars.cpp port/src/sheet_scroll.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp port/src/filters.cpp port/src/attribute_columns.cpp port/src/pool.cpp port/src/masters.cpp port/src/playback_window.cpp port/src/dmx_sheet.cpp port/src/readout.cpp port/src/channel_sheet.cpp port/src/setup_bar.cpp port/src/edit_fixture.cpp port/src/patch_layers.cpp port/src/assign_executor.cpp port/src/presets.cpp port/src/console_view.cpp port/src/stage_view.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
-target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects)
+target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects EXPAT::EXPAT)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
 
 add_executable(browser-tests tests/browser_tests.cpp)
@@ -287,6 +288,8 @@ install(FILES packaging/gma2port.desktop
 # name. Without it the launcher shows a generic placeholder.
 install(FILES packaging/gma2port.png
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/64x64/apps)
+# Ship only an empty-library instruction, never users' or vendor fixture files.
+install(FILES fixtures/README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/gma2port/fixtures)
 
 # Moving and resizing a working window (§A2) and the empty-workspace rule (§A5).
 add_executable(window-layout-tests tests/window_layout_tests.cpp)
@@ -345,6 +348,11 @@ add_executable(backup-tests tests/backup_tests.cpp)
 target_link_libraries(backup-tests PRIVATE gma2port_ui)
 target_compile_options(backup-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME backup-workflow COMMAND backup-tests)
+
+add_executable(fixture-library-tests tests/fixture_library_tests.cpp)
+target_link_libraries(fixture-library-tests PRIVATE gma2port_ui)
+target_compile_options(fixture-library-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME fixture-library COMMAND fixture-library-tests)
 
 add_executable(session-dispatch-tests tests/session_dispatch_tests.cpp)
 target_link_libraries(session-dispatch-tests PRIVATE gma2port_ui)

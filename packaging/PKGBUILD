@@ -6,13 +6,13 @@
 # vendor application.
 
 pkgname=gma2port
-pkgver=1.34.1
+pkgver=1.35.0
 pkgrel=1
 pkgdesc="Native grandMA2 onPC-compatible lighting console (independent implementation, no Wine)"
 arch=('x86_64')
 url="https://github.com/zxcPlaton/GrandMA_for_Arch_Linux"
 license=('MIT')
-depends=('libx11' 'zlib' 'gcc-libs')
+depends=('libx11' 'zlib' 'gcc-libs' 'expat')
 makedepends=('cmake' 'gcc' 'ninja')
 checkdepends=('python')  # synthetic native entry-point test
 source=("$pkgname-$pkgver.tar.gz::https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/archive/refs/tags/v$pkgver.tar.gz")
