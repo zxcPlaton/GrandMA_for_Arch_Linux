@@ -2478,12 +2478,19 @@ void test_go_reports_what_it_actually_had() {
         assert(r.message.find("snap") != std::string::npos);
     }
     {
-        // Pause is a key that exists on the panel. "unknown command" would claim the user
-        // pressed something that is not there; the port has no pause backend, so say that.
+        // Pause is a real playback key now. Without a target it toggles the selected
+        // sequence, and refuses a non-running sequence for the correct reason.
+        auto console = gma2port::Console{};
         const auto cmd = gma2port::parse_command("Pause", {});
-        assert(cmd.error.find("unknown command") == std::string::npos);
-        assert(cmd.error.find("Pause") != std::string::npos);
-        assert(cmd.error.find("no pause backend") != std::string::npos);
+        assert(cmd.error.empty());
+        assert(!console.apply(cmd, programmer).ok);
+        gma2port::StoredCue cue;
+        cue.sequence = 1; cue.number = 1; cue.channels[1] = 100.0;
+        cue.timing.fade = 2.0;
+        console.put_cue(cue);
+        assert(console.apply(gma2port::parse_command("Go", {}), programmer).ok);
+        assert(console.apply(cmd, programmer).ok && console.sequence_paused(1));
+        assert(console.apply(cmd, programmer).ok && !console.sequence_paused(1));
     }
     // And the fade engine itself is not broken: a 4s cue must PROGRESS, strictly before
     // it completes. This is the half the audit could not verify from the UI.

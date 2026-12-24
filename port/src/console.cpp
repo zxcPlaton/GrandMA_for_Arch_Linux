@@ -953,6 +953,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::Update:
     return update(cmd, programmer);
   case CommandKind::PlaybackFunction: {
+    if (cmd.target.empty() && cmd.playback_function == ButtonFunction::Pause)
+      return pause_sequence(selected_sequence_ > 0 ? selected_sequence_ : 1, cmd.playback_switch);
     if (cmd.target.ranges.empty())
       return {false, "Playback function needs a target"};
     std::vector<std::size_t> indices;

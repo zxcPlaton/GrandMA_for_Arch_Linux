@@ -1008,6 +1008,12 @@ Command parse_command_inner(const std::string& line) {
         return cmd;
       }
     }
+    if (i == toks.size()) {
+      cmd.kind = CommandKind::PlaybackFunction;
+      cmd.playback_function = ButtonFunction::Pause;
+      cmd.playback_switch = cmd.pause_explicit ? (cmd.pause_on ? 1 : 0) : -1;
+      return cmd; // bare Pause addresses the selected sequence, as bare Go does
+    }
     cmd.error = "Pause: expected Timer, Sequence or Executor";
     return cmd;
   }

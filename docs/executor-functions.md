@@ -25,7 +25,7 @@ Save "my-show"
 ```
 
 - Go and GoBack select the adjacent **existing** numeric cue, not `current + 1`; Top selects the first. Goto and Preview rebuild the tracked picture in chronological cue order. Our own Block cue replaces the prior tracked picture. Not an inference about vendor Block encoding.
-- Pause freezes that sequence's fade and the Time/Follow trigger deadline. Other sequences continue. Go advances to the next existing cue, clearing Pause when that cue starts; Pause On/Off explicitly sets the paused state.
+- Pause freezes that sequence's fade and the Time/Follow trigger deadline. Other sequences continue. Go advances to the next existing cue, clearing Pause when that cue starts; Pause On/Off explicitly sets the paused state; bare Pause addresses the selected sequence.
 - Flash temporarily raises the executor to full while pressed. From Off it plays the first cue immediately, does not auto-follow during the hold, and goes back Off when released. When already active it restores the author's fader level on release, including a fader edit made while held. The authored fader, not the temporary boost, is saved.
 - Toggle switches the assigned sequence between Off and playback. Off releases the sequence. Assign Empty clears the slot. Button modes are included in our v2 show format, defaulting to Go when the field is absent. Copy/Move of an executor preserves its mode.
 - The Assign dialog exposes the functions for the selected executor; software workspace buttons map independently from fader pages and invoke the selected function. Explicit `Go Executor` always means Go irrespective of the assignment.
