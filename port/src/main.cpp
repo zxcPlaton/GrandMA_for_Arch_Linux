@@ -618,7 +618,7 @@ int main(int argc, char** argv) {
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
     refresh_show_if_loaded();
-    if (std::find(session.windows.begin(), session.windows.end(), SessionState::WindowType::ChannelSheet) != session.windows.end())
+    if (std::find(session.windows.begin(), session.windows.end(), gma2port::SessionState::WindowType::ChannelSheet) != session.windows.end())
       gma2port::refresh_channel_rows(session, summary, false);
     // The drawn grand master must be the Console's master, whichever key moved it: a
     // typed `Black` changes `Console::master` without touching `session.grand_master`,
