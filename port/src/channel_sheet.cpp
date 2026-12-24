@@ -48,7 +48,7 @@ bool channel_row_visible(const ChannelDisplay& d, int value) {
 }
 
 bool channel_row_in_mask(const ChannelDisplay& d, const ChannelRow& row,
-                         const std::vector<int>& selected_fixtures) {
+                         const std::vector<int>& selected_fixtures, bool raw_channel_selection) {
   if (!d.enable_mask)
     return true;
   // An EMPTY selection with the mask on shows NOTHING, not everything. A mask that fails open would
@@ -56,13 +56,14 @@ bool channel_row_in_mask(const ChannelDisplay& d, const ChannelRow& row,
   // what the operator asked for.
   if (selected_fixtures.empty())
     return false;
-  return std::find(selected_fixtures.begin(), selected_fixtures.end(), row.fixture) !=
-         selected_fixtures.end();
+  const int selected_key = raw_channel_selection ? row.address : row.fixture;
+  return selected_key > 0 &&
+         std::find(selected_fixtures.begin(), selected_fixtures.end(), selected_key) != selected_fixtures.end();
 }
 
 std::vector<std::size_t> channel_visible_indices(const ChannelDisplay& d,
                                                   const std::vector<ChannelRow>& rows,
-                                                  const std::vector<int>& selected_fixtures) {
+                                                  const std::vector<int>& selected_fixtures, bool raw_channel_selection) {
   // ONE list, consulted by both the renderer and the click handler. The renderer used to skip hidden
   // rows inline while the click handler indexed the FULL row list, so with a mask or Hide Empty on, a
   // click on the third visible row selected whatever fixture happened to be third in the unfiltered
@@ -70,9 +71,33 @@ std::vector<std::size_t> channel_visible_indices(const ChannelDisplay& d,
   std::vector<std::size_t> out;
   out.reserve(rows.size());
   for (std::size_t i = 0; i < rows.size(); ++i) {
-    if (!channel_row_in_mask(d, rows[i], selected_fixtures))
+    if (!channel_row_in_mask(d, rows[i], selected_fixtures, raw_channel_selection))
       continue;
     out.push_back(i);
+  }
+  if (d.channel_sort && !selected_fixtures.empty()) {
+    // Build a display permutation, not a destructive re-sort of the backing rows. The cell hit
+    // path receives the same indices; a later selection change and Sort Off cannot preserve stale
+    // ordering or make an index refer to a different address. All channels of one fixture retain
+    // their canonical relative order.
+    std::vector<std::size_t> sorted;
+    sorted.reserve(out.size());
+    std::vector<bool> taken(rows.size(), false);
+    for (const int chosen : selected_fixtures) {
+      if (chosen <= 0)
+        continue;
+      for (const auto i : out) {
+        const int key = raw_channel_selection ? rows[i].address : rows[i].fixture;
+        if (!taken[i] && key == chosen) {
+          sorted.push_back(i);
+          taken[i] = true;
+        }
+      }
+    }
+    for (const auto i : out)
+      if (!taken[i])
+        sorted.push_back(i);
+    return sorted;
   }
   return out;
 }
@@ -121,33 +146,6 @@ std::string channel_sheet_heading(const ChannelDisplay& d) {
   add("VALUE");
   add("ATTR");
   return h;
-}
-
-void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort) {
-  // stable_sort, not sort: two channels can share an address or a fixture, and an unstable sort would
-  // make the sheet's row order change between two presses that should be idempotent.
-  switch (sort) {
-  case ChannelDisplay::Sort::Address:
-    std::stable_sort(rows.begin(), rows.end(), [](const ChannelRow& a, const ChannelRow& b) {
-      return a.address != b.address ? a.address < b.address : a.channel_id < b.channel_id;
-    });
-    break;
-  case ChannelDisplay::Sort::Fixture:
-    std::stable_sort(rows.begin(), rows.end(), [](const ChannelRow& a, const ChannelRow& b) {
-      // An unpatched channel has fixture 0. It goes AFTER the patched ones rather than ahead of them:
-      // "no fixture" is not fixture number zero.
-      if ((a.fixture == 0) != (b.fixture == 0))
-        return b.fixture == 0;
-      return a.fixture != b.fixture ? a.fixture < b.fixture : a.address < b.address;
-    });
-    break;
-  case ChannelDisplay::Sort::ChannelId:
-  default:
-    std::stable_sort(rows.begin(), rows.end(), [](const ChannelRow& a, const ChannelRow& b) {
-      return a.channel_id < b.channel_id;
-    });
-    break;
-  }
 }
 
 // §A3 Display Columns: one grid for drawing and hit testing. The requested column count is honoured

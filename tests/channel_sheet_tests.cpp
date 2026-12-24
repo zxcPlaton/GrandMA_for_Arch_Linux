@@ -146,36 +146,30 @@ int main() {
 
   }
 
-  // §A3 Channel Sort: the control now reaches a model, and these are the rules that model must obey.
+  // Channel Sort is selected rows first, in selection order, without mutating decoded rows.
   {
     const auto make = [](std::uint32_t id, std::uint16_t addr, int fix) {
-      gma2port::ChannelRow r;
-      r.channel_id = id;
-      r.address = addr;
-      r.fixture = fix;
-      return r;
+      return ChannelRow{id, addr, fix, {}};
     };
-    std::vector<gma2port::ChannelRow> rows{make(30, 100, 7), make(10, 300, 0), make(20, 200, 3)};
-
-    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::ChannelId);
-    assert(rows[0].channel_id == 10 && rows[1].channel_id == 20 && rows[2].channel_id == 30);
-
-    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::Address);
-    assert(rows[0].address == 100 && rows[1].address == 200 && rows[2].address == 300);
-
-    gma2port::sort_channel_rows(rows, gma2port::ChannelDisplay::Sort::Fixture);
-    // Patched fixtures first in numeric order; the UNPATCHED (fixture 0) row goes LAST. A sort that
-    // put "no fixture" first would read as fixture number zero.
-    assert(rows[0].fixture == 3 && rows[1].fixture == 7 && rows[2].fixture == 0);
-
-    // Sorting twice by the same key must not reorder equal rows: stable_sort, and two channels can
-    // share an address.
-    std::vector<gma2port::ChannelRow> ties{make(2, 50, 1), make(1, 50, 1)};
-    gma2port::sort_channel_rows(ties, gma2port::ChannelDisplay::Sort::Address);
-    const std::uint32_t first_after = ties[0].channel_id;
-    gma2port::sort_channel_rows(ties, gma2port::ChannelDisplay::Sort::Address);
-    assert(ties[0].channel_id == first_after);
-    std::printf("ok: Channel Sort orders by channel id, address or fixture, and is stable\n");
+    const std::vector<ChannelRow> rows{make(30, 100, 7), make(10, 300, 0), make(20, 200, 3),
+                                       make(31, 101, 7), make(21, 201, 3)};
+    ChannelDisplay d;
+    assert((channel_visible_indices(d, rows, {3, 7}) == std::vector<std::size_t>{0,1,2,3,4}));
+    d.channel_sort = true;
+    assert((channel_visible_indices(d, rows, {3, 7, 3}) == std::vector<std::size_t>{2,4,0,3,1}));
+    assert((channel_visible_indices(d, rows, {7, 3}) == std::vector<std::size_t>{0,3,2,4,1}));
+    assert((channel_visible_indices(d, rows, {}) == std::vector<std::size_t>{0,1,2,3,4}));
+    // Raw Channel selection identifies addresses, not fixture numbers or decoded channel IDs.
+    assert((channel_visible_indices(d, rows, {300, 101}, true) == std::vector<std::size_t>{1,3,0,2,4}));
+    assert((channel_visible_indices(d, rows, {3}, true) == std::vector<std::size_t>{0,1,2,3,4}));
+    d.enable_mask = true;
+    assert((channel_visible_indices(d, rows, {3}, false) == std::vector<std::size_t>{2,4}));
+    assert((channel_visible_indices(d, rows, {300, 101}, true) == std::vector<std::size_t>{1,3}));
+    d.enable_mask = false;
+    d.channel_sort = false;
+    assert((channel_visible_indices(d, rows, {3}) == std::vector<std::size_t>{0,1,2,3,4}));
+    assert(rows[0].address == 100 && rows[2].address == 200);
+    std::printf("ok: Channel Sort follows selection order, raw namespace, mask and stable backing rows\n");
   }
 
   // §A3 Layer Mask: Enable Mask filters to the SELECTED fixtures, and fails CLOSED.
@@ -336,6 +330,12 @@ int main() {
     st.fixture_display.fixture_sort = true;
     rows = fixture_visible_rows(st, show);
     assert(rows.size() == 3 && rows[0] == 1 && rows[1] == 0 && rows[2] == 2);
+    assert(prog.apply(parse_command("Fixture 3 + 1 + 3", show.attribute_names)).ok);
+    assert((prog.selection() == std::vector<int>{3, 1}));
+    assert((fixture_visible_rows(st, show) == std::vector<std::size_t>{2,0,1}));
+    assert(prog.apply(parse_command("Channel 2", show.attribute_names)).ok);
+    assert((fixture_visible_rows(st, show) == std::vector<std::size_t>{0,1,2}));
+    assert(prog.apply(parse_command("Fixture 2", show.attribute_names)).ok);
     st.fixture_display.fixture_sort = false;
     // Active Only is a Title Button ACTION: the Sheet Options checkbox only chooses whether the
     // quick-access button is DRAWN in the header (manual key_of_sheet_options_title_buttons), and
@@ -357,6 +357,25 @@ int main() {
     rows = fixture_visible_rows(st, show);
     assert(rows.size() == 3);
     std::printf("ok: fixture_visible_rows shares sort, filters, masks and title buttons\n");
+  }
+  {
+    Console con{std::shared_ptr<OutputSink>{}};
+    Programmer prog;
+    SessionState st;
+    st.console = &con;
+    st.programmer = &prog;
+    st.channel_rows = {{1,1,40,"DIM"},{2,2,40,"RED"},{3,20,90,"DIM"},{4,21,90,"PAN"}};
+    ShowSummary show;
+    st.channel_display.channel_sort = true;
+    assert(prog.apply(parse_command("Fixture 90 + 40", {})).ok);
+    assert((channel_visible_rows(st, show) == std::vector<std::size_t>{2,3,0,1}));
+    assert(prog.apply(parse_command("Channel 21 + 2", {})).ok);
+    auto order = channel_visible_rows(st, show);
+    assert((order == std::vector<std::size_t>{3,1,0,2}));
+    assert(st.channel_rows[order[0]].address == 21 && st.channel_rows[order[1]].address == 2);
+    assert(prog.apply(parse_command("Clear", {})).ok);
+    assert((channel_visible_rows(st, show) == std::vector<std::size_t>{0,1,2,3}));
+    std::printf("ok: typed selection, sort and click-map identify the same rows\n");
   }
   // Channel Sheet: one visible list for renderer and click (Layer Mask -> Mask (Local) -> Layer
   // Mask filter -> Set1/Set2 -> Hide Empty Cells).

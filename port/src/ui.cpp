@@ -349,6 +349,23 @@ int channel_header_heading_right(const SessionState& session, int x, int th) {
   return x + 6 + stroke_text_width(channel_sheet_heading(session.channel_display), th);
 }
 
+namespace {
+bool fixture_is_selected(const SessionState& session, int fixture) {
+  if (!session.programmer || session.programmer->selection_kind() != ObjectKind::Fixture || fixture <= 0)
+    return false;
+  const auto& selection = session.programmer->selection();
+  return std::find(selection.begin(), selection.end(), fixture) != selection.end();
+}
+
+bool channel_is_selected(const SessionState& session, const ChannelRow& row) {
+  if (!session.programmer)
+    return false;
+  const int key = session.programmer->selection_kind() == ObjectKind::Channel ? row.address : row.fixture;
+  const auto& selection = session.programmer->selection();
+  return key > 0 && std::find(selection.begin(), selection.end(), key) != selection.end();
+}
+} // namespace
+
 std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
                                               const ShowSummary& show) {
   std::vector<std::size_t> order;
@@ -363,19 +380,6 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
   nums.reserve(count);
   for (const auto& e : entries)
     nums.push_back(e.fixture);
-  // §A2 Attribute columns: built before either style branch so the Vertical transpose and the
-  // Feature Sort read the same column list.
-  std::vector<AttributeColumn> attr_cols;
-  {
-    std::vector<std::string> inventory;
-    for (const auto& e : entries)
-      for (int off = 0; off < static_cast<int>(e.footprint); ++off) {
-        const auto name = session.console->patch().channel_attribute_of(e.fixture, off);
-        if (!name.empty())
-          inventory.push_back(name);
-      }
-    attr_cols = build_attribute_columns(inventory);
-  }
   // Fixture Sort: the Display option is the ONE state that orders the rows. The Title Button named
   // "Fixture Sort" is a quick-access BUTTON in the header (manual key_of_sheet_options_title_buttons:
   // "Many of the options described in Tools, Layer Mask, and Display can be assigned as a quick
@@ -384,7 +388,8 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
   // when the button was shown, and had the header button pretend the filter was active on a fresh
   // sheet.
   const bool sort_on = session.fixture_display.fixture_sort;
-  if (sort_on && session.programmer != nullptr)
+  if (sort_on && session.programmer != nullptr &&
+      session.programmer->selection_kind() == ObjectKind::Fixture)
     order = fixture_sort_order(count, session.programmer->selection(), nums);
   // Feature Sort does NOT reorder rows: the manual says it moves the attributes of the CURRENT
   // feature next to the name. That is a column permutation applied where the columns are drawn
@@ -478,7 +483,8 @@ std::vector<std::size_t> channel_visible_rows(const SessionState& session,
                                               const ShowSummary& show) {
   std::vector<std::size_t> visible_rows = channel_visible_indices(
       session.channel_display, session.channel_rows,
-      session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{});
+      session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{},
+      session.programmer != nullptr && session.programmer->selection_kind() == ObjectKind::Channel);
   const std::string local_name = !session.local_mask_filter_name.empty()
                                      ? session.local_mask_filter_name
                                      : session.mask_filter_name;
@@ -3216,8 +3222,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (slot >= vorder.size())
           break;
         const int cx = gma2port::fixture_vertical_column_x(v, x, c);
-        s.stroke_text_line(cx + 2, y + 3,
-                           fixture_id_cell(session, patch_items[vorder[slot]].number), t_.text, vth);
+        const auto& number = patch_items[vorder[slot]].number;
+        if (fixture_is_selected(session, std::atoi(number.c_str())))
+          s.fill_rect(cx, y, std::min(v.col_w, x + w - cx), v.header_h, t_.tab_selected);
+        s.stroke_text_line(cx + 2, y + 3, fixture_id_cell(session, number), t_.text, vth);
       }
       // Value rows: Dimmer, then each attribute column of the horizontal sheet as a row.
       std::vector<std::string> row_labels;
@@ -3385,13 +3393,16 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         last_hdr = hdr;
       }
     }
+    const auto title_layout = gma2port::fixture_title_layout(session, window_cell, x, y, w, th,
+                                                               heading_right);
+    const int first_button = title_layout.buttons.empty() ? x + w : title_layout.buttons.front().x;
     // Column headings from the same offsets the values use, so a heading cannot drift off its column.
     // A heading is limited to the heading area: when the window is narrow the Title Buttons own the
     // right side, and an attribute heading crossing them would recreate the overlap.
     for (std::size_t c = 0; c < attr_cols.size() && c < flay.attribute_offsets.size(); ++c) {
       const int cx = x + 6 + flay.attribute_offsets[c];
       const int hw = gma2port::stroke_text_width(attr_cols[c].heading, th);
-      if (cx + hw > x + w || cx + hw > heading_right + 80)
+      if (cx + hw > x + w || cx + hw > first_button)
         continue; // out of window / under the button strip: no heading is better than an overlap
       s.stroke_text_line(cx, y + 3, attr_cols[c].heading, t_.text_dim, th);
     }
@@ -3413,10 +3424,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // Now: headings occupy the left part up to the first button, buttons are clipped to [first..right]
     // with no overlap, and both the painter and the hit test read the same rects.
     {
-      const auto tlay = gma2port::fixture_title_layout(session, window_cell, x, y, w, th,
-                                                       heading_right);
+      const auto& tlay = title_layout;
       for (const auto& b : tlay.buttons) {
-        s.fill_rect(b.x, b.y, b.w, b.h, t_.tab_selected);
+        const bool active = b.label == "Fixture Sort" ? session.fixture_display.fixture_sort
+                            : b.label == "Feature Sort" ? session.fixture_display.feature_sort : true;
+        s.fill_rect(b.x, b.y, b.w, b.h, active ? t_.tab_selected : t_.well);
         s.frame_rect(b.x, b.y, b.w, b.h, t_.accent_dark);
         s.stroke_text_line(b.x + 2, b.y + 1, b.label, t_.text, th);
       }
@@ -3453,11 +3465,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const int ry = flay.rows_top + i * lh;
       if (ry + lh > y + h)
         break;
-      const bool selected = session.sel_row == static_cast<int>(idx) &&
-                            session.sel_window != SessionState::kNoWindow;
+      const auto& e = patch_items[idx];
+      const bool selected = fixture_is_selected(session, std::atoi(e.number.c_str()));
       if (selected)
         s.fill_rect(x + 2, ry, w - 4, lh, t_.tab_selected);
-      const auto& e = patch_items[idx];
       // §A2 Display Fixture ID / Channel ID: the ID column prints the show's stored ids when either
       // switch is on (manual: same number once, differing numbers as "FixtureID:ChannelID"), the dense
       // row number when both are off.
@@ -3727,7 +3738,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     const auto tlay = gma2port::sheet_title_layout(session, window_cell, SheetKind::Channel, x, y,
                                                    w, th, heading_right);
     for (const auto& b : tlay.buttons) {
-      s.fill_rect(b.x, b.y, b.w, b.h, t_.tab_selected);
+      const bool active = b.label != "Channel Sort" || session.channel_display.channel_sort;
+      s.fill_rect(b.x, b.y, b.w, b.h, active ? t_.tab_selected : t_.well);
       s.frame_rect(b.x, b.y, b.w, b.h, t_.accent_dark);
       s.stroke_text_line(b.x + 2, b.y + 1, b.label, t_.text, th);
     }
@@ -3792,12 +3804,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const int ry = y + 16 + row_no * lh;
       if (ry + lh > y + h)
         break;
-      // A patched channel is highlighted when its FIXTURE is selected, which is the one link the two
-      // identifiers genuinely have.
-      const bool selected = row.fixture > 0 && session.programmer != nullptr &&
-                            std::find(session.programmer->selection().begin(),
-                                      session.programmer->selection().end(),
-                                      row.fixture) != session.programmer->selection().end();
+      // Raw Channel uses its address, Fixture uses the real patch owner; a same-number object in
+      // the other namespace must not appear selected. Clear immediately removes this highlight.
+      const bool selected = channel_is_selected(session, row);
       if (selected)
         s.fill_rect(cx + 1, ry, grid.col_w - 2, lh, t_.tab_selected);
       // Built from the same flags as the heading, so a hidden column cannot leave a blank gap that
@@ -4681,6 +4690,40 @@ void gma2port::apply_sheet_action(SessionState& session, std::size_t cell, Sheet
   }
 }
 
+bool gma2port::set_sheet_sort(SessionState& session, SheetKind kind, const std::string& label,
+                                bool enabled, std::string& message) {
+  if (kind == SheetKind::Fixture && label == "Fixture Sort") {
+    session.fixture_display.fixture_sort = enabled;
+    session.fixture_scroll = 0;
+  } else if (kind == SheetKind::Fixture && label == "Feature Sort") {
+    session.fixture_display.feature_sort = enabled;
+    session.fixture_hscroll = 0;
+  } else if (kind == SheetKind::Channel && label == "Channel Sort") {
+    session.channel_display.channel_sort = enabled;
+    session.channel_scroll = 0;
+  } else {
+    message = label + ": not a sort option for this sheet";
+    return false;
+  }
+  // Working Display state is shared by each sheet kind in this implementation. Keep the matching
+  // Display rows synchronized, without writing the Title Buttons visibility checkbox.
+  std::size_t tab_count = 0;
+  const auto* tabs = sheet_tabs(kind, tab_count);
+  for (auto& opts : session.sheet_options) {
+    if (opts.kind() != kind)
+      continue;
+    for (std::size_t t = 0; t < tab_count; ++t) {
+      if (std::strcmp(tabs[t].name, "Display") != 0)
+        continue;
+      for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+        if (label == tabs[t].controls[c].label)
+          static_cast<void>(opts.set_value(t, c, enabled ? 1 : 0));
+    }
+  }
+  message = label + (enabled ? ": On" : ": Off");
+  return true;
+}
+
 bool gma2port::press_title_button(SessionState& session, SheetKind kind, const std::string& label,
                                   std::string& message) {
   message.clear();
@@ -4688,16 +4731,10 @@ bool gma2port::press_title_button(SessionState& session, SheetKind kind, const s
   // fixture_sort/feature_sort, Channel has sort), so the action is chosen per kind.
   if (kind == SheetKind::Fixture) {
     auto& d = session.fixture_display;
-    if (label == "Fixture Sort") {
-      d.fixture_sort = !d.fixture_sort;
-      message = std::string("Fixture Sort: ") + (d.fixture_sort ? "On" : "Off");
-      return true;
-    }
-    if (label == "Feature Sort") {
-      d.feature_sort = !d.feature_sort;
-      message = std::string("Feature Sort: ") + (d.feature_sort ? "On" : "Off");
-      return true;
-    }
+    if (label == "Fixture Sort")
+      return set_sheet_sort(session, kind, label, !d.fixture_sort, message);
+    if (label == "Feature Sort")
+      return set_sheet_sort(session, kind, label, !d.feature_sort, message);
     if (label == "Prog Only" || label == "Set1") {
       d.prog_only = !d.prog_only;
       message = std::string("Prog Only: ") + (d.prog_only ? "On" : "Off");
@@ -4720,18 +4757,8 @@ bool gma2port::press_title_button(SessionState& session, SheetKind kind, const s
     }
   } else if (kind == SheetKind::Channel) {
     auto& d = session.channel_display;
-    if (label == "Channel Sort") {
-      using S = ChannelDisplay::Sort;
-      d.sort = d.sort == S::ChannelId ? S::Address
-               : d.sort == S::Address ? S::Fixture
-                                      : S::ChannelId;
-      sort_channel_rows(session.channel_rows, d.sort);
-      message = std::string("Channel Sort: ") +
-                (d.sort == S::Address ? "address"
-                 : d.sort == S::Fixture ? "fixture"
-                                        : "channel id");
-      return true;
-    }
+    if (label == "Channel Sort")
+      return set_sheet_sort(session, kind, label, !d.channel_sort, message);
     if (label == "Prog Only" || label == "Set1") {
       d.prog_only = !d.prog_only;
       message = std::string("Prog Only: ") + (d.prog_only ? "On" : "Off");
@@ -4909,12 +4936,8 @@ void gma2port::apply_sheet_options_to_session(SessionState& session, SheetKind k
                              : clamped == 2 ? FixtureDisplay::PresetReadout::NumbersAndNames
                                             : FixtureDisplay::PresetReadout::Numbers;
         } else if (lbl == "Symbol Feature") d.symbol_feature = v != 0;
-        else if (lbl == "Channel Sort") {
-          d.sort = v == 1 ? ChannelDisplay::Sort::Address
-                   : v == 2 ? ChannelDisplay::Sort::Fixture
-                            : ChannelDisplay::Sort::ChannelId;
-          sort_channel_rows(session.channel_rows, d.sort);
-        } else if (lbl == "Fixture Mask") session.local_mask.fixture_mask = v != 0;
+        else if (lbl == "Channel Sort") d.channel_sort = v != 0;
+        else if (lbl == "Fixture Mask") session.local_mask.fixture_mask = v != 0;
         else if (lbl == "Fixture Invert") session.local_mask.fixture_invert = v != 0;
         else if (lbl == "Fixture Rule Show if") {
           session.local_mask.fixture_show_if = v != 0;

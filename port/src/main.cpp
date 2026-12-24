@@ -1460,8 +1460,8 @@ int main(int argc, char** argv) {
             session.sheet_options[scell].row_scroll = static_cast<std::size_t>(next);
             std::fprintf(stderr, "sheet-wheel: scroll=%d\n", next);
             redraw();
-            break;
           }
+          break; // an open Sheet Options dialog owns the wheel even on its last/first page
         }
         // §A2: the Fixture Sheet is longer than its window on every real rig (theatre_demo_show has 33
         // patched fixtures against ~11 visible rows), so a sheet without a wheel cannot reach most of
@@ -2838,46 +2838,7 @@ int main(int argc, char** argv) {
                   // logged "is an action, not a value" -- a key that exists, is clickable, and does
                   // nothing. On the DMX sheet it releases the programmer, which is what the desk's
                   // own Release All does.
-                  if (sk == gma2port::SheetKind::Fixture &&
-                      (std::string(ctl.label) == "Fixture Sort" ||
-                       std::string(ctl.label) == "Feature Sort")) {
-                    // §A2 Display tab: both are Button-kind here and Toggle-kind in Title Buttons.
-                    // They are live controls (fixture_sort_order / feature_sort_order read these
-                    // flags), so a Button click must flip the same flag the Toggle does -- before
-                    // this they fell into the generic "action with no backend" refusal.
-                    const bool fs = std::string(ctl.label) == "Fixture Sort";
-                    bool& flag = fs ? session.fixture_display.fixture_sort
-                                    : session.fixture_display.feature_sort;
-                    // The Display row is the working option; the Title Buttons row only decides
-                    // whether the header button is drawn (manual key_of_sheet_options_title_buttons).
-                    // Never write the Title visibility row here: that coupled the two and the
-                    // duplicate generic handler right below re-read the stale value and flipped the
-                    // flag back within the same click (audit R3 §4.3).
-                    flag = !flag;
-                    response_text = std::string(ctl.label) + ": " + (flag ? "On" : "Off");
-                    session.set_response(response_text);
-                    session.response_ok = true;
-                    std::fprintf(stderr, "fixture: %s -> %d\n", ctl.label, flag ? 1 : 0);
-                  } else if (sk == gma2port::SheetKind::Channel &&
-                             std::string(ctl.label) == "Channel Sort") {
-                    // §A3 Display tab: Button-kind here, Toggle-kind in Title Buttons. Cycles the
-                    // same three orderings and re-sorts the rows, because channel_display.sort is
-                    // the flag the next render and channel_visible_indices read.
-                    using S = gma2port::ChannelDisplay::Sort;
-                    session.channel_display.sort =
-                        session.channel_display.sort == S::ChannelId ? S::Address
-                        : session.channel_display.sort == S::Address ? S::Fixture
-                                                                     : S::ChannelId;
-                    gma2port::sort_channel_rows(session.channel_rows, session.channel_display.sort);
-                    const char* sn = session.channel_display.sort == S::Address ? "address"
-                                   : session.channel_display.sort == S::Fixture ? "fixture"
-                                                                                : "channel id";
-                    response_text = std::string("Channel Sort: ") + sn;
-                    session.set_response(response_text);
-                    session.response_ok = true;
-                    std::fprintf(stderr, "channel: sort -> %s (%zu rows)\n", sn,
-                                 session.channel_rows.size());
-                  } else if ((sk == gma2port::SheetKind::Fixture ||
+                  if ((sk == gma2port::SheetKind::Fixture ||
                               sk == gma2port::SheetKind::Channel) &&
                       (std::string(ctl.label) == "Clear Fixture Mask" ||
                        std::string(ctl.label) == "Clear Attribute Mask")) {
@@ -3026,7 +2987,10 @@ int main(int argc, char** argv) {
                 if (!title_tab && sk == gma2port::SheetKind::Channel) {
                   const std::string clbl = ctl.label;
                   const int cv = st.value(st.active_tab, static_cast<std::size_t>(row));
-                  if (clbl == "Channel ID") {
+                  if (clbl == "Channel Sort") {
+                    session.response_ok = gma2port::set_sheet_sort(
+                        session, sk, clbl, cv != 0, response_text);
+                  } else if (clbl == "Channel ID") {
                     session.channel_display.channel_id = cv != 0;
                     std::fprintf(stderr, "channel: id column -> %d\n", cv != 0 ? 1 : 0);
                   } else if (clbl == "Fixture ID") {
@@ -3183,7 +3147,10 @@ int main(int argc, char** argv) {
                 if (!title_tab && sk == gma2port::SheetKind::Fixture) {
                   const std::string flbl = ctl.label;
                   const int fv = st.value(st.active_tab, static_cast<std::size_t>(row));
-                  if (flbl == "Sheet Style") {
+                  if (flbl == "Fixture Sort" || flbl == "Feature Sort") {
+                    session.response_ok = gma2port::set_sheet_sort(
+                        session, sk, flbl, fv != 0, response_text);
+                  } else if (flbl == "Sheet Style") {
                     // Documented as exactly Horizontal/Vertical. Vertical is honoured for the fixture
                     // LIST (fixtures become columns); the attribute columns this port has no data for
                     // are not invented to fill the other axis.

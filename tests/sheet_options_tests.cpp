@@ -17,6 +17,8 @@
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <cstdint>
 #include <cstdio>
@@ -197,13 +199,22 @@ void test_sheet_control_bars() {
     std::printf("ok: sheet control bars hit-test, state and Multi Control expansion\n");
 }
 
-int main() {
-    // #60: the defaults are persisted under XDG_CONFIG_HOME/HOME, so a previous run's saved default
-    // made the "nothing was ever saved for Sequence Executor" assertion fail on the next run. Point
-    // the whole binary at a private, empty directory and remove it at exit.
-    const std::string test_cfg = std::string("/tmp/gma2-sheet-options-test-") +
-                                 std::to_string(static_cast<long>(::getpid()));
-    std::filesystem::remove_all(test_cfg);
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--check-atomic-default") {
+        // Child starts with an empty RAM cache and inherits the parent's private config path.
+        assert(SheetOptionsState::has_default(SheetKind::Channel));
+        SheetOptionsState state;
+        state.reset(SheetKind::Channel);
+        assert(state.load_from_default());
+        assert(state.mask_filter_name == "Mask A\n4 0: injected-looking text");
+        assert(state.local_mask_filter_name == "Local Mask\rName");
+        return 0;
+    }
+    // An exclusive temporary config root keeps tests independent and avoids a predictable path.
+    char path[] = "/tmp/gma2-sheet-options-test-XXXXXX";
+    const auto* test_root = ::mkdtemp(path);
+    assert(test_root);
+    const std::string test_cfg(test_root);
     setenv("XDG_CONFIG_HOME", test_cfg.c_str(), 1);
     struct Cleanup {
         std::string dir;
@@ -1380,14 +1391,55 @@ int main() {
         // Link Faders has no linked-fader state: a named refusal, not a silent toggle.
         assert(!press_title_button(st, SheetKind::Fixture, "Link Faders", msg));
         assert(msg.find("Link Faders") != std::string::npos);
-        // Channel sheet uses its own struct: Channel Sort cycles the row order.
+        // Channel Sort is the same selection-first On/Off action as Fixture Sort.
         st.channel_rows.clear();
         assert(press_title_button(st, SheetKind::Channel, "Active Only", msg));
         assert(st.channel_display.active_only);
         assert(press_title_button(st, SheetKind::Channel, "Active Only", msg));
         assert(!st.channel_display.active_only);
         assert(press_title_button(st, SheetKind::Channel, "Channel Sort", msg));
+        assert(st.channel_display.channel_sort);
+        assert(press_title_button(st, SheetKind::Channel, "Channel Sort", msg));
+        assert(!st.channel_display.channel_sort);
         std::printf("ok: Title Button press toggles the option; fresh sheet unfiltered; refusals named\n");
+    }
+
+    {
+        SessionState st;
+        st.windows[0] = SessionState::WindowType::ChannelSheet;
+        st.sheet_options[0].reset(SheetKind::Channel);
+        std::size_t display_tab = 0, display_ctl = 0, title_tab = 0, title_ctl = 0;
+        std::size_t tn = 0;
+        const auto* ts = sheet_tabs(SheetKind::Channel, tn);
+        for (std::size_t t = 0; t < tn; ++t) {
+            for (std::size_t c = 0; c < ts[t].control_count; ++c) {
+                if (std::string(ts[t].controls[c].label) != "Channel Sort") continue;
+                if (std::string(ts[t].name) == "Display") { display_tab = t; display_ctl = c; }
+                if (std::string(ts[t].name) == "Title Buttons") { title_tab = t; title_ctl = c; }
+            }
+        }
+        assert(ts[display_tab].controls[display_ctl].kind == ControlKind::Toggle);
+        assert(st.sheet_options[0].set_value(title_tab, title_ctl, 1));
+        std::string msg;
+        st.channel_scroll = 75;
+        assert(press_title_button(st, SheetKind::Channel, "Channel Sort", msg));
+        assert(st.channel_display.channel_sort && st.channel_scroll == 0);
+        assert(st.sheet_options[0].value(display_tab, display_ctl) == 1);
+        assert(st.sheet_options[0].value(title_tab, title_ctl) == 1);
+        assert(st.sheet_options[0].set_value(title_tab, title_ctl, 0));
+        assert(st.channel_display.channel_sort); // hiding button does not disable sort
+        bool ok = false;
+        apply_sheet_action(st, 0, SheetAction::SaveToDefault, msg, &ok);
+        assert(ok);
+        SessionState fresh;
+        fresh.windows[0] = SessionState::WindowType::ChannelSheet;
+        fresh.sheet_options[0].reset(SheetKind::Channel);
+        apply_sheet_action(fresh, 0, SheetAction::LoadFromDefault, msg, &ok);
+        assert(ok && fresh.channel_display.channel_sort);
+        assert(fresh.sheet_options[0].value(title_tab, title_ctl) == 0);
+        assert(set_sheet_sort(fresh, SheetKind::Channel, "Channel Sort", false, msg));
+        assert(!fresh.channel_display.channel_sort && fresh.sheet_options[0].value(display_tab, display_ctl) == 0);
+        std::printf("ok: Display and Title sort share working state; visibility independent; default round-trip\n");
     }
 
     // --- Round-3 batch 2: Load from Default must not overwrite working Readout with a Title Toggle -
@@ -1423,6 +1475,43 @@ int main() {
         assert(sheet_clamp_scroll(3, 2, 5) == 0);
         assert(sheet_clamp_scroll(0, 4, 2) == 0);
         std::printf("ok: sheet list scroll clamps to the last full page\n");
+    }
+
+    {
+        // Atomic save cannot clobber an unrelated sibling, or publish a partial default into RAM
+        // after rename failure. Names with line separators survive as plain names in a fresh process.
+        SheetOptionsState st;
+        st.reset(SheetKind::Channel);
+        st.mask_filter_name = "Mask A\n4 0: injected-looking text";
+        st.local_mask_filter_name = "Local Mask\rName";
+        const auto target = std::filesystem::path(test_cfg) / "gma2-port" / "sheet-defaults.txt";
+        const std::string neighbour = target.string() + ".tmp";
+        { std::ofstream f(neighbour); f << "keep sibling"; }
+        assert(st.save_to_default());
+        { std::ifstream f(neighbour); std::string x; std::getline(f, x); assert(x == "keep sibling"); }
+        const std::string backup = target.string() + ".backup";
+        std::filesystem::rename(target, backup);
+        std::filesystem::create_directory(target); // target replacement must fail, no partial overwrite
+        { std::ofstream f(target / "sentinel"); f << "keep target"; }
+        st.mask_filter_name = "not saved";
+        assert(!st.save_to_default());
+        assert(std::filesystem::is_regular_file(target / "sentinel"));
+        SheetOptionsState still;
+        still.reset(SheetKind::Channel);
+        assert(still.load_from_default());
+        assert(still.mask_filter_name == "Mask A\n4 0: injected-looking text");
+        std::filesystem::remove_all(target);
+        std::filesystem::rename(backup, target);
+        const auto child = ::fork();
+        assert(child >= 0);
+        if (child == 0) {
+            ::execl(argv[0], argv[0], "--check-atomic-default", static_cast<char*>(nullptr));
+            ::_exit(127);
+        }
+        int status = 0;
+        assert(::waitpid(child, &status, 0) == child);
+        assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        std::printf("ok: atomic defaults preserve unrelated files and RAM on failure; exact fresh-process names\n");
     }
 
     test_every_unsupported_control_has_a_named_reason();

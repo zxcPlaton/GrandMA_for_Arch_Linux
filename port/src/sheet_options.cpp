@@ -1,4 +1,5 @@
 #include "gma2port/sheet_options.hpp"
+#include "gma2port/native_save.hpp"
 
 #include <algorithm>
 #include <array>
@@ -112,8 +113,8 @@ const SheetControl kFixtureDisplay[] = {
     // columns in the sheets. The column number is only used in Fixture and Content Sheets if the
     // sheet is in Vertical Sheet Style." A numeric field, not a checkbox.
     {"Columns", ControlKind::Number, nullptr, 0, false},
-    {"Feature Sort", ControlKind::Button, nullptr, 0, false},
-    {"Fixture Sort", ControlKind::Button, nullptr, 0, false},
+    {"Feature Sort", ControlKind::Toggle, nullptr, 0, false},
+    {"Fixture Sort", ControlKind::Toggle, nullptr, 0, false},
     {"Marker", ControlKind::Toggle, nullptr, 0, false},
     {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
     {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
@@ -203,9 +204,8 @@ const SheetTab kFixtureTabs[] = {
 };
 
 // ---- A3: Channel Sheet ------------------------------------------------------------------------
-// The documented difference from the Fixture Sheet: no horizontal scrollbar, no Sheet Style, no
-// Feature/Fixture Sort in Display, no Merge Same Values / MixColor Readout, and its Title Buttons
-// carry Channel Sort instead of Fixture Sort. Copying the Fixture list would have been wrong in a
+// Channel Sheet: no horizontal scrollbar, Sheet Style, Feature Sort, Merge Same Values or MixColor
+// Readout. Display and Title Buttons use Channel Sort (the same selection order as Fixture Sort). Copying the Fixture list would have been wrong in a
 // way that looks tidy.
 const SheetControl kChannelTools[] = {
     {"Preset Control", ControlKind::Toggle, nullptr, 0, false},
@@ -238,7 +238,7 @@ const SheetControl kChannelDisplay[] = {
     {"Channel ID", ControlKind::Toggle, nullptr, 0, false},
     {"Fixture ID", ControlKind::Toggle, nullptr, 0, false},
     {"Columns", ControlKind::Number, nullptr, 0, false},
-    {"Channel Sort", ControlKind::Button, nullptr, 0, false},
+    {"Channel Sort", ControlKind::Toggle, nullptr, 0, false},
     {"Marker", ControlKind::Toggle, nullptr, 0, false},
     {"Preset Readout", ControlKind::Choice, kPresetReadout, 3, false},
     {"Hide Empty Cells", ControlKind::Toggle, nullptr, 0, false},
@@ -884,8 +884,42 @@ std::string defaults_path() {
     return {}; // no home: persistence is unavailable, and the caller is told
 }
 
-// One line per kind: "kind tab_count v0 v1 ...". Written whole, so a torn write cannot silently
-// produce a half-valid default.
+// Names can originate in native show data, so encode their bytes instead of inserting a raw
+// string into the line-based config. A label with a newline must not inject a second config row.
+std::string hex_name(const std::string& name) {
+    constexpr char digits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(name.size() * 2);
+    for (const unsigned char c : name) {
+        out.push_back(digits[c >> 4]);
+        out.push_back(digits[c & 15]);
+    }
+    return out;
+}
+
+bool unhex_name(const std::string& hex, std::string& out) {
+    if (hex.size() % 2 != 0)
+        return false;
+    const auto nibble = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    std::string value;
+    value.reserve(hex.size() / 2);
+    for (std::size_t i = 0; i < hex.size(); i += 2) {
+        const int hi = nibble(hex[i]), lo = nibble(hex[i + 1]);
+        if (hi < 0 || lo < 0)
+            return false;
+        value.push_back(static_cast<char>((hi << 4) | lo));
+    }
+    out = std::move(value);
+    return true;
+}
+
+// One line per kind: "kind tab_count v0 v1 ...". Write an exclusive sibling and close it
+// successfully before the atomic rename so failure preserves any previously saved defaults.
 bool write_defaults() {
     const auto path = defaults_path();
     if (path.empty())
@@ -897,9 +931,19 @@ bool write_defaults() {
         if (ec)
             return false;
     }
-    std::ofstream f(path, std::ios::trunc);
-    if (!f)
+    std::string error;
+    const auto temporary = create_exclusive_temp_near(path, error);
+    if (temporary.empty())
         return false;
+    const auto remove_temp = [&temporary] {
+        std::error_code ec;
+        std::filesystem::remove(temporary, ec);
+    };
+    std::ofstream f(temporary, std::ios::trunc);
+    if (!f) {
+        remove_temp();
+        return false;
+    }
     for (std::size_t k = 0; k < 4; ++k) {
         const SavedDefault& d = saved(static_cast<SheetKind>(k));
         if (!d.present)
@@ -909,14 +953,24 @@ bool write_defaults() {
             for (std::size_t c = 0; c < SheetOptionsState::kMaxControls; ++c)
                 f << ' ' << d.values[t][c];
         f << '\n';
-        // The two show-driven filter names (may contain spaces) ride on their own lines after the
-        // kind's value line. Readers that predate them ignore these lines; missing lines mean "".
+        // Readers still recognize legacy mask/lmask lines; new saves are unambiguous.
         if (!d.mask_filter_name.empty())
-            f << "mask " << k << ' ' << d.mask_filter_name << '\n';
+            f << "maskhex " << k << ' ' << hex_name(d.mask_filter_name) << '\n';
         if (!d.local_mask_filter_name.empty())
-            f << "lmask " << k << ' ' << d.local_mask_filter_name << '\n';
+            f << "lmaskhex " << k << ' ' << hex_name(d.local_mask_filter_name) << '\n';
     }
-    return static_cast<bool>(f);
+    f.close();
+    if (!f) {
+        remove_temp();
+        return false;
+    }
+    std::error_code replace_error;
+    std::filesystem::rename(temporary, path, replace_error);
+    if (replace_error) {
+        remove_temp();
+        return false;
+    }
+    return true;
 }
 
 // Reads whatever is on disk into the cache once per process, so a fresh run behaves as if the save
@@ -934,8 +988,8 @@ void read_defaults_once() {
         return;
     std::string line;
     while (std::getline(f, line)) {
-        if (line.rfind("mask ", 0) == 0 || line.rfind("lmask ", 0) == 0) {
-            const bool local = line.rfind("lmask ", 0) == 0;
+        if (line.rfind("mask ", 0) == 0 || line.rfind("lmask ", 0) == 0 ||
+            line.rfind("maskhex ", 0) == 0 || line.rfind("lmaskhex ", 0) == 0) {
             std::istringstream ms(line);
             std::string tag;
             std::size_t mk = 0;
@@ -944,12 +998,17 @@ void read_defaults_once() {
                 std::getline(ms, rest);
                 if (!rest.empty() && rest.front() == ' ')
                     rest.erase(0, 1);
+                const bool local = tag == "lmask" || tag == "lmaskhex";
+                const bool hex = tag == "maskhex" || tag == "lmaskhex";
+                std::string name = rest;
+                if (hex && !unhex_name(rest, name))
+                    continue;
                 SavedDefault& md = saved(static_cast<SheetKind>(mk));
                 if (md.present) {
                     if (local)
-                        md.local_mask_filter_name = rest;
+                        md.local_mask_filter_name = name;
                     else
-                        md.mask_filter_name = rest;
+                        md.mask_filter_name = name;
                 }
             }
             continue;
@@ -1012,7 +1071,10 @@ bool SheetOptionsState::load_from_default() {
     return true;
 }
 
-bool SheetOptionsState::has_default(SheetKind kind) { return saved(kind).present; }
+bool SheetOptionsState::has_default(SheetKind kind) {
+    read_defaults_once();
+    return saved(kind).present;
+}
 
 // ---------------------------------------------------------------------------------------------
 // geometry

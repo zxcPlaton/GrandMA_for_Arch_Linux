@@ -1081,7 +1081,7 @@ struct FixtureHScrollLayout {
 
 // §A2/A3 shared visible-row maps (#42, 44, 45, 51, 54, 59): the Fixture Sheet renderer, the
 // Fixture Sheet click handler, and the Vertical style all read ONE ordered list of patch-entry
-// indices (Fixture Sort -> Feature Sort -> Active/Prog Only -> Mask (Local) -> Layer Mask).
+// indices (Fixture Sort -> Active/Prog Only -> Mask (Local) -> Layer Mask).
 // `show` supplies the filter table and attribute names. Indexes patch entries (console.patch()).
 [[nodiscard]] std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
                                                             const ShowSummary& show);
@@ -1144,6 +1144,12 @@ struct SheetTitleLayout {
 
 // Right edge of the Channel Sheet's single heading line at `th`.
 [[nodiscard]] int channel_header_heading_right(const SessionState& session, int x, int th);
+
+// Both the Display toggle and the corresponding Title Button reach this state change. The
+// button-visibility checkbox remains separate. It also synchronizes the persisted Display
+// value and returns the sheet to the first row so selected fixtures are actually visible.
+bool set_sheet_sort(SessionState& session, SheetKind kind, const std::string& label,
+                    bool enabled, std::string& message);
 
 // A Title Button is a quick-access control in the sheet header (manual
 // key_of_sheet_options_title_buttons): pressing it toggles/cycles the OPTION it stands for, while the

@@ -68,12 +68,9 @@ struct ChannelDisplay {
     bool channel_id = true;  // show the show's own channel id column
     bool fixture_id = true;  // show the fixture column (a DIFFERENT identifier, never derived)
     bool hide_empty = false; // hide channels that are currently at 0
-    // §A3 "Channel Sort". The desk's Channel Sort is not one ordering but a CHOICE of them; the port
-    // offers the two the show data actually supports: by the show's channel id (the author's order)
-    // and by DMX address (what an operator reading a rig wants). Sorting by anything the port cannot
-    // read -- group, name, colour -- is not offered rather than faked.
-    enum class Sort { ChannelId, Address, Fixture };
-    Sort sort = Sort::ChannelId;
+    // Channel Sort (manual Display / Fixture / Channel Sort): selected rows first,
+    // in the operator's selection order. Off retains the canonical decoded order.
+    bool channel_sort = false;
     // §A3 Layer Mask. The spec names four controls but does not describe what a mask CONTAINS, so this
     // port implements only the part it can derive honestly: with Enable Mask on, the sheet shows only
     // the channels of the fixtures currently SELECTED in the programmer. That is the documented meaning
@@ -114,10 +111,6 @@ struct ChannelDisplay {
     bool symbol_feature = false;
 };
 
-// Applies `sort` to a channel row list, IN PLACE. A stable sort keeps rows that share a key in the
-// order the show listed them, so sorting twice cannot shuffle equal rows.
-void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort);
-
 // Whether a row belongs in the sheet at all. `value` is the channel's current DMX byte.
 //
 // With `hide_empty` off every row stays: a channel at 0 is still a channel, and removing it would make
@@ -128,14 +121,15 @@ void sort_channel_rows(std::vector<ChannelRow>& rows, ChannelDisplay::Sort sort)
 // on, only the channels of the SELECTED fixtures survive, and an EMPTY selection shows nothing -- a mask
 // that failed open would turn "only my selection" into "the whole rig".
 [[nodiscard]] bool channel_row_in_mask(const ChannelDisplay& d, const ChannelRow& row,
-                                       const std::vector<int>& selected_fixtures);
+                                       const std::vector<int>& selected_fixtures,
+                                       bool raw_channel_selection = false);
 
 // Indices of the rows that are actually SHOWN, in display order. One list for both the renderer and
 // the click handler: computing visibility separately in each is how a click lands on a row the operator
 // never saw.
 [[nodiscard]] std::vector<std::size_t> channel_visible_indices(
     const ChannelDisplay& d, const std::vector<ChannelRow>& rows,
-    const std::vector<int>& selected_fixtures);
+    const std::vector<int>& selected_fixtures, bool raw_channel_selection = false);
 
 // §A2/A3 Title Buttons: `Prog Only` / `Active Only` are the default masks assigned to the Set1 /
 // Set2 title buttons (official key_of_sheet_options_title_buttons.html: "Prog Only - This is the Set1
