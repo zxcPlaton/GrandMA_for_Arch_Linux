@@ -190,6 +190,10 @@ int main(int argc, char** argv) {
     FixtureProfile no_dim;
     no_dim.name = "XML:SYNTHETIC|NO-DIM|1"; no_dim.imported = true;
     no_dim.slots = {{"colorrgb1",0}};
+    auto unsafe_default = no_dim;
+    unsafe_default.name += "-UNSAFE";
+    unsafe_default.slots[0].default_dmx = 255;
+    assert(!register_fixture_profiles({unsafe_default}).ok);
     assert(register_fixture_profiles({no_dim}).ok);
     assert(d.run("Patch Fixture 3 At Universe 1 Address 40 Type " + no_dim.name));
     assert(!d.run("Effect 1 Period 2 Fixture 3") && d.console.effects().size() == 0);

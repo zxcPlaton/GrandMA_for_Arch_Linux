@@ -19,7 +19,9 @@ unmapped. Smaller footprints and overlapping patches are rejected.
 The actual DMX converter uses the declared physical intensity and attribute
 channels, including explicit non-adjacent fine/ultra offsets. Imported types do not
 acquire a virtual dimmer by inference. A profile with no declared
-DIM/DIMMER does not drive an arbitrary channel at Fixture At Full.
+DIM/DIMMER does not drive an arbitrary channel at Fixture At Full. A nonzero
+ColorRGB default without either intensity mechanism is refused to prevent
+an automatically emitting profile which cannot obey Blackout.
 
 An explicitly declared MA2 `ChannelType attribute="DIM"` with no physical
 coarse/fine/ultra addresses is accepted for a simple additive RGB fixture:

@@ -502,10 +502,8 @@ bool parse_type(const std::string& data, FixtureProfile& out, std::string& error
     }
     p.profile.name = "XML:" + id_part(p.profile.manufacturer) + "|" + id_part(p.profile.display_name) + "|" + id_part(p.profile.mode);
     p.profile.imported = true;
-    if (p.profile.virtual_dimmer) {
-        const auto validation = validate_fixture_profiles({p.profile});
-        if (!validation.ok) { error = validation.message; return false; }
-    }
+    const auto validation = validate_fixture_profiles({p.profile});
+    if (!validation.ok) { error = validation.message; return false; }
     std::sort(p.profile.slots.begin(), p.profile.slots.end(), [](const auto& a, const auto& b) { return a.offset < b.offset; });
     for (const auto& field : p.ignored_fields)
         warnings.push_back("declared field not interpreted: " + field);

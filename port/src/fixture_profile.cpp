@@ -169,6 +169,14 @@ std::string invalid_profile(const FixtureProfile& p) {
          !offsets.insert(slot.ultra_offset).second)))
       return "ultra offset requires explicit fine and cannot exceed universe or overlap";
   }
+  // A nonzero additive emitter default would otherwise light the fixture
+  // merely by patching it, with no logical or physical dimmer for blackout.
+  // Never invent a virtual DIM to rescue this ambiguous physical definition.
+  if (!dimmer && !p.virtual_dimmer)
+    for (const auto& slot : p.slots)
+      if (slot.default_dmx && *slot.default_dmx != 0 &&
+          upper(slot.name).starts_with("COLORRGB"))
+        return "nonzero ColorRGB default requires a physical or explicit virtual DIM";
   if (p.virtual_dimmer) {
     if (dimmer || !attributes.count("COLORRGB1") || !attributes.count("COLORRGB2") ||
         !attributes.count("COLORRGB3"))

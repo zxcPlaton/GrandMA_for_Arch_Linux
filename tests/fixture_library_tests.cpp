@@ -143,7 +143,8 @@ int main() {
         refuse(xml("<ChannelType attribute='DIM' ultra='4'/>" + colors), "coarse offset");
         refuse(xml("<ChannelType attribute='DIM'/>" + colors + "<ChannelType attribute='DIMMER' coarse='4'/>"), "no physical DIM");
         TempDir no_virtual;
-        no_virtual.file("rgb.xml",xml(colors));
+        refuse(xml(colors), "nonzero ColorRGB default requires");
+        no_virtual.file("rgb.xml",xml("<ChannelType attribute='COLORRGB1' coarse='1' default='0'/>"));
         const auto physical = scan_fixture_library(no_virtual.dir);
         assert(physical.profiles.size()==1 && !physical.profiles.front().virtual_dimmer);
     }
