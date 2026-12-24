@@ -75,6 +75,7 @@ void authored_show_round_trip(const TempDir& tmp) {
     a.run("Delay 0.987654321");
     a.run("Store Cue 999");
     a.run("Label Cue 999 \"First look\"");
+    a.run("Fixture 1"); // a group contains fixture IDs, not the previously selected raw DMX channel
     a.run("Store Group 1");
     a.run("Store Preset 5.1");
     a.run("Effect 2 Period 2 Base 50 Width 40 Fixture 1");
@@ -98,6 +99,7 @@ void authored_show_round_trip(const TempDir& tmp) {
     assert(saved.cues.front().timing.fade == a.console.cues().front().timing.fade);
     assert(saved.cues.front().timing.delay == a.console.cues().front().timing.delay);
     assert(saved.cues.front().channels.at(10) == 50);
+    assert((saved.groups.at(1) == std::vector<int>{1}));
     assert(saved.patches.front().fixture_id == 101 && saved.patches.front().channel_id == 17);
     assert(saved.executors[1].sequence == 0 && saved.executors[2].fader == .5);
     assert(saved.macros.at(19).size() == 2);
