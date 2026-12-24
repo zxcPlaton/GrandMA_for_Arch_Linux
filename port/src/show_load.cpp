@@ -123,9 +123,6 @@ std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t at) {
     return v;
 }
 
-bool is_dimmer_attribute(const std::string& name) {
-    return name == "DIM" || name == "DIM2" || name == "DIMMER" || name == "INTENSITY";
-}
 } // namespace
 
 std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary,
@@ -196,10 +193,19 @@ std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary
                             continue; // unpatched channel: no fixture to land on, do not guess
                         const int fixture = it->second.first;
                         const std::string& attr = it->second.second;
-                        if (attr.empty() || is_dimmer_attribute(attr))
+                        if (gma2port::is_dimmer_attribute(attr)) {
                             preset.values[fixture] = v.percent;
-                        else
+                        } else if (!attr.empty()) {
+                            // Other dimmer-like names (e.g. DIM2) are distinct explicit attributes;
+                            // collapsing them onto the primary master can light the wrong address.
                             preset.attributes[{fixture, attr}] = v.percent;
+                        } else {
+                            const auto* entry = patch.find(fixture);
+                            const auto dimmer = resolve_dimmer(patch, fixture);
+                            if (entry && entry->footprint == 1 && dimmer.kind == DimmerKind::Physical && dimmer.offset == 0)
+                                preset.values[fixture] = v.percent;
+                            // Unknown attributes of a multi-channel fixture are not intensity by default.
+                        }
                     }
                     // A targeted preset whose channels were all unpatched is not installed.
                     if (preset.values.empty() && preset.attributes.empty())
