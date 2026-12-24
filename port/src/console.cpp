@@ -1587,7 +1587,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     } else {
       profile = find_profile(old_type);
     }
-    const bool type_changed = new_type != old_type;
+    const bool type_changed = new_type != old_type &&
+                              !(profile && find_profile(old_type) == profile);
     if (profile && cmd.patch_has_footprint) {
       const auto min = profile->footprint();
       if ((profile->imported && cmd.patch_footprint < min) ||

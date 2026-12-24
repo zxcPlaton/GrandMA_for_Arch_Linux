@@ -55,6 +55,10 @@ int main(int argc, char** argv) {
     assert(d.run("Fixture 1 At Pan 25"));
     assert(!d.run("Fixture 1 At Blue 100"));
     assert(d.run("Store Cue 1"));
+    // The stable profile ID is case-insensitive, and naming the same type does
+    // not discard a larger reserved footprint or reinterpret active attributes.
+    assert(d.run("Patch Fixture 1 At Universe 1 Address 20 Type xml:synthetic|profile|11"));
+    assert(d.console.patch().find(1)->footprint == 11);
     verify_frame(d);
     char temp[] = "/tmp/gma2-imported-XXXXXX";
     const auto* dir = ::mkdtemp(temp); assert(dir);
