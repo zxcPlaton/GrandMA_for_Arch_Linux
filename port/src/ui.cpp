@@ -1354,30 +1354,6 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
   s.fill_rect(x, y, w, h, t_.well);
   s.frame_rect(x, y, w, h, t_.frame);
   s.fill_rect(x + 1, y + 1, w - 2, 15, t_.accent_dark);
-  // §A5 Show Only Selected: when the switch is on AND something is selected, a universe with no
-  // selected fixture is not part of the view. The rule comes from dmx_universe_visible(), the same
-  // function the tests assert, so "filtered" cannot mean two different things here and in the model.
-  {
-    // A reference to the live selection, with an empty local used when there is no programmer. No
-    // temporary container in a ternary: that needed <set> here and read worse than the intent.
-    const std::vector<int> empty_selection;
-    const std::vector<int>& sel = session.programmer != nullptr ? session.programmer->selection()
-                                                                : empty_selection;
-    bool universe_has_selected = false;
-    if (!sel.empty()) {
-      for (const auto& e : session.console->patch().entries())
-        if (e.universe == session.universe &&
-            std::find(sel.begin(), sel.end(), e.fixture) != sel.end()) {
-          universe_has_selected = true;
-          break;
-        }
-    }
-    if (!gma2port::dmx_universe_visible(session.dmx_only_selected, !sel.empty(),
-                                        universe_has_selected)) {
-      s.text(x + 6, y + 24, "no selected fixture in this universe", t_.text_dim, 1);
-      return;
-    }
-  }
   // The header names the universe actually shown, so the view cannot be mistaken
   // for universe 1 while it is drawing another one.
   s.text(x + 5, y + 5,
@@ -1392,6 +1368,15 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
     s.text_centered(br.x, br.y + 1, br.w, delta < 0 ? "-" : "+", t_.well, 1);
   }
 
+  // Keep universe navigation available even when the current grid is filtered.
+  const bool has_selection = session.programmer && !session.programmer->selection().empty();
+  const bool universe_has_selection = session.programmer &&
+      dmx_universe_has_selection(session.console->patch(), *session.programmer, session.universe);
+  if (!dmx_universe_visible(session.dmx_only_selected, has_selection, universe_has_selection)) {
+    s.text(x + 6, y + 24, "no selected address in this universe", t_.text_dim, 1);
+    return;
+  }
+
   int lit = 0;
   const auto grid = gma2port::dmx_grid_metrics(w, h, session.dmx_columns, session.sheet_font_size);
   const int first_ch = std::max(0, row_offset) * std::max(1, grid.cols) + 1;
@@ -1402,56 +1387,23 @@ void Ui::dmx_monitor(Surface& s, int x, int y, int w, int h,
       break;
     const auto idx = static_cast<std::size_t>(ch - 1);
     const int value = idx < frame.size() ? static_cast<int>(frame[idx]) : 0;
-    // §A5: what the cell says comes from the display model, not from a local decision here, so the
-    // Show Additional / Absolute switches reach the pixels. An attribute this port has not resolved
-    // is passed empty and the model falls back to the address rather than inventing a name.
-    const std::string text =
-        gma2port::dmx_cell_text(session.dmx_additional, static_cast<int>(session.universe), ch, value,
-                                std::string(), 0, session.dmx_readout_absolute, session.readout);
-    if (value != 0) {
-      // §A5 Programmer Colors: a channel the PROGRAMMER holds is painted in the programmer's colour,
-      // so an operator can tell a level they just set from one an executor is driving. The decision
-      // comes from dmx_cell_uses_programmer_colour(), never from a condition written here, so the
-      // switch cannot colour cells the model does not own.
-      bool owns = false;
-      if (session.dmx_programmer_colors && session.programmer != nullptr) {
-        // OWNERSHIP is a fixture-level fact, not a channel-keyed one. `Fixture 1 At 80` lands in
-        // raw_values() (fixture -> percent), NOT in raw_channels(); reading only raw_channels() made
-        // this switch change nothing at all -- measured as 0 differing pixels in the DMX body.
-        const auto& vals = session.programmer->raw_values();
-        const auto& chans = session.programmer->raw_channels();
-        const int absolute = (static_cast<int>(session.universe) - 1) * 512 + ch;
-        owns = chans.count(absolute) != 0 || chans.count(ch) != 0;
-        if (!owns && session.console != nullptr) {
-          // Any fixture the programmer holds that is patched over this address makes this cell the
-          // programmer's. Walked through the real patch table, so an unpatched channel stays
-          // unowned rather than being coloured by a guess.
-          for (const auto& e : session.console->patch().entries()) {
-            if (e.universe != session.universe)
-              continue;
-            const int last = static_cast<int>(e.address) + static_cast<int>(e.footprint) - 1;
-            if (ch >= static_cast<int>(e.address) && ch <= last && vals.count(e.fixture) != 0) {
-              owns = true;
-              break;
-            }
-          }
-        }
-      }
-      const bool prog_colour =
-          gma2port::dmx_cell_uses_programmer_colour(session.dmx_programmer_colors, owns);
-      // GREEN, the programmer's colour on the desk -- not t_.well, which is pure black. Using the well
-      // colour painted the label invisible: measured as 47 pixels going 0xFFFF00 -> 0x000000, which
-      // looks like "the feature works" in a diff count and like nothing at all on the screen.
-      // The 5x7 bitmap font only doubles cleanly. Sizes >= 18 use scale 2 (14px tall) inside the
-      // enlarged cell (cell height is font_h + 4, so 22px for font 18 and 26px for 22).
-      const int glyph_scale = session.sheet_font_size >= 18 ? 2 : 1;
-      s.text(cell.x, cell.y, text, prog_colour ? t_.tab_green_lit : t_.accent, glyph_scale);
+    const auto metadata = dmx_cell_metadata(session.console->patch(), session.programmer,
+                                            session.universe, ch);
+    std::string text = dmx_cell_text(session.dmx_additional, session.universe, ch, value,
+                                    metadata, session.dmx_readout_absolute, session.readout);
+    const bool prog_colour = dmx_cell_uses_programmer_colour(session.dmx_programmer_colors,
+                                                              metadata.programmer_owns);
+    const int glyph_scale = (value != 0 || prog_colour) && session.sheet_font_size >= 18 ? 2 : 1;
+    // Metadata can be wider than the existing one-line cell. Keep it within
+    // that cell; a future two-line fixture heading layout is a separate task.
+    if (session.dmx_additional == DmxAdditional::Ids ||
+        session.dmx_additional == DmxAdditional::Attributes)
+      while (!text.empty() && Surface::text_width(text, glyph_scale) > cell.w)
+        text.pop_back();
+    s.text(cell.x, cell.y, text,
+           prog_colour ? t_.tab_green_lit : (value != 0 ? t_.accent : t_.text_dim), glyph_scale);
+    if (value != 0)
       ++lit;
-    } else {
-      // A dark channel still shows its label, dimmed: the label is how the user finds channel 217
-      // without having to light it first.
-      s.text(cell.x, cell.y, text, t_.text_dim, 1);
-    }
   }
   if (lit == 0 && row_offset == 0)
     s.text(x + 5, y + 18, "all channels at zero", t_.text_dim, 1);

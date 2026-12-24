@@ -1,4 +1,6 @@
 #include "gma2port/dmx_sheet.hpp"
+#include "gma2port/patch.hpp"
+#include "gma2port/programmer.hpp"
 #include <algorithm>
 
 
@@ -48,6 +50,141 @@ std::string dmx_cell_text(DmxAdditional additional, int universe, int channel, i
     return address();
   }
   return std::to_string(value);
+}
+
+namespace {
+
+// The backend emits only these offsets. An explicit attribute map wins; its
+// invalid/overridden entries are not permission to guess a profile fallback.
+// A built-in 16-bit slot needs both unclaimed, in-range bytes.
+std::pair<int, int> attribute_offsets(const PatchTable& patch, const PatchEntry& entry,
+                                      const FixtureProfile* profile,
+                                      const std::string& attribute) {
+  if (is_dimmer_attribute(attribute)) {
+    const auto dimmer = resolve_dimmer(patch, entry.fixture);
+    return {dimmer.kind == DimmerKind::Physical ? dimmer.offset : -1, -1};
+  }
+  const int explicit_offset = patch.channel_of_attribute(entry.fixture, attribute);
+  if (explicit_offset >= 0)
+    return {explicit_offset < entry.footprint ? explicit_offset : -1, -1};
+  if (!profile)
+    return {-1, -1};
+  const int coarse = profile->offset_of(attribute);
+  if (coarse < 0 || coarse >= entry.footprint ||
+      !patch.channel_attribute_of(entry.fixture, coarse).empty())
+    return {-1, -1};
+  const int fine = profile->fine_offset_of(attribute);
+  if (fine >= 0 && (fine >= entry.footprint ||
+                    !patch.channel_attribute_of(entry.fixture, fine).empty()))
+    return {-1, -1};
+  return {coarse, fine};
+}
+
+} // namespace
+
+DmxCellMetadata dmx_cell_metadata(const PatchTable& patch, const Programmer* programmer,
+                                  int universe, int channel) {
+  DmxCellMetadata out;
+  if (universe < 1 || channel < 1 || channel > 512)
+    return out;
+
+  // Raw programmer levels address only the modeled U1 channel layer.
+  if (programmer && universe == 1) {
+    out.programmer_owns = programmer->raw_channels().count(channel) != 0;
+    // The unpatched fixture fallback is scalar and identity-mapped, also U1.
+    if (patch.size() == 0)
+      out.programmer_owns = out.programmer_owns ||
+                            programmer->raw_values().count(channel) != 0;
+  }
+  for (const auto& entry : patch.entries()) {
+    if (entry.universe != universe || channel < entry.address ||
+        channel >= entry.address + entry.footprint)
+      continue;
+    const int offset = channel - entry.address;
+    out.fixture_id = entry.fixture_id;
+    out.channel_id = entry.channel_id;
+    out.fixture_name = entry.name;
+    out.attribute = patch.channel_attribute_of(entry.fixture, offset);
+    const auto dimmer = resolve_dimmer(patch, entry.fixture);
+    const auto* profile = find_profile(patch.type_of(entry.fixture));
+    // Metadata precedence: the exact stored channel mapping first, then the
+    // real resolved dimmer, then the backend's supported built-in slot.
+    if (out.attribute.empty()) {
+      if (dimmer.kind == DimmerKind::Physical && dimmer.offset == offset) {
+        out.attribute = "dim";
+      } else if (profile) {
+        for (const auto& slot : profile->slots) {
+          const auto [coarse, fine] = attribute_offsets(patch, entry, profile, slot.name);
+          if (coarse == offset || fine == offset) {
+            out.attribute = slot.name + (fine == offset ? " fine" : "");
+            break;
+          }
+        }
+      }
+    }
+    if (programmer && !out.programmer_owns) {
+      // Programmer membership is a contribution, not proof that it is the
+      // winning source after all playback priorities, effects and Tester.
+      if (programmer->raw_values().count(entry.fixture)) {
+        if (dimmer.kind == DimmerKind::Physical && dimmer.offset == offset)
+          out.programmer_owns = true;
+        // A known virtual dimmer multiplies supported colour attributes, not
+        // every byte in the footprint. The renderer still displays actual DMX.
+        if (dimmer.kind == DimmerKind::Virtual && profile &&
+            profile->offset_of(out.attribute) >= 0) {
+          const auto [coarse, fine] = attribute_offsets(patch, entry, profile, out.attribute);
+          out.programmer_owns = coarse == offset || fine == offset;
+        }
+      }
+      const auto& attrs = programmer->attributes();
+      for (auto it = attrs.lower_bound({entry.fixture, std::string()});
+           !out.programmer_owns && it != attrs.end() && it->first.first == entry.fixture; ++it) {
+        const auto [coarse, fine] = attribute_offsets(patch, entry, profile, it->first.second);
+        out.programmer_owns = coarse == offset || fine == offset;
+      }
+    }
+    break;
+  }
+  return out;
+}
+
+std::string dmx_cell_text(DmxAdditional additional, int universe, int channel, int value,
+                          const DmxCellMetadata& metadata, bool absolute, Readout readout) {
+  if (additional == DmxAdditional::Ids) {
+    std::string label;
+    if (metadata.fixture_id)
+      label = std::to_string(metadata.fixture_id);
+    if (metadata.channel_id && metadata.channel_id != metadata.fixture_id) {
+      if (!label.empty())
+        label += ':';
+      label += std::to_string(metadata.channel_id);
+    }
+    if (!metadata.fixture_name.empty()) {
+      if (!label.empty())
+        label += ' ';
+      label += metadata.fixture_name;
+    }
+    if (!label.empty())
+      return label;
+  }
+  return dmx_cell_text(additional, universe, channel, value, metadata.attribute, 0,
+                       absolute, readout);
+}
+
+bool dmx_universe_has_selection(const PatchTable& patch, const Programmer& programmer, int universe) {
+  const auto& selection = programmer.selection();
+  if (programmer.selection_kind() == ObjectKind::Channel)
+    return universe == 1 && std::any_of(selection.begin(), selection.end(),
+                                        [](int a) { return a >= 1 && a <= 512; });
+  if (programmer.selection_kind() != ObjectKind::Fixture)
+    return false;
+  if (patch.size() == 0)
+    return universe == 1 && std::any_of(selection.begin(), selection.end(),
+                                        [](int a) { return a >= 1 && a <= 512; });
+  return std::any_of(patch.entries().begin(), patch.entries().end(), [&](const PatchEntry& e) {
+    return e.universe == universe &&
+           std::find(selection.begin(), selection.end(), e.fixture) != selection.end();
+  });
 }
 
 bool dmx_universe_visible(bool only_selected, bool has_selection,

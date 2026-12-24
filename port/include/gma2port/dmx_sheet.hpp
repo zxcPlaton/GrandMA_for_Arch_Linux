@@ -15,6 +15,7 @@
 
 #include "gma2port/readout.hpp"
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 namespace gma2port {
@@ -35,6 +36,32 @@ const char* dmx_additional_name(DmxAdditional a);
 [[nodiscard]] std::string dmx_cell_text(DmxAdditional additional, int universe, int channel, int value,
                                         const std::string& attribute, int fixture, bool absolute,
                                         Readout readout = Readout::Decimal);
+
+class PatchTable;
+class Programmer;
+
+// Actual patch metadata and active manual contribution at a physical address.
+// IDs are the stored public IDs, not the port's dense internal fixture key.
+// An unresolved attribute/ID stays empty (zero); never infer one from an address.
+struct DmxCellMetadata {
+    std::uint32_t fixture_id = 0;
+    std::uint32_t channel_id = 0;
+    std::string fixture_name;
+    std::string attribute;
+    bool programmer_owns = false;
+};
+
+[[nodiscard]] DmxCellMetadata dmx_cell_metadata(const PatchTable& patch,
+                                               const Programmer* programmer,
+                                               int universe, int channel);
+[[nodiscard]] std::string dmx_cell_text(DmxAdditional additional, int universe, int channel, int value,
+                                        const DmxCellMetadata& metadata, bool absolute,
+                                        Readout readout = Readout::Decimal);
+
+// Show Only Selected uses the programmer's namespace: Fixture IDs are internal
+// patch keys; raw Channel addresses are U1, not fixture keys or absolute DMX.
+[[nodiscard]] bool dmx_universe_has_selection(const PatchTable& patch,
+                                               const Programmer& programmer, int universe);
 
 // Whether a universe belongs in the grid when Show Only Selected is on.
 //

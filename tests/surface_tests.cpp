@@ -820,6 +820,94 @@ void test_changing_a_window_type_changes_only_that_cell() {
   std::cout << "ok: changing a window type changes only that cell\n";
 }
 
+// The actual DMX renderer must consume the address metadata and programmer
+// contribution model, not just toggle a separately tested formatting helper.
+void test_dmx_renderer_uses_real_metadata_and_namespace() {
+  using namespace gma2port;
+  Console console;
+  Programmer programmer;
+  PatchEntry fixture{77, 2, 1, 5, "Wash"};
+  fixture.fixture_id = 667;
+  fixture.channel_id = 91;
+  assert(console.patch().set(fixture));
+  console.patch().set_type(77, "WASH");
+  auto run = [&](const std::string& line) {
+    const auto parsed = parse_command(line);
+    static_cast<void>(programmer.apply(parsed));
+    assert(console.apply(parsed, programmer).ok);
+    console.tick(0.0, false);
+  };
+  run("Fixture 77 At 60");
+  run("Fixture 77 At Red 80");
+  run("Store Cue 1");
+  run("Clear");
+  run("Clear");
+  run("Go Cue 1");
+  run("Channel 1 At 50");
+  assert(console.dmx_frame(1).at(0) == 128);
+  assert(console.dmx_frame(2).at(0) == 153);
+  assert(console.dmx_frame(2).at(1) == 204);
+  Ui ui;
+  ShowSummary show;
+  Browser browser;
+  SessionState session;
+  session.console = &console;
+  session.programmer = &programmer;
+  session.dmx_columns = 4;
+  session.sheet_font_size = 12;
+  session.sheet_scrollbar_vertical = false;
+  session.readout = Readout::Decimal;
+  session.dmx_programmer_colors = true;
+  session.universe = 2;
+  const int width = 400, height = 150;
+  const auto draw = [&] {
+    Surface s(width, height);
+    ui.render_window(s, 0, 0, width, height, SessionState::WindowType::Dmx,
+                     show, browser, session);
+    return s;
+  };
+  auto check_cell = [&](const Surface& rendered, int address, const std::string& text,
+                        std::uint32_t color) {
+    const auto cell = ui.dmx_cell_rect(0, 0, width, height, address, 4, 12);
+    assert(cell.w > 0);
+    Surface expected(width, height);
+    expected.fill_rect(0, 0, width, height, ui.theme().well);
+    expected.text(cell.x, cell.y, text, color, 1);
+    for (int y = cell.y; y < cell.y + 7; ++y)
+      for (int x = cell.x; x < cell.x + cell.w && x < width; ++x)
+        assert(rendered.at(x, y) == expected.at(x, y));
+  };
+  auto rendered = draw();
+  check_cell(rendered, 1, "153", ui.theme().accent); // raw U1 must not tint U2
+  check_cell(rendered, 2, "204", ui.theme().accent);
+  session.dmx_additional = DmxAdditional::Ids;
+  check_cell(draw(), 1, "667:91 Wash", ui.theme().accent);
+  session.dmx_additional = DmxAdditional::Attributes;
+  check_cell(draw(), 1, "dim", ui.theme().accent);
+  check_cell(draw(), 2, "red", ui.theme().accent);
+  session.dmx_additional = DmxAdditional::OnlyValues;
+  session.dmx_only_selected = true;
+  const auto hidden = draw();
+  const auto r = ui.dmx_cell_rect(0, 0, width, height, 1, 4, 12);
+  bool grid_drawn = false;
+  for (int y = r.y; y < r.y + r.h; ++y)
+    for (int x = r.x; x < r.x + r.w; ++x)
+      grid_drawn = grid_drawn || hidden.at(x,y) == ui.theme().accent;
+  assert(!grid_drawn);
+  const auto plus = ui.universe_button_rect_in({0,0,width,height}, 1);
+  assert(hidden.at(plus.x, plus.y) == ui.theme().panel); // still navigable
+  session.universe = 1;
+  check_cell(draw(), 1, "128", ui.theme().tab_green_lit);
+  run("Fixture 77 At 20");
+  session.universe = 2;
+  rendered = draw();
+  check_cell(rendered, 1, "153", ui.theme().tab_green_lit);
+  check_cell(rendered, 2, "204", ui.theme().accent); // only dimmer staged
+  run("Fixture 77 At Green 0");
+  check_cell(draw(), 3, "0", ui.theme().tab_green_lit); // staged zero still owned
+  std::cout << "ok: DMX renderer uses actual metadata, namespace, and per-address color\n";
+}
+
 // An effect must be VISIBLE, not merely runnable.
 //
 // The engine drove the rig for a while and nothing in the window showed that an effect existed, so
@@ -1095,6 +1183,7 @@ int main() {
   test_panels_stop_above_the_bottom_strips();
   test_screen_is_a_grid_of_independent_windows();
   test_changing_a_window_type_changes_only_that_cell();
+  test_dmx_renderer_uses_real_metadata_and_namespace();
   test_effect_is_visible_in_the_window();
   test_setup_tabs_are_reachable_and_distinct();
   test_setup_view_gives_the_grid_the_viewport();

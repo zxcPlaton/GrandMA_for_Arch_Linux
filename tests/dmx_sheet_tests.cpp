@@ -3,6 +3,8 @@
 // Each documented switch is a rule about what a cell SHOWS, so each is asserted here rather than only
 // drawn. The four Show Additional variants, both readout address forms, and Show Only Selected.
 #include "gma2port/dmx_sheet.hpp"
+#include "gma2port/patch.hpp"
+#include "gma2port/programmer.hpp"
 #include <cassert>
 #include <cstdio>
 #include <set>
@@ -105,6 +107,66 @@ int main() {
     std::printf("ok: Programmer Colors needs BOTH the switch and programmer ownership\n");
   }
 
+
+  // Actual metadata, fixture/attribute ownership, and selected namespace. No
+  // invented public ID for a native dense fixture key or anonymous layout.
+  {
+    PatchTable patch;
+    PatchEntry wash{77, 2, 1, 5, "Wash"};
+    wash.fixture_id = 667;
+    wash.channel_id = 91;
+    assert(patch.set(wash));
+    patch.set_type(77, "WASH");
+    patch.set_channel_attribute(77, 0, "GOBO1");
+    patch.set_channel_attribute(77, 2, "DIMMER"); // explicit map moves intensity
+    assert(patch.set(PatchEntry{5, 1, 10, 8}));
+    patch.set_type(5, "SPOT");
+    assert(patch.set(PatchEntry{9, 1, 30, 4}));
+    patch.set_type(9, "RGBW");
+    assert(patch.set(PatchEntry{99, 1, 40, 4}));
+    Programmer p;
+    auto run = [&](const char* command) { assert(p.apply(parse_command(command)).ok); };
+    run("Fixture 77 At 80");
+    auto meta = dmx_cell_metadata(patch, &p, 2, 3);
+    assert(meta.fixture_id == 667 && meta.channel_id == 91 && meta.fixture_name == "Wash");
+    assert(meta.attribute == "DIMMER" && meta.programmer_owns);
+    assert(dmx_cell_text(DmxAdditional::Ids, 2, 3, 204, meta, false) == "667:91 Wash");
+    assert(dmx_cell_text(DmxAdditional::Attributes, 2, 3, 204, meta, false) == "DIMMER");
+    assert(dmx_cell_metadata(patch, &p, 2, 1).attribute == "GOBO1");
+    assert(!dmx_cell_metadata(patch, &p, 2, 1).programmer_owns);
+    assert(dmx_cell_metadata(patch, &p, 2, 2).attribute == "red");
+    assert(!dmx_cell_metadata(patch, &p, 2, 2).programmer_owns);
+    run("Fixture 77 At Red 40");
+    assert(dmx_cell_metadata(patch, &p, 2, 2).programmer_owns);
+    assert(dmx_universe_has_selection(patch, p, 2));
+    assert(!dmx_universe_has_selection(patch, p, 1));
+    run("Channel 1 At 50");
+    assert(dmx_cell_metadata(patch, &p, 1, 1).programmer_owns);
+    assert(!dmx_cell_metadata(patch, &p, 2, 1).programmer_owns);
+    assert(dmx_universe_has_selection(patch, p, 1));
+    assert(!dmx_universe_has_selection(patch, p, 2));
+    run("Fixture 5 At Pan 30");
+    assert(dmx_cell_metadata(patch, &p, 1, 11).attribute == "pan");
+    assert(dmx_cell_metadata(patch, &p, 1, 12).attribute == "pan fine");
+    assert(dmx_cell_metadata(patch, &p, 1, 11).programmer_owns);
+    assert(dmx_cell_metadata(patch, &p, 1, 12).programmer_owns);
+    assert(!dmx_cell_metadata(patch, &p, 1, 10).programmer_owns);
+    run("Fixture 9 At 40");
+    assert(dmx_cell_metadata(patch, &p, 1, 30).programmer_owns);
+    assert(dmx_cell_metadata(patch, &p, 1, 33).programmer_owns);
+    run("Fixture 99 At 40");
+    meta = dmx_cell_metadata(patch, &p, 1, 40);
+    assert(meta.attribute.empty() && !meta.programmer_owns);
+    assert(dmx_cell_text(DmxAdditional::Ids, 1, 40, 0, meta, false) == "1.40");
+    assert(dmx_cell_text(DmxAdditional::Attributes, 1, 40, 0, meta, false) == "1.40");
+    PatchTable no_patch;
+    run("Fixture 6 At 20");
+    assert(dmx_cell_metadata(no_patch, &p, 1, 6).programmer_owns);
+    assert(!dmx_cell_metadata(no_patch, &p, 2, 6).programmer_owns);
+    assert(dmx_universe_has_selection(no_patch, p, 1));
+    assert(!dmx_universe_has_selection(no_patch, p, 2));
+    std::printf("ok: actual patch metadata, per-address ownership and selection namespace\n");
+  }
 
   std::printf("all dmx sheet tests passed\n");
   return 0;
