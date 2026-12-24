@@ -17,3 +17,7 @@ ghidra/
 toolchain/
 vendor/
 evidence/ab-function-test/
+
+# Local fixture library belongs to the operator; never publish dropped XML/other assets.
+/fixtures/**
+!/fixtures/README.md
