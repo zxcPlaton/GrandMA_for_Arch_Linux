@@ -1,0 +1,45 @@
+[
+  {
+    "test": "actual Please submitted a Window command"
+  },
+  {
+    "test": "Please committed numeric DMX editor"
+  },
+  {
+    "test": "Solo key and fixture mouse selection affect live DMX cells",
+    "baseline_to_solo": [
+      0,
+      50,
+      53
+    ],
+    "selection_change": [
+      47,
+      50,
+      0
+    ],
+    "back_to_baseline": [
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "test": "fixture order and first Clear visible",
+    "changed_pixels": 3356
+  },
+  {
+    "test": "raw-channel mask rendered and hit the intended owner"
+  },
+  {
+    "test": "Channel Sort live cell follows selection order; dialog boundary does not scroll underlying sheet"
+  },
+  {
+    "test": "real Playback Big page 2 button started executor 31/sequence 31"
+  },
+  {
+    "test": "real Action Buttons page 2 used the same slot"
+  },
+  {
+    "test": "Stage Follow refused visibly rather than pretending to select all scenery"
+  }
+]

@@ -106,4 +106,3 @@ class Desk:
         for f in (getattr(self,'log',None),getattr(self,'xlog',None)):
             if f:f.close()
         if getattr(self,'auth',None):self.auth.unlink(missing_ok=True)
-
