@@ -678,7 +678,7 @@ struct SessionState {
     // source then target -- and the second click needs to know what the first one picked. -1 means no
     // copy/move is in progress. The KIND is stored too, because a source picked in the Group pool must
     // not be used to overwrite a preset cell.
-    int pool_copy_source = -1;
+    std::string pool_copy_source_number; // actual object address, not an unstable visible row index
     PoolKind pool_copy_kind = PoolKind::Preset;
     bool pool_copy_is_move = false;
     // §B4: WHICH pool a Pool window shows. The spec gives each object kind its own semantics and says

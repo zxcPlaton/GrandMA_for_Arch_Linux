@@ -504,6 +504,8 @@ ShowSummary load_summary(const std::string& path) {
     // could pair one group's fixtures with another group's label. A name is the identity the pool
     // itself uses.
     std::map<std::string, std::vector<int>> by_name;
+    std::set<std::string> seen_names;
+    std::set<std::string> ambiguous_names;
     while (!stack.empty()) {
       const auto* n = stack.back();
       stack.pop_back();
@@ -512,8 +514,12 @@ ShowSummary load_summary(const std::string& path) {
         if (nm && !nm->empty()) {
           auto ids = decode_group_members(container.bytes, n->record.payload_offset,
                                           n->record.end_offset, *nm);
-          if (!ids.empty() && by_name.find(*nm) == by_name.end())
+          if (!seen_names.insert(*nm).second) {
+            ambiguous_names.insert(*nm);
+            by_name.erase(*nm);
+          } else if (!ids.empty()) {
             by_name.emplace(*nm, std::move(ids));
+          }
         }
       }
       for (const auto& ch : n->children)
@@ -521,7 +527,7 @@ ShowSummary load_summary(const std::string& path) {
     }
     for (auto& g : out.groups) {
       const auto it = by_name.find(g.name);
-      if (it != by_name.end())
+      if (it != by_name.end() && ambiguous_names.count(g.name) == 0)
         out.group_members.emplace(g.name, it->second);
     }
   }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdlib>
 #include <set>
 
@@ -139,15 +140,31 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
         // ONLY a token that actually carries a dot is a typed address. Filling this for flat numbers
         // too made `Store Preset 1` look like a typeless address and turned a working command into a
         // refusal -- caught by the existing programmer and console tests, which is what they are for.
-        if (cmd_addresses != nullptr && dot != std::string::npos) {
-          const int type = std::atoi(raw.substr(0, dot).c_str());
-          const int slot = std::atoi(raw.substr(dot + 1).c_str());
+        if (dot != std::string::npos) {
+          if (cmd_addresses == nullptr) {
+            error = "decimal object numbers are not supported here";
+            return false;
+          }
+          int type = 0, slot = 0;
+          const char* first = raw.data();
+          const char* split = first + dot;
+          const char* last = first + raw.size();
+          const auto tr = std::from_chars(first, split, type);
+          const auto sr = std::from_chars(split + 1, last, slot);
+          if (tr.ec != std::errc{} || tr.ptr != split || sr.ec != std::errc{} || sr.ptr != last) {
+            error = "invalid or out of range typed preset address " + raw;
+            return false;
+          }
           cmd_addresses->push_back({type, slot});
         }
       }
       // Look ahead for `Thru <n>`.
       if (i + 2 < toks.size() && lower(toks[i + 1].text) == "thru" &&
           toks[i + 2].is_number) {
+        if (t.text.find('.') != std::string::npos || toks[i + 2].text.find('.') != std::string::npos) {
+          error = "typed/decimal Thru ranges are not implemented; name each exact address";
+          return false;
+        }
         r.to = static_cast<int>(toks[i + 2].number);
         if (r.to < r.from) {
           error = "Thru range runs backwards";
@@ -179,6 +196,10 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
   }
   if (expect_number && any) {
     error = "trailing + with no number";
+    return false;
+  }
+  if (cmd_addresses && !cmd_addresses->empty() && cmd_addresses->size() != ranges.size()) {
+    error = "mixed typed and flat object addresses are not supported";
     return false;
   }
   return true;
@@ -405,6 +426,40 @@ Command parse_command(const std::string& line) {
       }
     }
   }
+  // Object addresses must be exact. The numeric tokenizer supports decimal timing and levels,
+  // but an unimplemented fractional object cannot silently become the adjacent integer object.
+  const auto validate_selector = [](const Selector& sel) -> std::string {
+    if (!sel.preset_addresses.empty() && sel.kind != ObjectKind::Preset)
+      return "fractional " + std::string(object_kind_name(sel.kind)) + " addresses are not supported";
+    if (sel.kind != ObjectKind::Preset && sel.kind != ObjectKind::None)
+      for (const auto& range : sel.ranges)
+        if (range.from <= 0 || range.to < range.from)
+          return std::string(object_kind_name(sel.kind)) + " numbers start at 1";
+    return {};
+  };
+  if (cmd.error.empty() && cmd.kind != CommandKind::Incomplete) {
+    for (const auto* sel : {&cmd.target, &cmd.container, &cmd.executor}) {
+      const auto error = validate_selector(*sel);
+      if (!error.empty()) { cmd.error = error; break; }
+    }
+    const auto one = [](const Selector& sel) {
+      return sel.ranges.size() == 1 && sel.ranges.front().from == sel.ranges.front().to &&
+             sel.preset_addresses.size() <= 1;
+    };
+    if (cmd.error.empty() && (cmd.kind == CommandKind::Copy || cmd.kind == CommandKind::Move) &&
+        (!one(cmd.container) || !one(cmd.target)))
+      cmd.error = "Copy/Move currently requires one exact source and one exact destination";
+    if (cmd.error.empty() && cmd.kind == CommandKind::Label && !one(cmd.target))
+      cmd.error = "Label requires one exact object";
+    if (cmd.error.empty() && cmd.container.kind == ObjectKind::Sequence &&
+        (cmd.kind == CommandKind::Store || cmd.kind == CommandKind::Update ||
+         cmd.kind == CommandKind::Delete || cmd.kind == CommandKind::Go || cmd.kind == CommandKind::Goto) &&
+        !one(cmd.container))
+      cmd.error = "Specify one outer Sequence; no partial operation was performed";
+    if (cmd.error.empty() && (cmd.kind == CommandKind::Go || cmd.kind == CommandKind::Goto) &&
+        ((!cmd.target.empty() && !one(cmd.target)) || (!cmd.executor.empty() && !one(cmd.executor))))
+      cmd.error = "Go/Goto requires one exact target";
+  }
   // Invariant enforced in one place instead of at every early return: a command
   // that reports an error must never also present a success kind. Without this,
   // `Store` with no destination was reported as CommandKind::Store plus an
@@ -516,8 +571,8 @@ Command parse_command_inner(const std::string& line) {
   if (head == "macro") {
     cmd.kind = CommandKind::Macro;
     ++i;
-    if (i >= toks.size() || !toks[i].is_number) {
-      cmd.error = "Macro needs a number, e.g. Macro 1";
+    if (i >= toks.size() || !toks[i].is_number || toks[i].number < 1 || toks[i].text.find('.') != std::string::npos) {
+      cmd.error = "Macro needs an exact integer number, e.g. Macro 1";
       return cmd;
     }
     cmd.target.kind = ObjectKind::Macro;
@@ -746,8 +801,8 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = "Window takes a cell number, e.g. Window 3 DMX";
       return cmd;
     }
-    if (!toks[1].is_number || toks[1].number < 1) {
-      cmd.error = "Window needs a cell number from 1";
+    if (!toks[1].is_number || toks[1].number < 1 || toks[1].text.find('.') != std::string::npos) {
+      cmd.error = "Window needs an exact integer cell number from 1";
       return cmd;
     }
     cmd.window_cell = static_cast<int>(toks[1].number);
@@ -765,6 +820,7 @@ Command parse_command_inner(const std::string& line) {
   }
   if (head == "black" || head == "blackout") {
     cmd.kind = CommandKind::Black;
+    if (toks.size() != 1) cmd.error = "Black takes no extra argument";
     return cmd;
   }
   // `Page n`, `FaderPage n`, `ButtonPage n`. A real keyword, not an alias for an executor: the
@@ -779,9 +835,10 @@ Command parse_command_inner(const std::string& line) {
       cmd.page_target = Command::PageTarget::Button;
     if (toks.size() < 2)
       return cmd; // no number: report the current page, which is not an error
-    if (!toks[1].is_number || toks[1].number < 1) {
+    if (toks.size() != 2 || !toks[1].is_number || toks[1].number < 1 ||
+        toks[1].text.find('.') != std::string::npos) {
       cmd.kind = CommandKind::Invalid;
-      cmd.error = "Page needs a page number from 1";
+      cmd.error = "Page needs exactly one integer page number from 1";
       return cmd;
     }
     cmd.page_number = static_cast<int>(toks[1].number);
@@ -793,6 +850,10 @@ Command parse_command_inner(const std::string& line) {
   if (head == "setup" || head == "cues") {
     cmd.kind = CommandKind::View;
     const bool wants_setup = head == "setup";
+    if (toks.size() > 2) {
+      cmd.error = "Setup: unexpected trailing " + toks[2].text;
+      return cmd;
+    }
     if (toks.size() >= 2) {
       const std::string arg = lower(toks[1].text);
       if (arg == "off" || arg == "cues")
@@ -1153,6 +1214,7 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = "Select needs an object number";
       return cmd;
     }
+    if (i < toks.size()) cmd.error = "Select: unexpected trailing " + toks[i].text;
     return cmd;
   }
   if (head == "off") {
@@ -1182,6 +1244,7 @@ Command parse_command_inner(const std::string& line) {
         return cmd;
       }
     }
+    if (i < toks.size()) cmd.error = "Off: unexpected trailing " + toks[i].text;
     return cmd;
   }
   if (head == "go" || head == "goto") {
@@ -1217,6 +1280,7 @@ Command parse_command_inner(const std::string& line) {
         cmd.target.kind = ObjectKind::Cue;
         if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
           return cmd;
+        if (i < toks.size()) cmd.error = "Goto: unexpected trailing " + toks[i].text;
         return cmd;
       }
       cmd.error = std::string(is_goto ? "Goto" : "Go") + ": unknown object type " +
@@ -1244,6 +1308,7 @@ Command parse_command_inner(const std::string& line) {
       ++i;
       cmd.container.kind = ObjectKind::Sequence;
       cmd.container.ranges = cmd.target.ranges;
+      cmd.container.preset_addresses = cmd.target.preset_addresses;
       cmd.target = Selector{};
       cmd.target.kind = ObjectKind::Cue;
       if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
@@ -1333,6 +1398,7 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = toks[0].text + " needs a destination number";
       return cmd;
     }
+    if (i < toks.size()) cmd.error = toks[0].text + ": unexpected trailing " + toks[i].text;
     return cmd;
   }
   if (head == "delete") {
@@ -1352,6 +1418,10 @@ Command parse_command_inner(const std::string& line) {
       if (!parse_number_list(toks, i, cmd.container.ranges, cmd.error, nullptr))
         return cmd;
       cmd.container.kind = ObjectKind::Sequence;
+      if (cmd.container.ranges.empty()) {
+        cmd.error = "Delete Sequence needs a number";
+        return cmd;
+      }
       if (i < toks.size() && lower(toks[i].text) == "cue") {
         ++i;
         cmd.target.kind = ObjectKind::Cue;
@@ -1361,6 +1431,11 @@ Command parse_command_inner(const std::string& line) {
           cmd.error = "Delete needs a cue number";
           return cmd;
         }
+        if (i < toks.size()) cmd.error = "Delete Cue: unexpected trailing " + toks[i].text;
+        return cmd;
+      }
+      if (i < toks.size()) {
+        cmd.error = "Delete Sequence: unexpected " + toks[i].text + "; expected Cue or end of command";
         return cmd;
       }
       cmd.target.kind = ObjectKind::Sequence;
@@ -1381,6 +1456,7 @@ Command parse_command_inner(const std::string& line) {
       cmd.error = "Delete needs a number";
       return cmd;
     }
+    if (i < toks.size()) cmd.error = "Delete: unexpected trailing " + toks[i].text;
     return cmd;
   }
   // Save / Load take a path. Quoted or bare both work, because a console user
@@ -1484,8 +1560,8 @@ Command parse_command_inner(const std::string& line) {
   if (head == "effect") {
     cmd.kind = CommandKind::Effect;
     ++i;
-    if (i >= toks.size() || !toks[i].is_number) {
-      cmd.error = "Effect needs a number, e.g. Effect 1 Period 2 Fixture 1 Thru 4";
+    if (i >= toks.size() || !toks[i].is_number || toks[i].number < 1 || toks[i].text.find('.') != std::string::npos) {
+      cmd.error = "Effect needs an exact integer number, e.g. Effect 1 Period 2 Fixture 1 Thru 4";
       return cmd;
     }
     cmd.effect_number = static_cast<int>(toks[i].number);
@@ -1722,8 +1798,8 @@ Command parse_command_inner(const std::string& line) {
       return cmd;
     }
     ++i;
-    if (i >= toks.size() || !toks[i].is_number) {
-      cmd.error = "Assign: Sequence needs a number";
+    if (i >= toks.size() || !toks[i].is_number || toks[i].number < 1 || toks[i].text.find('.') != std::string::npos) {
+      cmd.error = "Assign: Sequence needs an exact integer number from 1";
       return cmd;
     }
     cmd.assign_sequence = static_cast<int>(toks[i].number);

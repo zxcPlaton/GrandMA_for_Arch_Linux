@@ -65,6 +65,40 @@ struct Rig {
 } // namespace
 
 int main() {
+    {
+        Console con;
+        Programmer p;
+        ExecutorBank bank;
+        bank.assign_sequences({"One", "Two"});
+        con.set_executors(&bank);
+        StoredCue one; one.sequence = 1; one.number = 1; one.channels[1] = 37;
+        StoredCue two; two.sequence = 2; two.number = 1; two.channels[2] = 80;
+        con.put_cue(one); con.put_cue(two);
+        auto run = [&](const std::string& line) {
+            auto cmd = parse_command(line, {});
+            auto pr = p.apply(cmd);
+            auto cr = con.apply(cmd, p);
+            return cr.message.empty() ? pr.ok : cr.ok;
+        };
+        assert(run("Go Sequence 1") && run("Go Sequence 2"));
+        con.tick(0, false);
+        assert(con.dmx_frame(1)[0] == 94 && con.dmx_frame(1)[1] == 204);
+        assert(run("Off Sequence 1")); // named sequence, not the last playhead (2)
+        con.tick(1, false);
+        assert(con.dmx_frame(1)[0] == 0 && con.dmx_frame(1)[1] == 204);
+        assert(!run("Off Preset 999"));
+        assert(!run("Off Executor 202 + 299")); // preflight entire list, no partial release
+        con.tick(2, false);
+        assert(con.dmx_frame(1)[1] == 204);
+        assert(run("Go Sequence 1"));
+        assert(run("Off Sequence 1 + 2"));
+        con.tick(3, false);
+        assert(con.dmx_frame(1)[0] == 0 && con.dmx_frame(1)[1] == 0);
+        assert(run("Go Sequence 2") && run("Delete Sequence 2"));
+        con.tick(4, false);
+        assert(con.dmx_frame(1)[1] == 0 && !con.sequence_active(2));
+        std::puts("ok: explicit Off and Delete release only named playback; invalid lists preserve output");
+    }
     // --- one sequence: Off must actually take it off the wire ---------------------
     {
         Rig rig;

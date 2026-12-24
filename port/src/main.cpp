@@ -506,6 +506,9 @@ int main(int argc, char** argv) {
       return;
     summary_revision = console.load_revision();
     flashing_executor = -1;
+    session.pool_copy_source_number.clear();
+    session.window_pool_scroll.fill(0);
+    session.window_pool_selected.fill(-1);
     const auto& now_source = console.source_show();
     if (now_source.empty()) {
       summary = gma2port::summarize_port(console.loaded_file(), console, programmer, bank);
@@ -1726,33 +1729,17 @@ int main(int argc, char** argv) {
                              cmd_text.c_str(), session.preview_on ? 1 : 0);
               }
             }
-            else if (label == "Highlt")
-              // Highlt is a TOGGLE in the key table, so it never reaches the Execute branch where a
-              // `label == "Highlt"` check was first added by mistake. The log said "toggled" while
-              // nothing changed: that line is printed for every Toggle, which is why it looked fine.
-              //
-              // AND the flag alone is not Highlight. `Console::highlight_on_` is the real state -- it
-              // captures the selected fixtures, refuses when nothing is selected, and drives the
-              // output at console.cpp:1623. Flipping only a session copy left the screen tinted while
-              // the renderer kept reading the console's unchanged value. So Highlt runs the SAME
-              // parse/apply path as the letter `h`: one implementation of "toggle Highlight".
-              {
-                const auto hl = gma2port::parse_command("Highlight", summary.attribute_names);
-                const auto hl_res = console.apply(hl, programmer);
-                session.highlight_on = console.highlight_on();
-                if (!hl_res.message.empty()) {
-                  session.set_response(hl_res.message, hl_res.ok);
-                  std::fprintf(stderr, "console: Highlt -> %s (highlight_on=%d)\n",
-                               hl_res.message.c_str(), session.highlight_on ? 1 : 0);
-                } else {
-                  std::fprintf(stderr, "console: Highlt -> highlight_on=%d\n",
-                               session.highlight_on ? 1 : 0);
-                }
-              }
-            // A toggle must not CLAIM it toggled when its branch refused. Prvw and Highlt print their
-            // own outcome via set_response(), so this line would contradict them -- and it was exactly
-            // this unconditional log that made the broken Prvw look like it worked.
-            if (label != "Prvw" && label != "Highlt")
+            else if (label == "Highlt" || label == "Solo") {
+              // These are view-mode keys, not text appended to a pending command. Use the same
+              // dispatch path as typed Highlight/Solo, preserving an unrelated command buffer.
+              const auto parsed = gma2port::parse_command(label == "Solo" ? "Solo" : "Highlight",
+                                                         summary.attribute_names);
+              const auto result = gma2port::dispatch_command(parsed, session, console, programmer);
+              session.set_response(result.message, result.ok);
+              std::fprintf(stderr, "console: %s -> %s (ok=%d)\n", label.c_str(), result.message.c_str(),
+                           result.ok ? 1 : 0);
+            }
+            if (label != "Prvw" && label != "Highlt" && label != "Solo")
               std::fprintf(stderr, "console: %s toggled\n", label.c_str());
           } else if (k.kind == ConsolePanel::KeyKind::Screen) {
             // A view switch. These are NOT commands and never reach the parser: `Masters` used to
@@ -2222,8 +2209,8 @@ int main(int argc, char** argv) {
           }
           // Anywhere else on the row selects the fixture.
           // Through the command layer, so a click and `Fixture 41` produce identical state.
-          const auto r = programmer.apply(gma2port::parse_command(
-              "Fixture " + std::to_string(fixture), summary.attribute_names));
+          const auto r = gma2port::dispatch_command(gma2port::parse_command(
+              "Fixture " + std::to_string(fixture), summary.attribute_names), session, console, programmer);
           std::fprintf(stderr, "patch-row: row=%d fixture=%d ok=%d %s\n", prow, fixture,
                        r.ok ? 1 : 0, r.message.c_str());
           response_text = r.ok ? "Selected fixture " + std::to_string(fixture) : r.message;
@@ -3762,8 +3749,8 @@ int main(int argc, char** argv) {
                     if (fixture > 0) {
                       // Same path the pool uses for a fixture row: apply the command to the
                       // programmer so the selection and the response agree with a typed command.
-                      const auto r = programmer.apply(gma2port::parse_command(
-                          "Fixture " + std::to_string(fixture), summary.attribute_names));
+                      const auto r = gma2port::dispatch_command(gma2port::parse_command(
+                          "Fixture " + std::to_string(fixture), summary.attribute_names), session, console, programmer);
                       response_text =
                           r.ok ? "Fixture " + std::to_string(fixture) + " selected (" +
                                      std::to_string(programmer.selection().size()) +
@@ -3945,42 +3932,34 @@ int main(int argc, char** argv) {
                 if (pc.action == gma2port::PoolAction::Copy ||
                     pc.action == gma2port::PoolAction::Move) {
                   const bool is_move = pc.action == gma2port::PoolAction::Move;
-                  if (session.pool_copy_source >= 0) {
-                    if (session.pool_copy_kind != kind) {
-                      response_text = "copy/move source is in a different pool; start again";
+                  if (!session.pool_copy_source_number.empty()) {
+                    const std::string src = session.pool_copy_source_number;
+                    session.pool_copy_source_number.clear();
+                    const bool still_exists = pool_src && std::any_of(pool_src->begin(), pool_src->end(),
+                        [&](const auto& item) { return item.number == src; });
+                    if (session.pool_copy_kind != kind || is_move != session.pool_copy_is_move || !still_exists) {
+                      response_text = "copy/move source changed or disappeared; start again";
                       session.response_ok = false;
-                      session.pool_copy_source = -1;
                     } else {
-                      const int from = session.pool_copy_source;
-                      const std::string src = (*pool_src)[static_cast<std::size_t>(from)].number;
                       const std::string dst = entry.number;
                       const std::string kw = gma2port::pool_kind_keyword(kind);
-                      std::string verb_word = session.pool_copy_is_move ? "Move " : "Copy ";
-                      std::string pretty = kw;
-                      if (!pretty.empty())
-                        pretty[0] = static_cast<char>(
-                            std::toupper(static_cast<unsigned char>(pretty[0])));
-                      const auto r = console.apply(
-                          gma2port::parse_command(verb_word + pretty + " " + src + " At " +
-                                                      pretty + " " + dst,
-                                                  summary.attribute_names),
-                          programmer);
-                      response_text = r.message;
-                      session.response_ok = r.ok;
-                      session.pool_copy_source = -1;
+                      const std::string action = std::string(is_move ? "Move " : "Copy ") + kw + " " + src + " At " + kw + " " + dst;
+                      const auto parsed = gma2port::parse_command(action, summary.attribute_names);
+                      auto result = gma2port::dispatch_command(parsed, session, console, programmer);
+                      apply_session_command(parsed, action, result);
+                      response_text = result.message;
+                      session.response_ok = result.ok;
+                      if (result.ok) line.set_text("");
                     }
                   } else {
-                    session.pool_copy_source = static_cast<int>(idx);
+                    session.pool_copy_source_number = entry.number;
                     session.pool_copy_kind = kind;
                     session.pool_copy_is_move = is_move;
                     response_text = std::string(is_move ? "Move " : "Copy ") + entry.number +
                                     " -> now click the target cell";
                     session.response_ok = true;
                   }
-                  // session.response points INTO response_text, so it must be reset after every
-                  // write. Leaving it stale made the response line print "#" -- the byte the old
-                  // buffer happened to be overwritten with -- while the console had answered fine.
-                  session.set_response(response_text);
+                  session.set_response(response_text, session.response_ok);
                   redraw();
                   break;
                 }
@@ -3995,12 +3974,21 @@ int main(int argc, char** argv) {
                   if (!pretty.empty())
                     pretty[0] = static_cast<char>(
                         std::toupper(static_cast<unsigned char>(pretty[0])));
-                  const auto r = console.apply(
-                      gma2port::parse_command("Delete " + pretty + " " + entry.number,
-                                              summary.attribute_names),
-                      programmer);
-                  response_text = r.message;
-                  session.response_ok = r.ok;
+                  const std::string action = "Delete " + pretty + " " + entry.number;
+                  const auto parsed = gma2port::parse_command(action, summary.attribute_names);
+                  auto result = gma2port::dispatch_command(parsed, session, console, programmer);
+                  apply_session_command(parsed, action, result);
+                  response_text = result.message;
+                  session.response_ok = result.ok;
+                  if (result.ok) line.set_text("");
+                } else if (pc.action == gma2port::PoolAction::Store) {
+                  const std::string action = "Store " + std::string(gma2port::pool_kind_keyword(kind)) + " " + entry.number;
+                  const auto parsed = gma2port::parse_command(action, summary.attribute_names);
+                  auto result = gma2port::dispatch_command(parsed, session, console, programmer);
+                  apply_session_command(parsed, action, result);
+                  response_text = result.message;
+                  session.response_ok = result.ok;
+                  if (result.ok) line.set_text("");
                 } else if (kind == gma2port::PoolKind::Group) {
                   // §B4: a group cell SELECTS the group's fixtures. That is the one thing a group cell
                   // means on the desk, and without it the pool was a list of names. The fixtures come
@@ -4013,12 +4001,15 @@ int main(int argc, char** argv) {
                   // §B4: the show's OWN membership first. `Group N` in the programmer only knows groups
                   // this session stored, so a group that exists in the file would otherwise select
                   // nothing. The pool entry carries the ids decoded from the show.
-                  std::vector<int> fx;
-                  const auto gmit = summary.group_members.find(entry.name);
-                  if (gmit != summary.group_members.end())
-                    fx = gmit->second;
-                  if (fx.empty())
-                    fx = programmer.group_fixtures(gnum);
+                  std::vector<int> fx = programmer.group_fixtures(gnum);
+                  if (fx.empty() && !console.source_show().empty()) {
+                    const auto gmit = summary.group_members.find(entry.name);
+                    if (gmit != summary.group_members.end() &&
+                        std::all_of(gmit->second.begin(), gmit->second.end(), [&](int n) {
+                          return console.patch().find(n) != nullptr;
+                        }))
+                      fx = gmit->second;
+                  }
                   if (fx.empty()) {
                     response_text = "Group " + entry.number + " (" + entry.name +
                                     "): the show does not carry fixture ids for this group";
@@ -4027,8 +4018,8 @@ int main(int argc, char** argv) {
                     std::string cmd = "Fixture";
                     for (std::size_t i = 0; i < fx.size(); ++i)
                       cmd += (i == 0 ? " " : " + ") + std::to_string(fx[i]);
-                    const auto r = programmer.apply(
-                        gma2port::parse_command(cmd, summary.attribute_names));
+                    const auto r = gma2port::dispatch_command(
+                        gma2port::parse_command(cmd, summary.attribute_names), session, console, programmer);
                     response_text = r.ok ? "Group " + entry.number + " selected (" +
                                                std::to_string(fx.size()) + " fixtures)"
                                          : r.message;
@@ -4052,30 +4043,15 @@ int main(int argc, char** argv) {
                     response_text = "this fixture has no number in the show";
                     session.response_ok = false;
                   } else {
-                    const auto r =
-                        programmer.apply(gma2port::parse_command("Fixture " + fxid,
-                                                                summary.attribute_names));
+                    const auto r = gma2port::dispatch_command(
+                        gma2port::parse_command("Fixture " + fxid, summary.attribute_names),
+                        session, console, programmer);
                     response_text =
                         r.ok ? "Fixture " + fxid + " selected (" +
                                    std::to_string(programmer.selection().size()) + " in programmer)"
                              : r.message;
                     session.response_ok = r.ok;
                   }
-                } else if (pc.action == gma2port::PoolAction::Store) {
-                  // §B4: Store + cell actually stores. It used to answer "Store Preset 2" and store
-                  // nothing -- a claim with no write behind it. The programmer's own values are what a
-                  // pool cell receives, so the console call is the only honest implementation.
-                  const std::string kw = gma2port::pool_kind_keyword(kind);
-                  std::string pretty = kw;
-                  if (!pretty.empty())
-                    pretty[0] = static_cast<char>(
-                        std::toupper(static_cast<unsigned char>(pretty[0])));
-                  const auto r = console.apply(
-                      gma2port::parse_command("Store " + pretty + " " + entry.number,
-                                              summary.attribute_names),
-                      programmer);
-                  response_text = r.message;
-                  session.response_ok = r.ok;
                 } else {
                   // The remaining kinds name themselves through pool_kind_keyword(), so a Sequence or a
                   // Macro cell cannot answer "Preset N" -- the mislabelling this branch used to do for
@@ -4779,8 +4755,7 @@ int main(int argc, char** argv) {
                   redraw();
                   break;
                 }
-                const auto cmd = gma2port::parse_command("Select Fixture " + fxnum +
-                                                             " If Fixture " + fxnum,
+                const auto cmd = gma2port::parse_command("Select Fixture " + fxnum,
                                                          summary.attribute_names);
                 auto sres = programmer.apply(cmd);
                 const auto cres = console.apply(cmd, programmer);

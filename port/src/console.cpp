@@ -858,6 +858,8 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
 }
 
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
+  if (!cmd.error.empty() && cmd.kind != CommandKind::Incomplete)
+    return {false, cmd.error};
   // The caller has applied the command to the programmer. Both view modes
   // follow changes in the current selection without modifying its values.
   if ((highlight_on_ || solo_on_) &&
@@ -1159,7 +1161,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
                                    [&](const StoredCue& c) { return c.sequence == seq; }),
                     cues_.end());
-        removed_total += before - cues_.size();
+        const auto removed_here = before - cues_.size();
+        if (removed_here != 0) static_cast<void>(release_sequence(seq));
+        removed_total += removed_here;
       }
       if (removed_total == 0)
         return {false, "Delete Sequence: no sequence " +
@@ -2574,21 +2578,23 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Off: {
-    // `Off Timer N` stops and resets the timer (the pool's Off is not a cue release).
+    // Timers are separate objects. Validate the whole requested list before stopping any.
     if (cmd.target.kind == ObjectKind::Timer) {
-      if (cmd.target.ranges.empty())
-        return {false, "Off Timer needs a number"};
-      const int number = cmd.target.ranges.front().from;
-      auto found = timers_.find(number);
-      if (found == timers_.end())
-        return {false, "Timer " + std::to_string(number) + " does not exist"};
-      auto& t = found->second;
-      const bool was_active = t.running || t.paused || t.elapsed > 0.0;
-      t.running = false;
-      t.paused = false;
-      t.elapsed = 0.0;
+      const auto numbers = cmd.target.numbers();
+      if (numbers.empty()) return {false, "Off Timer needs a number"};
+      for (const int number : numbers)
+        if (timers_.find(number) == timers_.end())
+          return {false, "Timer " + std::to_string(number) + " does not exist"};
+      std::size_t active = 0;
+      for (const int number : numbers) {
+        auto& t = timers_.at(number);
+        if (t.running || t.paused || t.elapsed > 0) ++active;
+        t.running = false; t.paused = false; t.elapsed = 0;
+      }
       dirty_ = true;
-      last_message_ = "Timer " + std::to_string(number) + (was_active ? ": off" : ": already off");
+      last_message_ = numbers.size() == 1
+          ? "Timer " + std::to_string(numbers.front()) + (active ? ": off" : ": already off")
+          : "Off " + std::to_string(numbers.size()) + " timer(s)";
       return {true, last_message_};
     }
     // `Off Preview` / `Off Prvw` closes the preview and leaves the live show alone. It is a
@@ -2627,55 +2633,41 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                       " (programmer)";
       return {true, last_message_};
     }
-    // `Off Executor N` releases that executor's sequence and nothing else. It used to fall
-    // into the programmer branch below and do exactly what a Select does, so every Off key
-    // on the desk reported success while the rig kept playing -- the no-op that a reply of
-    // ok=1 was hiding.
-    //
-    // Without an executor the command is `Off` alone, which releases the sequence the
-    // playhead is in; the console has no "off everything" form and inventing one here would
-    // be a blackout key nobody asked for.
-    //
-    // An executor NUMBER is not a sequence number. `Off Executor 201` releases the sequence
-    // executor 201 is assigned to, which is the whole point of Off being per-executor: taking
-    // the number as a sequence released sequence 201, found nothing, and reported
-    // "was not running" while the real sequence kept playing.
-    int sequence = playhead_sequence_;
-    if (cmd.target.kind == ObjectKind::Executor) {
-      if (cmd.target.ranges.empty())
-        return {false, "Off Executor needs a number"};
-      const int executor_number = cmd.target.ranges.front().from;
-      sequence = 0;
-      if (executors_ != nullptr) {
-        // Executors are numbered from 1; the bank's first slot is 201 in the operator's
-        // numbering, which is the window's convention. Accept both so a typed `Off Executor 1`
-        // and a clicked cell 201 mean their own slot.
-        const std::size_t index = executor_number >= 201
-                                      ? static_cast<std::size_t>(executor_number - 201)
-                                      : static_cast<std::size_t>(executor_number - 1);
-        if (index < executors_->size())
-          sequence = executors_->sequence_of(index);
-      }
-      if (sequence <= 0)
-        return {false, "Off Executor " + std::to_string(executor_number) +
-                           ": no sequence assigned"};
-    }
-    // A bare Off also clears the programmer's own manual contribution. Programmer::off() with no
-    // target clears the programmer, but the console keeps its copies `channels_` / `attributes_`,
-    // and without this `Channel 1 At 50` then bare Off kept driving dmx[1] at 128 forever.
+    // Explicit object kinds must never fall back to the last-played sequence. Validate the full
+    // requested address list, then release only those named sequences/executor assignments.
+    std::vector<int> sequences;
     if (cmd.target.empty()) {
+      sequences.push_back(playhead_sequence_);
+      // Bare Off retains the port's documented action (last playhead and programmer).
       channels_ = programmer.raw_channels();
       attributes_ = programmer.attributes();
       programmer_values_ = programmer.raw_values();
       dirty_ = true;
+    } else if (cmd.target.kind == ObjectKind::Sequence) {
+      sequences = cmd.target.numbers();
+      if (sequences.empty() || std::any_of(sequences.begin(), sequences.end(), [](int n) { return n <= 0; }))
+        return {false, "Off Sequence needs valid sequence numbers"};
+    } else if (cmd.target.kind == ObjectKind::Executor) {
+      const auto numbers = cmd.target.numbers();
+      if (numbers.empty() || !executors_) return {false, "Off Executor needs an assigned executor"};
+      for (const int number : numbers) {
+        if (number <= 0) return {false, "Off Executor: invalid number"};
+        const auto index = static_cast<std::size_t>(number >= 201 ? number - 201 : number - 1);
+        if (index >= executors_->size() || executors_->sequence_of(index) <= 0)
+          return {false, "Off Executor " + std::to_string(number) + ": no sequence assigned"};
+        const int sequence = executors_->sequence_of(index);
+        if (std::find(sequences.begin(), sequences.end(), sequence) == sequences.end())
+          sequences.push_back(sequence);
+      }
+    } else {
+      return {false, std::string("Off: unsupported target ") + object_kind_name(cmd.target.kind)};
     }
-    const std::size_t released = release_sequence(sequence);
-    last_message_ = released == 0
-                        ? "Off Sequence " + std::to_string(sequence) + ": was not running"
-                        : "Off Sequence " + std::to_string(sequence);
-    // A release that changed nothing is still a successful command: Off on an executor that
-    // is already off is legal, and reporting it as an error would be wrong. The message says
-    // which case it was, so the operator is not left guessing.
+    std::size_t released = 0;
+    for (const int seq : sequences)
+      if (release_sequence(seq) != 0) ++released;
+    last_message_ = sequences.size() == 1
+        ? "Off Sequence " + std::to_string(sequences.front()) + (released ? "" : ": was not running")
+        : "Off " + std::to_string(sequences.size()) + " sequence(s), " + std::to_string(released) + " running sequence(s) released";
     return {true, last_message_};
   }
   case CommandKind::Select:

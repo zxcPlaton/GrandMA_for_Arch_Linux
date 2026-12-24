@@ -395,6 +395,8 @@ if(Python3_Interpreter_FOUND)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/session_dispatch_entrypoint.py
         $<TARGET_FILE:gma2-port-offscreen>)
 
+    add_test(NAME command-safety-entrypoint COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/command_safety_entrypoint.py $<TARGET_FILE:gma2-port-offscreen>)
     add_test(NAME native-patch-entrypoint COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_patch_entrypoint.py
         $<TARGET_FILE:gma2-port> $<TARGET_FILE:gma2-port-offscreen>)

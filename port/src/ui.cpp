@@ -1182,6 +1182,8 @@ void Ui::status_bar(Surface& s, int width, int height, const ShowSummary& show,
   // time wondering why the plot is dark.
   if (has_console && session.console->highlight_on())
     stats += "  HIGHLIGHT";
+  if (has_console && session.console->solo_on())
+    stats += "  SOLO";
   // Received frames are a fact a user checks when a rig looks dead: "IN 0" means no
   // source is talking, "IN 812" means something is talking and the problem is
   // elsewhere. Counting only accepted frames keeps garbage from looking like input.
@@ -3870,17 +3872,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (row.address >= 1 && row.address <= frame.size())
           value = static_cast<int>(frame[row.address - 1]);
       }
-      // §A3 Hide Empty Cells: decided by the model, so the row that disappears from the picture is
-      // the row the model says is empty -- not one condition in the renderer and another in a test.
-      if (!gma2port::channel_row_visible(session.channel_display, value))
-        continue;
-      // §A3 Layer Mask: the same model decision the renderer consults. Leave it out and Enable Mask
-      // would be a toggle that paints nothing -- the exact defect this project keeps finding.
-      if (!gma2port::channel_row_in_mask(session.channel_display, row,
-                                        session.programmer != nullptr
-                                            ? session.programmer->selection()
-                                            : std::vector<int>{}))
-        continue;
+      // The visible list above already applies every mask and filter, with the right namespace.
+      // Do not filter for a second time here: that made the painter and click map disagree.
       // Grid cell from the COMPACTED row index, so a hidden row leaves no blank gap and a click on
       // painted cell n resolves to the same visible row n.
       const int col = line % grid.columns;

@@ -29,6 +29,11 @@ inline void step_desk_page(SessionState& session, Command::PageTarget target, in
 inline Programmer::Result dispatch_command(const Command& cmd, SessionState& session,
                                            Console& console, Programmer& programmer) {
     Programmer::Result applied;
+    if (!cmd.error.empty() && cmd.kind != CommandKind::Incomplete) {
+        applied = {false, cmd.error};
+        session.set_response(applied.message, applied.ok);
+        return applied;
+    }
     // `Edit Fixture N` (§B2): the Edit Fixture pop-up is a WINDOW, so the screen opens it and
     // says which fixtures it is for.
     if (cmd.kind == CommandKind::Edit) {

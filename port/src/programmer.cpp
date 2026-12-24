@@ -85,6 +85,8 @@ std::size_t Programmer::store_group(int number) {
   // A group is a fixture selection, so it is captured from the current selection.
   // Storing an empty group would be a handle onto nothing, which the console
   // refuses too, so the caller checks the count.
+  if (number <= 0 || selection_kind_ != ObjectKind::Fixture || selection_.empty())
+    return 0;
   groups_[number] = selection_;
   return selection_.size();
 }
@@ -96,8 +98,8 @@ std::size_t Programmer::store_preset(int number) {
   const std::size_t n = p.values.size() + p.attributes.size();
   // Storing an empty preset would be a handle onto nothing; the caller refuses it. A flat number at
   // or above kTypedPresetBase would alias a typed address, so it is refused too.
-  if (n > 0 && flat_preset_number_valid(number))
-    presets_[number] = std::move(p);
+  if (!flat_preset_number_valid(number)) return 0;
+  if (n > 0) presets_[number] = std::move(p);
   return n;
 }
 
@@ -142,8 +144,8 @@ std::size_t Programmer::store_preset_at(int type, int slot) {
   p.values = values_;
   p.attributes = attributes_;
   const std::size_t n = p.values.size() + p.attributes.size();
-  if (n > 0 && preset_key_valid(type, slot))
-    presets_[preset_key(type, slot)] = std::move(p);
+  if (!preset_key_valid(type, slot)) return 0;
+  if (n > 0) presets_[preset_key(type, slot)] = std::move(p);
   return n;
 }
 
@@ -628,6 +630,11 @@ Programmer::Result Programmer::off(const Command& cmd) {
 }
 
 Programmer::Result Programmer::apply(const Command& cmd) {
+  if (!cmd.error.empty() && cmd.kind != CommandKind::Incomplete) {
+    last_message_ = cmd.error;
+    last_ok_ = false;
+    return {false, last_message_};
+  }
   Result r;
   switch (cmd.kind) {
   case CommandKind::Empty:
@@ -837,73 +844,76 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     // `Store Group n` saves the current fixture selection as a group. Groups belong
     // to the programmer because it owns the selection, and they must survive Clear
     // (that is the point of a group), which is why they are not cleared with it.
+    if (cmd.container.kind == ObjectKind::Preset || cmd.container.kind == ObjectKind::Group) {
+      if (!cmd.target.empty() || cmd.block || cmd.cue_only || cmd.tracking_shield ||
+          cmd.store_method != Command::StoreMethod::Overwrite) {
+        r = {false, "Store Group/Preset: only the named object's Overwrite form is implemented"};
+        break;
+      }
+    }
     if (cmd.container.kind == ObjectKind::Preset) {
+      // Validate the ENTIRE address list before storing its first entry. A failed operation must
+      // not overwrite an existing 5.1 merely because a later typed/flat address was invalid.
+      if (values_.empty() && attributes_.empty()) {
+        r = {false, "Store Preset: programmer has no fixture/attribute values"};
+        break;
+      }
       std::string msg;
-      // A typed address (goal.txt:530 `Store Preset 1.2`) is stored under its own key. The flat form
-      // keeps its old meaning so shows already saved by this port still load to the same numbers.
+      bool valid = true;
       if (!cmd.container.preset_addresses.empty()) {
-        bool failed = false;
+        if (cmd.container.preset_addresses.size() != cmd.container.ranges.size()) {
+          r = {false, "Store Preset: mixed typed and flat addresses are not supported"};
+          break;
+        }
         for (const auto& [type, slot] : cmd.container.preset_addresses) {
-          if (slot <= 0) {
-            r = {false, "Store Preset " + std::to_string(type) +
-                            " needs a slot: type the address as " + std::to_string(type) + ".1"};
-            failed = true;
-            break;
-          }
-          if (!preset_key_valid(type, slot)) {
+          if (slot <= 0 || !preset_key_valid(type, slot)) {
             r = {false, "Store Preset " + std::to_string(type) + "." + std::to_string(slot) +
-                            " is out of range (type 0.." + std::to_string(kMaxType) +
-                            ", slot 0.." + std::to_string(kSlotStride - 1) + ")"};
-            failed = true;
+                            " is out of range (use a valid type and slot 1.." + std::to_string(kSlotStride - 1) + ")"};
+            valid = false;
             break;
           }
-          const std::size_t count = store_preset_at(type, slot);
-          if (count == 0) {
-            r = {false, "Store Preset: programmer is empty, nothing to store"};
-            failed = true;
-            break;
-          }
+        }
+        if (!valid) break;
+        for (const auto& [type, slot] : cmd.container.preset_addresses) {
+          const auto count = store_preset_at(type, slot);
           msg += (msg.empty() ? "" : ", ") + std::string("Preset ") + std::to_string(type) + "." +
                  std::to_string(slot) + " (" + std::to_string(count) + " values)";
         }
-        // Result defaults to ok=false, so success has to be stated. Reading r.ok here instead made a
-        // command that DID store answer "ok=0" with no message -- caught by running it, not by review.
-        if (!failed)
-          r = {true, msg.empty() ? std::string("Store Preset: nothing to store")
-                                 : "Stored " + msg};
-        break;
-      }
-      for (const int n : cmd.container.numbers()) {
-        if (!flat_preset_number_valid(n)) {
-          r = {false, "Store Preset " + std::to_string(n) + " is out of range (flat presets are 0.." +
-                          std::to_string(kTypedPresetBase - 1) + "; typed addresses use t.s)"};
-          msg.clear();
-          break;
+      } else {
+        const auto numbers = cmd.container.numbers();
+        for (const int n : numbers) {
+          if (!flat_preset_number_valid(n)) {
+            r = {false, "Store Preset " + std::to_string(n) + " is out of range (flat presets are 0.." +
+                            std::to_string(kTypedPresetBase - 1) + "; typed addresses use t.s)"};
+            valid = false;
+            break;
+          }
         }
-        const std::size_t count = store_preset(n);
-        if (count == 0)
-          r = {false, "Store Preset: programmer is empty, nothing to store"};
-        else
+        if (!valid) break;
+        for (const int n : numbers) {
+          const auto count = store_preset(n);
           msg += (msg.empty() ? "" : ", ") + std::string("Preset ") + std::to_string(n) +
                  " (" + std::to_string(count) + " values)";
+        }
       }
-      if (msg.empty())
-        break;
-      r = {true, "Stored " + msg};
+      r = msg.empty() ? Result{false, "Store Preset needs a number"} : Result{true, "Stored " + msg};
       break;
     }
     if (cmd.container.kind == ObjectKind::Group) {
-      if (selection_.empty()) {
-        r = {false, "Store Group: selection is empty, nothing to store"};
+      if (selection_.empty() || selection_kind_ != ObjectKind::Fixture) {
+        r = {false, "Store Group: requires a nonempty fixture selection"};
+        break;
+      }
+      const auto numbers = cmd.container.numbers();
+      if (numbers.empty() || std::any_of(numbers.begin(), numbers.end(), [](const int n) { return n <= 0; })) {
+        r = {false, "Store Group: group numbers start at 1"};
         break;
       }
       std::string msg;
-      for (const int n : cmd.container.numbers()) {
+      for (const int n : numbers) {
         groups_[n] = selection_;
-        if (!msg.empty())
-          msg += ", ";
-        msg += "Group " + std::to_string(n) + " (" + std::to_string(selection_.size()) +
-               " fixtures)";
+        if (!msg.empty()) msg += ", ";
+        msg += "Group " + std::to_string(n) + " (" + std::to_string(selection_.size()) + " fixtures)";
       }
       r = {true, "Stored " + msg};
       break;

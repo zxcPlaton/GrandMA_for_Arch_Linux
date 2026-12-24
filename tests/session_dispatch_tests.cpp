@@ -27,6 +27,16 @@ int main() {
     assert(run("Store Preset 5"));
     assert(run("Group 9"));
     assert(!run("Go Cue 123456"));
+    assert(!run("Page 2 nonsense"));
+    assert(session.fader_page == 0 && session.button_page == 0);
+    assert(!run("Setup nonsense"));
+    const auto previous_view = session.view;
+    Command malformed;
+    malformed.kind = CommandKind::View;
+    malformed.view = Command::View::Setup;
+    malformed.error = "bad direct command";
+    assert(!dispatch_command(malformed, session, console, programmer).ok);
+    assert(session.view == previous_view);
     assert(run("Page 2"));
     const auto big = PlaybackWindowKind::PlaybackBig;
     const auto small = PlaybackWindowKind::PlaybackSmall;

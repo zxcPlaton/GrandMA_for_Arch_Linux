@@ -98,7 +98,7 @@ constexpr ConsolePanel::Key kKeys[] = {
     // ---- navigation cluster, under the keypad ---------------------------------------------
     {"Full", "Full ", K::Text, B::Nav, 0, 0, 1},
     {"Highlt", "Highlight ", K::Toggle, B::Nav, 0, 1, 1},
-    {"Solo", "Solo ", K::Text, B::Nav, 0, 2, 1},
+    {"Solo", "Solo ", K::Toggle, B::Nav, 0, 2, 1},
     {"Up", "Up ", K::Text, B::Nav, 1, 1, 1},
     {"Prev", "Prev ", K::Text, B::Nav, 2, 0, 1},
     {"Set", "Set ", K::Text, B::Nav, 2, 1, 1},
@@ -501,7 +501,7 @@ void draw_grand_master(Surface& s, const Rect& r, const Theme& t, int percent) {
 
 void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std::size_t pressed,
                           bool shift_layer, bool blind, bool freeze, bool highlight,
-                          int grand_master, bool preview) {
+                          int grand_master, bool preview, bool solo) {
     const Rect console = console_rect(width, height, t);
     s.fill_rect(console.x, console.y, console.w, console.h, t.background);
     // A frame line, so the desk reads as a separate surface from the screen.
@@ -531,6 +531,8 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
             lit = preview;
         else if (label == "Highlt")
             lit = highlight;
+        else if (label == "Solo")
+            lit = solo;
         const bool is_pressed = (i == pressed);
         draw_key(s, r, t, k.label, is_pressed, lit, false);
     }
@@ -545,6 +547,8 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
     state += blind ? "ON" : "OFF";
     state += "   HL ";
     state += highlight ? "ON" : "OFF";
+    state += "   SOLO ";
+    state += solo ? "ON" : "OFF";
     state += "   PRVW ";
     state += preview ? "ON" : "OFF";
     stroke_text(s, console.x + 8, sy + 3, state, t.text_dim, 10);
