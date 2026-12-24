@@ -88,6 +88,8 @@ MA Lighting, без Qt/GTK/SDL. Своё окно, свой рендерер, т
 | [`AGENTS.md`](AGENTS.md) | правила работы над проектом |
 | [`evidence/ab-function-test.md`](evidence/ab-function-test.md) | сравнение с настоящей onPC по 60 функциям |
 | [`evidence/ui-diff-report.md`](evidence/ui-diff-report.md) | аудит интерфейса: 30 находок |
+| [`docs/audit-2026-12-23-round3.md`](docs/audit-2026-12-23-round3.md) | последний независимый аудит приёмки (GPT-6.3 Astra, 23.12, ревизия `335f70b`): вердикт «не принимать» |
+| [`docs/audit-2026-12-19-fixes.md`](docs/audit-2026-12-19-fixes.md) | план починки по первому аудиту (19.12) |
 | `evidence/*.md` | 37 файлов измерений, включая негативные результаты |
 
 ## Чего это не умеет
