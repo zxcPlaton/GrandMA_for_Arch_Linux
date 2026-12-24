@@ -1,0 +1,43 @@
+#pragma once
+#include "gma2port/fixture_profile.hpp"
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace gma2port {
+
+// Instance export is not a fixture-type definition. Keep the source patch
+// number raw: the observed XML does not itself specify a universe, footprint
+// or channel-to-attribute map.
+struct FixtureInstanceInspection {
+    std::string name;
+    std::uint32_t fixture_id = 0, channel_id = 0, fixture_index = 0;
+    std::string fixture_type_name;
+    std::uint32_t fixture_type_no = 0, subfixture_index = 0, patch_address = 0;
+    std::size_t channel_records = 0; // informational only; never a footprint
+    std::vector<std::string> unsupported_metadata;
+};
+
+struct FixtureInstanceResult {
+    bool ok = false;
+    FixtureInstanceInspection instance;
+    std::string error;
+};
+
+// Read a single regular XML file, without following a final symlink or
+// loading schemas/entities. No registry or show mutations.
+[[nodiscard]] FixtureInstanceResult inspect_fixture_instance(const std::filesystem::path& file);
+
+enum class FixtureInstanceTypeStatus { Missing, Ambiguous, Unique };
+struct FixtureInstanceTypeMatch {
+    FixtureInstanceTypeStatus status = FixtureInstanceTypeStatus::Missing;
+    std::string profile_id;
+};
+
+// An exact case-folded canonical ID or imported display-name match is only
+// a candidate, not proof of mode compatibility. Local No is not a registry ID.
+[[nodiscard]] FixtureInstanceTypeMatch resolve_fixture_instance_type(const FixtureInstanceInspection& instance);
+
+} // namespace gma2port
