@@ -208,7 +208,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     auto valid_intensity = [&](int target) {
       const auto* profile = find_profile(patch->type_of(target));
       return !profile || !profile->imported ||
-             resolve_dimmer(*patch, target).kind == DimmerKind::Physical;
+             resolve_dimmer(*patch, target).kind != DimmerKind::Unavailable;
     };
     if (p.values.count(0))
       for (const int target : targets)
@@ -530,7 +530,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       if (!imported_mapping_valid(*patch, fixture))
         return {false, "Fixture " + std::to_string(fixture) + ": invalid imported channel mapping"};
       if (is_intensity) {
-        if (resolve_dimmer(*patch, fixture).kind != DimmerKind::Physical)
+        if (resolve_dimmer(*patch, fixture).kind == DimmerKind::Unavailable)
           return {false, "Fixture " + std::to_string(fixture) + ": imported type has no declared dimmer"};
       } else {
         const auto name = profile->canonical_attribute(attr_name);

@@ -3,9 +3,9 @@
 The XML reader supplies independent, validated channel slot definitions.
 FixtureProfile names are stable, case-insensitive IDs, indexed for lookup
 while retaining the ordered built-in/imported catalog. A duplicate layout is
-idempotent; a conflicting ID, duplicate attribute, overlapping coarse/fine
+idempotent; a conflicting ID, duplicate attribute, overlapping coarse/fine/ultra
 offset or out-of-range channel is refused before adding any definition.
-A physical footprint is the maximum explicit coarse/fine offset plus one,
+A physical footprint is the maximum explicit coarse/fine/ultra offset plus one,
 not the number of named attributes or a number embedded in a mode name.
 
 Patch accepts a known imported type ID (quote names containing spaces).
@@ -17,10 +17,31 @@ reserve 11 if that is the fixture's real occupied footprint; slot 11 remains
 unmapped. Smaller footprints and overlapping patches are rejected.
 
 The actual DMX converter uses the declared physical intensity and attribute
-channels, including explicit non-adjacent fine offsets. Imported types do not
-acquire a virtual dimmer unless supported by evidence; only the existing
-built-in color-only profiles retain that behavior. A profile with no
-declared DIM/DIMMER does not drive an arbitrary channel at Fixture At Full.
+channels, including explicit non-adjacent fine/ultra offsets. Imported types do not
+acquire a virtual dimmer by inference. A profile with no declared
+DIM/DIMMER does not drive an arbitrary channel at Fixture At Full.
+
+An explicitly declared MA2 `ChannelType attribute="DIM"` with no physical
+coarse/fine/ultra addresses is accepted for a simple additive RGB fixture:
+the physical ColorRGB1/2/3 channels must be present; ColorRGB4/5 are
+optional, and other or ambiguous channels/functions are refused. MA2
+documents that virtual dimmers master ColorRGB attributes (2.8 release
+notes and 3.9 LED/Anatomy manual); a publicly documented exported XML
+example has virtual DIM without offsets and an ordinary full-range DIM
+function with Closed/Open sets. The logical dimmer is separate from slot
+addresses and never expands the footprint. Its optional raw 8-bit default
+is preserved; an absent logical initial intensity safely evaluates at
+zero. This is a conservative port convention, not a measured MA initial
+state. Only the declared physical colors are multiplied once by effective
+DIM, including their declared defaults, explicit color values, GM, Solo,
+Highlight and the existing intensity effect model. Raw DMX tester overrides
+still apply last. Built-in virtual fixtures retain previous behavior.
+References:
+https://help2.malighting.com/grandMA2/en/help/key_basic_fixture_type_led.html
+and https://forum.malighting.com/forum/thread/60790-head-moves-but-light-doesn-t/ .
+Own-format `fvirtual` records the logical default count or explicit
+absence, and the same channel metadata record types preserve virtual
+channel function/sets without a physical slot.
 The programmer rejects unsupported imported attributes/intensity before
 mutating a selected batch, including preset replay in the normal
 dispatch path.
@@ -39,15 +60,15 @@ back to that fallback. Defaults are not authored into cues or presets;
 dimmer defaults obey the grand master and Solo. Raw U1 patches/tester
 retain their existing override priority. A missing default remains absent,
 not a fabricated white or home position. Default counts are 8-bit (0..255)
-or packed 16-bit (0..65535), split at the actual coarse/fine offsets.
+or packed 16-bit (0..65535) or 24-bit (0..16777215), split at the actual coarse/fine/ultra offsets.
 Fractional raw counts round to nearest integer (port convention);
-malformed/out-of-range counts and 24-bit slots are refused.
+malformed/out-of-range counts are refused.
 Sources: MA2 fixture anatomy
 https://help2.malighting.com/grandMA2/en/help/key_adv_fixture_anatomy.html
 and firsthand coarse/fine XML examples
 https://forum.malighting.com/forum/thread/60790-head-moves-but-light-doesn-t/ .
-Channel functions, physical ranges, channel-set semantics, subfixture
-routing and fixture-specific calibration are **not implemented**.
+Declared channel-function/physical-range/channel-set metadata is preserved,
+but its complete runtime transform semantics, subfixture routing and fixture-specific calibration are **not implemented**.
 Playback interpolation starts at a declared fallback for missing parameter
 keys; this uses the port's existing fade/HTP model, not an asserted exact
 MA per-parameter priority or fade algorithm.
@@ -88,7 +109,7 @@ also rejects previously malformed own-format files rather than attempting
 a silent repair.
 
 The existing effect engine modulates fixture intensity. Imported fixtures
-with no usable physical dimmer therefore cannot be targeted by this effect
+with no usable physical or supported virtual dimmer therefore cannot be targeted by this effect
 backend; creating, loading or retyping into such a target is refused rather
 than reporting a successful but invisible effect. This is not a claim to
 support arbitrary MA2 attribute effects.

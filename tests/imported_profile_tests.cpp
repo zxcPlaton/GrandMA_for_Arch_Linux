@@ -22,6 +22,12 @@ struct Desk {
     }
 };
 static const std::string id = "XML:SYNTHETIC|PROFILE|11";
+static const std::string virtual_id = "XML:SYNTHETIC|VIRTUAL|1";
+static void verify_virtual(Desk& d, int r,int g,int b) {
+    d.console.tick(0,false);
+    const auto frame = d.console.dmx_frame(1);
+    assert(frame[59] == r && frame[60] == g && frame[61] == b && frame[62] == 0);
+}
 static const std::string defaults_id = "XML:SYNTHETIC|DEFAULTS|1";
 static const std::string ultra_id = "XML:SYNTHETIC|ULTRA|1";
 static void verify_ultra(Desk& d, bool cue) {
@@ -54,6 +60,21 @@ int main(int argc, char** argv) {
         verify_ultra(d, false);
         assert(d.run("Go Cue 1"));
         verify_ultra(d, true);
+        return 0;
+    }
+    if (argc == 3 && std::string(argv[1]) == "--reopen-virtual") {
+        assert(!find_profile(virtual_id));
+        Desk d;
+        assert(d.run(std::string("Load ") + argv[2]));
+        const auto* p = find_profile(virtual_id);
+        assert(p && p->virtual_dimmer && p->offset_of("dim") == -1);
+        assert(p->virtual_dimmer_semantics.functions.front().sets.front().name == "Closed");
+        assert(d.run("Go Cue 1"));
+        verify_virtual(d,128,128,128);
+        assert(d.run("Go Cue 2"));
+        verify_virtual(d,0,128,128);
+        assert(d.run("Off Sequence 1"));
+        verify_virtual(d,0,0,0);
         return 0;
     }
     if (argc == 3 && std::string(argv[1]) == "--reopen-defaults") {
@@ -285,6 +306,69 @@ int main(int argc, char** argv) {
         const auto child = ::fork(); assert(child >= 0);
         if (child == 0) { ::execl(argv[0],argv[0],"--reopen-ultra",ultra_path.c_str(),nullptr); _exit(127); }
         assert(::waitpid(child,&status,0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    }
+    {
+        FixtureProfile p;
+        p.name = virtual_id; p.imported = true; p.virtual_dimmer = true;
+        p.slots = {{"colorrgb1",0,false,-1,255},{"colorrgb2",1,false,-1,255},
+                   {"colorrgb3",2,false,-1,255}};
+        p.virtual_dimmer_semantics.feature = "DIMMER";
+        FixtureChannelFunction fn;
+        fn.index=0; fn.attribute="DIM"; fn.has_dmx=true; fn.max_dmx_24=16777215;
+        fn.sets.push_back({0,"Closed",0,0});
+        p.virtual_dimmer_semantics.functions.push_back(fn);
+        assert(register_fixture_profiles({p}).ok);
+        Desk d;
+        assert(d.run("Patch Fixture 1 At Universe 1 Address 60 Type "+virtual_id));
+        assert(resolve_dimmer(d.console.patch(),1).kind == DimmerKind::Virtual);
+        verify_virtual(d,0,0,0);
+        assert(d.run("Fixture 1 At 50"));
+        verify_virtual(d,128,128,128);
+        assert(d.run("Store Cue 1"));
+        assert(d.console.cues().front().attributes.empty());
+        assert(d.run("Fixture 1 At Red Zero"));
+        verify_virtual(d,0,128,128);
+        assert(d.run("Store Cue 2"));
+        assert(d.run("Clear")); assert(d.run("Clear")); assert(d.run("Clear"));
+        verify_virtual(d,0,0,0);
+        const auto path = std::string(dir) + "/virtual.show";
+        assert(d.run("Save "+path));
+        SavedShow embedded;
+        assert(load_show(path,embedded,error) && embedded.fixture_profiles.front() == p);
+        auto child=::fork(); assert(child>=0);
+        if(child==0) { ::execl(argv[0],argv[0],"--reopen-virtual",path.c_str(),nullptr); _exit(127); }
+        assert(::waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
+        assert(d.run("Fixture 1 At Full"));
+        d.console.set_master(0.5);
+        verify_virtual(d,128,128,128);
+        d.console.set_master(0);
+        verify_virtual(d,0,0,0);
+        d.console.set_master(1);
+        assert(d.run("Patch Fixture 2 At Universe 1 Address 70"));
+        assert(d.run("Fixture 2"));
+        assert(d.run("Solo On"));
+        verify_virtual(d,0,0,0);
+        assert(d.run("Solo Off"));
+        verify_virtual(d,255,255,255);
+        assert(d.run("Off Fixture 1"));
+        verify_virtual(d,0,0,0);
+        assert(d.run("Fixture 1")); assert(d.run("Highlight On"));
+        verify_virtual(d,255,255,255);
+        assert(d.run("Highlight Off"));
+        verify_virtual(d,0,0,0);
+        assert(d.run("Effect 1 Period 1 Base 50 Width 0 Fixture 1"));
+        verify_virtual(d,128,128,128);
+        auto positive=p; positive.name += "-POSITIVE"; positive.virtual_dimmer_default=128;
+        assert(register_fixture_profiles({positive}).ok);
+        Desk def;
+        assert(def.run("Patch Fixture 1 At Universe 1 Address 60 Type "+positive.name));
+        verify_virtual(def,128,128,128);
+        assert(def.run("Fixture 1 At Zero"));
+        verify_virtual(def,0,0,0);
+        assert(def.run("Off Fixture 1"));
+        verify_virtual(def,128,128,128);
+        def.console.set_master(0);
+        verify_virtual(def,0,0,0);
     }
     std::filesystem::remove_all(dir);
     std::puts("ok: imported fixture Patch/At/Store/Save and fresh-process Load/Go reconstruct exact physical profile");

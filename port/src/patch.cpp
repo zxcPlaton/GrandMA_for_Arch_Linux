@@ -209,8 +209,8 @@ std::string validate_imported_levels(const PatchTable& patch,
     static_cast<void>(level);
     const auto* profile = find_profile(patch.type_of(fixture));
     if (profile && profile->imported &&
-        resolve_dimmer(patch, fixture).kind != DimmerKind::Physical)
-      return "Imported fixture " + std::to_string(fixture) + ": no usable physical dimmer";
+        resolve_dimmer(patch, fixture).kind == DimmerKind::Unavailable)
+      return "Imported fixture " + std::to_string(fixture) + ": no usable dimmer";
   }
   for (const auto& [key, level] : attributes) {
     static_cast<void>(level);
@@ -236,7 +236,8 @@ DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture) {
       return {};
     const int off = profile->offset_of("dim");
     return off >= 0 ? DimmerMapping{DimmerKind::Physical, off, profile->fine_offset_of("dim"), profile->ultra_offset_of("dim")}
-                    : DimmerMapping{};
+                    : profile->virtual_dimmer ? DimmerMapping{DimmerKind::Virtual,-1}
+                                              : DimmerMapping{};
   }
   int explicit_offset = -1;
   const auto& attrs = patch.channel_attributes();
@@ -309,6 +310,15 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     write_packed(entry, off, fine, ultra, raw);
   };
 
+  // Imported explicit virtual dim controls every declared additive RGB slot
+  // once, at the physical output boundary. No physical DIM address is invented.
+  const auto virtual_scale = [&](const FixtureProfile& profile, int fixture) {
+    if (!profile.virtual_dimmer) return 1.0;
+    const auto it = values.find(fixture);
+    const double dim = it == values.end() ? profile.default_percent("dim").value_or(0.0) : it->second;
+    return std::isfinite(dim) ? std::clamp(dim,0.0,100.0) / 100.0 : 0.0;
+  };
+
   // Profile defaults are the bottom output layer, not a contributor to HTP.
   // Initialize only declared physical slots. Explicit programmer/cue levels
   // (including zero) and raw DMX overlays subsequently replace these bytes.
@@ -320,6 +330,7 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
       if (!slot.default_dmx) continue;
       if (*slot.default_dmx > slot.native_max()) continue;
       auto raw = *slot.default_dmx;
+      if (profile->virtual_dimmer) raw = static_cast<std::uint32_t>(std::lround(static_cast<double>(raw) * virtual_scale(*profile,entry.fixture)));
       if ((profile->canonical_attribute("pan") == slot.name && patch.pan_inverted(entry.fixture)) ||
           (profile->canonical_attribute("tilt") == slot.name && patch.tilt_inverted(entry.fixture)))
         raw = slot.native_max() - raw;
@@ -383,7 +394,7 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
       const auto attr = profile->canonical_attribute(attribute);
       if (attr.empty() || attr != attribute || is_dimmer_attribute(attr))
         continue;
-      const double level = mirrored(fixture, attr, percent);
+      const double level = mirrored(fixture, attr, percent) * virtual_scale(*profile,fixture);
       write_slot(*e, profile->offset_of(attr), profile->fine_offset_of(attr), profile->ultra_offset_of(attr), level);
       continue;
     }

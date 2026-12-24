@@ -1666,7 +1666,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         return {false, "Patch: changing fixture type would reinterpret stored or active attribute levels"};
     }
 
-    if (profile && profile->imported && profile->offset_of("dim") < 0) {
+    if (profile && profile->imported && !profile->has("dim")) {
       bool has_intensity = programmer.raw_values().count(fixture) || programmer_values_.count(fixture) ||
                            preview_values_.count(fixture) ||
                            (last_output_.count(fixture) && !last_default_intensities_.count(fixture));
@@ -1772,9 +1772,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     for (const int fixture : e.fixtures) {
       const auto* profile = find_profile(patch_.type_of(fixture));
       if (profile && profile->imported &&
-          resolve_dimmer(patch_, fixture).kind != DimmerKind::Physical)
+          resolve_dimmer(patch_, fixture).kind == DimmerKind::Unavailable)
         return {false, "Effect: imported fixture " + std::to_string(fixture) +
-                       " has no usable physical dimmer"};
+                       " has no usable dimmer"};
     }
     if (cmd.effect_has_period)
       e.period = cmd.effect_period;

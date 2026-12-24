@@ -184,6 +184,7 @@ struct Parse {
     int types = 0, fixtures = 0, module_lists = 0, modules = 0, instance_lists = 0, instances = 0;
     int module_index = -1, instance_module = -1;
     bool manufacturer_seen = false;
+    bool current_virtual = false;
     bool aborted = false;
 
     void fail(std::string message) {
@@ -291,6 +292,7 @@ struct Parse {
         const auto raw = attr(attrs, "attribute");
         if (!attribute_ok(raw)) { fail("ChannelType has invalid or missing attribute name"); return; }
         std::string name = lower(raw);
+        current_virtual = false;
         if (!names.insert(name).second) { fail("duplicate channel attribute: " + name); return; }
         // Only the documented explicit coarse/fine/ultra form is supported.
         for (std::string_view field : {"ultrafine", "ultra_fine", "virtual"}) {
@@ -311,6 +313,18 @@ struct Parse {
             }
         }
         note_fields(attrs, "ChannelType", {"index", "attribute", "feature", "preset", "coarse", "fine", "ultra", "default"});
+        if (!has_attr(attrs, "coarse") && name == "dim" && !has_attr(attrs, "fine") && !has_attr(attrs, "ultra")) {
+            current_virtual = true;
+            profile.virtual_dimmer = true;
+            profile.virtual_dimmer_semantics.feature = attr(attrs,"feature");
+            profile.virtual_dimmer_semantics.preset = attr(attrs,"preset");
+            if (has_attr(attrs,"default") && !trim(attr(attrs,"default")).empty()) {
+                std::uint32_t v = 0;
+                if (!raw_default(attr(attrs,"default"),255u,v)) { fail("virtual DIM default outside logical 8-bit range"); return; }
+                profile.virtual_dimmer_default = v;
+            }
+            return;
+        }
         int coarse = 0, fine = 0, ultra = 0;
         if (!integer(attr(attrs, "coarse"), coarse, 1, kMaxOffset)) {
             fail("ChannelType coarse offset must be an integer in 1..512"); return;
@@ -350,7 +364,7 @@ struct Parse {
     void add_function(const XML_Char** attrs) {
         note_fields(attrs, "ChannelFunction", {"index", "subattribute", "attribute", "name", "feature", "preset",
                     "from", "to", "physfrom", "physto", "min_dmx_24", "max_dmx_24"});
-        auto& functions = profile.slots.back().semantics.functions;
+        auto& functions = current_virtual ? profile.virtual_dimmer_semantics.functions : profile.slots.back().semantics.functions;
         if (functions.size() >= kMaxFixtureChannelFunctions) { fail("too many channel functions"); return; }
         FixtureChannelFunction f;
         if (!integer(attr(attrs, "index"), f.index, 0, 1000000)) {
@@ -378,12 +392,11 @@ struct Parse {
     }
     void add_set(const XML_Char** attrs) {
         note_fields(attrs, "ChannelSet", {"index", "name", "from_dmx", "to_dmx"});
-        auto& slot = profile.slots.back();
-        auto& sets = slot.semantics.functions.back().sets;
+        auto& sets = (current_virtual ? profile.virtual_dimmer_semantics : profile.slots.back().semantics).functions.back().sets;
         if (sets.size() >= kMaxFixtureChannelSets) { fail("too many channel sets"); return; }
         FixtureChannelSet cs;
         int lo = 0, hi = 0;
-        const int max = static_cast<int>(slot.native_max());
+        const int max = current_virtual ? 255 : static_cast<int>(profile.slots.back().native_max());
         if (!integer(attr(attrs, "index"), cs.index, 0, 1000000) ||
             !raw_integer(attr(attrs, "from_dmx"), lo, 0, max) ||
             !raw_integer(attr(attrs, "to_dmx"), hi, lo, max)) {
@@ -489,7 +502,10 @@ bool parse_type(const std::string& data, FixtureProfile& out, std::string& error
     }
     p.profile.name = "XML:" + id_part(p.profile.manufacturer) + "|" + id_part(p.profile.display_name) + "|" + id_part(p.profile.mode);
     p.profile.imported = true;
-    p.profile.virtual_dimmer = false;
+    if (p.profile.virtual_dimmer) {
+        const auto validation = validate_fixture_profiles({p.profile});
+        if (!validation.ok) { error = validation.message; return false; }
+    }
     std::sort(p.profile.slots.begin(), p.profile.slots.end(), [](const auto& a, const auto& b) { return a.offset < b.offset; });
     for (const auto& field : p.ignored_fields)
         warnings.push_back("declared field not interpreted: " + field);

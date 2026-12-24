@@ -41,6 +41,10 @@ struct FixtureProfile {
     std::string manufacturer, display_name, mode, source;
     bool imported = false;
     bool virtual_dimmer = false;
+    // Explicit no-address DIM declaration on an imported additive RGB fixture.
+    // No physical address exists: this logical 8-bit default is not a slot.
+    std::optional<std::uint32_t> virtual_dimmer_default = std::nullopt;
+    FixtureChannelSemantics virtual_dimmer_semantics{};
     bool operator==(const FixtureProfile&) const = default;
 
     // Exact declared attribute name (including documented default aliases
@@ -49,7 +53,7 @@ struct FixtureProfile {
 
     [[nodiscard]] std::optional<double> default_percent(const std::string& attribute) const;
     [[nodiscard]] bool has(const std::string& attribute) const;
-    // Offset of `attribute`, or -1 when this fixture type does not have it.
+    // Physical offset of `attribute`, or -1 when absent or virtual.
     [[nodiscard]] int offset_of(const std::string& attribute) const;
     // Minimum physical span, not number of attributes. Explicit gaps remain
     // reserved and an imported mode may reserve additional unknown channels.

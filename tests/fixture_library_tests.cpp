@@ -119,6 +119,34 @@ int main() {
     refuse(xml("<ChannelType attribute='DIM' coarse='1' default='255.1'/>"), "ChannelType default");
     refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='2' default='65536'/>"), "ChannelType default");
     refuse(xml("<ChannelType attribute='DIM' coarse='1' default='nan'/>"), "ChannelType default");
+    {
+        TempDir t;
+        const std::string colors = "<ChannelType attribute='COLORRGB1' coarse='1' default='255'/>"
+            "<ChannelType attribute='COLORRGB2' coarse='2' default='255'/>"
+            "<ChannelType attribute='COLORRGB3' coarse='3' default='255'/>";
+        t.file("virtual.xml", xml("<ChannelType attribute='DIM' feature='DIMMER' preset='DIMMER' default=''>"
+            "<ChannelFunction index='0' attribute='DIM' subattribute='DIM' from='0' to='100' "
+            "min_dmx_24='0' max_dmx_24='16777215' physfrom='0' physto='1'>"
+            "<ChannelSet index='0' name='Closed' from_dmx='0' to_dmx='0'/>"
+            "<ChannelSet index='1' name='Open' from_dmx='255' to_dmx='255'/>"
+            "</ChannelFunction></ChannelType>" + colors));
+        const auto scan = scan_fixture_library(t.dir);
+        assert(scan.ok && scan.profiles.size() == 1);
+        const auto& p = scan.profiles.front();
+        assert(p.virtual_dimmer && !p.virtual_dimmer_default && p.footprint() == 3);
+        assert(p.has("dim") && p.offset_of("dim") == -1 && p.default_percent("dim") == 0);
+        assert(p.virtual_dimmer_semantics.functions.front().sets.back().name == "Open");
+        refuse(xml("<ChannelType attribute='DIM'/>"), "explicit ChannelType positions");
+        refuse(xml("<ChannelType attribute='DIM'/>" + colors + "<ChannelType attribute='PAN' coarse='4'/>"), "unsupported non-additive");
+        refuse(xml("<ChannelType attribute='DIM' default='256'/>" + colors), "virtual DIM default");
+        refuse(xml("<ChannelType attribute='DIM' fine='4'/>" + colors), "coarse offset");
+        refuse(xml("<ChannelType attribute='DIM' ultra='4'/>" + colors), "coarse offset");
+        refuse(xml("<ChannelType attribute='DIM'/>" + colors + "<ChannelType attribute='DIMMER' coarse='4'/>"), "no physical DIM");
+        TempDir no_virtual;
+        no_virtual.file("rgb.xml",xml(colors));
+        const auto physical = scan_fixture_library(no_virtual.dir);
+        assert(physical.profiles.size()==1 && !physical.profiles.front().virtual_dimmer);
+    }
     refuse(xml("<ChannelType attribute='PAN' coarse='0'/>"), "coarse offset");
     refuse(xml("<ChannelType attribute='PAN' coarse='513'/>"), "coarse offset");
     refuse(xml("<ChannelType attribute='PAN' coarse='2.5'/>"), "coarse offset");

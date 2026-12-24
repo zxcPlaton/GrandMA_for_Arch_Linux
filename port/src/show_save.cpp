@@ -164,7 +164,7 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
     for (const auto& [fixture, value] : values) {
       static_cast<void>(value);
       const auto it = imported_fixtures.find(fixture);
-      if (it != imported_fixtures.end() && it->second->offset_of("dim") < 0) {
+      if (it != imported_fixtures.end() && !it->second->has("dim")) {
         error = "Imported fixture " + std::to_string(fixture) + " has intensity but no declared dimmer";
         return false;
       }
@@ -194,7 +194,7 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
   for (const auto& effect : show.effects)
     for (const int fixture : effect.fixtures) {
       const auto it = imported_fixtures.find(fixture);
-      if (it != imported_fixtures.end() && it->second->offset_of("dim") < 0) {
+      if (it != imported_fixtures.end() && !it->second->has("dim")) {
         error = "Effect " + std::to_string(effect.number) + " targets imported fixture " +
                 std::to_string(fixture) + " without a declared dimmer";
         return false;
@@ -292,18 +292,13 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     f << "fprofile " << std::quoted(p.name) << ' ' << std::quoted(p.manufacturer)
       << ' ' << std::quoted(p.display_name) << ' ' << std::quoted(p.mode)
       << ' ' << std::quoted(p.source) << "\n";
-    for (const auto& slot : p.slots) {
-      f << "fslot " << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' '
-        << slot.offset << ' ' << (slot.is_16bit ? 1 : 0) << ' ' << slot.fine_offset << ' '
-        << (slot.default_dmx ? std::to_string(*slot.default_dmx) : "-");
-      if (slot.ultra_offset >= 0) f << ' ' << slot.ultra_offset;
-      f << "\n";
+    const auto write_metadata = [&](const std::string& channel, const FixtureChannelSemantics& semantics) {
       const auto prefix = [&] (const char* record) {
-        f << record << ' ' << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' ';
+        f << record << ' ' << std::quoted(p.name) << ' ' << std::quoted(channel) << ' ';
       };
       prefix("fchannelmeta");
-      f << std::quoted(slot.semantics.feature) << ' ' << std::quoted(slot.semantics.preset) << "\n";
-      for (const auto& fn : slot.semantics.functions) {
+      f << std::quoted(semantics.feature) << ' ' << std::quoted(semantics.preset) << "\n";
+      for (const auto& fn : semantics.functions) {
         prefix("ffunction");
         f << fn.index << ' ' << std::quoted(fn.subattribute) << ' ' << std::quoted(fn.attribute)
           << ' ' << std::quoted(fn.name) << ' ' << std::quoted(fn.feature) << ' ' << std::quoted(fn.preset)
@@ -316,6 +311,19 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
             << ' ' << set.from_dmx << ' ' << set.to_dmx << "\n";
         }
       }
+    };
+    if (p.virtual_dimmer) {
+      f << "fvirtual " << std::quoted(p.name) << ' '
+        << (p.virtual_dimmer_default ? std::to_string(*p.virtual_dimmer_default) : "-") << "\n";
+      write_metadata("dim",p.virtual_dimmer_semantics);
+    }
+    for (const auto& slot : p.slots) {
+      f << "fslot " << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' '
+        << slot.offset << ' ' << (slot.is_16bit ? 1 : 0) << ' ' << slot.fine_offset << ' '
+        << (slot.default_dmx ? std::to_string(*slot.default_dmx) : "-");
+      if (slot.ultra_offset >= 0) f << ' ' << slot.ultra_offset;
+      f << "\n";
+      write_metadata(slot.name,slot.semantics);
     }
   }
   // Patch, one line per fixture. Writing nothing when there is no patch is correct:
@@ -440,11 +448,13 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   std::set<int> effect_ids, executor_ids, patch_ids;
   std::set<std::pair<std::string,std::string>> explicit_channel_metadata;
   std::size_t semantic_records = 0;
-  const auto find_slot = [&](const std::string& id, const std::string& name) -> AttributeSlot* {
+  const auto find_metadata = [&](const std::string& id, const std::string& name) -> FixtureChannelSemantics* {
     for (auto& profile : result.fixture_profiles)
-      if (fold_profile_id(profile.name) == fold_profile_id(id))
+      if (fold_profile_id(profile.name) == fold_profile_id(id)) {
+        if (profile.virtual_dimmer && name == "dim") return &profile.virtual_dimmer_semantics;
         for (auto& slot : profile.slots)
-          if (slot.name == name) return &slot;
+          if (slot.name == name) return &slot.semantics;
+      }
     return nullptr;
   };
   std::set<std::pair<std::string, std::string>> legacy_defaults; // pre-default fslot syntax
@@ -753,6 +763,23 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         return (error = "duplicate embedded fixture profile"), false;
       result.fixture_profiles.push_back(std::move(p));
       cur_cue = nullptr; cur_effect = nullptr; cur_preset = nullptr;
+    } else if (kind == "fvirtual") {
+      std::string id, token;
+      if (!(is >> std::quoted(id) >> token))
+        return (error = "bad embedded virtual dimmer declaration"), false;
+      auto it = std::find_if(result.fixture_profiles.begin(), result.fixture_profiles.end(),
+          [&](const auto& p) { return fold_profile_id(p.name) == fold_profile_id(id); });
+      if (it == result.fixture_profiles.end() || it->virtual_dimmer)
+        return (error = "duplicate or orphan virtual dimmer declaration"), false;
+      it->virtual_dimmer = true;
+      if (token != "-") {
+        std::uint32_t value = 0;
+        if (!parse_u32_field(token,value) || value > 255)
+          return (error = "invalid virtual DIM default count"), false;
+        it->virtual_dimmer_default = value;
+      }
+      is >> std::ws;
+      if (!is.eof()) return (error = "trailing virtual dimmer data"), false;
     } else if (kind == "fslot") {
       std::string id;
       AttributeSlot slot;
@@ -795,17 +822,17 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       std::string id, name;
       if (++semantic_records > 524288 || !(is >> std::quoted(id) >> std::quoted(name)))
         return (error = "invalid or excessive fixture metadata records"), false;
-      auto* slot = find_slot(id, name);
-      if (!slot) return (error = "fixture channel metadata references unknown slot"), false;
+      auto* semantics = find_metadata(id, name);
+      if (!semantics) return (error = "fixture channel metadata references unknown slot"), false;
       const auto key = std::make_pair(fold_profile_id(id), name);
       if (kind == "fchannelmeta") {
         if (!explicit_channel_metadata.insert(key).second ||
-            !(is >> std::quoted(slot->semantics.feature) >> std::quoted(slot->semantics.preset)))
+            !(is >> std::quoted(semantics->feature) >> std::quoted(semantics->preset)))
           return (error = "invalid or duplicate fixture channel metadata"), false;
       } else {
         if (!explicit_channel_metadata.count(key))
           return (error = "fixture function/set has no preceding channel metadata"), false;
-        auto& functions = slot->semantics.functions;
+        auto& functions = semantics->functions;
         if (kind == "ffunction") {
           FixtureChannelFunction fn;
           int dm = 0, natural = 0, physical = 0;

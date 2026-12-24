@@ -89,6 +89,8 @@ int effective_fine(const AttributeSlot& slot) {
 
 bool same_layout(const FixtureProfile& a, const FixtureProfile& b) {
   if (a.imported != b.imported || a.virtual_dimmer != b.virtual_dimmer ||
+      a.virtual_dimmer_default != b.virtual_dimmer_default ||
+      a.virtual_dimmer_semantics != b.virtual_dimmer_semantics ||
       a.slots.size() != b.slots.size())
     return false;
   for (const auto& slot : a.slots) {
@@ -104,8 +106,24 @@ bool same_layout(const FixtureProfile& a, const FixtureProfile& b) {
 }
 
 std::string invalid_profile(const FixtureProfile& p) {
-  if (!p.imported || p.virtual_dimmer)
-    return "only explicitly imported physical profiles may be registered";
+  if (!p.imported)
+    return "only explicitly imported profiles may be registered";
+  if (!p.virtual_dimmer && (p.virtual_dimmer_default || p.virtual_dimmer_semantics != FixtureChannelSemantics{}))
+    return "virtual dimmer metadata without declaration";
+  if (p.virtual_dimmer) {
+    if (p.virtual_dimmer_default && *p.virtual_dimmer_default > 255)
+      return "virtual dimmer default exceeds 8-bit logical range";
+    if (const auto reason = validate_fixture_channel_semantics(p.virtual_dimmer_semantics,255); !reason.empty())
+      return reason;
+    if (p.virtual_dimmer_semantics.functions.size() > 1)
+      return "ambiguous virtual dimmer functions";
+    for (const auto& fn : p.virtual_dimmer_semantics.functions)
+      if ((fn.has_dmx && (fn.min_dmx_24 != 0 || fn.max_dmx_24 != 16777215)) ||
+          (fn.has_natural && (fn.natural_from != 0 || fn.natural_to != 100)) ||
+          (!fn.attribute.empty() && upper(fn.attribute) != "DIM") ||
+          (!fn.subattribute.empty() && upper(fn.subattribute) != "DIM"))
+        return "unsupported virtual dimmer function";
+  }
   if (p.name.empty() || !safe_text(p.name) || !safe_text(p.manufacturer) ||
       !safe_text(p.display_name) || !safe_text(p.mode) || !safe_text(p.source))
     return "invalid profile name or metadata";
@@ -151,12 +169,32 @@ std::string invalid_profile(const FixtureProfile& p) {
          !offsets.insert(slot.ultra_offset).second)))
       return "ultra offset requires explicit fine and cannot exceed universe or overlap";
   }
+  if (p.virtual_dimmer) {
+    if (dimmer || !attributes.count("COLORRGB1") || !attributes.count("COLORRGB2") ||
+        !attributes.count("COLORRGB3"))
+      return "virtual DIM requires explicit physical RGB1/2/3 and no physical DIM";
+    for (const auto& slot : p.slots) {
+      const auto attr = upper(slot.name);
+      if (attr != "COLORRGB1" && attr != "COLORRGB2" && attr != "COLORRGB3" &&
+          attr != "COLORRGB4" && attr != "COLORRGB5")
+        return "unsupported non-additive or ambiguous channel with virtual DIM";
+      if (slot.semantics.functions.size() > 1)
+        return "ambiguous color functions with virtual DIM";
+      for (const auto& fn : slot.semantics.functions)
+        if ((fn.has_dmx && (fn.min_dmx_24 != 0 || fn.max_dmx_24 != 16777215)) ||
+            (fn.has_natural && (fn.natural_from != 0 || fn.natural_to != 100)) ||
+            (!fn.attribute.empty() && upper(fn.attribute) != attr) ||
+            (!fn.subattribute.empty() && upper(fn.subattribute) != attr))
+          return "unsupported color function with virtual DIM";
+    }
+  }
   return {};
 }
 } // namespace
 
 std::string FixtureProfile::canonical_attribute(const std::string& attribute) const {
   auto want = upper(attribute);
+  if (imported && virtual_dimmer && (want == "DIM" || want == "DIMMER")) return "dim";
   const auto exact = [&](const std::string& name) -> std::string {
     for (const auto& slot : slots)
       if (upper(slot.name) == name)
@@ -184,6 +222,8 @@ std::string FixtureProfile::canonical_attribute(const std::string& attribute) co
 std::optional<double> FixtureProfile::default_percent(const std::string& attribute) const {
   if (!imported) return std::nullopt;
   const auto canonical = canonical_attribute(attribute);
+  if (virtual_dimmer && canonical == "dim")
+    return static_cast<double>(virtual_dimmer_default.value_or(0u)) * 100.0 / 255.0;
   for (const auto& slot : slots)
     if (slot.name == canonical && slot.default_dmx) {
       const auto max = slot.native_max();
@@ -194,7 +234,7 @@ std::optional<double> FixtureProfile::default_percent(const std::string& attribu
 }
 
 bool FixtureProfile::has(const std::string& attribute) const {
-  return offset_of(attribute) >= 0;
+  return (imported && virtual_dimmer && canonical_attribute(attribute) == "dim") || offset_of(attribute) >= 0;
 }
 
 int FixtureProfile::offset_of(const std::string& attribute) const {
