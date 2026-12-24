@@ -337,7 +337,7 @@ struct Parse {
         slot.ultra_offset = has_ultra ? ultra - 1 : -1;
         slot.semantics.feature = std::string(attr(attrs, "feature"));
         slot.semantics.preset = std::string(attr(attrs, "preset"));
-        if (has_attr(attrs, "default")) {
+        if (has_attr(attrs, "default") && !trim(attr(attrs, "default")).empty()) {
             std::uint32_t value = 0;
             if (!raw_default(attr(attrs, "default"), slot.native_max(), value)) {
                 fail("ChannelType default must be a nonnegative DMX value within declared 8/16/24-bit resolution");

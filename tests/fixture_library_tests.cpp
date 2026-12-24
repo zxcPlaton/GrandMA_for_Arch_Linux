@@ -107,12 +107,13 @@ int main() {
         t.file("defaults.xml", xml("<ChannelType attribute='DIM' coarse='1' default='0'/>"
             "<ChannelType attribute='COLORRGB1' coarse='2' default='255.000000'/>"
             "<ChannelType attribute='COLORRGB2' coarse='3'/>"
-            "<ChannelType attribute='PAN' coarse='4' fine='6' default='32767.5'/>"));
+            "<ChannelType attribute='PAN' coarse='4' fine='6' default='32767.5'/>"
+            "<ChannelType attribute='TILT' coarse='5' default=''/>"));
         const auto scan = scan_fixture_library(t.dir);
         assert(scan.ok && scan.profiles.size() == 1);
         const auto& slots = scan.profiles.front().slots;
         assert(slots[0].default_dmx == 0 && slots[1].default_dmx == 255);
-        assert(!slots[2].default_dmx && slots[3].default_dmx == 32768);
+        assert(!slots[2].default_dmx && slots[3].default_dmx == 32768 && !slots[4].default_dmx);
     }
     refuse(xml("<ChannelType attribute='DIM' coarse='1' default='-1'/>"), "ChannelType default");
     refuse(xml("<ChannelType attribute='DIM' coarse='1' default='255.1'/>"), "ChannelType default");
