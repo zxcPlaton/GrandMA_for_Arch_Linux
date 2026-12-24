@@ -1,0 +1,101 @@
+"""Live X11 fixture-library folder, searchable Setup catalog and preserved reserved span.
+All XML is synthetic and the real native program runs without lighting output.
+"""
+import argparse
+import pathlib
+import shlex
+import shutil
+from live_x11_driver import Desk
+
+parser = argparse.ArgumentParser()
+parser.add_argument("binary", type=pathlib.Path)
+parser.add_argument("xvfb", type=pathlib.Path)
+parser.add_argument("output", type=pathlib.Path)
+parser.add_argument("--tcp-loopback", action="store_true")
+parser.add_argument("--arch-root", type=pathlib.Path, help="optional isolated Arch userland for audit")
+parser.add_argument("--arch-x11", type=pathlib.Path, help="optional separately verified Arch X11 runtime tree")
+args = parser.parse_args()
+root = args.output.resolve()
+portable = root.with_name(root.name + "-portable")
+(portable / "bin").mkdir(parents=True, exist_ok=False)
+fixture_dir = portable / "fixtures" / "Synthetic Manufacturer"
+fixture_dir.mkdir(parents=True)
+exe = portable / "bin" / "gma2-port"
+shutil.copy2(args.binary.resolve(), exe)
+(fixture_dir / "synthetic.xml").write_text('''<MA><FixtureType name="Synthetic Eight" mode="safe">
+<manufacturer>Test Rig</manufacturer><Modules><Module index="0">
+<ChannelType attribute="DIM" coarse="1"/><ChannelType attribute="PAN" coarse="7" fine="2"/>
+<ChannelType attribute="CUSTOM1" coarse="4"/></Module></Modules>
+<Instances><Instance index="0" module_index="0"/></Instances></FixtureType></MA>''')
+(fixture_dir / "instance.xml").write_text('<MA><Fixture><FixtureType name="not a profile"/></Fixture></MA>')
+if args.arch_root or args.arch_x11:
+    assert args.arch_root and args.arch_x11
+    # The userland already has the real Arch loader, glibc, C++ and Expat. Bind
+    # only verified X11 libraries, executable/fixtures and this synthetic output folder.
+    q = shlex.quote
+    wrapper = portable / "run-in-arch"
+    wrapper.write_text(f'''#!/bin/sh
+exec bwrap --die-with-parent --unshare-user --uid 0 --gid 0 --ro-bind {q(str(args.arch_root.resolve()))} / --dev /dev --proc /proc --tmpfs /tmp --ro-bind {q(str(args.arch_x11.resolve()))} /mnt --ro-bind {q(str(portable))} /opt --bind "$PWD" /root --chdir /root --setenv HOME /root --setenv XAUTHORITY /root/auth --setenv XDG_CONFIG_HOME /root/config --setenv XDG_DATA_HOME /root/data --setenv LD_LIBRARY_PATH /mnt/usr/lib -- /opt/bin/gma2-port "$@"
+''')
+    wrapper.chmod(0o700)
+    exe = wrapper
+
+desk = Desk(exe, args.xvfb, root, number=181, tcp_loopback=args.tcp_loopback)
+
+
+def click(x, y, needle):
+    start = len(desk.logs())
+    for i in range(3):
+        desk.click(x, y)
+        try:
+            return desk.wait_log(needle, start=start, timeout=5)
+        except AssertionError:
+            if i == 2:
+                raise
+
+
+def select_synthetic():
+    click(300, 281, "Type to filter by manufacturer")
+    desk.type("Synthetic")
+    desk.key("Return")
+    desk.grab("fixture_catalog_filtered")
+    click(240, 318, "verify physical Footprint")
+    desk.wait_log('XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE')
+
+
+try:
+    desk.wait_log('fixture-library: 1 profile(s) added')
+    desk.wait_log('Fixture instance export, not FixtureType')
+    click(993, 57, "console: Setup -> Setup")
+    click(19, 306, "Patch & Fixture Schedule")
+    click(77, 281, "Add Fixture: choose a supported fixture type")
+    select_synthetic()
+    desk.grab("new_fixture_prefilled")
+    click(1031, 564, "-> ok=1 Patched fixture")
+    desk.cmd("Patch Fixture 1 At Universe 1 Address 1 Footprint 8", please=(1031, 564))
+    # Re-select its same profile from the Type column. The manual reserved extra
+    # channel must survive, rather than silently shrinking the physical footprint.
+    click(330, 315, "choose a supported fixture type")
+    click(300, 281, "Type to filter by manufacturer")
+    desk.type("Synthetic")
+    desk.key("Return")
+    click(240, 318, "Please to apply")
+    desk.wait_log("Footprint 8")
+    desk.grab("retained_footprint_prefilled")
+    click(1031, 564, "-> ok=1 Patched fixture")
+    click(727, 257, "Setup closed")
+    desk.cmd("fixture 1 at 50", please=(1031, 564))
+    desk.cmd("fixture 1 at custom1 25", please=(1031, 564))
+    desk.cmd("store cue 1", please=(1031, 564))
+    click(1045, 57, "backup: opened")
+    desk.click(921, 307)
+    click(981, 610, "backup: save ok=1")
+    saved = (desk.root / "Untitled.show").read_text()
+    assert 'patch 1 universe=1 address=1 footprint=8' in saved, saved
+    assert 'fprofile "XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE"' in saved
+    assert 'fslot "XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE" "pan" 6 1 1' in saved
+    assert 'a 1 custom1 25' in saved
+    desk.grab("backup_saved_imported_type")
+    print("ok: folder beside bin -> XML catalog filtered -> real patch -> same type retains reserved footprint -> generic attribute -> Backup Save", flush=True)
+finally:
+    desk.close()
