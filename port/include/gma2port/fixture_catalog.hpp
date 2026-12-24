@@ -81,6 +81,8 @@ inline std::vector<std::string> fixture_catalog_detail_rows(const FixtureProfile
             if (!value.empty())
                 rows.push_back(field + ": " + value);
         };
+        if (slot.default_dmx)
+            rows.push_back("  Default raw DMX: " + std::to_string(*slot.default_dmx));
         append_text("  Feature", slot.semantics.feature);
         append_text("  Preset", slot.semantics.preset);
         for (const auto& function : slot.semantics.functions) {

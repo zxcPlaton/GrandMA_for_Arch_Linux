@@ -27,6 +27,7 @@ int main() {
     imported.slots[1].is_16bit = true;
     imported.slots[1].fine_offset = 2;
     auto& semantics = imported.slots[1].semantics;
+    imported.slots[1].default_dmx = 32768;
     semantics.feature = "Color";
     semantics.preset = "Color preset";
     FixtureChannelFunction function;
@@ -57,6 +58,7 @@ int main() {
     assert(has("Slot: dim | coarse offset 0 | no fine"));
     assert(has("Slot: red | coarse offset 5 | fine offset 2"));
     assert(has("  Feature: Color") && has("  Preset: Color preset"));
+    assert(has("  Default raw DMX: 32768"));
     assert(has("  Function #3: Synthetic function") && has("  Function #4"));
     assert(has("    DMX24: 123 .. 16777215"));
     assert(has("    Natural: -1.5 .. 0.125"));
