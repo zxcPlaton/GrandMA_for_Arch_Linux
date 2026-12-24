@@ -141,7 +141,7 @@ bool playback_cell_middle(const PlaybackCellRect& r, int px) {
 std::size_t playback_page_first(int page) {
     if (page < 1)
         page = 1;
-    return static_cast<std::size_t>(page - 1) * kPlaybackPageCells;
+    return playback_slot(static_cast<std::size_t>(page - 1), false, 0);
 }
 
 int playback_fader_fill(int track_h, double level) {

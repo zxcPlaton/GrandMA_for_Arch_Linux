@@ -190,8 +190,12 @@ void draw_console_layout(Surface& s, Ui& ui,
   static std::string exec_cue[Workspace::kExecutorCells];
   const std::size_t per = Workspace::kExecutorCells;
   for (std::size_t i = 0; i < per; ++i) {
-    const auto idx = session.fader_page * per + i;
-    const auto key_idx = session.button_page * per + i;
+    if (i >= kPlaybackPageCells) {
+      execs[i] = Workspace::ExecutorView{"", "", "", 0, false};
+      continue;
+    }
+    const auto idx = session.page_slot(true, i);
+    const auto key_idx = session.page_slot(false, i);
     std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + idx);
     exec_num[i][sizeof(exec_num[i]) - 1] = '\0';
     execs[i] = Workspace::ExecutorView{exec_num[i], "", "", 0, false};

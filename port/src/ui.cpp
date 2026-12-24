@@ -2222,13 +2222,6 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       break;
     }
     case SessionState::WindowType::Playback:
-      // Playback is the executor bank, so it reuses the same drawing the right column uses:
-      // one implementation, and a fader drawn here is the fader a click hits.
-      if (session.executors != nullptr)
-        executor_column(s, bx, by, bw, bh, session);
-      else
-        s.text(bx + 4, by + 4, "no executor bank", t_.text_dim, 1);
-      break;
     case SessionState::WindowType::PlaybackBig:
     case SessionState::WindowType::PlaybackSmall:
     case SessionState::WindowType::ActionButtons:
@@ -3057,34 +3050,27 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     dmx_monitor(s, x, y, w, h, session, static_cast<int>(scroll));
     break;
 
-  case SessionState::WindowType::Playback:
-    if (session.executors != nullptr)
-      executor_column(s, x, y, w, h, session);
-    else
-      s.text(x + 6, y + 6, "no executor bank", t_.text_dim, 1);
-    break;
-
   // A8: three separate playback windows. Each draws its OWN kind, so the header names what the
   // window is and a cell can behave differently -- an Action Buttons cell is not a fader cell.
+  case SessionState::WindowType::Playback:
   case SessionState::WindowType::PlaybackBig:
   case SessionState::WindowType::PlaybackSmall:
   case SessionState::WindowType::ActionButtons: {
     const auto kind = type == SessionState::WindowType::PlaybackBig
                           ? gma2port::PlaybackWindowKind::PlaybackBig
-                      : type == SessionState::WindowType::PlaybackSmall
+                      : (type == SessionState::WindowType::PlaybackSmall || type == SessionState::WindowType::Playback)
                           ? gma2port::PlaybackWindowKind::PlaybackSmall
                           : gma2port::PlaybackWindowKind::ActionButtons;
     const int th = std::max(8, std::min(Theme::kLabelH, h / 8));
-    s.stroke_text_line(x + 6, y + 4, gma2port::playback_window_name(kind), t_.accent, th);
+    s.stroke_text_line(x + 6, y + 4, std::string(gma2port::playback_window_name(kind)) +
+                       " P" + std::to_string(session.playback_page(kind)) +
+                       (session.executor_bank_two ? " B2" : " B1"), t_.accent, th);
     // ONE cell geometry shared with the click handler (playback_cell_rect): the block gap belongs to
     // the block, so every cell of block k sits on one baseline and a press resolves the painted cell.
     const auto& pset = session.playback_settings.at(static_cast<std::size_t>(kind));
     // The page the window acts on: Floating follows the live current page, Select Page is fixed.
     // The SAME effective page the click handler uses decides which bank slice the cells show.
-    const int page_now = gma2port::playback_effective_page(
-        kind, pset, kind != gma2port::PlaybackWindowKind::ActionButtons,
-        session.current_page);
-    const std::size_t first_exec = gma2port::playback_page_first(page_now);
+    const std::size_t first_exec = session.playback_slot_at(kind, 0);
     const std::size_t bank_size = session.executors != nullptr ? session.executors->size() : 0;
     std::size_t drawn = 0;
     for (std::size_t i = 0; i < gma2port::kPlaybackPageCells; ++i) {

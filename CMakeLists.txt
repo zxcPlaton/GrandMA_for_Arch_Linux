@@ -341,6 +341,11 @@ add_executable(playback-window-tests tests/playback_window_tests.cpp)
 target_link_libraries(playback-window-tests PRIVATE gma2port_ui)
 target_compile_options(playback-window-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME playback-window COMMAND playback-window-tests)
+add_executable(session-dispatch-tests tests/session_dispatch_tests.cpp)
+target_link_libraries(session-dispatch-tests PRIVATE gma2port_ui)
+target_compile_options(session-dispatch-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME session-dispatch COMMAND session-dispatch-tests)
+
 
 add_executable(dmx-sheet-tests tests/dmx_sheet_tests.cpp)
 target_link_libraries(dmx-sheet-tests PRIVATE gma2port_ui)
@@ -386,6 +391,10 @@ add_test(NAME executor-functions-unit COMMAND executor-functions-tests)
 # Synthetic native-shaped container exercises both actual executable entrypoints.
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME session-dispatch-entrypoint COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/session_dispatch_entrypoint.py
+        $<TARGET_FILE:gma2-port-offscreen>)
+
     add_test(NAME native-patch-entrypoint COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_patch_entrypoint.py
         $<TARGET_FILE:gma2-port> $<TARGET_FILE:gma2-port-offscreen>)

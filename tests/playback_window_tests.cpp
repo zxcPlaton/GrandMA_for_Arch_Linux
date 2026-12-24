@@ -198,9 +198,9 @@ int main() {
         // Out-of-range level clamps instead of painting outside the track.
         assert(playback_fader_fill(100, -0.5) == 0);
         assert(playback_fader_fill(100, 1.5) == 100);
-        // Page slice: page 1 starts at executor 0, page 2 at 15, page 0 clamps to page 1.
+        // Page slice: page 1 starts at executor 0, page 2 at 30, page 0 clamps to page 1.
         assert(playback_page_first(1) == 0);
-        assert(playback_page_first(2) == kPlaybackPageCells);
+        assert(playback_page_first(2) == kPlaybackSlotsPerPage);
         assert(playback_page_first(0) == 0);
         // The cell BUTTON is the top strip; the rest of the cell is the fader body and must not
         // run the executor. This is the difference the click handler now enforces.

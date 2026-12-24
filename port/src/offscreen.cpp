@@ -1,4 +1,5 @@
 #include "gma2port/console_view.hpp"
+#include "gma2port/session_dispatch.hpp"
 // Offscreen renderer: draws the port's window into a PNG without X11.
 //
 // This exists so the UI can be verified deterministically. A screenshot depends
@@ -315,6 +316,9 @@ int main(int argc, char** argv) {
   // Declared before the replay so `Window` can set it: the screen is session state and the
   // command must reach the same object the renderer reads.
   gma2port::SessionState session;
+  session.executors = &bank;
+  session.console = &console;
+  session.programmer = &programmer;
   // §A2: the same per-window defaults main.cpp seeds, from the same function. Without this an offscreen
   // frame showed a Fixture Sheet with no title buttons while the app drew them -- a difference created
   // by the harness, not the renderer, and exactly what FIX-12 is about.
@@ -527,84 +531,7 @@ int main(int argc, char** argv) {
     // SAME object the renderer shows and the console edits.
     for (const auto& c : commands) {
       const auto cmd = gma2port::parse_command(c, summary.attribute_names);
-      // Window is screen state, so it is applied here exactly as the window applies it and
-      // Console::apply is NOT called (it answers "Window needs the screen"), so a single run no
-      // longer printed `ok=0` and `ok=1` for one command.
-      if (cmd.kind == gma2port::CommandKind::Window) {
-        auto pr = gma2port::Programmer::Result{};
-        const auto cell = static_cast<std::size_t>(cmd.window_cell - 1);
-        if (cmd.window_cell < 1 || cell >= gma2port::SessionState::kWindowCells) {
-          pr.ok = false;
-          pr.message = "Window: cell out of range";
-        } else if (cmd.window_type.empty()) {
-          session.focus_window = cell;
-          pr.ok = true;
-          pr.message = "focused";
-        } else {
-          gma2port::SessionState::WindowType type;
-          if (gma2port::Ui::window_type_from_name(cmd.window_type, type)) {
-            session.windows[cell] = type;
-            session.focus_window = cell;
-            // Same reset the live window does when `Window n Type` creates a sheet, so the cell's
-            // options belong to the NEW kind (otherwise a stale Fixture options array would answer
-            // Channel title-button indices).
-            {
-              gma2port::SheetKind sk_new;
-              if (gma2port::sheet_kind_of_window(static_cast<int>(type), sk_new))
-                session.sheet_options[cell].reset(sk_new);
-            }
-            if (type == gma2port::SessionState::WindowType::Pool) {
-              gma2port::PoolKind kind;
-              if (gma2port::pool_kind_from_name(cmd.window_type, kind)) {
-                session.window_pool_kind[cell] = kind;
-                session.pool_kind = kind;
-                session.window_pool_scroll[cell] = 0;
-                session.window_pool_selected[cell] = -1;
-              }
-            }
-            pr.ok = true;
-            pr.message = gma2port::Ui::window_type_name(static_cast<std::size_t>(type));
-          } else {
-            pr.ok = false;
-            pr.message = "unknown type";
-          }
-        }
-        std::printf("command=%s ok=%d msg=%s\n", c.c_str(), pr.ok ? 1 : 0,
-                    pr.message.c_str());
-        continue;
-      }
-      if (cmd.kind == gma2port::CommandKind::Page) {
-        // Screen/desk state: the same rule main.cpp applies, so offscreen and the live window
-        // resolve `Page n` into the same parse and the same current_page.
-        auto pr = gma2port::Programmer::Result{};
-        const bool link = session.link_fader_button_page;
-        const std::size_t want =
-            cmd.page_number < 1 ? 0 : static_cast<std::size_t>(cmd.page_number - 1);
-        if (cmd.page_number < 1) {
-          pr.ok = true;
-          pr.message = "Page " + std::to_string(session.fader_page + 1);
-        } else {
-          using PT = gma2port::Command::PageTarget;
-          if (cmd.page_target == PT::Both || (cmd.page_target == PT::Fader && link) ||
-              (cmd.page_target == PT::Button && link)) {
-            session.fader_page = want;
-            session.button_page = want;
-          } else if (cmd.page_target == PT::Fader) {
-            session.fader_page = want;
-          } else {
-            session.button_page = want;
-          }
-          session.executor_page = session.fader_page;
-          session.current_page = static_cast<int>(session.fader_page) + 1;
-          pr.ok = true;
-          pr.message = "Page " + std::to_string(cmd.page_number);
-        }
-        std::printf("command=%s ok=%d msg=%s\n", c.c_str(), pr.ok ? 1 : 0,
-                    pr.message.c_str());
-        continue;
-      }
-      const auto pr = programmer.apply(cmd);
-      const auto cr = console.apply(cmd, programmer);
+      const auto result = gma2port::dispatch_command(cmd, session, console, programmer);
       if (console.load_revision() != summary_revision) {
         summary_revision = console.load_revision();
         summary = console.source_show().empty()
@@ -615,13 +542,8 @@ int main(int argc, char** argv) {
       // ONE result per command, the same rule the live window uses: a non-empty console answer
       // replaces the programmer's, so `Save` no longer prints `ok=0 needs the console` next to
       // `ok=1 Saved` (audit R3 §4.2).
-      const bool final_ok = cr.message.empty() ? pr.ok : cr.ok;
-      const std::string final_msg = cr.message.empty() ? pr.message : cr.message;
-      std::printf("command=%s ok=%d msg=%s\n", c.c_str(), final_ok ? 1 : 0,
-                  final_msg.c_str());
-      session.preview_on = console.preview_edit();
-      session.highlight_on = console.highlight_on();
-      session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
+      std::printf("command=%s ok=%d msg=%s\n", c.c_str(), result.ok ? 1 : 0,
+                  result.message.c_str());
     }
   }
   if ((new_show || own_show || console.load_revision() != 0) && console.source_show().empty()) {

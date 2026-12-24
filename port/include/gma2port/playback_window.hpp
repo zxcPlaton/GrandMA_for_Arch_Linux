@@ -93,6 +93,13 @@ struct PlaybackCellRect {
 };
 // How many cells one page of a playback window holds (the renderer draws 15: three blocks of five).
 constexpr std::size_t kPlaybackPageCells = 15;
+// Independent port's flat bank mapping: two 15-slot banks per logical page.
+// Native numbering/assignment records are not yet decoded.
+constexpr std::size_t kPlaybackSlotsPerPage = 2 * kPlaybackPageCells;
+inline std::size_t playback_slot(std::size_t page_zero, bool bank_two, std::size_t local) {
+    return page_zero * kPlaybackSlotsPerPage + (bank_two ? kPlaybackPageCells : 0) + local;
+}
+
 // First executor index shown on `page` (1-based). One geometry for the renderer and the press.
 [[nodiscard]] std::size_t playback_page_first(int page);
 // Height in pixels of the filled part of a fader track `track_h` tall at `level` (0..1), clamped.

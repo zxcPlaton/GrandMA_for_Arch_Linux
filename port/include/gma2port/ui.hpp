@@ -201,8 +201,7 @@ struct SessionState {
     // "switch that lies" the port is supposed to refuse.
     std::array<gma2port::PlaybackWindowSettings, gma2port::kPlaybackWindowKindCount>
         playback_settings{};
-    // The live current page, 1-based, that a Floating window resolves to.
-    int current_page = 1;
+
     // §A5 Programmer Colors: paint a cell in the programmer's colour when the programmer holds that
     // channel. Off by default, because colouring every programmed cell is a choice, not a default.
     bool dmx_programmer_colors = false;
@@ -403,6 +402,18 @@ struct SessionState {
     bool link_fader_button_page = true;
     std::size_t fader_page = 0;
     std::size_t button_page = 0;
+    [[nodiscard]] std::size_t page_slot(bool fader, std::size_t local) const {
+        return playback_slot(fader ? fader_page : button_page, executor_bank_two, local);
+    }
+    [[nodiscard]] int playback_page(PlaybackWindowKind kind) const {
+        const bool fader = kind != PlaybackWindowKind::ActionButtons;
+        return playback_effective_page(kind, playback_settings.at(static_cast<std::size_t>(kind)),
+                                       fader, static_cast<int>((fader ? fader_page : button_page) + 1));
+    }
+    [[nodiscard]] std::size_t playback_slot_at(PlaybackWindowKind kind, std::size_t local) const {
+        return playback_slot(static_cast<std::size_t>(std::max(1, playback_page(kind)) - 1),
+                             executor_bank_two, local);
+    }
     // Cells per executor page: two columns, and rows that fit are derived from the
     // column height. Declared here so the window and the renderer agree.
     static constexpr std::size_t kExecutorColumns = 2;
