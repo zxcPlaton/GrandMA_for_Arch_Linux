@@ -382,3 +382,11 @@ add_executable(executor-functions-tests tests/executor_functions_tests.cpp)
 target_link_libraries(executor-functions-tests PRIVATE gma2port_ui)
 target_compile_options(executor-functions-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME executor-functions-unit COMMAND executor-functions-tests)
+
+# Synthetic native-shaped container exercises both actual executable entrypoints.
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME native-patch-entrypoint COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_patch_entrypoint.py
+        $<TARGET_FILE:gma2-port> $<TARGET_FILE:gma2-port-offscreen>)
+endif()
