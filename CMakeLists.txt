@@ -151,6 +151,10 @@ target_link_libraries(console-tests PRIVATE gma2port_ui)
 target_compile_definitions(console-tests PRIVATE GMA2_DEMO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vendor/gma2/demoshows")
 target_compile_options(console-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME console-unit COMMAND console-tests)
+# Real vendor demos are optional and deliberately excluded from the public repo.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/gma2/demoshows/rpu demo show.show.gz")
+ add_test(NAME console-vendor-demo COMMAND console-tests --vendor)
+endif()
 
 # Off Executor is checked against the OUTPUT, not against the reply: the old code put Off in
 # the same branch as Select and answered ok=1 while changing nothing.
@@ -228,6 +232,9 @@ target_link_libraries(show-load-tests PRIVATE gma2port_ui)
 target_compile_definitions(show-load-tests PRIVATE GMA2_DEMO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vendor/gma2/demoshows")
 target_compile_options(show-load-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME show-load-unit COMMAND show-load-tests)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/gma2/demoshows/rpu demo show.show.gz")
+ add_test(NAME show-load-vendor-demo COMMAND show-load-tests --vendor)
+endif()
 
 add_executable(patch-tests tests/patch_tests.cpp)
 target_link_libraries(patch-tests PRIVATE gma2port_ui)
@@ -358,3 +365,15 @@ add_executable(presets-tests tests/presets_tests.cpp)
 target_link_libraries(presets-tests PRIVATE gma2port_ui)
 target_compile_options(presets-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME presets-unit COMMAND presets-tests)
+
+# Self-contained round-trip and safety checks: no vendor files or output device.
+add_executable(independent-show-tests tests/independent_show_tests.cpp)
+target_link_libraries(independent-show-tests PRIVATE gma2port_ui)
+target_compile_options(independent-show-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME independent-show-unit COMMAND independent-show-tests)
+
+add_test(NAME independent-cli COMMAND ${CMAKE_COMMAND}
+ -DPORT=$<TARGET_FILE:gma2-port>
+ -DOFFSCREEN=$<TARGET_FILE:gma2-port-offscreen>
+ -DQA_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+ -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/independent_cli.cmake)

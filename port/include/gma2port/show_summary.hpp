@@ -16,6 +16,11 @@ namespace gma2port {
 // own synthetic numbers, a screenshot could look right while the window showed
 // something else entirely.
 [[nodiscard]] ShowSummary load_summary(const std::string& path);
+[[nodiscard]] bool is_port_show(const std::string& path);
+[[nodiscard]] ShowSummary summarize_port(const std::string& path, const Console& console,
+                                        const Programmer& programmer, const ExecutorBank& bank);
+[[nodiscard]] ShowSummary load_port_summary(const std::string& path);
+
 
 // Fills `patch` with the fixture addresses the show file actually carries.
 //

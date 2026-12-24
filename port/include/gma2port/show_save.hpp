@@ -20,15 +20,18 @@ namespace gma2port {
 // and so a mismatch is obvious rather than hidden inside a binary blob.
 //
 // Layout:
-//   gma2port-show 1
+//   gma2port-show 2  (reader also accepts version 1)
 //   cue <seq> <number> fade=<f|-> delay=<d|->
 //   v <fixture> <percent>
 //   ...
-//   effect <number> base=<b> width=<w> period=<p> phase=<ph>
+//   effect <number> "name" base=<b> width=<w> period=<p> phase=<ph>
 //   efixture <fixture>
 //   ...
-//   executor <number> fader=<level> on=<0|1>
+//   executor <number> "label" seq=<n> fader=<level> on=<0|1>
+//   macro <number> "one command"
+//   timer <number> "name" <countdown> <restart_reset> <seconds>
 struct SavedCue {
+    bool operator==(const SavedCue&) const = default;
     int sequence = 1;
     int number = 1;
     FadeTiming timing;
@@ -53,6 +56,7 @@ struct SavedCue {
 };
 
 struct SavedExecutor {
+    bool operator==(const SavedExecutor&) const = default;
     int number = 1;
     // Sequence this executor drives. Without it a reloaded show reset every executor
     // to sequence N and the operator's assignment vanished.
@@ -63,6 +67,7 @@ struct SavedExecutor {
 };
 
 struct SavedEffect {
+    bool operator==(const SavedEffect&) const = default;
     int number = 1;
     std::string name;
     std::vector<int> fixtures;
@@ -78,8 +83,18 @@ struct SavedEffect {
 // A stored look as written to the show file: the dimmer levels and the attribute
 // levels of each recorded fixture.
 struct SavedPreset {
+    bool operator==(const SavedPreset&) const = default;
     std::map<int, double> values;
     std::map<std::pair<int, std::string>, double> attributes;
+};
+
+// Authored timer settings, not a running clock. Loaded timers always start stopped.
+struct SavedTimer {
+    bool operator==(const SavedTimer&) const = default;
+    std::string name;
+    bool countdown = false;
+    bool when_restarting_reset = false;
+    double countdown_time = 0.0;
 };
 
 struct SavedShow {
@@ -119,7 +134,14 @@ struct SavedShow {
     // save/reload lost the Fixture Sheet's attribute columns and the channel-attribute links the
     // native load rebuilt from the file (audit R3 §3.3 "связи 349 -> 0").
     std::map<std::pair<int, int>, std::string> channel_attributes;
+    std::map<int, std::vector<std::string>> macros;
+    std::map<int, SavedTimer> timers; // user timers 2..9999; stopwatch 1 is predefined
 };
+
+// Compare all serialized show data, excluding patch_names (a parser scratch index already
+// applied to patches). A cue count alone cannot detect lost fixture/colour/timer settings.
+[[nodiscard]] bool same_show_data(const SavedShow& lhs, const SavedShow& rhs);
+[[nodiscard]] ExecutorBank make_saved_bank(const SavedShow& show);
 
 // Writes the show. Returns false and sets `error` on failure instead of throwing,
 // so a failed save can be reported in the command line response.

@@ -5,6 +5,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <set>
+#include <algorithm>
 #include <sstream>
 
 namespace gma2port {
@@ -13,15 +18,10 @@ namespace {
 std::string fmt_opt(const std::optional<double>& v) {
   if (!v)
     return "-";
-  char buf[32];
-  std::snprintf(buf, sizeof buf, "%.4f", *v);
-  // Trim trailing zeros so the file stays readable.
-  std::string s(buf);
-  while (s.size() > 1 && s.back() == '0')
-    s.pop_back();
-  if (!s.empty() && s.back() == '.')
-    s.pop_back();
-  return s;
+  std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out << std::setprecision(std::numeric_limits<double>::max_digits10) << *v;
+  return out.str();
 }
 
 bool parse_opt(const std::string& s, std::optional<double>& out) {
@@ -32,7 +32,7 @@ bool parse_opt(const std::string& s, std::optional<double>& out) {
   try {
     std::size_t used = 0;
     const double v = std::stod(s, &used);
-    if (used != s.size() || v < 0.0)
+    if (used != s.size() || !std::isfinite(v) || v < 0.0)
       return false;
     out = v;
     return true;
@@ -83,7 +83,61 @@ bool parse_u16_field(const std::string& s, std::uint16_t& out) {
   }
 }
 
+// Accept the original single-token field and its '-' sentinel, and a quoted string
+// (including a literal "-" or embedded spaces/quotes) from newer writers.
+bool read_name(std::istream& is, std::string& value) {
+  is >> std::ws;
+  const bool quoted = is.peek() == '"';
+  if (!(is >> std::quoted(value)))
+    return false;
+  if (!quoted && value == "-")
+    value.clear();
+  return true;
+}
+
+bool parse_u32_field(const std::string& s, std::uint32_t& out) {
+  try {
+    std::size_t used = 0;
+    const auto v = std::stoull(s, &used);
+    if (used != s.size() || v > std::numeric_limits<std::uint32_t>::max())
+      return false;
+    out = static_cast<std::uint32_t>(v);
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
 } // namespace
+
+bool same_show_data(const SavedShow& a, const SavedShow& b) {
+  return a.cues == b.cues && a.effects == b.effects && a.executors == b.executors &&
+         a.patches == b.patches && a.patch_types == b.patch_types &&
+         a.patch_inverted == b.patch_inverted && a.groups == b.groups &&
+         a.group_labels == b.group_labels && a.presets == b.presets &&
+         a.preset_labels == b.preset_labels && a.channel_attributes == b.channel_attributes &&
+         a.macros == b.macros && a.timers == b.timers;
+}
+
+ExecutorBank make_saved_bank(const SavedShow& show) {
+  std::vector<Executor> slots;
+  for (const auto& saved : show.executors) {
+    // load_show validates slot numbers; this helper is also used by restore().
+    if (saved.number <= 0 || saved.number > 9999)
+      continue;
+    const auto i = static_cast<std::size_t>(saved.number - 1);
+    while (slots.size() <= i) {
+      Executor empty;
+      empty.number = static_cast<int>(slots.size() + 1);
+      empty.sequence = 0;
+      slots.push_back(std::move(empty));
+    }
+    slots[i] = Executor{saved.number, saved.sequence, saved.label, saved.fader, false};
+  }
+  ExecutorBank bank;
+  bank.restore_slots(std::move(slots));
+  return bank;
+}
 
 bool save_show(const std::string& path, const SavedShow& show, std::string& error) {
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
@@ -91,7 +145,9 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     error = "cannot open " + path + " for writing";
     return false;
   }
-  f << "gma2port-show 1\n";
+  f.imbue(std::locale::classic());
+  f << std::setprecision(std::numeric_limits<double>::max_digits10);
+  f << "gma2port-show 2\n";
   for (const auto& c : show.cues) {
     f << "cue " << c.sequence << " " << c.number << " fade=" << fmt_opt(c.timing.fade)
       << " delay=" << fmt_opt(c.timing.delay);
@@ -120,14 +176,14 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       f << "a " << key.first << " " << key.second << " " << pct << "\n";
   }
   for (const auto& e : show.effects) {
-    f << "effect " << e.number << " " << (e.name.empty() ? "-" : e.name) << " base=" << e.base
+    f << "effect " << e.number << " " << std::quoted(e.name) << " base=" << e.base
       << " width=" << e.width << " period=" << e.period << " phase=" << e.phase
       << " form=" << (e.form.empty() ? "Lfo" : e.form) << "\n";
     for (int fx : e.fixtures)
       f << "efixture " << fx << "\n";
   }
   for (const auto& x : show.executors) {
-    f << "executor " << x.number << " " << (x.label.empty() ? "-" : x.label)
+    f << "executor " << x.number << " " << std::quoted(x.label)
       << " seq=" << x.sequence << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0)
       << "\n";
   }
@@ -140,8 +196,10 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     // The type is what makes those channels mean something. Omitting it would save
     // an RGBW as four anonymous channels and reload it as a plain dimmer.
     const auto t = show.patch_types.find(p.fixture);
-    if (t != show.patch_types.end() && !t->second.empty())
-      f << " type=" << t->second;
+    if (p.fixture_id != 0)
+      f << " fixture_id=" << p.fixture_id;
+    if (p.channel_id != 0)
+      f << " channel_id=" << p.channel_id;
     // Pan/tilt mirroring travels with the patch entry it belongs to, and only when
     // set, so a normal show keeps the same file it had before this existed.
     const auto inv = show.patch_inverted.find(p.fixture);
@@ -152,6 +210,9 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
         f << " invtilt=1";
     }
     f << "\n";
+    // Type names in real shows have spaces; the original type=word token cut them off.
+    if (t != show.patch_types.end() && !t->second.empty())
+      f << "ptype " << p.fixture << " " << std::quoted(t->second) << "\n";
     // A fixture's NAME gets its own record for the same reason `clabel` does: the patch line is
     // whitespace-tokenised, so "WALL COLOR 2 R" would parse as three junk tokens and the name would
     // arrive empty. Written after its patch line so a reader assigns it to the row it belongs to.
@@ -207,7 +268,15 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     for (const auto& [key, pct] : preset.attributes)
       f << "pa " << key.first << " " << key.second << " " << pct << "\n";
   }
-  f.flush();
+  // Programs and user timers are persistent show objects, not a live playback snapshot.
+  for (const auto& [number, commands] : show.macros)
+    for (const auto& command : commands)
+      f << "macro " << number << " " << std::quoted(command) << "\n";
+  for (const auto& [number, timer] : show.timers)
+    f << "timer " << number << " " << std::quoted(timer.name) << ' '
+      << (timer.countdown ? 1 : 0) << ' ' << (timer.when_restarting_reset ? 1 : 0)
+      << ' ' << timer.countdown_time << "\n";
+  f.close();
   if (!f) {
     error = "write failed";
     return false;
@@ -226,7 +295,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     error = "empty file";
     return false;
   }
-  if (header != "gma2port-show 1") {
+  if (header != "gma2port-show 1" && header != "gma2port-show 2") {
     // A different magic must fail loudly: silently loading a foreign file as an
     // empty show would look like data loss.
     error = "not a gma2port show (header: " + header + ")";
@@ -236,6 +305,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   SavedShow result;
   std::string line;
   int line_no = 1;
+  std::set<std::pair<int, int>> cue_ids;
+  std::set<int> effect_ids, executor_ids, patch_ids;
   SavedCue* cur_cue = nullptr;
   SavedEffect* cur_effect = nullptr;
   // A preset's pv/pa lines follow its `preset` record, so the reader needs to know
@@ -247,14 +318,28 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     if (line.empty())
       continue;
     std::istringstream is(line);
+    is.imbue(std::locale::classic());
     std::string kind;
     is >> kind;
+    if (kind.empty())
+      continue;
+    if (kind != "v" && kind != "ch" && kind != "a" && kind != "clabel")
+      cur_cue = nullptr;
+    if (kind != "efixture")
+      cur_effect = nullptr;
+    if (kind != "pv" && kind != "pa")
+      cur_preset = nullptr;
 
     if (kind == "cue") {
       SavedCue c;
       std::string fade_tok, delay_tok;
       if (!(is >> c.sequence >> c.number >> fade_tok >> delay_tok)) {
         error = "line " + std::to_string(line_no) + ": bad cue";
+        return false;
+      }
+      if (c.sequence <= 0 || c.number <= 0 ||
+          !cue_ids.emplace(c.sequence, c.number).second) {
+        error = "line " + std::to_string(line_no) + ": invalid or duplicate cue address";
         return false;
       }
       const auto eqf = fade_tok.find('=');
@@ -283,9 +368,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         } else if (rest.rfind("trigger_time=", 0) == 0) {
           double t = 0.0;
           const std::string v = rest.substr(13);
-          char* end = nullptr;
-          t = std::strtod(v.c_str(), &end);
-          if (end == nullptr || *end != '\0' || t < 0.0) {
+          if (!parse_double_field(v, t) || t < 0.0) {
             error = "line " + std::to_string(line_no) + ": bad trigger_time";
             return false;
           }
@@ -309,11 +392,13 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         error = "line " + std::to_string(line_no) + ": bad value";
         return false;
       }
-      if (pct < 0.0 || pct > 100.0) {
+      if (fx <= 0 || !std::isfinite(pct) || pct < 0.0 || pct > 100.0) {
         error = "line " + std::to_string(line_no) + ": value out of range";
         return false;
       }
-      cur_cue->values[fx] = pct;
+      is >> std::ws;
+      if (!is.eof() || !cur_cue->values.emplace(fx, pct).second)
+        return (error = "line " + std::to_string(line_no) + ": duplicate or extra cue value"), false;
     } else if (kind == "ch") {
       if (cur_cue == nullptr) {
         error = "line " + std::to_string(line_no) + ": raw channel outside a cue";
@@ -325,11 +410,13 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         error = "line " + std::to_string(line_no) + ": bad raw channel";
         return false;
       }
-      if (address < 1 || pct < 0.0 || pct > 100.0) {
+      if (address < 1 || !std::isfinite(pct) || pct < 0.0 || pct > 100.0) {
         error = "line " + std::to_string(line_no) + ": raw channel out of range";
         return false;
       }
-      cur_cue->channels[address] = pct;
+      is >> std::ws;
+      if (!is.eof() || !cur_cue->channels.emplace(address, pct).second)
+        return (error = "line " + std::to_string(line_no) + ": duplicate or extra channel value"), false;
     } else if (kind == "a") {
       if (cur_cue == nullptr) {
         error = "line " + std::to_string(line_no) + ": attribute outside a cue";
@@ -342,28 +429,32 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         error = "line " + std::to_string(line_no) + ": bad attribute";
         return false;
       }
-      if (pct < 0.0 || pct > 100.0) {
+      if (fx <= 0 || !std::isfinite(pct) || pct < 0.0 || pct > 100.0) {
         error = "line " + std::to_string(line_no) + ": attribute out of range";
         return false;
       }
-      cur_cue->attributes[{fx, attribute}] = pct;
+      is >> std::ws;
+      if (!is.eof() || !cur_cue->attributes.emplace(std::make_pair(fx, attribute), pct).second)
+        return (error = "line " + std::to_string(line_no) + ": duplicate or extra attribute value"), false;
     } else if (kind == "effect") {
       SavedEffect e;
-      std::string name, tok;
-      if (!(is >> e.number >> name))
-        return (error = "line " + std::to_string(line_no) + ": bad effect"), false;
-      if (name != "-")
-        e.name = name;
+      std::string tok;
+      if (!(is >> e.number) || !read_name(is, e.name) ||
+          e.number <= 0 || !effect_ids.insert(e.number).second)
+        return (error = "line " + std::to_string(line_no) + ": bad or duplicate effect"), false;
+      std::set<std::string> seen_fields;
       while (is >> tok) {
         const auto eq = tok.find('=');
         if (eq == std::string::npos)
-          continue;
+          return (error = "line " + std::to_string(line_no) + ": bad effect field"), false;
         const std::string key = tok.substr(0, eq);
+        if (!seen_fields.insert(key).second)
+          return (error = "line " + std::to_string(line_no) + ": duplicate effect field"), false;
         const std::string val = tok.substr(eq + 1);
         if (key == "form") {
           // Only the four forms with real curve tables are accepted; an unknown name is a load
           // error, not a silent fallback to another waveform.
-          if (effect_form_index(val) >= effect_form_count() && val != "Lfo") {
+          if (curve_for_form(val) == nullptr) {
             error = "line " + std::to_string(line_no) + ": unknown effect form";
             return false;
           }
@@ -382,30 +473,38 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
             e.period = parsed;
           else
             e.phase = parsed;
+        } else {
+          return (error = "line " + std::to_string(line_no) + ": unknown effect field " + key), false;
         }
+      }
+      if (!(e.period > 0.0)) {
+        error = "line " + std::to_string(line_no) + ": effect period must be positive";
+        return false;
       }
       result.effects.push_back(e);
       cur_effect = &result.effects.back();
       cur_cue = nullptr;
     } else if (kind == "efixture") {
       int fx = 0;
-      if (!(is >> fx) || cur_effect == nullptr) {
+      if (!(is >> fx) || fx <= 0 || cur_effect == nullptr) {
         error = "line " + std::to_string(line_no) + ": bad efixture";
         return false;
       }
       cur_effect->fixtures.push_back(fx);
     } else if (kind == "executor") {
       SavedExecutor x;
-      std::string label, tok;
-      if (!(is >> x.number >> label))
-        return (error = "line " + std::to_string(line_no) + ": bad executor"), false;
-      if (label != "-")
-        x.label = label;
+      std::string tok;
+      if (!(is >> x.number) || !read_name(is, x.label) || x.number <= 0 ||
+          x.number > 9999 || !executor_ids.insert(x.number).second)
+        return (error = "line " + std::to_string(line_no) + ": bad or duplicate executor"), false;
+      std::set<std::string> seen_fields;
       while (is >> tok) {
         const auto eq = tok.find('=');
         if (eq == std::string::npos)
-          continue;
+          return (error = "line " + std::to_string(line_no) + ": bad executor field"), false;
         const std::string key = tok.substr(0, eq);
+        if (!seen_fields.insert(key).second)
+          return (error = "line " + std::to_string(line_no) + ": duplicate executor field"), false;
         const std::string val = tok.substr(eq + 1);
         if (key == "fader") {
           if (!parse_double_field(val, x.fader)) {
@@ -418,23 +517,32 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
             return false;
           }
         } else if (key == "on") {
+          if (val != "0" && val != "1")
+            return (error = "line " + std::to_string(line_no) + ": bad executor on"), false;
           x.button_on = (val == "1");
+        } else {
+          return (error = "line " + std::to_string(line_no) + ": unknown executor field " + key), false;
         }
       }
+      if (x.sequence < 0 || x.fader < 0.0 || x.fader > 1.0)
+        return (error = "line " + std::to_string(line_no) + ": invalid executor setting"), false;
       result.executors.push_back(x);
       cur_cue = nullptr;
       cur_effect = nullptr;
     } else if (kind == "patch") {
       PatchEntry p;
       std::string tok;
-      if (!(is >> p.fixture))
+      if (!(is >> p.fixture) || p.fixture <= 0 || !patch_ids.insert(p.fixture).second)
         return (error = "line " + std::to_string(line_no) + ": bad patch"), false;
       bool have_u = false, have_a = false;
+      std::set<std::string> seen_fields;
       while (is >> tok) {
         const auto eq = tok.find('=');
         if (eq == std::string::npos)
-          continue;
+          return (error = "line " + std::to_string(line_no) + ": bad patch field"), false;
         const std::string key = tok.substr(0, eq);
+        if (!seen_fields.insert(key).second)
+          return (error = "line " + std::to_string(line_no) + ": duplicate patch field"), false;
         const std::string val = tok.substr(eq + 1);
         if (key == "universe") {
           if (!parse_u16_field(val, p.universe)) {
@@ -453,6 +561,10 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
             error = "line " + std::to_string(line_no) + ": bad patch footprint";
             return false;
           }
+        } else if (key == "fixture_id" || key == "channel_id") {
+          auto& id = key == "fixture_id" ? p.fixture_id : p.channel_id;
+          if (!parse_u32_field(val, id))
+            return (error = "line " + std::to_string(line_no) + ": bad patch ID"), false;
         } else if (key == "type") {
           // Kept in the parallel map, matching how it is stored at runtime.
           result.patch_types[p.fixture] = val;
@@ -460,22 +572,56 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           // Only an explicit 1 sets the bit. Reading anything else as false would
           // silently un-mirror an axis, which is invisible until a mover points the
           // wrong way mid-show.
+          if (val != "0" && val != "1")
+            return (error = "line " + std::to_string(line_no) + ": bad inversion"), false;
           if (val == "1") {
             unsigned char bits = result.patch_inverted[p.fixture];
             bits = static_cast<unsigned char>(bits | (key == "invpan" ? 1 : 2));
             result.patch_inverted[p.fixture] = bits;
           }
+        } else {
+          return (error = "line " + std::to_string(line_no) + ": unknown patch field " + key), false;
         }
       }
       // A patch line missing its universe or address is a corrupt record, not a
       // default: guessing here would put a fixture on channels nobody chose.
-      if (!have_u || !have_a) {
+      if (!have_u || !have_a || p.universe == 0) {
         error = "line " + std::to_string(line_no) + ": patch needs universe and address";
         return false;
       }
       result.patches.push_back(p);
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if (kind == "ptype") {
+      int fixture = 0;
+      std::string type;
+      if (!(is >> fixture >> std::quoted(type)) || fixture <= 0 || type.empty())
+        return (error = "line " + std::to_string(line_no) + ": bad fixture type name"), false;
+      result.patch_types[fixture] = type;
+    } else if (kind == "macro") {
+      int number = 0;
+      std::string command;
+      if (!(is >> number >> std::quoted(command)) || number <= 0 || command.empty())
+        return (error = "line " + std::to_string(line_no) + ": bad macro command"), false;
+      is >> std::ws;
+      if (!is.eof())
+        return (error = "line " + std::to_string(line_no) + ": trailing macro data"), false;
+      result.macros[number].push_back(std::move(command));
+    } else if (kind == "timer") {
+      int number = 0, mode = 0, reset = 0;
+      SavedTimer timer;
+      if (!(is >> number >> std::quoted(timer.name) >> mode >> reset >> timer.countdown_time)
+          || number < 2 || number > 9999 || timer.name.empty()
+          || (mode != 0 && mode != 1) || (reset != 0 && reset != 1)
+          || !std::isfinite(timer.countdown_time) || timer.countdown_time < 0.0
+          || timer.countdown_time > 86399.99 || result.timers.count(number))
+        return (error = "line " + std::to_string(line_no) + ": bad or duplicate timer"), false;
+      is >> std::ws;
+      if (!is.eof())
+        return (error = "line " + std::to_string(line_no) + ": trailing timer data"), false;
+      timer.countdown = mode == 1;
+      timer.when_restarting_reset = reset == 1;
+      result.timers.emplace(number, std::move(timer));
     } else if (kind == "cattr") {
       int fixture = 0;
       int offset = 0;
@@ -503,10 +649,11 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       }
       std::string rest;
       std::getline(is, rest);
-      const auto first = rest.find_first_not_of(" \t\r");
-      if (first != std::string::npos) {
-        std::string name = rest.substr(first);
-        while (!name.empty() && (name.back() == '\r' || name.back() == '\n'))
+      if (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
+        rest.erase(rest.begin());
+      if (!rest.empty()) {
+        std::string name = rest;
+        if (!name.empty() && name.back() == '\r')
           name.pop_back();
         // Applied to the entry STORED BY THE READER once the whole file is in, since the name record may
         // precede or follow its patch line depending on how the file was written.
@@ -524,9 +671,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       std::getline(is, label);
       // Same raw-text rule as a group label: the writer always emits one space
       // before the name, so an untrimmed label would load as " look two".
-      while (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
+      if (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
         label.erase(label.begin());
-      while (!label.empty() && (label.back() == ' ' || label.back() == '\r'))
+      if (!label.empty() && label.back() == '\r')
         label.pop_back();
       bool found = false;
       for (auto& c : result.cues) {
@@ -585,9 +732,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       }
       std::string label;
       std::getline(is, label);
-      while (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
+      if (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
         label.erase(label.begin());
-      while (!label.empty() && (label.back() == ' ' || label.back() == '\r'))
+      if (!label.empty() && label.back() == '\r')
         label.pop_back();
       if (!label.empty())
         result.preset_labels[key] = label;
@@ -603,9 +750,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       std::getline(is, label);
       // The label is written raw, so a leading space from the writer is expected;
       // trimming it is the difference between "back truss" and " back truss".
-      while (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
+      if (!label.empty() && (label.front() == ' ' || label.front() == '\t'))
         label.erase(label.begin());
-      while (!label.empty() && (label.back() == ' ' || label.back() == '\r'))
+      if (!label.empty() && label.back() == '\r')
         label.pop_back();
       if (!label.empty())
         result.group_labels[number] = label;
@@ -623,7 +770,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         fixtures.push_back(fx);
       // A group with no fixtures would answer `Group n` with an empty selection,
       // which looks like the group exists and does nothing.
-      if (fixtures.empty()) {
+      if (fixtures.empty() || !is.eof() || number <= 0 || result.groups.count(number) ||
+          std::any_of(fixtures.begin(), fixtures.end(), [](int n) { return n <= 0; })) {
         error = "line " + std::to_string(line_no) + ": group has no fixtures";
         return false;
       }
@@ -676,6 +824,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           }
         }
       }
+      if (result.presets.count(number))
+        return (error = "line " + std::to_string(line_no) + ": duplicate preset"), false;
       result.presets[number] = SavedPreset{};
       cur_preset = &result.presets[number];
       cur_cue = nullptr;
@@ -688,20 +838,24 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       if (kind == "pv") {
         int fx = 0;
         double pct = 0.0;
-        if (!(is >> fx >> pct)) {
+        if (!(is >> fx >> pct) || fx <= 0 || !std::isfinite(pct) || pct < 0 || pct > 100) {
           error = "line " + std::to_string(line_no) + ": bad pv";
           return false;
         }
-        cur_preset->values[fx] = pct;
+        is >> std::ws;
+        if (!is.eof() || !cur_preset->values.emplace(fx, pct).second)
+          return (error = "line " + std::to_string(line_no) + ": duplicate or extra preset value"), false;
       } else {
         int fx = 0;
         double pct = 0.0;
         std::string attribute;
-        if (!(is >> fx >> attribute >> pct)) {
+        if (!(is >> fx >> attribute >> pct) || fx <= 0 || !std::isfinite(pct) || pct < 0 || pct > 100) {
           error = "line " + std::to_string(line_no) + ": bad pa";
           return false;
         }
-        cur_preset->attributes[{fx, attribute}] = pct;
+        is >> std::ws;
+        if (!is.eof() || !cur_preset->attributes.emplace(std::make_pair(fx, attribute), pct).second)
+          return (error = "line " + std::to_string(line_no) + ": duplicate or extra preset attribute"), false;
       }
     } else {
       error = "line " + std::to_string(line_no) + ": unknown record " + kind;
@@ -716,6 +870,10 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     if (it != result.patch_names.end())
       p.name = it->second;
   }
+  if (f.bad()) {
+    error = "read error in " + path;
+    return false;
+  }
   out = std::move(result);
   return true;
 }
@@ -728,6 +886,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sc.number = c.number;
     sc.timing = c.timing;
     sc.values = c.values;
+    sc.channels = c.channels;
     sc.attributes = c.attributes;
     sc.label = c.label;
     sc.block = c.block;
@@ -748,8 +907,9 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   for (const auto& x : bank.executors()) {
     SavedExecutor sx;
     sx.number = x.number;
+    sx.sequence = x.sequence;
     sx.label = x.label;
-    sx.fader = x.fader;
+    sx.fader = bank.authored_fader(static_cast<std::size_t>(x.number - 1));
     sx.button_on = x.button_on;
     s.executors.push_back(sx);
   }
@@ -770,6 +930,11 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     if (bits != 0)
       s.patch_inverted[p.fixture] = bits;
   }
+  s.macros = console.macros();
+  for (const auto& [number, timer] : console.timers())
+    if (number != 1)
+      s.timers[number] = SavedTimer{timer.name, timer.countdown,
+                                    timer.when_restarting_reset, timer.countdown_time};
   return s;
 }
 
@@ -802,14 +967,7 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
   // Restore each executor's sequence and level. The sequence was previously skipped
   // as "a property of the loaded show file", but nothing else set it at load time
   // either, so every executor came back on sequence N.
-  for (const auto& sx : show.executors) {
-    const auto idx = static_cast<std::size_t>(sx.number - 1);
-    if (idx >= bank.size())
-      continue;
-    if (sx.sequence > 0)
-      static_cast<void>(bank.assign_sequence(idx, sx.sequence));
-    bank.set_fader(idx, sx.fader);
-  }
+  bank = make_saved_bank(show);
   for (const auto& se : show.effects) {
     Effect e;
     e.number = se.number;

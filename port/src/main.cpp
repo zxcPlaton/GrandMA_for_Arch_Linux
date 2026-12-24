@@ -115,6 +115,7 @@ void present(AppWindow& w, const gma2port::Surface& s) {
 
 void usage() {
   std::printf("gma2-port -- native grandMA2 onPC port (no Wine)\n\n"
+              "  gma2-port --new                   start an empty independent show\n"
               "  gma2-port <show file>              open a show in the window\n"
               "  gma2-port --check <show>           print what would be shown, no window\n"
               "  gma2-port --artnet host[:port[:universe]] <show>\n"
@@ -151,6 +152,7 @@ void usage() {
 
 int main(int argc, char** argv) {
   bool check_only = false;
+  bool new_show = false;
   std::string path;
   std::string artnet_host = "127.0.0.1";
   std::uint16_t artnet_port = 6454;
@@ -188,6 +190,8 @@ int main(int argc, char** argv) {
         if (!p.empty())
           dmx_in_port = static_cast<std::uint16_t>(std::stoi(p));
       }
+    } else if (a == "--new") {
+      new_show = true;
     } else if (a == "--check") {
       check_only = true;
     } else if (a == "--sacn") {
@@ -252,14 +256,27 @@ int main(int argc, char** argv) {
       path = a;
     }
   }
-  if (path.empty()) {
+  if (new_show && !path.empty()) {
+    std::fprintf(stderr, "--new cannot be combined with a show file\n");
+    return 2;
+  }
+  if (path.empty() && !new_show) {
     usage();
     return 2;
   }
 
+  const bool own_show = !new_show && gma2port::is_port_show(path);
   gma2port::ShowSummary summary;
   try {
-    summary = gma2port::load_summary(path);
+    if (new_show) {
+      gma2port::Console fresh;
+      gma2port::Programmer empty;
+      gma2port::ExecutorBank initial;
+      initial.new_show();
+      summary = gma2port::summarize_port("Untitled.show", fresh, empty, initial);
+    } else {
+      summary = own_show ? gma2port::load_port_summary(path) : gma2port::load_summary(path);
+    }
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;
@@ -357,6 +374,22 @@ int main(int argc, char** argv) {
       labels.push_back(it.name);
     bank.assign_sequences(labels);
   }
+  if (new_show)
+    bank.new_show();
+  console.set_executors(&bank);
+  if (own_show) {
+    gma2port::Command cmd;
+    cmd.kind = gma2port::CommandKind::Load;
+    cmd.path = path;
+    const auto result = console.apply(cmd, programmer);
+    if (!result.ok) {
+      std::fprintf(stderr, "%s\n", result.message.c_str());
+      return 1;
+    }
+    summary = gma2port::summarize_port(path, console, programmer, bank);
+    browser.load(summary.hierarchy);
+  }
+  if (!own_show && !new_show) {
   // Cues from the show file go into the console before any executor is pressed.
   // Without this every Go on a loaded show answered "cue 1 does not exist": the
   // executor pointed at a sequence the console had never heard of, so a real show
@@ -452,6 +485,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "channel-sheet: %zu channel(s) with a show id\n",
                    session.channel_rows.size());
   }
+  } // native startup loading
   // §A6: the Layers column starts as ONE layer holding the real patched fixtures. The show does not
   // carry named layers this port can decode, so building several would be inventing structure; what
   // it does carry is a flat patch table, and that is what the single layer holds. Built here, after
@@ -511,19 +545,31 @@ int main(int argc, char** argv) {
   // startup and never re-read, so after a Load every pool window still showed the OLD show. The
   // console records the loaded path in source_show(); remember which path the summary was built
   // from and rebuild from it when it changes, on any command path (Enter, Please, keys).
-  std::string summary_path = path;
+  std::uint64_t summary_revision = console.load_revision();
   const auto refresh_show_if_loaded = [&]() {
-    const std::string& now_source = console.source_show();
-    if (now_source.empty() || now_source == summary_path)
+    if (console.load_revision() == summary_revision)
       return;
+    summary_revision = console.load_revision();
+    const auto& now_source = console.source_show();
+    if (now_source.empty()) {
+      summary = gma2port::summarize_port(console.loaded_file(), console, programmer, bank);
+      browser.load(summary.hierarchy);
+      session.channel_rows.clear();
+      std::vector<int> fixtures;
+      for (const auto& entry : console.patch().entries())
+        fixtures.push_back(entry.fixture);
+      session.patch_layers = gma2port::patch_layers_from(fixtures);
+      session.fader_page = session.button_page = session.executor_page = 0;
+      session.current_page = 1;
+      session.selected_executor = -1;
+      return;
+    }
     try {
       summary = gma2port::load_summary(now_source);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "load-refresh: %s failed: %s\n", now_source.c_str(), e.what());
-      summary_path = now_source; // do not retry every frame
       return;
     }
-    summary_path = now_source;
     browser.load(summary.hierarchy);
     // The console replaced its patch table on Load (patch_.clear() now also drops the attribute
     // map). Reload the show's channel -> attribute table so the sheets and DMX writer use the NEW
@@ -539,11 +585,6 @@ int main(int argc, char** argv) {
     } catch (const std::exception& e) {
       std::fprintf(stderr, "load-refresh: attributes failed: %s\n", e.what());
     }
-    std::vector<std::string> labels;
-    labels.reserve(summary.sequences.size());
-    for (const auto& it : summary.sequences)
-      labels.push_back(it.name);
-    bank.assign_sequences(labels);
     // Channel Sheet rows belong to the show's cue levels and the console's newly loaded patch.
     std::map<std::uint16_t, std::uint32_t> id_of_address;
     for (const auto& [seq, cues] : summary.levels) {
@@ -708,6 +749,23 @@ int main(int argc, char** argv) {
     }
     if (parsed.kind == gma2port::CommandKind::Clear)
       clear_visual_selection();
+    if (applied.ok && console.source_show().empty()) {
+      using CK = gma2port::CommandKind;
+      const auto kind = parsed.kind;
+      if (kind == CK::Store || kind == CK::Update || kind == CK::Delete ||
+          kind == CK::Copy || kind == CK::Move || kind == CK::Label ||
+          kind == CK::Patch || kind == CK::Effect || kind == CK::Assign ||
+          kind == CK::Macro || kind == CK::Timing || kind == CK::Trigger) {
+        const auto key = browser.selected_row() ? browser.selected_row()->key : std::string();
+        summary = gma2port::summarize_port(summary.file, console, programmer, bank);
+        browser.load(summary.hierarchy);
+        for (std::size_t row = 0; row < browser.rows().size(); ++row)
+          if (browser.rows()[row].key == key) {
+            browser.set_selection(row);
+            break;
+          }
+      }
+    }
     session.preview_on = console.preview_edit();
     if (console_handled_ok && programmer_refused)
       programmer.clear_last_message();
@@ -5674,9 +5732,9 @@ int main(int argc, char** argv) {
                     pending == "Store " || pending == "Update " || pending == "Off " ||
                     pending == "Label ";
                 if (is_prefix && !rr0.is_sequence) {
-                  const int seq0 = static_cast<int>(rr0.sequence_index) + 1;
-                  const int cue0 = static_cast<int>(rr0.cue_index) + 1;
-                  line.set_text(pending + "Cue " + std::to_string(cue0));
+                  const int seq0 = std::stoi(rr0.key.substr(0, rr0.key.find('.')));
+                  const int cue0 = std::stoi(rr0.key.substr(rr0.key.find('.') + 1));
+                  line.set_text(pending + "Sequence " + std::to_string(seq0) + " Cue " + std::to_string(cue0));
                   // A cue belongs to a sequence, and the console's verbs take it that way.
                   // Run it through the same apply path as typing it, so a mouse-completed
                   // command and a typed one cannot behave differently.
@@ -5716,8 +5774,8 @@ int main(int argc, char** argv) {
                 // The show's own position numbers, converted to the console's
                 // 1-based sequence numbering by +1: the same mapping the executor
                 // bank and the loader use, so all three agree.
-                const int seq = static_cast<int>(rr.sequence_index) + 1;
-                const int cue = static_cast<int>(rr.cue_index) + 1;
+                const int seq = std::stoi(rr.key.substr(0, rr.key.find('.')));
+                const int cue = std::stoi(rr.key.substr(rr.key.find('.') + 1));
                 const auto res = console.apply(
                     gma2port::parse_command("Go Sequence " + std::to_string(seq) +
                                             " Cue " + std::to_string(cue), summary.attribute_names),

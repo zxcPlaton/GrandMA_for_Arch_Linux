@@ -15,6 +15,7 @@ enum class CueTrigger { Go, Time, Follow };
 // One cue's timing, in seconds. Empty means "not set" — which the console
 // treats as an immediate snap, not as zero seconds of fancy easing.
 struct FadeTiming {
+    bool operator==(const FadeTiming&) const = default;
     std::optional<double> fade;
     std::optional<double> delay;
     // How the cue starts. Go is the default and the only trigger a user can act on

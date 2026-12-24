@@ -404,9 +404,12 @@ void test_macro_pool_reads_class_89_not_sequences() {
     std::cout << "ok: macro pool lists class-89 macros by slot, not sequences\n";
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--vendor") {
+        test_macro_pool_reads_class_89_not_sequences();
+        return 0;
+    }
     test_cues_reach_the_console();
-    test_macro_pool_reads_class_89_not_sequences();
     test_a_loaded_cue_can_be_go_ne();
     test_timing_travels_with_the_cue();
     test_unrecovered_timing_is_not_invented();

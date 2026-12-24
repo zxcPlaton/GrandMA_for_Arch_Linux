@@ -157,7 +157,7 @@ bool output_path_is_safe(const char* path) {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::printf("usage: gma2-port-offscreen <out.png> [show.gz] [filter] [text] [submit]\n");
+    std::printf("usage: gma2-port-offscreen <out.png> [show.gz|port.show] [filter] [text] [submit]\n");
     return 2;
   }
 
@@ -180,11 +180,21 @@ int main(int argc, char** argv) {
   // argv[2] may be a show path or a filter; everything after it shifts by one
   // when a show is given, so the indices are computed once instead of guessed.
   int argi = 2;
-  if (argc >= 3 && std::strstr(argv[2], ".gz") != nullptr) {
+  const bool new_show = argc >= 3 && std::strcmp(argv[2], "--new") == 0;
+  const bool own_show = argc >= 3 && gma2port::is_port_show(argv[2]);
+  if (new_show) {
+    gma2port::Console fresh;
+    gma2port::Programmer empty;
+    gma2port::ExecutorBank initial;
+    initial.new_show();
+    summary = gma2port::summarize_port("Untitled.show", fresh, empty, initial);
+    argi = 3;
+  } else if (argc >= 3 && (own_show || std::strstr(argv[2], ".gz") != nullptr ||
+                          std::string(argv[2]).ends_with(".show"))) {
     // A missing/corrupt show threw out of main() (SIGABRT, "Cannot read container prefix"); the live
     // window reports the failure and stays on its current state, so the harness refuses cleanly.
     try {
-      summary = gma2port::load_summary(argv[2]);
+      summary = own_show ? gma2port::load_port_summary(argv[2]) : gma2port::load_summary(argv[2]);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "cannot load %s: %s\n", argv[2], e.what());
       return 1;
@@ -243,12 +253,33 @@ int main(int argc, char** argv) {
   // only lives in the console. Without it, offscreen frames could never prove the
   // panel draws, which would leave the panel unverified.
   gma2port::Console console;
+  gma2port::ExecutorBank bank;
+  {
+    std::vector<std::string> labels;
+    for (const auto& it : summary.sequences)
+      labels.push_back(it.name);
+    bank.assign_sequences(labels);
+  }
+  if (new_show)
+    bank.new_show();
+  console.set_executors(&bank);
+  if (own_show) {
+    gma2port::Command cmd;
+    cmd.kind = gma2port::CommandKind::Load;
+    cmd.path = summary.file;
+    const auto result = console.apply(cmd, programmer);
+    if (!result.ok) {
+      std::fprintf(stderr, "%s\n", result.message.c_str());
+      return 1;
+    }
+  }
+  std::uint64_t summary_revision = console.load_revision();
   // Load the show's patch into the console before drawing. Without this the patch
   // panel rendered from `console.patch()` was always empty, so every offscreen frame
   // showed a blank patch panel even for a show with 66 patched fixtures. The live
   // window loaded the patch and the offscreen renderer did not, which is exactly the
   // kind of divergence the shared-summary design was meant to prevent.
-  if (summary.file != "demo show") {
+  if (!new_show && !own_show && summary.file != "demo show") {
     gma2port::load_patch_from(summary, console.patch());
     // The same channel -> attribute link the live window builds, so a rendered frame
     // and the window cannot disagree about which channel an attribute drives.
@@ -574,6 +605,13 @@ int main(int argc, char** argv) {
       }
       const auto pr = programmer.apply(cmd);
       const auto cr = console.apply(cmd, programmer);
+      if (console.load_revision() != summary_revision) {
+        summary_revision = console.load_revision();
+        summary = console.source_show().empty()
+                    ? gma2port::summarize_port(console.loaded_file(), console, programmer, bank)
+                    : gma2port::load_summary(console.source_show());
+        browser.load(summary.hierarchy);
+      }
       // ONE result per command, the same rule the live window uses: a non-empty console answer
       // replaces the programmer's, so `Save` no longer prints `ok=0 needs the console` next to
       // `ok=1 Saved` (audit R3 §4.2).
@@ -585,6 +623,10 @@ int main(int argc, char** argv) {
       session.highlight_on = console.highlight_on();
       session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
     }
+  }
+  if ((new_show || own_show || console.load_revision() != 0) && console.source_show().empty()) {
+    summary = gma2port::summarize_port(summary.file, console, programmer, bank);
+    browser.load(summary.hierarchy);
   }
   // One tick so the DMX monitor has a frame to show. A monitor that renders only
   // after a redraw triggered by something else would stay blank in this harness,
@@ -640,14 +682,6 @@ int main(int argc, char** argv) {
   session.protocol = "none";
   // Draw the executor column too, so the offscreen frame matches the window and
   // the faders can be verified without a display. Same bank the window builds.
-  gma2port::ExecutorBank bank;
-  {
-    std::vector<std::string> labels;
-    labels.reserve(summary.sequences.size());
-    for (const auto& it : summary.sequences)
-      labels.push_back(it.name);
-    bank.assign_sequences(labels);
-  }
   // FIX-12: do NOT pre-set a fader. Offscreen used to force fader 0 to 0.4 so "the image proves
   // the fill is proportional" -- but the live window starts every fader at its real value, so that
   // convenience made the two frames disagree about the executor grid. A rendering check must be

@@ -1,12 +1,14 @@
 #include "gma2port/executor.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace gma2port {
 
 void ExecutorBank::assign_sequences(const std::vector<std::string>& labels) {
   executors_.clear();
   saved_fader_.clear();
+  flashing_.clear();
   int n = 1;
   for (const auto& name : labels) {
     Executor e;
@@ -15,14 +17,45 @@ void ExecutorBank::assign_sequences(const std::vector<std::string>& labels) {
     e.label = name.empty() ? ("SEQ " + std::to_string(n)) : name;
     executors_.push_back(e);
     saved_fader_.push_back(1.0);
+    flashing_.push_back(false);
     ++n;
   }
+}
+
+void ExecutorBank::restore_slots(std::vector<Executor> slots) {
+  executors_ = std::move(slots);
+  saved_fader_.clear();
+  flashing_.assign(executors_.size(), false);
+  for (auto& e : executors_) {
+    e.button_on = false; // a show file does not restore a running sequence
+    saved_fader_.push_back(e.fader);
+  }
+}
+
+void ExecutorBank::new_show() {
+  std::vector<Executor> slots(12);
+  for (std::size_t i = 0; i < slots.size(); ++i) {
+    slots[i].number = static_cast<int>(i + 1);
+    slots[i].sequence = 0;
+  }
+  slots[0].sequence = 1;
+  slots[0].label = "SEQUENCE 1";
+  restore_slots(std::move(slots));
+}
+
+double ExecutorBank::authored_fader(std::size_t index) const {
+  if (index >= executors_.size())
+    return 0.0;
+  return flashing_[index] ? saved_fader_[index] : executors_[index].fader;
 }
 
 void ExecutorBank::set_fader(std::size_t index, double level) {
   if (index >= executors_.size())
     return;
-  executors_[index].fader = std::clamp(level, 0.0, 1.0);
+  if (flashing_[index])
+    saved_fader_[index] = std::clamp(level, 0.0, 1.0);
+  else
+    executors_[index].fader = std::clamp(level, 0.0, 1.0);
 }
 
 double ExecutorBank::fader(std::size_t index) const {
@@ -35,6 +68,8 @@ bool ExecutorBank::assign_sequence(std::size_t index, int sequence) {
   if (index >= executors_.size() || sequence <= 0)
     return false;
   executors_[index].sequence = sequence;
+  if (executors_[index].label.empty())
+    executors_[index].label = "SEQ " + std::to_string(sequence);
   return true;
 }
 
@@ -57,6 +92,9 @@ void ExecutorBank::set_flash(std::size_t index, bool on) {
   if (index >= executors_.size())
     return;
   auto& e = executors_[index];
+  if (flashing_[index] == on)
+    return; // a repeated down/up cannot overwrite the level to restore
+  flashing_[index] = on;
   if (on) {
     saved_fader_[index] = e.fader;
     e.fader = 1.0;

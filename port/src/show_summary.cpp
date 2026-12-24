@@ -1,4 +1,9 @@
 #include "gma2port/show_summary.hpp"
+#include "gma2port/show_save.hpp"
+#include "gma2port/console.hpp"
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
 #include "gma2port/presets.hpp"
 #include "gma2/cue.hpp"
 #include "gma2/show_file.hpp"
@@ -1029,6 +1034,119 @@ std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable
   for (const auto& r : roots)
     walk(r);
   return linked;
+}
+
+bool is_port_show(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  constexpr std::string_view magic = "gma2port-show ";
+  char buf[magic.size()] = {};
+  in.read(buf, sizeof buf);
+  return in.gcount() == static_cast<std::streamsize>(sizeof buf) &&
+         std::string_view(buf, sizeof buf) == magic;
+}
+
+ShowSummary summarize_port(const std::string& path, const Console& console,
+                           const Programmer& programmer, const ExecutorBank& bank) {
+  ShowSummary out;
+  out.file = path;
+  out.version = "gma2port-show 2";
+  out.show_name = std::filesystem::path(path).stem().string();
+  out.levels_reliable = true;
+  std::map<int, gma2::SequenceEntry> sequences;
+  for (const auto& cue : console.cues()) {
+    auto& seq = sequences[cue.sequence];
+    seq.position = static_cast<std::size_t>(cue.sequence);
+    gma2::CueEntry entry;
+    entry.position = static_cast<std::size_t>(cue.number);
+    if (!cue.label.empty())
+      entry.name = cue.label;
+    entry.timing.recovered = true;
+    entry.timing.in_fade = cue.timing.fade;
+    entry.timing.in_delay = cue.timing.delay;
+    seq.cues.push_back(std::move(entry));
+  }
+  for (const auto& executor : bank.executors())
+    if (executor.sequence > 0) {
+      auto& seq = sequences[executor.sequence];
+      seq.position = static_cast<std::size_t>(executor.sequence);
+      if (!executor.label.empty() && !seq.name)
+        seq.name = executor.label;
+    }
+  for (auto& [number, seq] : sequences) {
+    std::sort(seq.cues.begin(), seq.cues.end(), [](const auto& a, const auto& b) {
+      return a.position < b.position;
+    });
+    const auto n = std::to_string(number);
+    out.sequences.push_back({n, seq.name.value_or("SEQUENCE " + n), false});
+    for (const auto& cue : seq.cues) {
+      const auto c = std::to_string(cue.position);
+      out.cues.push_back({n + "." + c, cue.name.value_or("CUE " + c), false});
+      out.cue_sequences.push_back(seq.position);
+      out.cue_timings.push_back(cue.timing);
+    }
+    out.hierarchy.push_back(std::move(seq));
+  }
+  for (const auto& entry : console.patch().entries()) {
+    const auto n = std::to_string(entry.fixture);
+    out.fixtures.push_back({n, entry.name.empty() ? "FIXTURE " + n : entry.name, false});
+  }
+  std::set<std::string> types, attrs;
+  for (const auto& [fixture, type] : console.patch().types()) {
+    static_cast<void>(fixture);
+    if (!type.empty())
+      types.insert(type);
+  }
+  out.fixture_types.assign(types.begin(), types.end());
+  out.channel_attributes = console.patch().channel_attributes();
+  for (const auto& [key, name] : out.channel_attributes) {
+    static_cast<void>(key);
+    attrs.insert(name);
+  }
+  out.attribute_names.assign(attrs.begin(), attrs.end());
+  out.attribute_indices.assign(attrs.size(), 0xffffffffu);
+  for (const auto& [number, fixtures] : programmer.groups()) {
+    const auto n = std::to_string(number);
+    auto label = programmer.group_label(number);
+    if (label.empty())
+      label = "GROUP " + n;
+    out.groups.push_back({n, label, false});
+    out.group_members[label] = fixtures;
+  }
+  for (const auto& [key, preset] : programmer.presets()) {
+    static_cast<void>(preset);
+    const auto addr = Programmer::preset_address_text(key);
+    auto label = programmer.preset_label(key);
+    out.presets.push_back({addr, label.empty() ? "PRESET " + addr : label, false});
+  }
+  for (const auto& e : console.effects().effects())
+    out.effects.push_back({std::to_string(e.number), e.name, false});
+  for (const auto& [number, commands] : console.macros()) {
+    static_cast<void>(commands);
+    const auto n = std::to_string(number);
+    out.macros.push_back({n, "MACRO " + n, false});
+  }
+  for (const auto& [number, timer] : console.timers())
+    out.timers.push_back({std::to_string(number), timer.name, false});
+  return out;
+}
+
+ShowSummary load_port_summary(const std::string& path) {
+  Console console;
+  Programmer programmer;
+  ExecutorBank bank;
+  console.set_executors(&bank);
+  Command command;
+  command.kind = CommandKind::Load;
+  command.path = path;
+  const auto loaded = console.apply(command, programmer);
+  if (!loaded.ok)
+    throw std::runtime_error(loaded.message);
+  auto summary = summarize_port(path, console, programmer, bank);
+  std::ifstream in(path, std::ios::binary);
+  std::string header;
+  if (std::getline(in, header))
+    summary.version = header;
+  return summary;
 }
 
 } // namespace gma2port

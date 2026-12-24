@@ -33,6 +33,11 @@ public:
     // PoolItem so this header does not depend on the UI: the previous include was
     // a cycle, which forced a cast on an incomplete type and hid the dependency.
     void assign_sequences(const std::vector<std::string>& labels);
+    // Restores exact authored slots and levels; never starts playback.
+    void restore_slots(std::vector<Executor> slots);
+    // One ordinary 12-slot page for an independent new show; unused slots have no assignment.
+    void new_show();
+    [[nodiscard]] double authored_fader(std::size_t index) const;
 
     [[nodiscard]] const std::vector<Executor>& executors() const { return executors_; }
     [[nodiscard]] std::size_t size() const { return executors_.size(); }
@@ -66,6 +71,7 @@ public:
 private:
     std::vector<Executor> executors_;
     std::vector<double> saved_fader_; // level to restore after a flash
+    std::vector<bool> flashing_;
 };
 
 } // namespace gma2port

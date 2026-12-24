@@ -32,6 +32,64 @@ Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)
   timers_[1] = t;
 }
 
+// Shared by both Load formats. A successful show change must release ALL previous
+// programmer, playback, tester and timing contributions, not just the Programmer UI.
+void Console::reset_show_playback(Programmer& programmer) {
+  programmer.clear_all();
+  programmer_values_.clear();
+  channels_.clear();
+  attributes_.clear();
+  tester_.clear();
+  tracked_.clear();
+  tracked_channels_.clear();
+  tracked_attrs_.clear();
+  seats_.clear();
+  attr_seats_.clear();
+  channel_seats_.clear();
+  masters_.clear();
+  last_output_.clear();
+  last_raw_.clear();
+  last_attrs_.clear();
+  cue_started_.clear();
+  cue_finished_.clear();
+  pending_timing_ = {};
+  selected_effect_ = 0;
+  playhead_ = 0;
+  playheads_.clear();
+  playhead_sequence_ = 1;
+  selected_sequence_ = 0;
+  selected_timer_ = 0;
+  last_go_executor_ = -1;
+  effect_speed_ = 1.0;
+  effect_clock_ = 0.0;
+  has_clock_ = false;
+  highlight_on_ = false;
+  highlight_selection_.clear();
+  preview_loaded_ = false;
+  preview_edit_ = false;
+  preview_sequence_ = 0;
+  preview_cue_ = 0;
+  preview_values_.clear();
+  preview_channels_.clear();
+  preview_attributes_ = {};
+  // Keep the physical grand master position (including Blackout) across a show change.
+  dirty_ = true;
+}
+
+void Console::restore_saved_executor_masters() {
+  if (executors_ == nullptr)
+    return;
+  for (std::size_t i = 0; i < executors_->size(); ++i) {
+    const auto sequence = executors_->sequence_of(i);
+    if (sequence <= 0)
+      continue;
+    const auto current = masters_.find(sequence);
+    const auto level = executors_->fader(i);
+    if (current == masters_.end() || level > current->second)
+      masters_[sequence] = level;
+  }
+}
+
 const Console::TimerState* Console::timer(int number) const {
   const auto it = timers_.find(number);
   return it == timers_.end() ? nullptr : &it->second;
@@ -493,6 +551,7 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
   // Copy the command list: a macro that stores another command would reallocate the
   // vector being iterated, which is a real crash and not a theoretical one.
   const auto commands = it->second;
+  const auto revision = load_revision_;
   for (const auto& line : commands) {
     const auto parsed = parse_command(line);
     const auto prog_r = programmer.apply(parsed);
@@ -510,6 +569,8 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
       break;
     }
     ++ok_count;
+    if (revision != load_revision_)
+      break; // a Load replaced the macro pool; no old tail commands in the new show
   }
   if (running_macros_.size() >= stack_depth && !running_macros_.empty() &&
       running_macros_.back() == number)
@@ -1678,7 +1739,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {false, "Assign: no executor bank in this view"};
     int moved = 0;
     for (const int n : numbers) {
-      const auto idx = static_cast<std::size_t>(n - 1);
+      if (n <= 0)
+        continue;
+      const auto idx = n >= 201 ? static_cast<std::size_t>(n - 201)
+                                : static_cast<std::size_t>(n - 1);
       if (executors_->assign_sequence(idx, cmd.assign_sequence))
         ++moved;
     }
@@ -1750,14 +1814,19 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           sx.number = static_cast<int>(i) + 1;
           sx.sequence = executors_->sequence_of(i);
           sx.label = executors_->executors()[i].label;
-          sx.fader = executors_->fader(i);
-          sx.button_on = executors_->executors()[i].button_on;
+          sx.fader = executors_->authored_fader(i);
+          sx.button_on = false; // running executor latches are not authored show data
           saved.executors.push_back(sx);
         }
       }
       // Groups and presets live in the programmer, but they are show data and were
       // being dropped on every save: a reloaded show answered `Group 1 does not
       // exist` and lost every recorded look.
+      saved.macros = macros_;
+      for (const auto& [number, timer] : timers_)
+        if (number != 1)
+          saved.timers[number] = SavedTimer{timer.name, timer.countdown,
+                                           timer.when_restarting_reset, timer.countdown_time};
       saved.groups = programmer.groups();
       saved.group_labels = programmer.group_labels();
       // §A1: preset names travel with the presets for the same reason group names travel with groups.
@@ -1887,6 +1956,14 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
             return {false, "Save: refusing native " + cmd.path +
                                ": the patch changed since Load. The native writer edits cue levels "
                                "only and cannot write patch records; save to a port show instead"};
+          for (const auto& entry : patch_.entries()) {
+            const auto found = native_patch_inverted_.find(entry.fixture);
+            if (found == native_patch_inverted_.end() ||
+                found->second.first != patch_.pan_inverted(entry.fixture) ||
+                found->second.second != patch_.tilt_inverted(entry.fixture))
+              return {false, "Save: refusing native " + cmd.path +
+                                 ": patch inversion changed; the native writer cannot write it"};
+          }
           if (patch_.types() != native_patch_types_)
             return {false, "Save: refusing native " + cmd.path +
                                ": fixture types changed since Load. The native writer cannot write "
@@ -1895,6 +1972,14 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
             return {false, "Save: refusing native " + cmd.path +
                                ": channel attributes changed since Load. The native writer cannot "
                                "write them; save to a port show instead"};
+          if (executors_) {
+            std::map<int, std::pair<int, std::string>> assignments;
+            for (const auto& executor : executors_->executors())
+              assignments[executor.number] = {executor.sequence, executor.label};
+            if (assignments != native_executor_assignments_)
+              return {false, "Save: refusing native " + cmd.path +
+                                 ": executor assignments changed; native writer cannot write them"};
+          }
           if (macros_ != native_macros_)
             return {false, "Save: refusing native " + cmd.path +
                                ": macros changed since Load. The native writer cannot write macro "
@@ -1907,6 +1992,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
             const auto it = native_timers_.find(number);
             if (it == native_timers_.end() || it->second.name != t.name ||
                 it->second.countdown != t.countdown ||
+                it->second.when_restarting_reset != t.when_restarting_reset ||
                 it->second.countdown_time != t.countdown_time) {
               return {false, "Save: refusing native " + cmd.path +
                                  ": timers changed since Load. The native writer cannot write timer "
@@ -1950,9 +2036,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         SavedShow check;
         if (saved_ok)
           saved_ok = load_show(tmp, check, werr);
-        if (saved_ok && check.cues.size() != saved.cues.size()) {
-          werr = "read back " + std::to_string(check.cues.size()) + " cue(s), expected " +
-                 std::to_string(saved.cues.size());
+        if (saved_ok && !same_show_data(check, saved)) {
+          werr = "the written show differs from the authored objects on re-read";
           saved_ok = false;
         }
         if (!saved_ok) {
@@ -2025,27 +2110,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       programmer.set_preset_labels(staged_prog.preset_labels());
       programmer.set_groups(staged_prog.groups());
       programmer.set_group_labels(staged_prog.group_labels());
-      native_groups_ = programmer.groups();
-      native_group_labels_ = programmer.group_labels();
-      native_preset_labels_ = programmer.preset_labels();
-      native_presets_ = programmer.presets();
-      native_patch_entries_ = patch_.entries();
-      native_patch_types_ = patch_.types();
-      native_channel_attributes_ = patch_.channel_attributes();
       macros_.clear();
-      running_macros_.clear();
       source_show_ = cmd.path;
-      tracked_.clear();
-      tracked_channels_.clear();
-      tracked_attrs_.clear();
-      seats_.clear();
-      attr_seats_.clear();
-      channel_seats_.clear();
-      // Carry-over state from the PREVIOUS show (audit R3 §3.1): the old producer's selection,
-      // manual programmer levels, timer pool, preview/playhead and effect speed apply to fixtures and
-      // channels the loaded show never mentions. A Load is a show change, not a merge; keep nothing
-      // that would light a channel the new show did not set.
-      programmer.clear_all();
+      reset_show_playback(programmer);
       timers_.clear();
       {
         TimerState t;
@@ -2053,23 +2120,15 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         t.name = "Stopwatch";
         timers_[1] = t;
       }
-      preview_loaded_ = false;
-      preview_edit_ = false;
-      preview_sequence_ = 0;
-      preview_cue_ = 0;
-      preview_values_.clear();
-      preview_channels_.clear();
-      preview_attributes_ = {};
-      playhead_ = 0;
-      playheads_.clear();
-      playhead_sequence_ = 1;
-      selected_sequence_ = 0;
-      selected_timer_ = 0;
-      last_go_executor_ = -1;
-      effect_speed_ = 1.0;
-      native_macros_ = macros_;
-      native_timers_ = timers_;
-      dirty_ = true;
+      if (executors_ != nullptr) {
+        std::vector<std::string> labels;
+        for (const auto& it : summary.sequences)
+          labels.push_back(it.name);
+        executors_->assign_sequences(labels);
+      }
+      record_native_pool_baseline(programmer);
+      loaded_file_ = cmd.path;
+      ++load_revision_;
       last_message_ = "Loaded " + std::to_string(installed) + " cue(s) from " + cmd.path +
                       " (native show, " + std::to_string(patched) + " patch entr(y/ies), " +
                       std::to_string(presets) + " preset(s))";
@@ -2107,9 +2166,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       e.period = se.period;
       e.phase = se.phase;
       e.form = se.form.empty() ? "Lfo" : se.form;
-      e.curve = (effect_form_index(e.form) < effect_form_count() && e.form != "Lfo")
-                    ? curve_for_form(e.form)()
-                    : default_lfo_curve();
+      e.curve = curve_for_form(e.form) != nullptr ? curve_for_form(e.form)() : default_lfo_curve();
       staged_effects.add(e);
     }
     // Replace the patch rather than merging it: a leftover entry from the previous
@@ -2138,47 +2195,28 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     cues_ = std::move(staged_cues);
     effects_ = std::move(staged_effects);
     patch_ = std::move(staged_patch);
-    // Macros belong to the show that defined them: a Macro 999 from the previous session
-    // answered "ran 1 command(s)" after a Load because nothing cleared this map.
-    macros_.clear();
-    running_macros_.clear();
+    macros_ = std::move(saved.macros);
     native_groups_.clear();
     native_group_labels_.clear();
     native_preset_labels_.clear();
     native_presets_.clear();
-    // The port-format show is not a native source: a later native Save must not edit the
-    // PREVIOUS native file with this show's cues.
+    native_patch_entries_.clear();
+    native_patch_types_.clear();
+    native_patch_inverted_.clear();
+    native_channel_attributes_.clear();
+    native_macros_.clear();
+    native_timers_.clear();
+    native_executor_assignments_.clear();
     source_show_.clear();
-    // Groups and presets are replaced, not merged: a leftover group from the previous
-    // show would resolve to fixtures the loaded show never had.
     programmer.set_groups(saved.groups);
     programmer.set_group_labels(saved.group_labels);
     programmer.set_preset_labels(saved.preset_labels);
     programmer.set_presets(std::move(staged_presets));
-    // Tracked state belongs to the show that produced it. Keeping it across a Load
-    // would make the first Go in the new show fade from the old show's picture,
-    // lighting fixtures the loaded show never mentions.
-    tracked_.clear();
-    tracked_channels_.clear();
-    tracked_attrs_.clear();
-    seats_.clear();
-    attr_seats_.clear();
-    channel_seats_.clear();
-    // Executor assignments are show data: without this a reloaded show put every
-    // executor back on sequence N and the operator's layout was gone.
+    reset_show_playback(programmer);
     if (executors_ != nullptr) {
-      for (const auto& sx : saved.executors) {
-        const auto idx = static_cast<std::size_t>(sx.number - 1);
-        if (idx >= executors_->size())
-          continue;
-        if (sx.sequence > 0)
-          static_cast<void>(executors_->assign_sequence(idx, sx.sequence));
-        executors_->set_fader(idx, sx.fader);
-      }
+      *executors_ = make_saved_bank(saved);
+      restore_saved_executor_masters();
     }
-    // Same carry-over rule as the native Load (audit R3 §3.1): a show change must not keep the
-    // old producer's selection/manual levels/timers/preview/playhead.
-    programmer.clear_all();
     timers_.clear();
     {
       TimerState t;
@@ -2186,21 +2224,17 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       t.name = "Stopwatch";
       timers_[1] = t;
     }
-    preview_loaded_ = false;
-    preview_edit_ = false;
-    preview_sequence_ = 0;
-    preview_cue_ = 0;
-    preview_values_.clear();
-    preview_channels_.clear();
-    preview_attributes_ = {};
-    playhead_ = 0;
-    playheads_.clear();
-    playhead_sequence_ = 1;
-    selected_sequence_ = 0;
-    selected_timer_ = 0;
-    last_go_executor_ = -1;
-    effect_speed_ = 1.0;
-    dirty_ = true;
+    for (const auto& [number, saved_timer] : saved.timers) {
+      TimerState timer;
+      timer.number = number;
+      timer.name = saved_timer.name;
+      timer.countdown = saved_timer.countdown;
+      timer.when_restarting_reset = saved_timer.when_restarting_reset;
+      timer.countdown_time = saved_timer.countdown_time;
+      timers_[number] = timer;
+    }
+    loaded_file_ = cmd.path;
+    ++load_revision_;
     last_message_ = "Loaded " + std::to_string(saved.cues.size()) + " cue(s) from " +
                     cmd.path +
                     (saved.patches.empty()

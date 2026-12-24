@@ -212,6 +212,9 @@ public:
     // nothing to edit and the save must fall back to the port's own format rather than pretend.
     void set_source_show(std::string path) { source_show_ = std::move(path); }
     [[nodiscard]] const std::string& source_show() const { return source_show_; }
+    // Changes on EVERY successful Load, even when reloading the same file.
+    [[nodiscard]] std::uint64_t load_revision() const { return load_revision_; }
+    [[nodiscard]] const std::string& loaded_file() const { return loaded_file_; }
     // Snapshot the groups/presets that came with the source show. The native writer edits cue
     // levels only; Save refuses when any of these changed since the snapshot. Startup loaders
     // call this once after loading the show's pools into the programmer.
@@ -220,6 +223,20 @@ public:
         native_group_labels_ = programmer.group_labels();
         native_preset_labels_ = programmer.preset_labels();
         native_presets_ = programmer.presets();
+        native_patch_entries_ = patch_.entries();
+        native_patch_types_ = patch_.types();
+        native_channel_attributes_ = patch_.channel_attributes();
+        native_patch_inverted_.clear();
+        for (const auto& entry : patch_.entries()) {
+            native_patch_inverted_[entry.fixture] =
+                {patch_.pan_inverted(entry.fixture), patch_.tilt_inverted(entry.fixture)};
+        }
+        native_macros_ = macros_;
+        native_timers_ = timers_;
+        native_executor_assignments_.clear();
+        if (executors_)
+            for (const auto& executor : executors_->executors())
+                native_executor_assignments_[executor.number] = {executor.sequence, executor.label};
     }
 
     // Timing the next Store will record, as set by Fade/Delay.
@@ -412,9 +429,11 @@ private:
     // cannot answer "Saved" with the source SHA unchanged (audit R3 §3.2).
     std::vector<PatchEntry> native_patch_entries_;
     std::map<int, std::string> native_patch_types_;
+    std::map<int, std::pair<bool, bool>> native_patch_inverted_;
     std::map<std::pair<int, int>, std::string> native_channel_attributes_;
     std::map<int, std::vector<std::string>> native_macros_;
     std::map<int, TimerState> native_timers_;
+    std::map<int, std::pair<int, std::string>> native_executor_assignments_;
     // The programmer's contribution to the output. It used to be written straight into
     // seats_[1].set_values(), which is also sequence 1's fade engine: selecting another fixture
     // or `Off Fixture 1` wiped the level cue 999 was playing (audit R3 §3.3). Kept apart and
@@ -476,6 +495,10 @@ private:
     // Source show file, so a save can edit it in grandMA2's own format. Empty means no source,
     // and the save then uses the port's own format.
     std::string source_show_;
+    std::string loaded_file_;
+    std::uint64_t load_revision_ = 0;
+    void reset_show_playback(Programmer& programmer);
+    void restore_saved_executor_masters();
     bool has_clock_ = false;
     double last_now_ = 0.0;
 };

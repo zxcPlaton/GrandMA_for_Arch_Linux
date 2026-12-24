@@ -20,6 +20,7 @@ using AttributeLevels = std::map<std::pair<int, std::string>, double>;
 // then occupies `footprint` consecutive channels. Without this, output could only
 // assume fixture N is channel N, which is wrong for every real show.
 struct PatchEntry {
+    bool operator==(const PatchEntry&) const = default;
     int fixture = 1;
     // Universe is 1-based, the same number a user types. The Art-Net sender is
     // 0-based on the wire, so exactly one place converts: the sender. Storing
