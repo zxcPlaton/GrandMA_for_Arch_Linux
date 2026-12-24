@@ -38,7 +38,7 @@ def main():
         r = subprocess.run([str(offscreen), str(d / "frame.png"), "--new", "", *prefix, *rejects, f"Save {after}"],
                            cwd=d, capture_output=True, text=True, check=True)
         # The only non-refusal among the middle commands is the raw selection.
-        failures = [line for line in r.stdout.splitlines() if "ok=0" in line]
+        failures = [line for line in r.stdout.splitlines() if line.startswith("command=") and "ok=0" in line]
         if len(failures) != len(rejects) - 1:
             raise AssertionError(f"expected {len(rejects)-1} refusals, found {len(failures)}\n{r.stdout}\n{r.stderr}")
         data = before.read_bytes()

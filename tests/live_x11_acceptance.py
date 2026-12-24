@@ -1,0 +1,104 @@
+"""Live X11 test of the actual console, no output-enabled flag and only a private authenticated display."""
+from live_x11_driver import Desk
+from PIL import ImageChops
+import argparse,pathlib,time,json,re
+
+parser=argparse.ArgumentParser(description="Synthetic native live X11 UI acceptance (no output device)")
+parser.add_argument("binary",type=pathlib.Path)
+parser.add_argument("xvfb",type=pathlib.Path)
+parser.add_argument("output",type=pathlib.Path,help="new directory, never overwritten")
+parser.add_argument("--tcp-loopback",action="store_true",help="only in isolated test environments with Unix sockets blocked")
+args=parser.parse_args()
+binary,xvfb,root=args.binary,args.xvfb,args.output.resolve()
+report=[]
+def note(name, **kwargs):
+    item={'test':name,**kwargs};report.append(item);print(name,kwargs,flush=True)
+def difference(a,b,roi):
+    diff=ImageChops.difference(a.crop(roi).convert('RGB'), b.crop(roi).convert('RGB'))
+    pixels=diff.get_flattened_data() if hasattr(diff,'get_flattened_data') else diff.getdata()
+    return sum(1 for p in pixels if p != (0,0,0))
+
+s=Desk(binary,xvfb,root,number=159,tcp_loopback=args.tcp_loopback)
+try:
+    for fx,addr,val in [(11,1,37),(22,2,65),(33,3,90)]:
+        s.cmd(f'patch fixture {fx} at universe 1 address {addr} type dimmer')
+        s.cmd(f'fixture {fx} at {val}')
+    s.cmd('store cue 1')
+    for _ in range(3):s.cmd('clear')
+    s.cmd('go cue 1')
+    s.cmd('window 3 dmx',please=(1031,564))
+    note('actual Please submitted a Window command')
+    # Sheet Options: actual DMX numeric Columns edited by physical Please, not typed Return.
+    s.click(503,255,wait=.35);s.grab('dmx_dialog_initial')
+    s.click_wait(611,320,'sheet: tab 1')
+    s.click_wait(610,393,"'Columns' number editor opened")
+    s.type('4');time.sleep(.4);s.click_wait(1031,564,'sheet-edit-commit: ok=1 DMX Sheet Columns: 4')
+    s.click(689,291,wait=.4);s.grab('dmx_columns4')
+    note('Please committed numeric DMX editor')
+    s.cmd('fixture 11'); baseline=s.grab('baseline_all_cue_output')
+    s.click_wait(1047,620,'console: Solo ->')
+    solo1=s.grab('solo_fixture11')
+    # Real pointer on fixture 22's second displayed row; no typed command between the clicks.
+    s.click_wait(27,299,'fixture-select: row 1 fixture 22 -> ok=1')
+    solo2=s.grab('solo_fixture22_clicked')
+    s.click_wait(1047,620,'console: Solo ->')
+    normal=s.grab('solo_off')
+    # Pixel crops include just the independently addressed DMX cells, not command line or encoders.
+    cells=[(502,284,558,300),(559,284,615,300),(616,284,672,300)]
+    d1=[difference(baseline,solo1,r) for r in cells]
+    d2=[difference(solo1,solo2,r) for r in cells]
+    d3=[difference(baseline,normal,r) for r in cells]
+    note('Solo key and fixture mouse selection affect live DMX cells',baseline_to_solo=d1,selection_change=d2,back_to_baseline=d3)
+    assert d1[0]==0 and d1[1]>0 and d1[2]>0, d1
+    assert d2[0]>0 and d2[1]>0 and d2[2]==0, d2
+    assert d3==[0,0,0], d3
+    # Fixture Sort really uses the user-entered selection order; the first row hit must be fixture 33.
+    s.cmd('fixture 33 and 11')
+    s.click_wait(190,272,'fixture-title-press: Fixture Sort: On ok=1')
+    s.grab('fixture_sort')
+    s.click_wait(25,285,'fixture-select: row 2 fixture 33 -> ok=1')
+    selected=s.grab('fixture_selected')
+    s.cmd('clear');cleared=s.grab('fixture_clear')
+    sel_diff=difference(selected,cleared,(4,278,242,300));assert sel_diff>0,sel_diff
+    note('fixture order and first Clear visible',changed_pixels=sel_diff)
+    # Channel mask on raw address 1 must paint (and click) the address, despite owner fixture 11.
+    s.cmd('channel 1')
+    s.click(258,255,wait=.35);s.click_wait(328,320,'sheet: tab 1')
+    s.click_wait(410,394,"'Enable Mask' -> 1")
+    s.click(444,291,wait=.4)
+    s.wait_log('channel-render: 1/3')
+    s.grab('channel_raw_mask')
+    s.click_wait(258,285,'channel-click: chan_id=0 addr=1 fixture=11 ok=1')
+    note('raw-channel mask rendered and hit the intended owner')
+    # Turn mask off; Display Channel Sort follows real selection order and wheel stays modal.
+    s.click(258,255,wait=.35);s.click_wait(328,320,'sheet: tab 1');s.click_wait(410,394,"'Enable Mask' -> 0")
+    s.click_wait(370,320,'sheet: tab 2');start=len(s.logs())
+    for _ in range(16):s.click(400,370,button=5,wait=.10)
+    time.sleep(.5)
+    wheel_log=s.logs()[start:]
+    scroll=max(int(n) for n in re.findall(r'sheet-wheel: scroll=(\d+)',wheel_log))
+    assert 5<=scroll<=9,scroll
+    assert 'channel-wheel:' not in wheel_log, 'wheel leaked through dialog'
+    s.grab('channel_sort_dialog_last_page')
+    s.click_wait(410,350+(9-scroll)*22,"'Channel Sort' -> 1")
+    s.click(444,291,wait=.4);s.cmd('fixture 33 and 11')
+    s.grab('channel_sort')
+    s.click_wait(258,285,'channel-click: chan_id=0 addr=3 fixture=33 ok=1')
+    note('Channel Sort live cell follows selection order; dialog boundary does not scroll underlying sheet')
+    # Real page/slot action using our own synthetic, deliberately non-vendor show.
+    page=root/'page.show'
+    page.write_text('gma2port-show 2\ncue 1 1 fade=0 delay=0\nch 4 37\ncue 31 1 fade=0 delay=0\nch 5 65\n'+''.join(f'executor {i} "Slot {i}" seq={i} fader=1 on=0 button=Go\n' for i in range(1,61)))
+    s.cmd('load page.show');s.cmd('window 1 playback big');s.cmd('page 2',please=(1031,564))
+    s.grab('playback_page2_before')
+    s.click_wait(25,289,'playback-window: executor 31 Go seq=31 ok=1')
+    s.grab('playback_page2_go31')
+    note('real Playback Big page 2 button started executor 31/sequence 31')
+    s.cmd('window 1 action buttons');s.click_wait(190,272,'playback-window: Direct Action On')
+    s.cmd('off sequence 31');s.click_wait(25,289,'playback-window: executor 31 Go seq=31 ok=1')
+    s.grab('action_page2_go31')
+    note('real Action Buttons page 2 used the same slot')
+    s.cmd('window 3 stage');s.click_wait(565,272,'stage-bar: Follow ok=0');s.grab('stage_follow_refused')
+    note('Stage Follow refused visibly rather than pretending to select all scenery')
+finally:
+    (root/'live-results.json').write_text(json.dumps(report,indent=2))
+    s.close()
