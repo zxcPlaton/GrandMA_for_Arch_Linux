@@ -45,7 +45,7 @@ void refuse(std::string_view content, std::string_view diagnostic) {
     TempDir t;
     t.file("problem.xml", content);
     auto s = scan_fixture_library(t.dir);
-    assert(s.profiles.empty());
+    assert(s.ok && s.profiles.empty()); // an individual invalid XML is not a fatal scan
     if (!says(s, diagnostic)) {
         for (const auto& text : s.diagnostics) std::cerr << text << '\n';
         assert(false && "expected diagnostic");
@@ -64,7 +64,7 @@ int main() {
         t.file("guide.html", "<html>not XML</html>");
         t.file("instance.xml", "\xef\xbb\xbf<?xml version='1.0'?><MA><Fixture><FixtureType name='Reference'/></Fixture></MA>");
         auto s = scan_fixture_library(t.dir);
-        assert(s.profiles.size() == 1);
+        assert(s.ok && s.profiles.size() == 1);
         auto& p = s.profiles.front();
         assert(p.imported && !p.virtual_dimmer);
         assert(p.manufacturer == "Lab & Co" && p.display_name == "Example 8ch" && p.mode == "2");
@@ -84,7 +84,7 @@ int main() {
         t.file("duplicate.xml", xml(dim, "eXample", "2"));
         t.file("another.xml", xml(dim, "Example", "3"));
         auto s = scan_fixture_library(t.dir);
-        assert(s.profiles.size() == 1 && s.profiles[0].mode == "3");
+        assert(s.ok && s.profiles.size() == 1 && s.profiles[0].mode == "3");
         assert(says(s, "duplicate.xml: duplicate fixture type identity"));
         assert(says(s, "safe.xml: duplicate fixture type identity"));
         assert(!says(s, "channel-count label")); // numeric mode is not footprint
@@ -125,11 +125,14 @@ int main() {
         fs::create_symlink(outside.dir / "external.xml", library.dir / "symlink.xml");
         fs::create_directory_symlink(outside.dir, library.dir / "outside-dir");
         auto s = scan_fixture_library(library.dir);
-        assert(s.profiles.empty() && says(s, "symlinks are not followed"));
-        assert(scan_fixture_library(library.dir / "outside-dir").profiles.empty());
+        assert(s.ok && s.profiles.empty() && says(s, "symlinks are not followed"));
+        const auto symlink_root = scan_fixture_library(library.dir / "outside-dir");
+        assert(!symlink_root.ok && symlink_root.profiles.empty());
+        const auto absent = scan_fixture_library(library.dir / "absent");
+        assert(!absent.ok && absent.profiles.empty());
         library.file("a/b/c/d/e/f/g/h/i/deep.xml", xml(dim));
         s = scan_fixture_library(library.dir);
-        assert(s.profiles.empty() && says(s, "directory levels"));
+        assert(!s.ok && s.profiles.empty() && says(s, "directory levels"));
     }
     std::cout << "all fixture library tests passed\n";
 }

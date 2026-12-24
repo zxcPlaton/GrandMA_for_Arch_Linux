@@ -10,6 +10,7 @@ namespace gma2port {
 struct FixtureLibraryScan {
     std::vector<FixtureProfile> profiles;
     std::vector<std::string> diagnostics; // relative file path + warning/refusal reason
+    bool ok = true; // false means the entire directory scan was refused (not a single bad file)
 };
 
 // Read a user-owned MA2 fixture-type library without changing the registered

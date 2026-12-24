@@ -357,6 +357,7 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
     std::error_code ec;
     auto status = fs::symlink_status(directory, ec);
     if (ec || !fs::is_directory(status)) {
+        scan.ok = false;
         scan.diagnostics.emplace_back("fixture library directory not found or not a real directory");
         return scan;
     }
@@ -364,18 +365,20 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
     fs::recursive_directory_iterator it(directory, fs::directory_options::none, ec), end;
     for (; !ec && it != end; it.increment(ec)) {
         if (paths.size() >= kMaxEntries) {
+            scan.ok = false;
             scan.diagnostics.emplace_back("fixture library exceeds 32768 entries; scan refused");
             return scan;
         }
         // The default recursive iterator never follows directory symlinks.
         // Reject excess nesting instead of presenting a truncated library.
         if (it.depth() >= kMaxDirectoryDepth) {
+            scan.ok = false;
             scan.diagnostics.emplace_back("fixture library exceeds 8 directory levels; scan refused");
             return scan;
         }
         paths.push_back(it->path().lexically_relative(directory));
     }
-    if (ec) { scan.diagnostics.emplace_back("cannot enumerate fixture library directory"); return scan; }
+    if (ec) { scan.ok = false; scan.diagnostics.emplace_back("cannot enumerate fixture library directory"); return scan; }
     std::sort(paths.begin(), paths.end());
     std::map<std::string, std::vector<FixtureProfile>> candidates;
     std::size_t total_bytes = 0, total_slots = 0;
@@ -395,6 +398,7 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
         }
         total_bytes += data.size();
         if (total_bytes > kMaxTotalBytes) {
+            scan.ok = false;
             scan.diagnostics.emplace_back("fixture library exceeds 256 MiB XML total; scan refused");
             return scan;
         }
@@ -404,6 +408,7 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
         }
         total_slots += profile.slots.size();
         if (total_slots > kMaxTotalSlots) {
+            scan.ok = false;
             scan.diagnostics.emplace_back("fixture library exceeds 262144 attribute slots; scan refused");
             return scan;
         }
