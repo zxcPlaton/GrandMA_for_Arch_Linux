@@ -701,20 +701,34 @@ void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const 
     s.fill_rect(r.x, r.y, r.w, r.h, 0x0A0A0A);
     s.frame_rect(r.x, r.y, r.w, r.h, t.accent_dark);
 
-    // The attribute name on the left, the value right-aligned on the same line -- a console shows
-    // both at once, and the value is what an operator actually watches.
-    const std::string label = name != nullptr ? name : "";
-    int th = std::max(9, std::min(Theme::kKeyTextH, r.h - 2));
-    while (th > 8 && stroke_text_width(label, th) + 28 > r.w)
-        --th;
-    stroke_text(s, r.x + 2, r.y + (r.h - th) / 2, label, t.text, th);
-
-    // The value sits under the name when there is room; the name is what identifies the knob, the
-    // value is what the operator is actually watching.
-    if (r.h >= 24) {
-        // Mixed selections say "--": printing one fixture's value as if it were everyone's is the
-        // lie this flag exists to prevent. Otherwise the value already carries the session readout.
-        stroke_text(s, r.x + 2, r.y + r.h - 12, value, mixed ? t.warn : t.accent, 10);
+    // The reference gives each encoder a gray, two-line attribute/readout tile and a
+    // separate black three-mode precision panel on the right. Bound text to its tile,
+    // instead of drawing a centered one-line label through the precision selector.
+    const int tile_right = precision.empty() ? r.x + r.w - 1 : precision.x;
+    const Rect tile{r.x + 1, r.y + 1, std::max(0, tile_right - r.x - 1), std::max(0, r.h - 2)};
+    if (!tile.empty()) {
+        const bool two_rows = tile.h >= 17;
+        const int title_h = two_rows ? tile.h / 2 : tile.h;
+        const Rect title{tile.x, tile.y, tile.w, title_h};
+        s.fill_rect(title.x, title.y, title.w, title.h, 0x424242);
+        auto fit = [](const std::string& text, const Rect& cell) {
+            int h = std::min(Theme::kKeyTextH, cell.h - 2);
+            while (h > 5 && stroke_text_width(text, h) > cell.w - 4) --h;
+            return h;
+        };
+        const std::string label = name != nullptr ? name : "";
+        const int th = fit(label, title);
+        if (th >= 5 && stroke_text_width(label, th) <= title.w - 2)
+            stroke_text_centered(s, title.x, title.y + (title.h - th) / 2, title.w, label, t.accent, th);
+        if (two_rows) {
+            const Rect readout{tile.x, title.y + title.h, tile.w, tile.h - title.h};
+            s.fill_rect(readout.x, readout.y, readout.w, readout.h, t.panel_dark);
+            s.fill_rect(readout.x, readout.y, readout.w, 1, t.frame);
+            const int vh = fit(value, readout);
+            if (vh >= 5 && stroke_text_width(value, vh) <= readout.w - 2)
+                stroke_text_centered(s, readout.x, readout.y + (readout.h - vh) / 2,
+                                     readout.w, value, mixed ? t.warn : t.text, vh);
+        }
     }
 
     if (!precision.empty()) {
@@ -732,13 +746,14 @@ void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const 
             // Use the full word when it fits, otherwise the desk's single letter. A label that does
             // not fit its own box is an overlap, not a label.
             const char* label = modes[i];
-            int fh = 9;
+            int fh = std::max(5, std::min(Theme::kKeyTextH, zh - 1));
             if (stroke_text_width(label, fh) > precision.w - 4)
                 label = short_modes[i];
             while (fh > 6 && stroke_text_width(label, fh) > precision.w - 2)
                 --fh;
-            stroke_text(s, precision.x + (precision.w - stroke_text_width(label, fh)) / 2,
-                        zy + (zh - fh) / 2, label, on ? t.key_text_lit : t.text_dim, fh);
+            if (fh <= zh && stroke_text_width(label, fh) <= precision.w - 2)
+                stroke_text(s, precision.x + (precision.w - stroke_text_width(label, fh)) / 2,
+                            zy + (zh - fh) / 2, label, on ? t.key_text_lit : t.text_dim, fh);
         }
     }
 }
@@ -974,11 +989,20 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
     {
         const Rect first = tab_rect(width, height, t, 0);
         const int lamp_w = first.x - content.x - 2;
-        if (lamp_w > 4) {
-            const int lh = std::max(6, std::min(first.h - 4, 10));
-            const int ly = first.y + (first.h - lh) / 2;
-            s.fill_rect(content.x + 3, ly, std::max(4, lamp_w - 6), lh, 0x000000);
-            s.frame_rect(content.x + 3, ly, std::max(4, lamp_w - 6), lh, t.accent_dark);
+        if (lamp_w > 8 && first.h > 8) {
+            // Observed in evidence/host-onpc.png: the left indicator is a small rounded
+            // golden lamp, not a hollow horizontal button. This is a geometric rendering
+            // of that appearance, not an added clickable control or vendor bitmap.
+            const int d = std::max(4, std::min(lamp_w - 6, first.h * 3 / 5));
+            const float radius = static_cast<float>(d) / 2.0f;
+            const float cx = static_cast<float>(content.x) + static_cast<float>(lamp_w) / 2.0f;
+            const float cy = static_cast<float>(first.y) + static_cast<float>(first.h) / 2.0f;
+            for (int step = 10; step >= 1; --step) {
+                const float f = static_cast<float>(step) / 10.0f;
+                s.disc(cx, cy, radius * f, blend(0x584000, t.trackball, 255 - step * 19));
+            }
+            s.disc(cx - radius * 0.23f, cy - radius * 0.28f, radius * 0.27f,
+                   blend(t.trackball, 0xFFFFFF, 160));
         }
     }
     for (std::size_t i = 0; i < kTabCount; ++i)

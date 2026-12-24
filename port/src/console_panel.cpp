@@ -258,7 +258,15 @@ Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t i
     const int x = area.x + k.col * cell_w + gap_x / 2;
     const int y = area.y + k.row * cell_h + gap_y / 2;
     const int w = span * cell_w - gap_x;
-    const int h = cell_h - gap_y;
+    int h = cell_h - gap_y;
+    // The Master on the captured onPC has its own vertical fader travel, not the height
+    // of an ordinary hardware key. Extend into the unused lower service-column area;
+    // this same rectangle is returned for hit-testing (and never crosses another column).
+    if (key_is_grand_master(index)) {
+        const Rect content = console_content_rect(width, height, t);
+        const int room = std::max(0, content.y + content.h - y - gap_y);
+        h = std::min(room, std::max(h, static_cast<int>(std::lround(content.h * 0.19))));
+    }
     return Rect{x, y, w > 0 ? w : 0, h > 0 ? h : 0};
 }
 
@@ -278,6 +286,27 @@ bool ConsolePanel::key_is_trackball(std::size_t index) {
 }
 bool ConsolePanel::key_is_grand_master(std::size_t index) {
     return index < kKeyCount && std::string_view(kKeys[index].label) == "Grand Master";
+}
+
+int ConsolePanel::grand_master_text_height(const Rect& face) {
+    // Two short caption rows and one readout; don't scale up captions to fill a tall fader.
+    return std::max(5, std::min({Theme::kKeyTextH, face.w / 5, (face.h - 6) / 5}));
+}
+
+Rect ConsolePanel::grand_master_track_rect(const Rect& face) {
+    if (face.empty()) return {};
+    const int th = grand_master_text_height(face);
+    const int top = face.y + 2 * th + 5;
+    const int bottom = face.y + face.h - th - 4;
+    const int width = std::max(3, face.w * 2 / 5);
+    if (bottom <= top || face.w < width + 2) return {};
+    return {face.x + (face.w - width) / 2, top, width, bottom - top};
+}
+
+int ConsolePanel::grand_master_level_at(const Rect& face, int py) {
+    const Rect track = grand_master_track_rect(face);
+    if (track.h < 2) return 50;
+    return std::clamp((track.y + track.h - 1 - py) * 100 / (track.h - 1), 0, 100);
 }
 
 std::size_t ConsolePanel::find(const char* label) {
@@ -453,48 +482,28 @@ void draw_grand_master(Surface& s, const Rect& r, const Theme& t, int percent) {
     s.rounded_rect(r.x, r.y, r.w, r.h, radius, t.key_face);
     s.rounded_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, 2);
 
-    // FIX-22: the caption and the percentage used to be drawn INSIDE the same ~40px cell as the
-    // fader track and its handle, so at the measured size (73x40) the 8px handle swept over both
-    // the "GM" text at y+2 and the number at y+28 -- the audit saw them as overlapping labels.
-    // The captions now get their own rows at the top and bottom, and the track lives strictly
-    // between them, so the handle can never cover either.
-    const int text_h = std::max(8, r.h / 5);
-    const int label_y = r.y + 1;
-    const int pct_y = r.y + r.h - text_h - 1;
-    const int top = label_y + text_h + 1;
-    const int bottom = pct_y - 1;
-
-    if (bottom - top >= 4) {
-        // FIX-22 residual: the reference fader is a GRADIENT well, not a flat track. Measured down
-        // the Grand Master cell of evidence/host-onpc-reference-load.png (x1233..1276), the grey
-        // rises from (16,16,16) at y650 to (92,92,93) at y740 and falls back to (17,17,17) by y820.
-        // A solid black track with a gold frame was the "flat finish" the audit called out, so the
-        // measured ramp is drawn per row instead of one fill.
-        const int track_x = r.x + r.w / 2 - std::max(1, r.w / 12);
-        const int track_w = std::max(2, r.w / 6);
-        const int travel_rows = bottom - top;
-        for (int dy = 0; dy < travel_rows; ++dy) {
-            // Triangle profile peaking at the middle, exactly as measured: dark at both ends,
-            // brightest at the centre. Values are the measured greys, not invented ones.
-            const int half = std::max(1, travel_rows / 2);
-            const int dist = dy < half ? dy : travel_rows - dy;
-            const int level = 16 + (92 - 16) * dist / half; // 16 at the ends -> 92 at the centre
-            const std::uint32_t c = (static_cast<std::uint32_t>(level) << 16) |
-                                    (static_cast<std::uint32_t>(level) << 8) |
-                                    static_cast<std::uint32_t>(level);
-            s.fill_rect(track_x, top + dy, track_w, 1, c);
+    const int th = ConsolePanel::grand_master_text_height(r);
+    const Rect track = ConsolePanel::grand_master_track_rect(r);
+    if (!track.empty()) {
+        // The reference has a narrow gray vertical well and a gold horizontal position marker.
+        for (int dy = 0; dy < track.h; ++dy) {
+            const int half = std::max(1, track.h / 2);
+            const int dist = std::min(dy, track.h - 1 - dy);
+            const int gray = 16 + 76 * std::max(0, dist) / half;
+            const auto v = static_cast<std::uint32_t>(gray);
+            s.fill_rect(track.x, track.y + dy, track.w, 1, (v << 16) | (v << 8) | v);
         }
-        s.frame_rect(track_x, top, track_w, bottom - top, t.accent_dim);
-
-        const int travel = bottom - top;
-        const int handle_h = std::max(3, std::min(travel / 2, travel / 10));
-        const int hy = bottom - handle_h - (travel - handle_h) * percent / 100;
-        s.fill_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent_dark);
-        s.frame_rect(r.x + 3, hy, r.w - 6, handle_h, t.accent);
+        s.frame_rect(track.x, track.y, track.w, track.h, t.frame);
+        const int hy = track.y + (track.h - 1) * (100 - std::clamp(percent, 0, 100)) / 100;
+        const int marker_h = std::min(5, track.h);
+        const int marker_y = std::clamp(hy - marker_h / 2, track.y, track.y + track.h - marker_h);
+        s.fill_rect(r.x + 3, marker_y, std::max(0, r.w - 6), marker_h, t.accent_dark);
+        s.fill_rect(r.x + 3, marker_y, std::max(0, r.w - 6), 1, t.accent);
     }
-
-    stroke_text_centered(s, r.x, label_y, r.w, "GM", t.text_dim, text_h);
-    stroke_text_centered(s, r.x, pct_y, r.w, std::to_string(percent), t.accent, text_h);
+    stroke_text_centered(s, r.x, r.y + 2, r.w, "Grand", t.text_dim, th);
+    stroke_text_centered(s, r.x, r.y + th + 3, r.w, "Master", t.text_dim, th);
+    stroke_text_centered(s, r.x, r.y + r.h - th - 2, r.w,
+                         std::to_string(percent) + "%", t.accent, th);
 }
 
 } // namespace

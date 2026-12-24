@@ -75,6 +75,10 @@ public:
 
     static bool key_is_trackball(std::size_t index);
     static bool key_is_grand_master(std::size_t index);
+    // Shared fader geometry: the painted track, pointer-to-level map and tests use the same path.
+    static Rect grand_master_track_rect(const Rect& face);
+    static int grand_master_level_at(const Rect& face, int py);
+    static int grand_master_text_height(const Rect& face);
     // Index of the key whose label matches exactly, or kNoKey. Used by tools that address a key by
     // what it says rather than by where it sits.
     static std::size_t find(const char* label);

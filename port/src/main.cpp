@@ -1691,8 +1691,7 @@ int main(int argc, char** argv) {
             // changing 0 pixels and logging "Grand Master -> empty buffer, nothing to submit".
             // The comparison must match the table, and a test pins the table's spelling.
             const Rect r = ConsolePanel::key_rect(win.width, win.height, th, key);
-            const int rel = r.h > 8 ? (my - r.y - 8) * 100 / (r.h - 16) : 50;
-            session.grand_master = std::max(0, std::min(100, 100 - rel));
+            session.grand_master = ConsolePanel::grand_master_level_at(r, my);
             // The number on screen is not the master. `Console::set_master()` is what SCALES cue
             // output before it reaches the sink; without this call the fader was a label that
             // moved while the DMX frame did not. Both are set: the drawn position and the output.

@@ -400,8 +400,16 @@ void test_grand_master_captions_survive_every_handle_position() {
   assert(gm != ConsolePanel::kNoKey);
   const Rect r = ConsolePanel::key_rect(1280, 800, t, gm);
   assert(!r.empty());
-  const int text_h = std::max(8, r.h / 5);
-  const int pct_start = r.h - text_h - 1;
+  const int text_h = ConsolePanel::grand_master_text_height(r);
+  const int pct_start = r.h - text_h - 2;
+  const Rect track = ConsolePanel::grand_master_track_rect(r);
+  assert(r.h >= 100 && track.h >= 45);
+  assert(track.y > r.y + 2 * text_h);
+  assert(track.y + track.h < r.y + pct_start);
+  assert(ConsolePanel::grand_master_level_at(r, track.y) == 100);
+  assert(ConsolePanel::grand_master_level_at(r, track.y + track.h - 1) == 0);
+  assert(std::abs(ConsolePanel::grand_master_level_at(r, track.y + (track.h - 1) / 2) - 50) <= 1);
+  assert(ConsolePanel::key_at(1280, 800, t, track.x + track.w / 2, track.y + track.h - 1) == gm);
 
   for (int pct : {0, 25, 50, 75, 100}) {
     Surface s(1280, 800);
