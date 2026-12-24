@@ -100,6 +100,29 @@ bool raw_integer(std::string_view text, int& out, int min, int max) {
     out = static_cast<int>(raw);
     return true;
 }
+// XML fixtures express defaults in their declared DMX resolution. Integer
+// and decimal exports occur; round fractional raw counts to the nearest
+// physical DMX count, without locale or floating-point ambiguity.
+bool raw_default(std::string_view text, unsigned max, std::uint32_t& result) {
+    const auto dot = text.find('.');
+    const auto whole = text.substr(0, dot);
+    unsigned value = 0;
+    if (whole.empty()) return false;
+    const auto r = std::from_chars(whole.data(), whole.data() + whole.size(), value);
+    if (r.ec != std::errc{} || r.ptr != whole.data() + whole.size() || value > max)
+        return false;
+    if (dot != std::string_view::npos) {
+        const auto frac = text.substr(dot + 1);
+        if (frac.empty() || !std::all_of(frac.begin(), frac.end(), [](char c) {
+                return c >= '0' && c <= '9';
+            })) return false;
+        if (value == max && std::any_of(frac.begin(), frac.end(), [](char c) { return c != '0'; }))
+            return false;
+        if (frac.front() >= '5') ++value;
+    }
+    result = value;
+    return result <= max;
+}
 bool attribute_ok(std::string_view s) {
     if (s.empty() || s.size() > 96) return false;
     return std::all_of(s.begin(), s.end(), [](unsigned char c) {
@@ -309,6 +332,14 @@ struct Parse {
         slot.fine_offset = has_fine ? fine - 1 : -1;
         slot.semantics.feature = std::string(attr(attrs, "feature"));
         slot.semantics.preset = std::string(attr(attrs, "preset"));
+        if (has_attr(attrs, "default")) {
+            std::uint32_t value = 0;
+            if (!raw_default(attr(attrs, "default"), has_fine ? 65535u : 255u, value)) {
+                fail("ChannelType default must be a nonnegative DMX value within declared 8/16-bit resolution");
+                return;
+            }
+            slot.default_dmx = value;
+        }
         profile.slots.push_back(std::move(slot));
     }
     void add_function(const XML_Char** attrs) {

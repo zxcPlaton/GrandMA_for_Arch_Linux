@@ -196,6 +196,13 @@ bool imported_mapping_valid(const PatchTable& patch, int fixture) {
          (it == attrs.end() || it->first.first != fixture);
 }
 
+std::optional<double> imported_default_percent(const PatchTable& patch, int fixture,
+                                                const std::string& attribute) {
+  if (!imported_mapping_valid(patch, fixture)) return std::nullopt;
+  const auto* profile = find_profile(patch.type_of(fixture));
+  return profile->default_percent(attribute);
+}
+
 std::string validate_imported_levels(const PatchTable& patch,
     const std::map<int, double>& values, const AttributeLevels& attributes) {
   for (const auto& [fixture, level] : values) {
@@ -291,6 +298,25 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     frame[coarse_index] = static_cast<std::uint8_t>((wide >> 8) & 0xFF);
     frame[fine_index] = static_cast<std::uint8_t>(wide & 0xFF);
   };
+
+  // Profile defaults are the bottom output layer, not a contributor to HTP.
+  // Initialize only declared physical slots. Explicit programmer/cue levels
+  // (including zero) and raw DMX overlays subsequently replace these bytes.
+  for (const auto& entry : patch.entries()) {
+    if (entry.universe != universe || !imported_mapping_valid(patch, entry.fixture))
+      continue;
+    const auto* profile = find_profile(patch.type_of(entry.fixture));
+    for (const auto& slot : profile->slots) {
+      if (!slot.default_dmx) continue;
+      const auto initial = profile->default_percent(slot.name);
+      if (!initial) continue;
+      double level = *initial;
+      if ((profile->canonical_attribute("pan") == slot.name && patch.pan_inverted(entry.fixture)) ||
+          (profile->canonical_attribute("tilt") == slot.name && patch.tilt_inverted(entry.fixture)))
+        level = 100.0 - level;
+      write_slot(entry, static_cast<int>(slot.offset), profile->fine_offset_of(slot.name), level);
+    }
+  }
 
   for (const auto& [fixture, percent] : values) {
     const PatchEntry* e = patch.find(fixture);

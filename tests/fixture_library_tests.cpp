@@ -100,6 +100,22 @@ int main() {
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0' min_dmx_24='123' max_dmx_24='1'/></ChannelType>"), "24-bit range");
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0' from='nan' to='360'/></ChannelType>"), "natural/physical range");
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0'><ChannelSet index='0' name='Oversize' from_dmx='256' to_dmx='256'/></ChannelFunction></ChannelType>"), "ChannelSet");
+    {
+        TempDir t;
+        t.file("defaults.xml", xml("<ChannelType attribute='DIM' coarse='1' default='0'/>"
+            "<ChannelType attribute='COLORRGB1' coarse='2' default='255.000000'/>"
+            "<ChannelType attribute='COLORRGB2' coarse='3'/>"
+            "<ChannelType attribute='PAN' coarse='4' fine='6' default='32767.5'/>"));
+        const auto scan = scan_fixture_library(t.dir);
+        assert(scan.ok && scan.profiles.size() == 1);
+        const auto& slots = scan.profiles.front().slots;
+        assert(slots[0].default_dmx == 0 && slots[1].default_dmx == 255);
+        assert(!slots[2].default_dmx && slots[3].default_dmx == 32768);
+    }
+    refuse(xml("<ChannelType attribute='DIM' coarse='1' default='-1'/>"), "ChannelType default");
+    refuse(xml("<ChannelType attribute='DIM' coarse='1' default='255.1'/>"), "ChannelType default");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='2' default='65536'/>"), "ChannelType default");
+    refuse(xml("<ChannelType attribute='DIM' coarse='1' default='nan'/>"), "ChannelType default");
     refuse(xml("<ChannelType attribute='PAN' coarse='0'/>"), "coarse offset");
     refuse(xml("<ChannelType attribute='PAN' coarse='513'/>"), "coarse offset");
     refuse(xml("<ChannelType attribute='PAN' coarse='2.5'/>"), "coarse offset");

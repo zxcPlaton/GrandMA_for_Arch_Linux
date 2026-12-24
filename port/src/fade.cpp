@@ -24,10 +24,12 @@ void FadeEngineT<Key>::set_values(const std::map<Key, double>& v) {
     kv.second = clamp_percent(kv.second);
 }
 
-template <typename Key> void FadeEngineT<Key>::start(const FadeTargetT<Key>& target, double now) {
+template <typename Key> void FadeEngineT<Key>::start(const FadeTargetT<Key>& target, double now,
+                                                        const std::map<Key,double>& fallback) {
   paused_ = false;
   start_values_ = current_;
   target_values_ = target.target;
+  release_fallback_.clear();
   for (auto& kv : target_values_)
     kv.second = clamp_percent(kv.second);
 
@@ -35,11 +37,13 @@ template <typename Key> void FadeEngineT<Key>::start(const FadeTargetT<Key>& tar
   // was lit and is absent from the new cue must fade out, not vanish.
   for (const auto& kv : target_values_) {
     if (start_values_.find(kv.first) == start_values_.end())
-      start_values_[kv.first] = 0.0;
+      start_values_[kv.first] = value_or_zero(fallback, kv.first);
   }
   for (const auto& kv : start_values_) {
-    if (target_values_.find(kv.first) == target_values_.end())
-      target_values_[kv.first] = 0.0;
+    if (target_values_.find(kv.first) == target_values_.end()) {
+      target_values_[kv.first] = value_or_zero(fallback, kv.first);
+      if (fallback.count(kv.first)) release_fallback_.insert(kv.first);
+    }
   }
 
   start_time_ = now;
@@ -56,6 +60,7 @@ template <typename Key> void FadeEngineT<Key>::start(const FadeTargetT<Key>& tar
   // A zero-length transition is already at its destination.
   if (delay_ <= 0.0 && fade_ <= 0.0) {
     current_ = target_values_;
+    for (const auto& key : release_fallback_) current_.erase(key);
     running_ = false;
   }
 }
@@ -108,6 +113,7 @@ template <typename Key> std::map<Key, double> FadeEngineT<Key>::tick(double now)
 
   if (eased >= 1.0) {
     current_ = target_values_;
+    for (const auto& key : release_fallback_) current_.erase(key);
     running_ = false;
   }
   return current_;

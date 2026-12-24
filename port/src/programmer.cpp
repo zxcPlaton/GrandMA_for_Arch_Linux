@@ -561,7 +561,8 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       case AtMode::RelativeAdd:
       case AtMode::RelativeSub: {
         const auto it = attributes_.find({n, name});
-        const double base = it == attributes_.end() ? 0.0 : it->second;
+        const double fallback = patch ? imported_default_percent(*patch, n, name).value_or(0.0) : 0.0;
+        const double base = it == attributes_.end() ? fallback : it->second;
         v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
                                                : base - cmd.at.percent;
         v = std::clamp(v, 0.0, 100.0);
@@ -615,10 +616,12 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       break;
     case AtMode::RelativeAdd:
     case AtMode::RelativeSub: {
-      // Relative values are relative to what is already staged; an unset object
-      // starts from 0 rather than from an invented default.
+      // Relative values use staged levels first; only an explicitly declared
+      // default is a fallback for an absent imported fixture intensity.
       const auto it = dst.find(n);
-      const double base = it == dst.end() ? 0.0 : it->second;
+      const double fallback = patch && resolved.target.kind == ObjectKind::Fixture
+          ? imported_default_percent(*patch, n, "dim").value_or(0.0) : 0.0;
+      const double base = it == dst.end() ? fallback : it->second;
       v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
                                              : base - cmd.at.percent;
       v = std::clamp(v, 0.0, 100.0);

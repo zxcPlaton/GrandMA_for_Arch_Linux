@@ -2,6 +2,7 @@
 #include "gma2port/fixture_channel_semantics.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -23,6 +24,9 @@ struct AttributeSlot {
     // between a usable moving head and a strobing one.
     bool is_16bit = false;
     int fine_offset = -1; // explicit zero-based fine address; -1 means adjacent when 16-bit
+    // Raw width-specific DMX default, absent when the source says nothing.
+    // 8-bit: 0..255, 16-bit: packed coarse/fine 0..65535.
+    std::optional<std::uint32_t> default_dmx = std::nullopt;
     FixtureChannelSemantics semantics{};
     bool operator==(const AttributeSlot&) const = default;
 };
@@ -40,6 +44,7 @@ struct FixtureProfile {
     // of imported ColorRGB slots), or empty if absent.
     [[nodiscard]] std::string canonical_attribute(const std::string& attribute) const;
 
+    [[nodiscard]] std::optional<double> default_percent(const std::string& attribute) const;
     [[nodiscard]] bool has(const std::string& attribute) const;
     // Offset of `attribute`, or -1 when this fixture type does not have it.
     [[nodiscard]] int offset_of(const std::string& attribute) const;

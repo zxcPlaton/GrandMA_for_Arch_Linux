@@ -22,6 +22,13 @@ struct Desk {
     }
 };
 static const std::string id = "XML:SYNTHETIC|PROFILE|11";
+static const std::string defaults_id = "XML:SYNTHETIC|DEFAULTS|1";
+static void verify_defaults(Desk& d, int dim, int red) {
+    d.console.tick(0,false);
+    const auto frame = d.console.dmx_frame(1);
+    assert(frame[49] == dim && frame[50] == red && frame[51] == 255 && frame[52] == 255);
+    assert(frame[53] == 0x81 && frame[54] == 0 && frame[55] == 0x23);
+}
 static void verify_frame(Desk& d) {
     d.console.tick(0,false);
     const auto frame = d.console.dmx_frame(1);
@@ -29,6 +36,19 @@ static void verify_frame(Desk& d) {
     assert(frame[23] == 64 && frame[27] == 0 && frame[28] == 0 && frame[29] == 0 && frame[30] == 0);
 }
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "--reopen-defaults") {
+        assert(!find_profile(defaults_id));
+        Desk d;
+        assert(d.run(std::string("Load ") + argv[2]));
+        assert(find_profile(defaults_id));
+        assert(d.run("Go Cue 1"));
+        verify_defaults(d,128,255);
+        assert(d.run("Go Cue 2"));
+        verify_defaults(d,128,0);
+        assert(d.run("Off Sequence 1"));
+        verify_defaults(d,0,255);
+        return 0;
+    }
     if (argc == 3 && std::string(argv[1]) == "--reopen") {
         assert(!find_profile(id));
         Desk d;
@@ -154,6 +174,71 @@ int main(int argc, char** argv) {
     auto invalid = saved;
     invalid.fixture_profiles.clear();
     assert(!save_show(std::string(dir)+"/invalid.show",invalid,error));
+    {
+        FixtureProfile defaults;
+        defaults.name = defaults_id; defaults.imported = true;
+        defaults.slots = {{"dim",0},{"colorrgb1",1,false,-1,255},
+                          {"colorrgb2",2,false,-1,255},{"colorrgb3",3,false,-1,255},
+                          {"pan",4,true,6,0x8123}};
+        assert(register_fixture_profiles({defaults}).ok);
+        auto changed = defaults;
+        changed.slots[1].default_dmx = 0;
+        assert(!register_fixture_profiles({changed}).ok);
+        changed.name += "BAD";
+        changed.slots[1].default_dmx = 256;
+        assert(!register_fixture_profiles({changed}).ok);
+        Desk desk;
+        assert(desk.run("Patch Fixture 1 At Universe 1 Address 50 Type " + defaults_id));
+        verify_defaults(desk,0,255);
+        assert(desk.run("Fixture 1 At 50"));
+        verify_defaults(desk,128,255);
+        assert(desk.run("Store Cue 1"));
+        assert(desk.console.cues().front().attributes.empty());
+        assert(desk.run("Fixture 1 At Red Zero"));
+        verify_defaults(desk,128,0);
+        assert(desk.run("Store Cue 2"));
+        assert(desk.run("Clear")); assert(desk.run("Clear")); assert(desk.run("Clear"));
+        verify_defaults(desk,0,255);
+        assert(desk.run("Fixture 1 At Red Zero"));
+        verify_defaults(desk,0,0);
+        assert(desk.run("Off Fixture 1"));
+        verify_defaults(desk,0,255);
+        const auto defpath = std::string(dir) + "/defaults.show";
+        assert(desk.run("Save " + defpath));
+        SavedShow embedded;
+        assert(load_show(defpath,embedded,error));
+        assert(embedded.fixture_profiles.size() == 1 && embedded.fixture_profiles.front() == defaults);
+        const auto child = ::fork(); assert(child >= 0);
+        if (child == 0) { ::execl(argv[0],argv[0],"--reopen-defaults",defpath.c_str(),nullptr); _exit(127); }
+        assert(::waitpid(child,&status,0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        std::ifstream input_defaults(defpath);
+        std::ostringstream data; data << input_defaults.rdbuf();
+        auto legacy = data.str();
+        const auto record = legacy.find("\"colorrgb1\" 1 0 -1 255");
+        assert(record != std::string::npos);
+        legacy.replace(record,std::string("\"colorrgb1\" 1 0 -1 255").size(),"\"colorrgb1\" 1 0 -1");
+        { std::ofstream out(malformed_path); out << legacy; }
+        assert(load_show(malformed_path,embedded,error));
+        assert(embedded.fixture_profiles.front() == defaults);
+        legacy.replace(record,std::string("\"colorrgb1\" 1 0 -1").size(),"\"colorrgb1\" 1 0 -1 -");
+        { std::ofstream out(malformed_path); out << legacy; }
+        assert(!load_show(malformed_path,embedded,error));
+
+        auto positive = defaults;
+        positive.name += "-DIM";
+        positive.slots[0].default_dmx = 128;
+        assert(register_fixture_profiles({positive}).ok);
+        Desk intensity;
+        assert(intensity.run("Patch Fixture 1 At Universe 1 Address 50 Type " + positive.name));
+        verify_defaults(intensity,128,255);
+        intensity.console.set_master(0);
+        verify_defaults(intensity,0,255);
+        intensity.console.set_master(1);
+        assert(intensity.run("Fixture 1 At Zero"));
+        verify_defaults(intensity,0,255);
+        assert(intensity.run("Off Fixture 1"));
+        verify_defaults(intensity,128,255);
+    }
     std::filesystem::remove_all(dir);
     std::puts("ok: imported fixture Patch/At/Store/Save and fresh-process Load/Go reconstruct exact physical profile");
 }

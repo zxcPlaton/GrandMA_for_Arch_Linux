@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <tuple>
 #include <memory>
 #include <string>
@@ -429,6 +430,8 @@ private:
     std::map<int, FlashHold> flashes_;
     // Last frame handed to the caller, for output_values().
     std::map<int, double> last_output_;
+    // Effective fallback intensity is cached for output, never authored data.
+    std::set<int> last_default_intensities_;
     // Raw channel levels and attribute levels of the same last ticked frame. dmx_frame()
     // converts these instead of rebuilding a second picture from live maps, so the monitor
     // and the sink can never disagree about what was sent.

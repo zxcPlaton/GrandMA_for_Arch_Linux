@@ -294,7 +294,8 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       << ' ' << std::quoted(p.source) << "\n";
     for (const auto& slot : p.slots) {
       f << "fslot " << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' '
-        << slot.offset << ' ' << (slot.is_16bit ? 1 : 0) << ' ' << slot.fine_offset << "\n";
+        << slot.offset << ' ' << (slot.is_16bit ? 1 : 0) << ' ' << slot.fine_offset << ' '
+        << (slot.default_dmx ? std::to_string(*slot.default_dmx) : "-") << "\n";
       const auto prefix = [&] (const char* record) {
         f << record << ' ' << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' ';
       };
@@ -444,6 +445,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           if (slot.name == name) return &slot;
     return nullptr;
   };
+  std::set<std::pair<std::string, std::string>> legacy_defaults; // pre-default fslot syntax
+
   SavedCue* cur_cue = nullptr;
   SavedEffect* cur_effect = nullptr;
   // A preset's pv/pa lines follow its `preset` record, so the reader needs to know
@@ -757,7 +760,21 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           slot.fine_offset < -1 || slot.fine_offset >= 512)
         return (error = "line " + std::to_string(line_no) + ": bad embedded fixture slot"), false;
       is >> std::ws;
-      if (!is.eof()) return (error = "trailing embedded fixture slot data"), false;
+      if (is.eof()) {
+        legacy_defaults.emplace(fold_profile_id(id), slot.name);
+      } else {
+        std::string default_token;
+        if (!(is >> default_token))
+          return (error = "bad embedded fixture slot default"), false;
+        std::uint32_t value = 0;
+        if (default_token != "-") {
+          if (!parse_u32_field(default_token, value) || value > (wide == 1 ? 65535u : 255u))
+            return (error = "embedded fixture default exceeds declared slot resolution"), false;
+          slot.default_dmx = value;
+        }
+        is >> std::ws;
+        if (!is.eof()) return (error = "trailing embedded fixture slot data"), false;
+      }
       slot.offset = static_cast<std::uint16_t>(coarse);
       slot.is_16bit = wide == 1;
       auto it = std::find_if(result.fixture_profiles.begin(), result.fixture_profiles.end(),
@@ -1106,6 +1123,21 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       if (exact != registered->slots.end()) slot.semantics = exact->semantics;
     }
   }
+  // Legacy files did not encode whether a default was present. A registered
+  // profile with the same exact layout may supply only those formerly
+  // unspecified fields. Newly saved explicit '-' never inherits a default.
+  for (auto& profile : result.fixture_profiles)
+    if (const auto* registered = find_profile(profile.name); registered && registered->imported)
+      for (auto& slot : profile.slots)
+        if (legacy_defaults.count({fold_profile_id(profile.name), slot.name})) {
+          const auto old = std::find_if(registered->slots.begin(), registered->slots.end(),
+              [&](const auto& candidate) {
+                return candidate.name == slot.name && candidate.offset == slot.offset &&
+                       candidate.is_16bit == slot.is_16bit &&
+                       candidate.fine_offset == slot.fine_offset;
+              });
+          if (old != registered->slots.end()) slot.default_dmx = old->default_dmx;
+        }
   if (!validate_saved_profiles(result, error))
     return false;
   out = std::move(result);

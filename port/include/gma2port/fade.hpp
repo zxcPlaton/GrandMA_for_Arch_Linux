@@ -1,6 +1,7 @@
 #pragma once
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -56,7 +57,8 @@ public:
     //
     // `now` is the time the transition starts; values before `delay` elapses
     // stay at their starting point.
-    void start(const FadeTargetT<Key>& target, double now);
+    void start(const FadeTargetT<Key>& target, double now,
+               const std::map<Key, double>& fallback = {});
 
     // Advances to `now` and returns the current values. Calling this with a time
     // earlier than the previous call does not rewind: the engine treats time as
@@ -82,6 +84,7 @@ private:
     std::map<Key, double> current_;
     std::map<Key, double> start_values_;
     std::map<Key, double> target_values_;
+    std::set<Key> release_fallback_;
     double start_time_ = 0.0;
     double delay_ = 0.0;
     double fade_ = 0.0;

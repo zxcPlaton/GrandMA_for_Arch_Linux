@@ -95,6 +95,7 @@ void Console::reset_show_playback(Programmer& programmer) {
   paused_sequences_.clear();
   masters_.clear();
   last_output_.clear();
+  last_default_intensities_.clear();
   last_raw_.clear();
   last_attrs_.clear();
   cue_started_.clear();
@@ -671,9 +672,26 @@ Console::Result Console::go(int sequence, int cue_number, double now, const char
   tracked_attr = picture.attributes;
   FadeTiming timing = snap ? FadeTiming{} : cue->timing;
   paused_sequences_.erase(sequence);
-  seats_[sequence].start(FadeTarget{timing, tracked}, now);
+  // For a parameter with a declared default, an absent cue key originates at
+  // that fallback; release a disappearing key when its fade completes, rather
+  // than leave a synthetic zero in this playback's tracked contribution.
+  std::map<int,double> dim_fallback;
+  AttributeLevels attr_fallback;
+  const auto collect_dim = [&](const auto& levels) {
+    for (const auto& [id,level] : levels)
+      if (const auto initial = imported_default_percent(patch_, id, "dim"))
+        dim_fallback[id] = *initial;
+  };
+  const auto collect_attr = [&](const auto& levels) {
+    for (const auto& [key,level] : levels)
+      if (const auto initial = imported_default_percent(patch_, key.first, key.second))
+        attr_fallback[key] = *initial;
+  };
+  collect_dim(seats_[sequence].values()); collect_dim(tracked);
+  collect_attr(attr_seats_[sequence].values()); collect_attr(tracked_attr);
+  seats_[sequence].start(FadeTarget{timing, tracked}, now, dim_fallback);
   channel_seats_[sequence].start(FadeTarget{timing, tracked_ch}, now);
-  attr_seats_[sequence].start(AttributeFadeTarget{timing, tracked_attr}, now);
+  attr_seats_[sequence].start(AttributeFadeTarget{timing, tracked_attr}, now, attr_fallback);
   playhead_ = cue_number;
   playhead_sequence_ = sequence;
   playheads_[sequence] = cue_number;
@@ -944,7 +962,9 @@ Console::Result Console::unpatch_selected(const Programmer& programmer) {
   if ((highlight_on_ || solo_on_) &&
       (last_patch || (view_selection_kind_ == ObjectKind::Fixture && referenced_list(view_selection_))))
     return {false, "Unpatch: switch off Highlight/Solo before removing affected fixtures"};
-  if (referenced_values(last_output_) || referenced_attrs(last_attrs_) || raw_span(last_raw_))
+  auto last_authored_values = last_output_;
+  for (const int fixture : last_default_intensities_) last_authored_values.erase(fixture);
+  if (referenced_values(last_authored_values) || referenced_attrs(last_attrs_) || raw_span(last_raw_))
     return {false, "Unpatch: affected fixture or raw span has live output"};
   for (const auto& [sequence, values] : tracked_)
     if (referenced_values(values))
@@ -1648,7 +1668,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
 
     if (profile && profile->imported && profile->offset_of("dim") < 0) {
       bool has_intensity = programmer.raw_values().count(fixture) || programmer_values_.count(fixture) ||
-                           preview_values_.count(fixture) || last_output_.count(fixture);
+                           preview_values_.count(fixture) ||
+                           (last_output_.count(fixture) && !last_default_intensities_.count(fixture));
       for (const auto& cue : cues_) has_intensity = has_intensity || cue.values.count(fixture);
       for (const auto& [number, preset] : programmer.presets())
         has_intensity = has_intensity || preset.values.count(fixture);
@@ -1680,7 +1701,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       std::string error = check(programmer.raw_values(), programmer.attributes());
       if (error.empty()) error = check(programmer_values_, attributes_);
       if (error.empty()) error = check(preview_values_, preview_attributes_);
-      if (error.empty()) error = check(last_output_, last_attrs_);
+      auto last_authored_values = last_output_;
+      for (const int id : last_default_intensities_) last_authored_values.erase(id);
+      if (error.empty()) error = check(last_authored_values, last_attrs_);
       for (const auto& cue : cues_)
         if (error.empty()) error = check(cue.values, cue.attributes);
       for (const auto& [number, preset] : programmer.presets())
@@ -2899,10 +2922,16 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
   // sink: one calculation, two readers. Converting live maps here instead made the
   // monitor disagree with the wire whenever a fade, a master or a cue changed values
   // between ticks.
+  auto effective = last_output_;
+  // Before the first tick of a newly patched/loaded fixture there is no
+  // cached intensity. Do not let a nonzero default bypass the master.
+  for (const auto& entry : patch_.entries())
+    if (entry.universe == universe && imported_default_percent(patch_, entry.fixture, "dim"))
+      effective.try_emplace(entry.fixture, 0.0);
   auto levels = patch_.size() == 0
-                    ? (universe == 1 ? percent_to_dmx(last_output_)
+                    ? (universe == 1 ? percent_to_dmx(effective)
                                      : std::vector<std::uint8_t>(512, 0))
-                    : percent_to_dmx_patched(last_output_, patch_, universe, last_attrs_);
+                    : percent_to_dmx_patched(effective, patch_, universe, last_attrs_);
   if (universe == 1)
     apply_raw_channels(levels, last_raw_);
   return levels;
@@ -3060,9 +3089,20 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // Highlight is a non-destructive selection overlay using the supported
   // dimmer value Full. Solo independently suppresses unselected dimmers.
   std::map<int, double> merged_view = merged;
+  last_default_intensities_.clear();
+  // Only an absent intensity receives its fallback. Add it after real HTP
+  // and effects, but before Solo/Highlight and the grand master, otherwise a
+  // nonzero physical dimmer default could bypass a blackout.
+  for (const auto& entry : patch_.entries())
+    if (const auto initial = imported_default_percent(patch_, entry.fixture, "dim");
+        initial && merged_view.try_emplace(entry.fixture, *initial).second)
+      last_default_intensities_.insert(entry.fixture);
+
   if (highlight_on_ && view_selection_kind_ == ObjectKind::Fixture)
-    for (const int fixture : view_selection_)
+    for (const int fixture : view_selection_) {
       merged_view[fixture] = 100.0;
+      last_default_intensities_.erase(fixture);
+    }
   if (solo_on_)
     for (auto& [fixture, level] : merged_view)
       if (!selected_fixture(fixture))

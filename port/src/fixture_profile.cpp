@@ -96,7 +96,8 @@ bool same_layout(const FixtureProfile& a, const FixtureProfile& b) {
       return upper(s.name) == upper(slot.name);
     });
     if (other == b.slots.end() || slot.offset != other->offset ||
-        effective_fine(slot) != effective_fine(*other) || slot.semantics != other->semantics)
+        effective_fine(slot) != effective_fine(*other) || slot.default_dmx != other->default_dmx ||
+        slot.semantics != other->semantics)
       return false;
   }
   return true;
@@ -135,6 +136,8 @@ std::string invalid_profile(const FixtureProfile& p) {
       if (dimmer) return "ambiguous intensity attributes";
       dimmer = true;
     }
+    if (slot.default_dmx && *slot.default_dmx > (slot.is_16bit ? 65535u : 255u))
+      return "default DMX value exceeds declared slot resolution";
     const auto coarse = static_cast<int>(slot.offset);
     if (coarse >= 512 || !offsets.insert(coarse).second)
       return "coarse offset exceeds universe or overlaps";
@@ -172,6 +175,18 @@ std::string FixtureProfile::canonical_attribute(const std::string& attribute) co
     return exact("RED");
   }
   return {};
+}
+
+std::optional<double> FixtureProfile::default_percent(const std::string& attribute) const {
+  if (!imported) return std::nullopt;
+  const auto canonical = canonical_attribute(attribute);
+  for (const auto& slot : slots)
+    if (slot.name == canonical && slot.default_dmx) {
+      const auto max = slot.is_16bit ? 65535u : 255u;
+      if (*slot.default_dmx > max) return std::nullopt;
+      return static_cast<double>(*slot.default_dmx) * 100.0 / static_cast<double>(max);
+    }
+  return std::nullopt;
 }
 
 bool FixtureProfile::has(const std::string& attribute) const {

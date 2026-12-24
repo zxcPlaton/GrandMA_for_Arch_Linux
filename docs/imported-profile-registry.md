@@ -32,14 +32,32 @@ default mappings:
 https://help2.malighting.com/grandMA2/en/help/release_notes/key_rn_v2_8.html .
 Imported generic parameters can be addressed by exact raw name,
 e.g. `Fixture 1 At ColorRGB1 50`. Attribute names and physical slots are
-never inferred from labels. ColorRGB defaults, channel functions, physical
-ranges, channel-set semantics, subfixture routing and fixture-specific
-calibration are **not implemented**. Set required color values explicitly:
-if the source fixture expects default RGB at 255, a bare dimmer command
-may remain dark until RGB is programmed.
+never inferred from labels. Explicit ChannelType `default` fields now
+initialize declared physical DMX slots when no programmer/playback value
+exists. Explicit zero wins over a default; Clear or playback Off releases
+back to that fallback. Defaults are not authored into cues or presets;
+dimmer defaults obey the grand master and Solo. Raw U1 patches/tester
+retain their existing override priority. A missing default remains absent,
+not a fabricated white or home position. Default counts are 8-bit (0..255)
+or packed 16-bit (0..65535), split at the actual coarse/fine offsets.
+Fractional raw counts round to nearest integer (port convention);
+malformed/out-of-range counts and 24-bit slots are refused.
+Sources: MA2 fixture anatomy
+https://help2.malighting.com/grandMA2/en/help/key_adv_fixture_anatomy.html
+and firsthand coarse/fine XML examples
+https://forum.malighting.com/forum/thread/60790-head-moves-but-light-doesn-t/ .
+Channel functions, physical ranges, channel-set semantics, subfixture
+routing and fixture-specific calibration are **not implemented**.
+Playback interpolation starts at a declared fallback for missing parameter
+keys; this uses the port's existing fade/HTP model, not an asserted exact
+MA per-parameter priority or fade algorithm.
 
 Own-format Save embeds each used imported profile and its exact explicit
-slot definitions. Load validates all records and patch footprints before
+slot definitions. Each new `fslot` records a decimal raw default count or
+`-` for explicit absence. For older shows that omitted this column, an
+already-registered identical layout may supply the formerly unspecified
+default; otherwise it stays absent. Explicit absence is never upgraded,
+and registered profiles with conflicting defaults are refused. Load validates all records and patch footprints before
 adding profiles to the live registry; a conflicting or missing imported
 definition is refused. Reopening on another installation does not need
 the original XML files. Native-loaded show type mapping and built-in fixture
