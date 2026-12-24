@@ -1,0 +1,135 @@
+#include "gma2port/fixture_library.hpp"
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string_view>
+#include <cstdlib>
+#include <unistd.h>
+
+namespace fs = std::filesystem;
+using gma2port::FixtureLibraryScan;
+using gma2port::scan_fixture_library;
+
+namespace {
+struct TempDir {
+    fs::path dir;
+    TempDir() {
+        std::string pattern = (fs::temp_directory_path() / "gma2-fixture-scan-XXXXXX").string();
+        char* result = ::mkdtemp(pattern.data());
+        assert(result);
+        dir = result;
+    }
+    ~TempDir() { std::error_code ec; fs::remove_all(dir, ec); }
+    void file(const fs::path& name, std::string_view contents) const {
+        fs::create_directories((dir / name).parent_path());
+        std::ofstream out(dir / name, std::ios::binary);
+        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+        assert(out.good());
+    }
+};
+std::string xml(std::string_view channels, std::string_view type_name = "Example", std::string_view mode = "2",
+                std::string_view instance = "<Instance index='0' module_index='0'/>",
+                std::string_view extras = {}, std::string_view ns = {}) {
+    return "<?xml version='1.0' encoding='UTF-8'?><MA " + std::string(ns) + "><FixtureType name='" +
+        std::string(type_name) + "' mode='" + std::string(mode) + "'><manufacturer>Lab &amp; Co</manufacturer>"
+        "<Modules><Module index='0'>" + std::string(channels) + "</Module>" + std::string(extras) +
+        "</Modules><Instances>" + std::string(instance) + "</Instances></FixtureType></MA>";
+}
+bool says(const FixtureLibraryScan& scan, std::string_view needle) {
+    for (const auto& diagnostic : scan.diagnostics) if (diagnostic.find(needle) != std::string::npos) return true;
+    return false;
+}
+constexpr std::string_view dim = "<ChannelType attribute='DIM' coarse='1'/>";
+void refuse(std::string_view content, std::string_view diagnostic) {
+    TempDir t;
+    t.file("problem.xml", content);
+    auto s = scan_fixture_library(t.dir);
+    assert(s.profiles.empty());
+    if (!says(s, diagnostic)) {
+        for (const auto& text : s.diagnostics) std::cerr << text << '\n';
+        assert(false && "expected diagnostic");
+    }
+}
+}
+
+int main() {
+    {
+        TempDir t;
+        t.file("nested/mover.XML", xml("<ChannelType attribute='PAN' coarse='7' fine='2'>"
+            "<ChannelFunction><ChannelSet name='Open'/></ChannelFunction></ChannelType>"
+            "<ChannelType attribute='DIM' coarse='1'/><ChannelType attribute='CUSTOM1' coarse='4'/>",
+            "Example 8ch", "2", "<Instance index='0' module_index='0'/>", {},
+            "xmlns='http://schemas.malighting.de/grandma2/xml/MA'"));
+        t.file("guide.html", "<html>not XML</html>");
+        t.file("instance.xml", "\xef\xbb\xbf<?xml version='1.0'?><MA><Fixture><FixtureType name='Reference'/></Fixture></MA>");
+        auto s = scan_fixture_library(t.dir);
+        assert(s.profiles.size() == 1);
+        auto& p = s.profiles.front();
+        assert(p.imported && !p.virtual_dimmer);
+        assert(p.manufacturer == "Lab & Co" && p.display_name == "Example 8ch" && p.mode == "2");
+        assert(p.source == "nested/mover.XML" && p.name == "XML:LAB%20%26%20CO|EXAMPLE%208CH|2");
+        assert(p.footprint() == 7 && p.slots.size() == 3);
+        assert(p.slots[0].name == "dim" && p.slots[0].offset == 0);
+        assert(p.slots[1].name == "custom1" && p.slots[1].offset == 3);
+        assert(p.slots[2].name == "pan" && p.slots[2].offset == 6 && p.slots[2].fine_offset == 1 && p.slots[2].is_16bit);
+        assert(says(s, "channel-count label says 8, explicit DMX offsets occupy 7"));
+        assert(says(s, "HTML report") && says(s, "Fixture instance export"));
+        auto again = scan_fixture_library(t.dir);
+        assert(again.profiles[0].name == p.name && again.diagnostics == s.diagnostics);
+    }
+    {
+        TempDir t;
+        t.file("safe.xml", xml(dim));
+        t.file("duplicate.xml", xml(dim, "eXample", "2"));
+        t.file("another.xml", xml(dim, "Example", "3"));
+        auto s = scan_fixture_library(t.dir);
+        assert(s.profiles.size() == 1 && s.profiles[0].mode == "3");
+        assert(says(s, "duplicate.xml: duplicate fixture type identity"));
+        assert(says(s, "safe.xml: duplicate fixture type identity"));
+        assert(!says(s, "channel-count label")); // numeric mode is not footprint
+    }
+    refuse(xml("<ChannelType attribute='PAN' coarse='0'/>"), "coarse offset");
+    refuse(xml("<ChannelType attribute='PAN' coarse='513'/>"), "coarse offset");
+    refuse(xml("<ChannelType attribute='PAN' coarse='2.5'/>"), "coarse offset");
+    refuse(xml("<ChannelType attribute='PAN' coarse='99999999999999999999999'/>"), "coarse offset");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='0'/>"), "fine offset");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='1'/>"), "duplicate physical DMX position");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='3'/><ChannelType attribute='DIM' coarse='3'/>"), "duplicate physical DMX position");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1'/><ChannelType attribute='pan' coarse='2'/>"), "duplicate channel attribute");
+    refuse(xml("<ChannelType coarse='1'/>"), "attribute name");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' fine='2' ultra='3'/>"), "unsupported ChannelType field");
+    refuse(xml(dim, "Example", "2", "<Instance index='0' module_index='1'/>"), "references a different Module");
+    refuse(xml(dim, "Example", "2", "<Instance index='0' module_index='0' patch='2'/>"), "unsupported Instance field");
+    refuse(xml(dim, "Example", "2", "<Instance index='0' module_index='0'><Patch/></Instance>"), "unsupported nested Instance data");
+    refuse(xml(dim, "Example", "2", "<Instance index='0' module_index='0'/><Instance index='1' module_index='0'/>"), "multiple instances");
+    refuse(xml(dim, "Example", "2", "<Instance index='0' module_index='0'/>", "<Module index='1'/>"), "multiple modules");
+    refuse("<MA><FixtureType/><FixtureType/></MA>", "missing or invalid FixtureType metadata");
+    refuse("<html><MA/></html>", "not an MA2 XML document");
+    refuse("<MA xmlns='urn:not-ma2'/>", "not an MA2 XML document");
+    refuse("<MA><FixtureType name='X'>", "invalid XML");
+    refuse("<!DOCTYPE MA SYSTEM 'file:///etc/passwd'><MA/>", "DTD/entity declarations are forbidden");
+    refuse("<!DOCTYPE MA [<!ENTITY x SYSTEM 'https://invalid.invalid/entity'>]><MA>&x;</MA>", "DTD/entity declarations are forbidden");
+    refuse("<!DOCTYPE MA [<!ENTITY a 'repeat'><!ENTITY b '&a;&a;&a;'>]><MA>&b;</MA>", "DTD/entity declarations are forbidden");
+    refuse(std::string(2 * 1024 * 1024 + 1, 'x'), "size limit");
+    {
+        std::string deep = "<MA>";
+        for (int i = 0; i < 40; ++i) deep += "<wrapper>";
+        for (int i = 0; i < 40; ++i) deep += "</wrapper>";
+        deep += "</MA>";
+        refuse(deep, "depth exceeds");
+    }
+    {
+        TempDir outside, library;
+        outside.file("external.xml", xml(dim));
+        fs::create_symlink(outside.dir / "external.xml", library.dir / "symlink.xml");
+        fs::create_directory_symlink(outside.dir, library.dir / "outside-dir");
+        auto s = scan_fixture_library(library.dir);
+        assert(s.profiles.empty() && says(s, "symlinks are not followed"));
+        assert(scan_fixture_library(library.dir / "outside-dir").profiles.empty());
+        library.file("a/b/c/d/e/f/g/h/i/deep.xml", xml(dim));
+        s = scan_fixture_library(library.dir);
+        assert(s.profiles.empty() && says(s, "directory levels"));
+    }
+    std::cout << "all fixture library tests passed\n";
+}
