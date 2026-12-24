@@ -98,8 +98,9 @@ void Console::reset_show_playback(Programmer& programmer) {
   effect_clock_ = 0.0;
   has_clock_ = false;
   highlight_on_ = false;
-  highlight_selection_.clear();
-  highlight_selection_kind_ = ObjectKind::None;
+  solo_on_ = false;
+  view_selection_.clear();
+  view_selection_kind_ = ObjectKind::None;
   preview_loaded_ = false;
   preview_edit_ = false;
   preview_sequence_ = 0;
@@ -857,12 +858,13 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
 }
 
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
-  // The caller has already applied the command to the programmer. While Highlight
-  // is enabled, changes in the current selection must change the view, too.
-  if (highlight_on_ && (highlight_selection_ != programmer.selection() ||
-                        highlight_selection_kind_ != programmer.selection_kind())) {
-    highlight_selection_ = programmer.selection();
-    highlight_selection_kind_ = programmer.selection_kind();
+  // The caller has applied the command to the programmer. Both view modes
+  // follow changes in the current selection without modifying its values.
+  if ((highlight_on_ || solo_on_) &&
+      (view_selection_ != programmer.selection() ||
+       view_selection_kind_ != programmer.selection_kind())) {
+    view_selection_ = programmer.selection();
+    view_selection_kind_ = programmer.selection_kind();
     dirty_ = true;
   }
   switch (cmd.kind) {
@@ -1812,10 +1814,18 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // Solo is the separate function that darkens unselected intensities.
     const bool target = cmd.highlight_explicit ? cmd.highlight_on : !highlight_on_;
     highlight_on_ = target;
-    highlight_selection_ = programmer.selection();
-    highlight_selection_kind_ = programmer.selection_kind();
+    view_selection_ = programmer.selection();
+    view_selection_kind_ = programmer.selection_kind();
     dirty_ = true;
     last_message_ = std::string("Highlight ") + (target ? "on" : "off");
+    return {true, last_message_};
+  }
+  case CommandKind::Solo: {
+    solo_on_ = cmd.highlight_explicit ? cmd.highlight_on : !solo_on_;
+    view_selection_ = programmer.selection();
+    view_selection_kind_ = programmer.selection_kind();
+    dirty_ = true;
+    last_message_ = std::string("Solo ") + (solo_on_ ? "on" : "off");
     return {true, last_message_};
   }
   case CommandKind::Speed: {
@@ -2648,7 +2658,8 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
   // monitor disagree with the wire whenever a fade, a master or a cue changed values
   // between ticks.
   auto levels = patch_.size() == 0
-                    ? percent_to_dmx(last_output_)
+                    ? (universe == 1 ? percent_to_dmx(last_output_)
+                                     : std::vector<std::uint8_t>(512, 0))
                     : percent_to_dmx_patched(last_output_, patch_, universe, last_attrs_);
   if (universe == 1)
     apply_raw_channels(levels, last_raw_);
@@ -2776,13 +2787,51 @@ std::map<int, double> Console::tick(double now, bool emit) {
   const auto merged =
       effects_.size() == 0 ? values : effects_.apply(values, effect_clock_);
 
-  // Highlight is a non-destructive selection overlay. Only the reconstructed
-  // dimmer value (Full) is supported; custom per-attribute highlight values
-  // and Solo are separate, not reconstructed by forcing unselected values to zero.
+  auto selected_number = [&](int id) {
+    return std::find(view_selection_.begin(), view_selection_.end(), id) !=
+           view_selection_.end();
+  };
+  // Resolve only U1 intensity addresses whose relationship is known. A loaded
+  // raw address may be a pan/colour parameter, so a multi-channel fixture's
+  // unknown offsets must not be blindly set to zero.
+  auto dimmer_address = [&](int fixture) -> int {
+    if (patch_.size() == 0)
+      return fixture >= 1 && fixture <= 512 ? fixture : 0;
+    const auto* entry = patch_.find(fixture);
+    if (!entry || entry->universe != 1)
+      return 0;
+    int off = patch_.channel_of_attribute(fixture, "dim");
+    if (off < 0)
+      off = patch_.channel_of_attribute(fixture, "dimmer");
+    if (off >= 0 && off < static_cast<int>(entry->footprint))
+      return entry->address + off;
+    const auto* profile = find_profile(patch_.type_of(fixture));
+    off = profile ? profile->offset_of("dim") : (entry->footprint == 1 ? 0 : -1);
+    if (off >= 0 && off < static_cast<int>(entry->footprint) &&
+        patch_.channel_attribute_of(fixture, off).empty())
+      return entry->address + off;
+    return 0;
+  };
+  auto selected_fixture = [&](int fixture) {
+    if (view_selection_kind_ == ObjectKind::Fixture)
+      return selected_number(fixture);
+    if (view_selection_kind_ == ObjectKind::Channel) {
+      const int address = dimmer_address(fixture);
+      return address != 0 && selected_number(address);
+    }
+    return false;
+  };
+
+  // Highlight is a non-destructive selection overlay using the supported
+  // dimmer value Full. Solo independently suppresses unselected dimmers.
   std::map<int, double> merged_view = merged;
-  if (highlight_on_ && highlight_selection_kind_ == ObjectKind::Fixture)
-    for (const int fixture : highlight_selection_)
+  if (highlight_on_ && view_selection_kind_ == ObjectKind::Fixture)
+    for (const int fixture : view_selection_)
       merged_view[fixture] = 100.0;
+  if (solo_on_)
+    for (auto& [fixture, level] : merged_view)
+      if (!selected_fixture(fixture))
+        level = 0.0;
 
   // Attribute fades combine by the same HTP rule as the dimmer: the highest level
   // staged by any live sequence wins per (fixture, attribute). The sequence master
@@ -2796,6 +2845,21 @@ std::map<int, double> Console::tick(double now, bool emit) {
       auto out_it = attrs.find(key);
       if (out_it == attrs.end() || v > out_it->second)
         attrs[key] = v;
+    }
+  }
+  if (solo_on_) {
+    for (auto& [key, level] : attrs) {
+      const auto& [fixture, attribute] = key;
+      if (selected_fixture(fixture))
+        continue;
+      if (attribute == "dim" || attribute == "dimmer")
+        level = 0.0;
+      // This port's known RGB/RGBW fixture profiles implement dimming as
+      // multiplication of their colour levels. Supply a temporary zero master
+      // even when the source has colour values but no explicit dimmer key.
+      const auto* profile = find_profile(patch_.type_of(fixture));
+      if (profile && profile->offset_of("dim") < 0)
+        merged_view[fixture] = 0.0;
     }
   }
   // The grand master scales the whole rig. Applying it before the sink is what
@@ -2829,23 +2893,42 @@ std::map<int, double> Console::tick(double now, bool emit) {
         raw[address] = v;
     }
   }
-  // Raw addresses are a distinct namespace in this port. Override selected
-  // raw channels directly, or an existing raw contributor on the selected
-  // fixture's unambiguous single-channel/identity dimmer address.
+  // Raw channels remain distinct. A fixture selection can address a raw
+  // contributor only where the patch maps that fixture's physical dimmer.
   if (highlight_on_) {
-    for (const int id : highlight_selection_) {
-      if (highlight_selection_kind_ == ObjectKind::Channel && id >= 1 && id <= 512) {
+    for (const int id : view_selection_) {
+      if (view_selection_kind_ == ObjectKind::Channel && id >= 1 && id <= 512) {
         raw[id] = 100.0 * master_;
-      } else if (highlight_selection_kind_ == ObjectKind::Fixture) {
-        int address = 0;
-        if (patch_.size() == 0 && id >= 1 && id <= 512)
-          address = id;
-        else if (const auto* entry = patch_.find(id);
-                 entry && entry->universe == 1 && entry->footprint == 1)
-          address = entry->address;
+      } else if (view_selection_kind_ == ObjectKind::Fixture) {
+        const int address = dimmer_address(id);
         if (address != 0 && raw.count(address))
           raw[address] = 100.0 * master_;
       }
+    }
+  }
+  if (solo_on_) {
+    for (auto& [address, level] : raw) {
+      const PatchEntry* owner = nullptr;
+      for (const auto& entry : patch_.entries()) {
+        if (entry.universe == 1 && address >= entry.address &&
+            address < entry.address + entry.footprint) {
+          owner = &entry;
+          break;
+        }
+      }
+      // Unpatched raw addresses are scalar levels in the port's Channel layer.
+      // Within a patched multi-channel fixture, do not assume a raw attribute
+      // is intensity without a usable dimmer mapping.
+      if (owner && dimmer_address(owner->fixture) != address)
+        continue;
+      const bool selected = view_selection_kind_ == ObjectKind::Channel
+                                ? selected_number(address)
+                            : view_selection_kind_ == ObjectKind::Fixture
+                                ? (owner ? selected_fixture(owner->fixture)
+                                         : patch_.size() == 0 && selected_number(address))
+                                : false;
+      if (!selected)
+        level = 0.0;
     }
   }
   // §A5 DMX Tester: layered LAST, over the show AND the programmer, because the tester is a manual

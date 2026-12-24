@@ -109,9 +109,7 @@ enum class CommandKind {
     // Macro: `Macro n "cmd"` appends a command to macro n; `Macro n` runs it. Stored
     // sequences of commands are how an operator replays a repeated routine.
     Macro,
-    // Highlight [on|off]: the classic grandMA visual. The selection stays lit at full
-    // while everything else drops to zero, so an operator can see what they are
-    // about to touch without changing any stored value.
+    // Highlight [On|Off]: apply highlight values to the current selection.
     Highlight,
     // Invert Pan|Tilt: mirror one axis for the named fixtures. A mover hung upside
     // down runs its pan and tilt backwards, and the console fixes that in the patch so
@@ -166,6 +164,7 @@ enum class CommandKind {
     Top,
     // Restart: `Restart Timer N` restarts the timer, honouring WhenRestarting.
     Restart,
+    Solo, // Solo [On|Off]: suppress unselected intensity, independent of Highlight.
 };
 
 struct Command {
@@ -291,7 +290,7 @@ struct Command {
     double align_to = 100.0;
     // Preview. No extra fields beyond the selector (target kind Cue or Executor) and the
     // PreviewEdit flags above: the selector carries what to load.
-    // Highlight. `highlight_on` is the target state; `highlight_explicit` says whether
+    // Highlight/Solo toggle command. `highlight_on` is the target state; `highlight_explicit` says whether
     // the user asked for it (`Highlight On`/`Off`) or just pressed the key (`Highlight`),
     // which toggles. Without the flag a bare Highlight could only ever turn on.
     bool highlight_on = true;

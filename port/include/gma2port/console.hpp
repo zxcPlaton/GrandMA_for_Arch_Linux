@@ -132,6 +132,7 @@ public:
     [[nodiscard]] double effect_clock() const { return effect_clock_; }
     [[nodiscard]] double master() const { return master_; }
     [[nodiscard]] bool highlight_on() const { return highlight_on_; }
+    [[nodiscard]] bool solo_on() const { return solo_on_; }
     // Preview is a view of a cue, not a playback: loading one must leave every seat, playhead,
     // tracked state and therefore the DMX frame untouched. The desk's Preview editor shows the
     // accumulated (tracked) picture at the chosen cue while live output keeps running.
@@ -486,8 +487,9 @@ private:
     double effect_clock_ = 0.0;
     // Current selection copied during apply(), not stored levels. Highlight is a view.
     bool highlight_on_ = false;
-    std::vector<int> highlight_selection_;
-    ObjectKind highlight_selection_kind_ = ObjectKind::None;
+    bool solo_on_ = false;
+    std::vector<int> view_selection_;
+    ObjectKind view_selection_kind_ = ObjectKind::None;
     // Preview: a loaded cue and its editor latch, kept in their own fields so nothing in tick()
     // reads them. A preview that touched the live trackers would be a playback, not a view.
     bool preview_loaded_ = false;

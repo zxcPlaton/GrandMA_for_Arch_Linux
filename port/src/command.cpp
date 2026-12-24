@@ -808,12 +808,12 @@ Command parse_command_inner(const std::string& line) {
     }
     return cmd;
   }
-  if (head == "highlight") {
+  if (head == "highlight" || head == "solo" || head == "so") {
     // `Highlight` toggles; `Highlight On` / `Highlight Off` are explicit. A bare
     // toggle is what the console's Highlight key does, so it must not require an
     // argument.
     ++i;
-    cmd.kind = CommandKind::Highlight;
+    cmd.kind = head == "highlight" ? CommandKind::Highlight : CommandKind::Solo;
     cmd.highlight_on = true;
     if (i < toks.size()) {
       const std::string w = lower(toks[i].text);
@@ -824,7 +824,7 @@ Command parse_command_inner(const std::string& line) {
         cmd.highlight_on = false;
         cmd.highlight_explicit = true;
       } else {
-        cmd.error = "Highlight takes On or Off, not " + toks[i].text;
+        cmd.error = head + " takes On or Off, not " + toks[i].text;
         return cmd;
       }
       ++i;

@@ -2122,6 +2122,103 @@ void test_highlight_follows_current_selection() {
   std::cout << "ok: Highlight follows selection without Solo or programmer edits\n";
 }
 
+// MA2 Solo is an independent intensity mask. It must not overwrite running
+// fade state or suppress unrelated position/colour parameters.
+void test_solo_masks_intensity_without_mutating_sources() {
+  using namespace gma2port;
+  Harness h;
+  auto frame = [&](std::uint16_t universe = 1) {
+    h.console.tick(0.0, false);
+    return h.console.dmx_frame(universe);
+  };
+  h.run("Patch Fixture 1 At Universe 1 Address 21");
+  h.run("Patch Fixture 2 At Universe 1 Address 31 Type WASH");
+  h.run("Patch Fixture 3 At Universe 2 Address 11");
+  h.run("Patch Fixture 4 At Universe 2 Address 21 Type RGBW");
+  h.run("Fixture 1 At 37");
+  h.run("Channel 10 At 50");
+  h.run("Fixture 2 At 60");
+  h.run("Fixture 2 At Red 80");
+  h.run("Channel 32 At 35");
+  h.run("Fixture 3 At 65");
+  h.run("Fixture 4 At Red 80");
+  h.run("Store Cue 1");
+  h.run("Clear");
+  h.run("Clear");
+  h.run("Go Cue 1");
+  h.run("Fixture 1");
+  const auto base1 = frame();
+  const auto base2 = frame(2);
+  assert(base1.at(20) == 94 && base1.at(30) == 153 && base1.at(31) == 89 &&
+         base1.at(9) == 128);
+  assert(base2.at(10) == 166 && base2.at(20) == 204);
+  h.run("Solo On");
+  assert(h.console.solo_on() && !h.console.highlight_on());
+  auto f = frame();
+  assert(f.at(20) == 94 && f.at(30) == 0 && f.at(31) == 89 && f.at(9) == 0);
+  assert(frame(2).at(10) == 0 && frame(2).at(20) == 0);
+  assert(h.console.tracked_values(1).at(2) == 60);
+  h.run("Highlight");
+  assert(frame().at(20) == 255);
+  assert(frame().at(30) == 0 && frame().at(31) == 89);
+  h.run("Highlight Off");
+  assert(frame().at(20) == 94 && h.console.solo_on());
+  // Raw Channel selection identifies a physical U1 address, not fixture ID.
+  h.run("Channel 31");
+  f = frame();
+  assert(f.at(20) == 0 && f.at(30) == 153 && f.at(31) == 89 && f.at(9) == 0);
+  h.run("Channel 10");
+  assert(frame().at(9) == 128 && frame().at(30) == 0);
+  h.run("Black");
+  assert(frame().at(9) == 0);
+  h.run("Black");
+  assert(frame().at(9) == 128);
+  h.run("Clear");
+  assert(h.programmer.selection().empty() && h.console.solo_on());
+  assert(frame().at(9) == 0 && frame().at(31) == 89);
+  h.run("Solo");
+  assert(!h.console.solo_on());
+  assert(frame() == base1 && frame(2) == base2);
+  h.run("So On");
+  assert(h.console.solo_on());
+  h.run("Fixture 3");
+  assert(frame(2).at(10) == 166 && frame().at(20) == 0);
+  h.run("Solo Off");
+  assert(frame() == base1 && frame(2) == base2);
+  assert(parse_command("Solo").kind == CommandKind::Solo);
+  assert(parse_command("Solo Sometimes").kind == CommandKind::Invalid);
+  assert(parse_command("Solo On Off").kind == CommandKind::Invalid);
+  // A failed load preserves the view modes; a replacement show releases both.
+  h.run("Solo On");
+  h.run("Highlight On");
+  const auto filtered = frame(2);
+  char path[] = "/tmp/gma2port_solo_test_XXXXXX";
+  const int fd = mkstemp(path);
+  assert(fd >= 0);
+  close(fd);
+  {
+    std::ofstream out(path);
+    out << "gma2port-show 1\npatch 42 universe=1 address=13 footprint=1\n"
+           "patch 43 universe=1 address=13 footprint=1\n";
+  }
+  auto load = [&] {
+    const auto cmd = parse_command(std::string("Load ") + path);
+    static_cast<void>(h.programmer.apply(cmd));
+    return h.console.apply(cmd, h.programmer);
+  };
+  assert(!load().ok && h.console.solo_on() && h.console.highlight_on());
+  assert(frame(2) == filtered);
+  {
+    std::ofstream out(path);
+    out << "gma2port-show 1\n";
+  }
+  assert(load().ok && !h.console.solo_on() && !h.console.highlight_on());
+  const auto blank = frame();
+  assert(std::all_of(blank.begin(), blank.end(), [](auto byte) { return byte == 0; }));
+  assert(std::remove(path) == 0);
+  std::cout << "ok: Solo masks intensity independently of Highlight and playback\n";
+}
+
 // A Time trigger makes a sequence run itself: cue 2 fires `t` seconds after cue 1
 // started, without anyone pressing Go. The point of the test is that the wire follows
 // on its own, not that a field was stored.
@@ -2858,6 +2955,16 @@ void test_selection_does_not_clobber_running_playback() {
   h.run("Off Fixture 1");
   h.run("Off Channel 10");
   assert(frame() == before);
+  // With the identity fixture fallback, raw Channel and fixture scalar levels
+  // still belong only to U1, and Solo follows that selection.
+  h.run("Fixture 1");
+  h.run("Solo");
+  assert(frame().at(0) == 255 && frame().at(9) == 0);
+  assert(h.console.dmx_frame(2).at(0) == 0);
+  h.run("Channel 10");
+  assert(frame().at(0) == 0 && frame().at(9) == 128);
+  h.run("Solo Off");
+  assert(frame() == before);
   std::printf("ok: selection and Off leave both running sequence layers intact\n");
 }
 
@@ -3208,6 +3315,7 @@ void test_delete_preset_and_sequence() {
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--playback-only") {
     test_highlight_follows_current_selection();
+    test_solo_masks_intensity_without_mutating_sources();
     test_selection_does_not_clobber_running_playback();
     return 0;
   }
@@ -3278,6 +3386,7 @@ int main(int argc, char** argv) {
   test_block_cue_captures_the_whole_picture();
   test_preview_loads_a_cue_without_changing_output();
   test_highlight_follows_current_selection();
+  test_solo_masks_intensity_without_mutating_sources();
   test_time_trigger_advances_the_sequence();
   test_follow_trigger_waits_for_the_fade_to_finish();
   test_list_reports_the_stored_sequences();

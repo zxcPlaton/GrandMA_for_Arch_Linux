@@ -665,6 +665,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
     }
     break;
   case CommandKind::Highlight:
+  case CommandKind::Solo:
     // Highlight is a view of the rig, so it belongs to the console and not to the
     // programmer. Accepting it here as a no-op keeps the programmer from reporting a
     // failure for a command the console handles correctly.
@@ -779,7 +780,7 @@ Programmer::Result Programmer::apply(const Command& cmd) {
          "Effect n Period s [Base b] [Width w] [Phase ph] Fixture f [Thru g] | "
          "Save <file> | Load <file> | Assign Executor n Sequence m | Speed x | Nodes [broadcast] [ms] | "
          "Macro n \"cmd\" | Macro n | Store Cue n Block | At a Thru b (align) | "
-         "Highlight [On|Off] | List | Black | Help"};
+         "Highlight [On|Off] | Solo [On|Off] | List | Black | Help"};
     break;
   // `List` answers "what do I actually have" without leaving the command line. It prints
   // the programmer's own pools, because that is where an operator's named things live:
