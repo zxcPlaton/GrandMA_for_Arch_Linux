@@ -45,4 +45,11 @@ SetupBarRect setup_bar_rect(int bar_x, int bar_y, int bar_w, std::size_t index);
 // Which item is under (px, py), or -1. Uses the same geometry the renderer draws with.
 int setup_bar_at(int bar_x, int bar_y, int bar_w, int px, int py);
 
+// The Setup page below the common top bar. The Schedule toolbar and patch
+// table share these exact rectangles in rendering and hit-testing.
+inline constexpr int kSetupScheduleToolbarHeight = 24;
+SetupBarRect setup_content_rect(int x, int y, int w, int h);
+SetupBarRect setup_schedule_button_rect(SetupBarRect content, std::size_t index);
+SetupBarRect setup_schedule_table_rect(SetupBarRect content);
+
 } // namespace gma2port

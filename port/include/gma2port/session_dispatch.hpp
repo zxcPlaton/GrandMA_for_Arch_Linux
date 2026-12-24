@@ -1,6 +1,7 @@
 #pragma once
 #include "gma2port/ui.hpp"
 #include "gma2port/console.hpp"
+#include <algorithm>
 #include <cctype>
 #include <limits>
 
@@ -23,6 +24,31 @@ inline void step_desk_page(SessionState& session, Command::PageTarget target, in
     constexpr auto max_page_zero = static_cast<std::size_t>(std::numeric_limits<int>::max() - 1);
     set_desk_page(session, target, delta < 0 ? (page ? page - 1 : 0)
                                             : (page < max_page_zero ? page + 1 : page));
+}
+
+inline void sync_patch_layers(SessionState& session, const PatchTable& patch) {
+    if (session.patch_layers.layers.empty()) {
+        std::vector<int> numbers;
+        for (const auto& entry : patch.entries())
+            numbers.push_back(entry.fixture);
+        session.patch_layers = patch_layers_from(numbers);
+        return;
+    }
+    auto& layers = session.patch_layers;
+    if (layers.active >= layers.layers.size())
+        layers.active = 0;
+    for (auto& layer : layers.layers)
+        layer.fixtures.erase(std::remove_if(layer.fixtures.begin(), layer.fixtures.end(),
+            [&](int fixture) { return !patch.find(fixture); }), layer.fixtures.end());
+    for (const auto& entry : patch.entries()) {
+        const bool present = std::any_of(layers.layers.begin(), layers.layers.end(),
+            [&](const PatchLayer& layer) {
+                return std::find(layer.fixtures.begin(), layer.fixtures.end(), entry.fixture) !=
+                       layer.fixtures.end();
+            });
+        if (!present)
+            layers.layers[layers.active].fixtures.push_back(entry.fixture);
+    }
 }
 
 // One dispatch path for the real command prompt and the deterministic harness.
@@ -52,6 +78,11 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
       session.view = cmd.view == Command::View::Setup
                          ? SessionState::View::Setup
                          : SessionState::View::Cues;
+      if (session.view == SessionState::View::Setup) {
+        session.setup_tab = SessionState::SetupTab::Patch;
+        session.setup_bar_item = -1;
+        sync_patch_layers(session, console.patch());
+      }
       applied.ok = true;
       applied.message = session.view == SessionState::View::Setup
                             ? "Setup: patch and fixture types"
@@ -118,12 +149,29 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
       }
     }
     else {
+        if (cmd.kind == CommandKind::Patch &&
+            session.view == SessionState::View::Setup &&
+            session.setup_tab == SessionState::SetupTab::Schedule &&
+            session.patch_mode == PatchMode::Live &&
+            (!cmd.target.ranges.empty() &&
+             (!console.patch().find(cmd.target.ranges.front().from) ||
+              !cmd.patch_type.empty() || cmd.patch_has_footprint))) {
+            applied = {false, "Patch only (Live): only existing fixture address edits are supported"};
+            session.set_response(applied.message, applied.ok);
+            return applied;
+        }
         applied = programmer.apply(cmd);
         const auto cr = console.apply(cmd, programmer);
         if (!cr.message.empty()) {
             if (cr.ok && !applied.ok)
                 programmer.clear_last_message();
             applied = {cr.ok, cr.message};
+        }
+        if (applied.ok && cmd.kind == CommandKind::Patch)
+            sync_patch_layers(session, console.patch());
+        if (applied.ok && cmd.kind == CommandKind::Load) {
+            session.patch_layers = {};
+            sync_patch_layers(session, console.patch());
         }
         if (applied.ok && cmd.kind == CommandKind::Select &&
             cmd.target.kind == ObjectKind::Executor && !cmd.target.ranges.empty()) {

@@ -3031,38 +3031,57 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                active ? t_.text : t_.text_dim, 1);
       }
     }
-    const int body_y = y + 1 + gma2port::kSetupBarHeight + 2;
-    const int body_h = std::max(0, h - (body_y - y) - 1);
+    const auto content = setup_content_rect(x, y, w, h);
+    const int body_y = content.y;
+    const int body_h = content.h;
     if (body_h <= 4)
       break;
     // §A7 says the dialog's main content is section D's tree, and until now the LIVE renderer drew
     // only the patch table -- the tree existed solely in Ui::render, which the application never
     // calls. So the window an operator saw was not the dialog the spec describes.
     switch (session.setup_tab) {
-    case SessionState::SetupTab::Types:
-      // "Setup Home": the fixture types the show defines.
-      s.fill_rect(x + 1, body_y, w - 2, body_h, t_.well);
-      s.stroke_text_line(x + 6, body_y + 3, "FIXTURE TYPES", t_.accent_dark, 10);
-      for (std::size_t i = 0; i < show.fixture_types.size(); ++i) {
-        const int ry = body_y + 18 + static_cast<int>(i) * 13;
+    case SessionState::SetupTab::Schedule: {
+      for (std::size_t i = 0; i < 2; ++i) {
+        const auto button = setup_schedule_button_rect(content, i);
+        const bool allowed = i != 0 || session.patch_mode == PatchMode::Full;
+        s.fill_rect(button.x, button.y, button.w, button.h, allowed ? t_.panel : t_.background);
+        s.frame_rect(button.x, button.y, button.w, button.h, t_.frame);
+        s.text(button.x + 4, button.y + 5, i == 0 ? "Add Fixture (command)" : "Fixture Types",
+               allowed ? t_.text : t_.text_muted, 1);
+      }
+      s.text(content.x + 302, body_y + 7, patch_mode_name(session.patch_mode), t_.text_dim, 1);
+      const auto table = setup_schedule_table_rect(content);
+      if (table.h > 44)
+        patch_table(s, table.x, table.y, table.w, table.h, session);
+      break;
+    }
+    case SessionState::SetupTab::Types: {
+      // Only the supported built-ins are addable in this independent port.
+      const auto button = setup_schedule_button_rect(content, 0);
+      s.fill_rect(button.x, button.y, button.w, button.h, t_.panel);
+      s.frame_rect(button.x, button.y, button.w, button.h, t_.frame);
+      s.text(button.x + 4, button.y + 5, "Patch Schedule", t_.text, 1);
+      s.stroke_text_line(x + 6, body_y + 30, "SUPPORTED BUILT-IN TYPES", t_.accent_dark, 10);
+      int ry = body_y + 47;
+      for (const auto& profile : all_profiles()) {
         if (ry + 13 > body_y + body_h)
           break;
-        const std::string& label =
-            i < show.fixture_type_infos.size() ? show.fixture_type_infos[i].display
-                                               : show.fixture_types[i];
-        s.text(x + 8, ry + 2, label, t_.text, 1);
-        // Manufacturer, dimmed at the right of the row: read from the same class-35 record, so
-        // the list shows which library the duplicate name came from ("Silver Star", "Imlight").
-        if (i < show.fixture_type_infos.size() && !show.fixture_type_infos[i].manufacturer.empty()) {
-          const std::string& man = show.fixture_type_infos[i].manufacturer;
-          const int mw = gma2port::stroke_text_width(man, 8);
-          if (x + 8 + 160 + mw < x + w - 8)
-            s.stroke_text_line(x + w - mw - 10, ry + 3, man, t_.text_dim, 8);
+        s.text(x + 8, ry, profile.name + " (" + std::to_string(profile.footprint()) +
+                              " DMX channels)", t_.text, 1);
+        ry += 13;
+      }
+      if (!show.fixture_types.empty() && ry + 26 < body_y + body_h) {
+        s.stroke_text_line(x + 6, ry + 3, "SHOW TYPES (read only)", t_.accent_dark, 10);
+        ry += 18;
+        for (const auto& type : show.fixture_types) {
+          if (ry + 13 > body_y + body_h)
+            break;
+          s.text(x + 8, ry, type, t_.text_dim, 1);
+          ry += 13;
         }
       }
-      if (show.fixture_types.empty())
-        s.text(x + 8, body_y + 18, "this show defines no fixture types", t_.text_dim, 1);
       break;
+    }
     case SessionState::SetupTab::Network:
     case SessionState::SetupTab::Patch:
     default: {

@@ -111,4 +111,22 @@ int setup_bar_at(int bar_x, int bar_y, int bar_w, int px, int py) {
     return -1;
 }
 
+SetupBarRect setup_content_rect(int x, int y, int w, int h) {
+    const int top = kSetupBarHeight + 3;
+    return {x + 1, y + top, std::max(0, w - 2), std::max(0, h - top - 1)};
+}
+
+SetupBarRect setup_schedule_button_rect(SetupBarRect content, std::size_t index) {
+    if (index >= 2)
+        return {};
+    const int x = content.x + 4 + static_cast<int>(index) * 146;
+    return {x, content.y + 3, std::max(0, std::min(142, content.x + content.w - x - 4)),
+            std::max(0, std::min(18, content.h - 3))};
+}
+
+SetupBarRect setup_schedule_table_rect(SetupBarRect content) {
+    return {content.x, content.y + kSetupScheduleToolbarHeight, content.w,
+            std::max(0, content.h - kSetupScheduleToolbarHeight)};
+}
+
 } // namespace gma2port

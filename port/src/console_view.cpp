@@ -411,6 +411,15 @@ void draw_console_layout(Surface& s, Ui& ui,
 
   } // end: window bodies are the Command screen's content
 
+  // Setup is a modal workspace view, not a hidden fourth/fifth window.
+  // Leave the operator's workspace frames and window types intact underneath.
+  if (session.view == SessionState::View::Setup) {
+    const auto area = Workspace::window_area_rect(w, h, t);
+    if (!area.empty())
+      ui.render_window(s, area.x, area.y, area.w, area.h,
+                       SessionState::WindowType::Setup, summary, browser, session);
+  }
+
   // The physical console.
   ConsolePanel::render(s, w, h, t, session.pressed_console_key, session.shift_layer,
                                  session.blind, session.freeze, session.highlight_on,

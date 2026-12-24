@@ -9,6 +9,8 @@
 #include "gma2port/font.hpp"
 #include "gma2port/workspace.hpp"
 #include "gma2port/console_view.hpp"
+#include "gma2port/setup_bar.hpp"
+#include "gma2port/session_dispatch.hpp"
 #include "gma2port/browser.hpp"
 #include "gma2port/command.hpp"
 #include "gma2port/programmer.hpp"
@@ -1005,7 +1007,47 @@ void test_layer_encoder_commands() {
   std::cout << "ok: encoder turns obey the selected value layer with named refusals\n";
 }
 
+// The actual product renderer must replace the hidden default Setup cell with
+// a modal workspace page. Closing returns the exact previous window content.
+void test_setup_command_draws_workspace_overlay() {
+  using namespace gma2port;
+  SessionState session;
+  Console console;
+  Programmer programmer;
+  session.console = &console;
+  session.programmer = &programmer;
+  Ui ui;
+  ShowSummary summary;
+  Browser browser;
+  Surface original(1280,800), home(1280,800), schedule(1280,800), closed(1280,800);
+  const auto windows = session.windows;
+  auto draw = [&](Surface& s) {
+    draw_console_layout(s, ui, summary, browser, session, "pending", 0, 0, 0, nullptr);
+  };
+  auto diff = [](const Surface& a, const Surface& b, Rect r) {
+    int changed = 0;
+    for (int y = r.y; y < r.y + r.h; ++y)
+      for (int x = r.x; x < r.x + r.w; ++x)
+        changed += a.at(x,y) != b.at(x,y);
+    return changed;
+  };
+  draw(original);
+  assert(dispatch_command(parse_command("Setup"), session, console, programmer).ok);
+  draw(home);
+  assert(session.windows == windows);
+  const auto area = Workspace::window_area_rect(1280,800,ui.theme());
+  assert(diff(original,home,area) > 500);
+  session.setup_tab = SessionState::SetupTab::Schedule;
+  draw(schedule);
+  assert(diff(home,schedule,area) > 500);
+  assert(dispatch_command(parse_command("Setup Off"), session, console, programmer).ok);
+  draw(closed);
+  assert(session.windows == windows && diff(original,closed,area) == 0);
+  std::cout << "ok: Setup opens and closes actual workspace without losing windows\n";
+}
+
 int main() {
+  test_setup_command_draws_workspace_overlay();
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
   test_console_keys_do_not_overlap_except_the_special_controls();

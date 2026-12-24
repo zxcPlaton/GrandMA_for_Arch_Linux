@@ -442,7 +442,7 @@ struct SessionState {
     // scroll-free page was the reason Setup could only hold one idea at a time. A separate enum
     // from View because Setup is still one view: switching tabs must not change what the left
     // column or the command line are doing.
-    enum class SetupTab { Patch, Types, Network, Live };
+    enum class SetupTab { Patch, Types, Network, Live, Schedule };
     SetupTab setup_tab = SetupTab::Patch;
     // §A7: which item of the Setup header bar is selected, or -1. The bar is state because the
     // renderer paints the selected item and the click handler sets it; two separate notions would let

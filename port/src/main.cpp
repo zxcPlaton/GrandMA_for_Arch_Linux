@@ -686,6 +686,195 @@ int main(int argc, char** argv) {
                  session.response_ok ? 1 : 0);
   };
 
+  // One hit path for the real Setup workspace overlay and a Setup window.
+  // The same top bar, content and schedule rectangles are used by Ui.
+  const auto setup_click = [&](gma2port::Rect body, int mx, int my, std::size_t cell) {
+    using namespace gma2port;
+    using Tab = SessionState::SetupTab;
+    const auto contains = [&](const SetupBarRect& r) {
+      return r.w > 0 && r.h > 0 && mx >= r.x && mx < r.x + r.w &&
+             my >= r.y && my < r.y + r.h;
+    };
+    const auto reply = [&](const std::string& msg, bool ok) {
+      response_text = msg;
+      session.set_response(msg, ok);
+      std::fprintf(stderr, "setup: ok=%d %s\n", ok ? 1 : 0, msg.c_str());
+      return true;
+    };
+    const auto prefill = [&](const std::string& command, const std::string& hint) {
+      if (!line.empty())
+        return reply("Finish or clear the pending command before editing the patch", false);
+      line.set_text(command);
+      return reply(hint, true);
+    };
+    const int bar = setup_bar_at(body.x + 1, body.y + 1, body.w - 2, mx, my);
+    if (bar >= 0) {
+      session.setup_bar_item = bar;
+      switch (setup_bar_item(static_cast<std::size_t>(bar))) {
+      case SetupBarItem::Setup:
+      case SetupBarItem::SetupHome:
+        session.setup_tab = Tab::Patch;
+        return reply("Setup Home", true);
+      case SetupBarItem::Close:
+        session.setup_bar_item = -1;
+        session.setup_tab = Tab::Patch;
+        if (cell == SessionState::kNoWindow)
+          session.view = SessionState::View::Cues;
+        else
+          session.windows[cell] = SessionState::WindowType::Empty;
+        return reply("Setup closed", true);
+      case SetupBarItem::Backup:
+        session.view = SessionState::View::Cues;
+        backup.open();
+        return reply("Backup", true);
+      case SetupBarItem::Tools:
+      case SetupBarItem::ChangeScreen:
+        return reply(std::string(setup_bar_label(setup_bar_item(static_cast<std::size_t>(bar)))) +
+                     ": no dedicated panel in this port", false);
+      }
+    }
+    const auto content = setup_content_rect(body.x, body.y, body.w, body.h);
+    if (!contains(content))
+      return false;
+    if (session.setup_tab == Tab::Types) {
+      if (contains(setup_schedule_button_rect(content, 0))) {
+        session.setup_tab = Tab::Schedule;
+        return reply("Patch Schedule", true);
+      }
+      return true;
+    }
+    if (session.setup_tab != Tab::Schedule) {
+      const auto layout = setup_layout(body.x + 2, content.y + 2, body.w - 4, content.h - 4);
+      const int col = setup_column_at(layout, mx, my);
+      if (col < 0)
+        return true;
+      const int row = setup_entry_at(layout, static_cast<std::size_t>(col), mx, my);
+      std::size_t count = 0;
+      const auto* cols = setup_columns(count);
+      if (row < 0 || static_cast<std::size_t>(col) >= count ||
+          static_cast<std::size_t>(row) >= cols[col].entry_count)
+        return true;
+      const std::string label = cols[col].entries[row].label;
+      if (label == "Patch & Fixture Schedule" || label == "Patch only (Live)") {
+        session.setup_tab = Tab::Schedule;
+        session.patch_mode = label == "Patch only (Live)" ? PatchMode::Live : PatchMode::Full;
+        sync_patch_layers(session, console.patch());
+        return reply(label, true);
+      }
+      if (label == "Window Settings")
+        return reply("Window Settings: use each sheet's options and Save to Default", false);
+      if (label == "Store Options")
+        return reply("Store Options: use Store command options; this panel is not implemented", false);
+      if (label == "Import Export")
+        return reply("Import Export: Save <file> and Load <file>; this panel is not implemented", false);
+      return reply(label + ": no dedicated panel in this port", false);
+    }
+
+    if (contains(setup_schedule_button_rect(content, 0))) {
+      if (session.patch_mode == PatchMode::Live)
+        return reply("Add Fixture: not available in Patch only (Live)", false);
+      int fixture = 1;
+      while (console.patch().find(fixture) && fixture < std::numeric_limits<int>::max())
+        ++fixture;
+      if (console.patch().find(fixture))
+        return reply("Add Fixture: no available fixture number", false);
+      return prefill("Patch Fixture " + std::to_string(fixture) + " At Universe " +
+                     std::to_string(session.universe) + " Address ",
+                     "Enter start address and optional Type DIMMER/RGB/RGBW/WASH/SPOT; Please to add one");
+    }
+    if (contains(setup_schedule_button_rect(content, 1))) {
+      session.setup_tab = Tab::Types;
+      return reply("Fixture Types: supported built-ins and read-only show types", true);
+    }
+    const auto table = setup_schedule_table_rect(content);
+    if (!contains(table) || table.h <= 44)
+      return true;
+    const int bar_y = table.y + table.h - kPatchBarHeight - 2;
+    const auto lay = patch_layer_layout(table.x, table.y + 16, table.w,
+                                         table.h - 16 - kPatchBarHeight - 2);
+    const int lrow = patch_layer_at(lay, session.patch_layers.layers.size(), mx, my);
+    if (lrow >= 0) {
+      session.patch_layers.active = static_cast<std::size_t>(lrow);
+      session.patch_layers_active = true;
+      return reply("Layer " + session.patch_layers.layers[session.patch_layers.active].name, true);
+    }
+    if (my >= bar_y + 2) {
+      if (session.patch_layers_active) {
+        const int hit = patch_bar_at(table.x + 4, bar_y + 2, table.w - 8, mx, my);
+        if (hit < 0)
+          return true;
+        const auto button = patch_bar_button(static_cast<std::size_t>(hit));
+        if (!patch_bar_allowed(session.patch_mode, button))
+          return reply(std::string(patch_bar_label(button)) + ": not available in Live", false);
+        if (button == PatchBarButton::DeleteLayer &&
+            !session.patch_layers.layers[session.patch_layers.active].fixtures.empty())
+          return reply("Delete Layer: nonempty layer deletion is not implemented", false);
+        if (button == PatchBarButton::CutLayer || button == PatchBarButton::CopyLayer ||
+            button == PatchBarButton::PasteLayer)
+          return reply("Layer transfer: full fixture-data operation is not implemented", false);
+        std::string msg;
+        const bool ok = patch_layers_apply(session.patch_layers, button, msg);
+        return reply(msg, ok);
+      }
+      const int hit = patch_fixture_at(table.x + 4, bar_y + 2, table.w - 8, mx, my);
+      if (hit < 0)
+        return true;
+      const auto button = patch_fixture_button(static_cast<std::size_t>(hit));
+      if (!patch_fixture_allowed(session.patch_mode, button))
+        return reply(std::string(patch_fixture_button_label(button)) + ": not available in Live", false);
+      if (programmer.selection_kind() != ObjectKind::Fixture)
+        return reply("Select a patched fixture first", false);
+      const auto& layer = session.patch_layers.layers[session.patch_layers.active].fixtures;
+      if (std::any_of(programmer.selection().begin(), programmer.selection().end(),
+                      [&](int id) { return std::find(layer.begin(), layer.end(), id) == layer.end(); }))
+        return reply("Selection includes fixtures outside the active layer", false);
+      const auto result = patch_fixtures_apply(programmer.selection(), button,
+          session.patch_fixture_clipboard, [&](const std::vector<int>&) {
+              const auto r = console.unpatch_selected(programmer);
+              return std::pair{r.ok, r.message};
+          });
+      if (result.ok)
+        sync_patch_layers(session, console.patch());
+      return reply(result.reason, result.ok);
+    }
+    const int tx = table.x + lay.w + 1;
+    const int tw = table.w - lay.w - 2;
+    if (mx >= tx && mx < tx + tw && my >= table.y + 16 && my < bar_y) {
+      session.patch_layers_active = false;
+      if (my < table.y + 19)
+        return true;
+      const int index = (my - table.y - 19) / 13;
+      const int visible_rows = (bar_y - table.y - 16 - 4) / 13;
+      if (index >= visible_rows || session.patch_layers.layers.empty())
+        return true;
+      int row = 0;
+      for (const int fixture : session.patch_layers.layers[session.patch_layers.active].fixtures) {
+        const auto* entry = console.patch().find(fixture);
+        if (!entry)
+          continue;
+        if (row++ != index)
+          continue;
+        const std::string base = "Patch Fixture " + std::to_string(fixture) + " At Universe ";
+        if (mx >= tx + tw * 78 / 100)
+          return prefill(base + std::to_string(entry->universe) + " Address ",
+                         "Enter new address, Please to patch");
+        if (mx >= tx + tw * 62 / 100)
+          return prefill(base, "Enter universe and Address <n>, Please to patch");
+        if (mx >= tx + tw * 22 / 100) {
+          if (session.patch_mode == PatchMode::Live)
+            return reply("Fixture Type: not available in Patch only (Live)", false);
+          return prefill(base + std::to_string(entry->universe) + " Address " +
+                         std::to_string(entry->address) + " Type ",
+                         "Enter supported fixture type, Please to patch");
+        }
+        const auto result = dispatch_command(parse_command("Fixture " + std::to_string(fixture),
+                                 summary.attribute_names), session, console, programmer);
+        return reply(result.message, result.ok);
+      }
+    }
+    return true;
+  };
+
   // Both keyboard Return and the virtual Please key commit the active editor first.
   const auto enter_action = [&]() {
         // §A2 Display Columns: a numeric Sheet Options field commits on Enter. Checked before the
@@ -1084,6 +1273,13 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
+        if (session.view == gma2port::SessionState::View::Setup) {
+          session.view = gma2port::SessionState::View::Cues;
+          session.setup_tab = gma2port::SessionState::SetupTab::Patch;
+          session.set_response("Setup closed", true);
+          redraw();
+          break;
+        }
         // An active Preview editor is closed before Escape falls through to Clear: on the desk
         // `Esc` closes the preview, and clearing the programmer instead would destroy staged
         // values while the preview stayed up.
@@ -1291,6 +1487,17 @@ int main(int argc, char** argv) {
         break; // a click on or outside the modal must never hit underlying controls
       }
 
+      if (session.view == gma2port::SessionState::View::Setup) {
+        const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+        if (ev.xbutton.x >= area.x && ev.xbutton.x < area.x + area.w &&
+            ev.xbutton.y >= area.y && ev.xbutton.y < area.y + area.h) {
+          if (ev.xbutton.button == Button1) {
+            (void)setup_click(area, ev.xbutton.x, ev.xbutton.y, gma2port::SessionState::kNoWindow);
+            redraw();
+          }
+          break;
+        }
+      }
       // ---- pool wheel scrolling (§B4) ----------------------------------------------
       //
       // Checked FIRST so the wheel cannot be eaten by a band hit test underneath. Without it a pool
@@ -1742,6 +1949,14 @@ int main(int argc, char** argv) {
           const std::string text = k.text != nullptr ? k.text : "";
           if (label == "TRACKBALL") {
             std::fprintf(stderr, "console: TRACKBALL (no pointer control in this port)\n");
+          } else if (label == "Setup") {
+            // Setup is immediate, not text appended to a pending command.
+            const auto result = gma2port::dispatch_command(
+                gma2port::parse_command("Setup", summary.attribute_names), session, console, programmer);
+            response_text = result.message;
+            session.set_response(response_text, result.ok);
+            std::fprintf(stderr, "console: Setup -> %s ok=%d\n", response_text.c_str(),
+                         result.ok ? 1 : 0);
           } else if (label == "Grand Master") {
             // The fader is drawn as a position; a click near the top is full, near the bottom is
             // zero. That is the one gesture a single-click UI can express on a fader.
@@ -1805,6 +2020,7 @@ int main(int argc, char** argv) {
             // type itself into the command line and come back "unknown command: Masters".
             using SV = gma2port::SessionState::ScreenView;
             if (label == "Backup") {
+              session.view = gma2port::SessionState::View::Cues;
               backup.open();
               redraw();
               break;
@@ -2229,61 +2445,6 @@ int main(int argc, char** argv) {
         // Deriving the hit from the even grid while drawing from the frame meant a click below a
         // dragged window still landed on it -- the same draw/hit disagreement this project has hit
         // before. Falls back to the grid hit only when no frame was supplied.
-      if (session.view == gma2port::SessionState::View::Setup) {
-        // The tab strip comes FIRST. The patch table covers the same pixels on the Patch tab, and
-        // on the other tabs nothing there is a fixture row at all -- so a tab click that fell
-        // through to the table would select a fixture the operator never pointed at.
-        const int tab = ui.setup_tab_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
-        if (tab >= 0) {
-          session.setup_tab = static_cast<gma2port::SessionState::SetupTab>(tab);
-          std::fprintf(stderr, "setup-tab: %s\n",
-                       gma2port::Ui::setup_tab_label(static_cast<std::size_t>(tab)));
-          redraw();
-          break;
-        }
-        if (session.setup_tab != gma2port::SessionState::SetupTab::Patch) {
-          // Only the Patch tab has an editable fixture table. The others draw something else, so
-          // a row hit test there would be answering a question nobody asked.
-          redraw();
-          break;
-        }
-        const int prow = ui.patch_table_row_at(win.width, win.height, ev.xbutton.x,
-                                              ev.xbutton.y);
-        if (prow >= 0 && console.patch().entries().size() > static_cast<std::size_t>(prow)) {
-          const auto& pe = console.patch().entries()[static_cast<std::size_t>(prow)];
-          const int fixture = pe.fixture;
-          // §B3: the ADDR column is editable. Clicking it fills the command line with the full
-          // `Patch Fixture N At Universe U Address A` prefix so the user types only the address and
-          // presses Enter. Going through the command layer is what makes the DMX overlap refusal
-          // apply to a mouse patch exactly as it does to a typed one -- a direct table write would
-          // bypass PatchTable::set and silently put two fixtures on one channel.
-          const auto pr = ui.patch_table_rect(win.width, win.height);
-          const int addr_x = pr.x + pr.w * 78 / 100;
-          if (ev.xbutton.x >= addr_x) {
-            line.set_text("Patch Fixture " + std::to_string(fixture) + " At Universe " +
-                         std::to_string(pe.universe) + " Address ");
-            response_text = "type the address, Enter to patch (overlaps are refused)";
-            session.set_response(response_text);
-            session.response_ok = true;
-            std::fprintf(stderr, "patch-addr: fixture=%d universe=%u command prefilled\n", fixture,
-                         static_cast<unsigned>(pe.universe));
-            redraw();
-            break;
-          }
-          // Anywhere else on the row selects the fixture.
-          // Through the command layer, so a click and `Fixture 41` produce identical state.
-          const auto r = gma2port::dispatch_command(gma2port::parse_command(
-              "Fixture " + std::to_string(fixture), summary.attribute_names), session, console, programmer);
-          std::fprintf(stderr, "patch-row: row=%d fixture=%d ok=%d %s\n", prow, fixture,
-                       r.ok ? 1 : 0, r.message.c_str());
-          response_text = r.ok ? "Selected fixture " + std::to_string(fixture) : r.message;
-          session.set_response(response_text);
-          session.response_ok = r.ok;
-          redraw();
-          break;
-        }
-      }
-
         // §E: the Masters faders are draggable. Checked before the window hit test, because in the
         // Masters view the masters panel IS the working area -- a click on a fader must move the
         // master, not focus a window underneath it.
@@ -3329,153 +3490,10 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
-              // §A7: the Setup header bar. Checked FIRST because it covers the top of the body and
-              // every other Setup rule would otherwise see a click meant for a bar button.
               if (session.windows[cell_idx] == SessionState::WindowType::Setup) {
-                const int bar = gma2port::setup_bar_at(body.x + 1, body.y + 1, body.w - 2, mx, my);
-                if (bar >= 0) {
-                  const auto item = gma2port::setup_bar_item(static_cast<std::size_t>(bar));
-                  session.setup_bar_item = bar;
-                  switch (item) {
-                  case gma2port::SetupBarItem::Setup:
-                    session.setup_tab = SessionState::SetupTab::Patch;
-                    response_text = "Setup";
-                    session.response_ok = true;
-                    break;
-                  case gma2port::SetupBarItem::SetupHome:
-                    session.setup_tab = SessionState::SetupTab::Types;
-                    response_text = "Setup Home: fixture types";
-                    session.response_ok = true;
-                    break;
-                  case gma2port::SetupBarItem::ChangeScreen:
-                    // Same meaning as the panel's Change Screen: it chooses WHICH cell on the
-                    // screen is being configured. Nothing on the desk changes a screen from here
-                    // without a pick, so naming the step is the honest answer.
-                    response_text = "Change Screen: pick the window cell to reconfigure";
-                    session.response_ok = false;
-                    break;
-                  case gma2port::SetupBarItem::Close:
-                    session.windows[cell_idx] = SessionState::WindowType::Empty;
-                    session.setup_bar_item = -1;
-                    response_text = "Setup closed";
-                    session.response_ok = true;
-                    break;
-                  case gma2port::SetupBarItem::Backup:
-                    backup.open();
-                    response_text = "Backup";
-                    session.response_ok = true;
-                    break;
-                  case gma2port::SetupBarItem::Tools:
-                    // A button that
-                    // silently ignores a press is the decorative control the spec rejects.
-                    response_text = std::string(gma2port::setup_bar_label(item)) +
-                                    ": not implemented in this port";
-                    session.response_ok = false;
-                    break;
-                  }
-                  session.set_response(response_text, session.response_ok);
-                  std::fprintf(stderr, "setup-bar: item %d '%s' ok=%d\n", bar,
-                               gma2port::setup_bar_label(item), session.response_ok ? 1 : 0);
-                  redraw();
-                  break;
-                }
-              }
-              // §D: the Setup tree's ENTRIES. They were painted but nothing answered a press, which is
-              // the "drawn but dead" defect this project keeps finding. Checked after the header bar
-              // (which owns the top strip) and before the sheet handlers, because the tree is what the
-              // Setup body IS.
-              if (session.windows[cell_idx] == SessionState::WindowType::Setup &&
-                  (session.setup_tab == SessionState::SetupTab::Patch ||
-                   session.setup_tab == SessionState::SetupTab::Network)) {
-                const int tree_y = body.y + 1 + gma2port::kSetupBarHeight + 2;
-                const int tree_h = std::max(0, body.h - (tree_y - body.y) - 1);
-                if (tree_h > 8) {
-                  const auto lay = gma2port::setup_layout(body.x + 2, tree_y + 2, body.w - 4,
-                                                          tree_h - 4);
-                  const int col = gma2port::setup_column_at(lay, mx, my);
-                  if (col >= 0) {
-                    const int row = gma2port::setup_entry_at(lay, static_cast<std::size_t>(col), mx, my);
-                    std::size_t col_n = 0;
-                    const auto* cols = gma2port::setup_columns(col_n);
-                    if (row >= 0 && static_cast<std::size_t>(col) < col_n &&
-                        static_cast<std::size_t>(row) < cols[col].entry_count) {
-                      const auto& e = cols[col].entries[row];
-                      // A tree entry is a DESTINATION. It opens its panel or says it has none; it
-                      // never reports success for a panel that does not exist.
-                      if (e.label != nullptr && std::strcmp(e.label, "Patch & Fixture Schedule") == 0) {
-                        session.setup_tab = SessionState::SetupTab::Patch;
-                        // Choosing the full schedule leaves LIVE and restores every structural
-                        // operation. Without this a mode once entered could never be left.
-                        session.patch_mode = gma2port::PatchMode::Full;
-                        response_text = "Patch & Fixture Schedule";
-                        session.response_ok = true;
-                      } else if (e.label != nullptr &&
-                                 std::strcmp(e.label, "Patch only (Live)") == 0) {
-                        // §B3: Live is the SAME table with the structural operations withheld. It is
-                        // entered from the tree, which is the only route the spec gives it.
-                        session.setup_tab = SessionState::SetupTab::Patch;
-                        session.patch_mode = gma2port::PatchMode::Live;
-                        response_text =
-                            std::string(gma2port::patch_mode_name(session.patch_mode)) +
-                            ": addresses and types may be edited, structure may not";
-                        session.response_ok = true;
-                        std::fprintf(stderr, "patch-mode: live\n");
-                      } else if (e.label != nullptr &&
-                                 std::strcmp(e.label, "Fixture Types") == 0) {
-                        // §A6 lists Fixture Types among the right-hand sections of the Patch
-                        // interface. The show DOES carry them (class 35), and the Types tab already
-                        // draws the real list -- so refusing here was refusing a panel that exists.
-                        session.setup_tab = SessionState::SetupTab::Types;
-                        response_text = "Fixture Types: " +
-                                        std::to_string(summary.fixture_types.size()) + " type(s)";
-                        session.response_ok = true;
-                      } else if (e.label != nullptr && std::strcmp(e.label, "Window Settings") == 0) {
-                        // §D col 3: per-type window defaults. The VALUES really exist -- each
-                        // window's Sheet Options writes them and Save to Default persists them -- but
-                        // there is no dedicated editor in this tree row. Saying "not implemented"
-                        // for a mechanism that works is the mirror image of the lie this project
-                        // refuses, so name where the values actually live.
-                        session.setup_tab = SessionState::SetupTab::Patch;
-                        response_text =
-                            "Window Settings: set per window from its Sheet Options "
-                            "(Save to Default keeps them)";
-                        session.response_ok = true;
-                      } else if (e.label != nullptr &&
-                                 std::strcmp(e.label, "Grand Master & Misc Keys") == 0) {
-                        // Link Fader & Button Page is live session state, so this entry stands for
-                        // something real: it moves two pages together, verified by the page keys.
-                        response_text = std::string("Grand Master & Misc Keys: Link Fader & Button ") +
-                                        "Page is " +
-                                        (session.link_fader_button_page ? "ON" : "OFF");
-                        session.response_ok = true;
-                      } else if (e.label != nullptr && std::strcmp(e.label, "Store Options") == 0) {
-                        // §C1 store methods are implemented; the full options dialog is not.
-                        response_text = "Store Options: Overwrite, Merge, Remove and Release are "
-                                        "available in the Store command; the options dialog "
-                                        "(Data Source, Use Selection) is not in this port";
-                        session.response_ok = true;
-                      } else if (e.label != nullptr && std::strcmp(e.label, "Network Protocols") == 0) {
-                        // Art-Net and sACN are verified on real UDP; the other four are not.
-                        response_text = "Network Protocols: Art-Net and sACN are supported; "
-                                        "ETC-Net2, KiNet1, Pathport and Shownet are not";
-                        session.response_ok = true;
-                      } else if (e.label != nullptr && std::strcmp(e.label, "Import Export") == 0) {
-                        response_text = "Import Export: Save <file> and Load <file>";
-                        session.response_ok = true;
-                      } else {
-                        // Truly absent from this port. Named, never a silent no-op.
-                        response_text = std::string(e.label) + ": not implemented in this port";
-                        session.response_ok = false;
-                      }
-                      session.set_response(response_text, session.response_ok);
-                      std::fprintf(stderr, "setup-tree: col %d row %d '%s' ok=%d\n", col, row,
-                                   e.label != nullptr ? e.label : "?",
-                                   session.response_ok ? 1 : 0);
-                      redraw();
-                      break;
-                    }
-                  }
-                }
+                (void)setup_click(body, mx, my, cell_idx);
+                redraw();
+                break;
               }
               // §A3/§B2: a click on a Channel Sheet row selects that channel's FIXTURE in the
               // programmer, which is the one link the two identifiers genuinely have. Checked before
