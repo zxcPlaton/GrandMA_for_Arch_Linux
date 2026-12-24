@@ -484,12 +484,10 @@ private:
     // mid-run must not teleport the phase, which is what scaling wall-clock does.
     double effect_speed_ = 1.0;
     double effect_clock_ = 0.0;
-    // Highlight. `highlight_selection_` is captured when the key is pressed rather
-    // than read live from the programmer each frame, because the programmer's
-    // selection keeps changing while the highlight stays on -- reading it live would
-    // make the highlighted set wander as the operator edits.
+    // Current selection copied during apply(), not stored levels. Highlight is a view.
     bool highlight_on_ = false;
     std::vector<int> highlight_selection_;
+    ObjectKind highlight_selection_kind_ = ObjectKind::None;
     // Preview: a loaded cue and its editor latch, kept in their own fields so nothing in tick()
     // reads them. A preview that touched the live trackers would be a playback, not a view.
     bool preview_loaded_ = false;

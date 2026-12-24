@@ -40,6 +40,9 @@ public:
 
     // Current selection, as the console shows it above the command line.
     [[nodiscard]] const std::vector<int>& selection() const { return selection_; }
+    [[nodiscard]] ObjectKind selection_kind() const {
+        return selection_.empty() ? ObjectKind::None : selection_kind_;
+    }
 
     // Values currently in the programmer, ordered by fixture number.
     [[nodiscard]] std::vector<ProgrammerValue> values() const;
@@ -257,6 +260,7 @@ private:
     std::map<int, std::string> preset_labels_;
     std::string last_message_;
     bool last_ok_ = true;
+    ObjectKind selection_kind_ = ObjectKind::Fixture;
 };
 
 } // namespace gma2port

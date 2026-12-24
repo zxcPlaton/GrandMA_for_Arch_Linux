@@ -229,6 +229,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     ++applied;
   }
   selection_ = targets;
+  selection_kind_ = ObjectKind::Fixture;
   return {true, "Applied preset " + label_of(number) + " to " +
                     std::to_string(targets.size()) + " fixture(s), " +
                     std::to_string(applied) + " value(s)"};
@@ -406,6 +407,7 @@ Programmer::Result Programmer::select(const Command& cmd) {
       fixtures.insert(fixtures.end(), members.begin(), members.end());
     }
     selection_ = fixtures;
+    selection_kind_ = ObjectKind::Fixture;
     return {true, "group -> " + join_numbers(selection_, 8)};
   }
   if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel) {
@@ -413,6 +415,7 @@ Programmer::Result Programmer::select(const Command& cmd) {
                        " in the programmer"};
   }
   selection_ = cmd.target.numbers();
+  selection_kind_ = cmd.target.kind;
   return {true, std::string(object_kind_name(cmd.target.kind)) + " " +
                     join_numbers(selection_, 8)};
 }
@@ -447,6 +450,7 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   // Without this, `At Full` with no selector was "no objects to set" -- a key that could
   // not work however the operator used it.
   if (resolved.target.ranges.empty() && !selection_.empty()) {
+    resolved.target.kind = selection_kind_;
     resolved.target.ranges.clear();
     for (const int f : selection_) {
       NumberRange r;
@@ -472,9 +476,9 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
   const std::string attr_name = cmd.attribute;
   const bool is_intensity = attr_name.empty() || attr_name == "dim" || attr_name == "dimmer";
   if (!is_intensity) {
-    if (cmd.target.kind != ObjectKind::Fixture)
+    if (resolved.target.kind != ObjectKind::Fixture)
       return {false, "attributes are only implemented for fixtures, not " +
-                         std::string(object_kind_name(cmd.target.kind))};
+                         std::string(object_kind_name(resolved.target.kind))};
     for (const int n : nums) {
       double v = 0.0;
       switch (cmd.at.mode) {
@@ -501,13 +505,14 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
       attribute_preset_.erase({n, cmd.attribute});
     }
     selection_ = nums;
+    selection_kind_ = resolved.target.kind;
     return {true, "set " + std::to_string(nums.size()) + " fixture(s) " + cmd.attribute};
   }
 
   // Fixtures and channels are distinct namespaces. Writing both into values_
   // meant `Fixture 10 At 50` then `Channel 10 At 90` left one entry at 90.
-  auto& dst = edit_map(cmd.target.kind);
-  const char* noun = cmd.target.kind == ObjectKind::Channel ? "channel" : "fixture";
+  auto& dst = edit_map(resolved.target.kind);
+  const char* noun = resolved.target.kind == ObjectKind::Channel ? "channel" : "fixture";
 
   // Align: spread levels evenly from the low value to the high one across the
   // selection in number order. One fixture gets the low value: there is no spread to
@@ -523,6 +528,7 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
       dst[nums[k]] = std::clamp(lo + (hi - lo) * t, 0.0, 100.0);
     }
     selection_ = nums;
+    selection_kind_ = resolved.target.kind;
     return {true, "Aligned " + std::to_string(nums.size()) + " " + noun +
                       (nums.size() == 1 ? "" : "s") + " " + percent_text(lo) +
                       " Thru " + percent_text(hi)};
@@ -553,10 +559,11 @@ Programmer::Result Programmer::set_at(const Command& cmd) {
     }
     }
     dst[n] = v;
-    if (cmd.target.kind == ObjectKind::Fixture)
+    if (resolved.target.kind == ObjectKind::Fixture)
       dimmer_preset_.erase(n);
   }
   selection_ = nums;
+  selection_kind_ = resolved.target.kind;
   return {true, "At " + percent_text(cmd.at.mode == AtMode::Full ? 100.0 : cmd.at.percent) +
                     " -> " + std::to_string(nums.size()) +
                     (nums.size() == 1 ? " " : " ") + noun + (nums.size() == 1 ? "" : "s")};
@@ -605,7 +612,7 @@ Programmer::Result Programmer::off(const Command& cmd) {
       }
     }
     auto it = std::find(selection_.begin(), selection_.end(), n);
-    if (it != selection_.end())
+    if (cmd.target.kind == selection_kind_ && it != selection_.end())
       selection_.erase(it);
   }
   // Removing something that was never staged is not an error on a console, but

@@ -99,6 +99,7 @@ void Console::reset_show_playback(Programmer& programmer) {
   has_clock_ = false;
   highlight_on_ = false;
   highlight_selection_.clear();
+  highlight_selection_kind_ = ObjectKind::None;
   preview_loaded_ = false;
   preview_edit_ = false;
   preview_sequence_ = 0;
@@ -856,6 +857,14 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
 }
 
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
+  // The caller has already applied the command to the programmer. While Highlight
+  // is enabled, changes in the current selection must change the view, too.
+  if (highlight_on_ && (highlight_selection_ != programmer.selection() ||
+                        highlight_selection_kind_ != programmer.selection_kind())) {
+    highlight_selection_ = programmer.selection();
+    highlight_selection_kind_ = programmer.selection_kind();
+    dirty_ = true;
+  }
   switch (cmd.kind) {
   case CommandKind::Timing: {
     // The command carries which timing it is in `label`.
@@ -1799,19 +1808,12 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Highlight: {
-    // A bare `Highlight` toggles, a qualified one sets. The selection is captured
-    // now, because that is what the operator was looking at when they pressed it.
+    // MA2 3.9 Highlight applies highlight values to the current selection;
+    // Solo is the separate function that darkens unselected intensities.
     const bool target = cmd.highlight_explicit ? cmd.highlight_on : !highlight_on_;
     highlight_on_ = target;
-    if (target) {
-      highlight_selection_ = programmer.selection();
-      if (highlight_selection_.empty()) {
-        // Highlighting nothing would black the rig out, which looks like a fault.
-        // Refuse and say why rather than dropping the desk into darkness.
-        highlight_on_ = false;
-        return {false, "Highlight: nothing selected"};
-      }
-    }
+    highlight_selection_ = programmer.selection();
+    highlight_selection_kind_ = programmer.selection_kind();
     dirty_ = true;
     last_message_ = std::string("Highlight ") + (target ? "on" : "off");
     return {true, last_message_};
@@ -2648,7 +2650,8 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
   auto levels = patch_.size() == 0
                     ? percent_to_dmx(last_output_)
                     : percent_to_dmx_patched(last_output_, patch_, universe, last_attrs_);
-  apply_raw_channels(levels, last_raw_);
+  if (universe == 1)
+    apply_raw_channels(levels, last_raw_);
   return levels;
 }
 
@@ -2773,23 +2776,13 @@ std::map<int, double> Console::tick(double now, bool emit) {
   const auto merged =
       effects_.size() == 0 ? values : effects_.apply(values, effect_clock_);
 
-  // Highlight is applied after the merge and before the master, because it is a view
-  // of the rig, not a change to any stored value. The selection goes to full, the rest
-  // to zero: that is what the key does on the console, and it is why an operator can
-  // press it without any risk of writing to a cue.
+  // Highlight is a non-destructive selection overlay. Only the reconstructed
+  // dimmer value (Full) is supported; custom per-attribute highlight values
+  // and Solo are separate, not reconstructed by forcing unselected values to zero.
   std::map<int, double> merged_view = merged;
-  if (highlight_on_) {
-    for (auto& [fixture, percent] : merged_view) {
-      const bool selected =
-          std::find(highlight_selection_.begin(), highlight_selection_.end(), fixture) !=
-          highlight_selection_.end();
-      percent = selected ? 100.0 : 0.0;
-    }
-    // A selected fixture with no level in the merged picture (e.g. `Fixture 1 At 50 -> Fixture 2
-    // -> Highlight`) must still light at full: zeroing only the existing keys left the selection dark.
+  if (highlight_on_ && highlight_selection_kind_ == ObjectKind::Fixture)
     for (const int fixture : highlight_selection_)
       merged_view[fixture] = 100.0;
-  }
 
   // Attribute fades combine by the same HTP rule as the dimmer: the highest level
   // staged by any live sequence wins per (fixture, attribute). The sequence master
@@ -2834,6 +2827,25 @@ std::map<int, double> Console::tick(double now, bool emit) {
       auto out_it = raw.find(address);
       if (out_it == raw.end() || v > out_it->second)
         raw[address] = v;
+    }
+  }
+  // Raw addresses are a distinct namespace in this port. Override selected
+  // raw channels directly, or an existing raw contributor on the selected
+  // fixture's unambiguous single-channel/identity dimmer address.
+  if (highlight_on_) {
+    for (const int id : highlight_selection_) {
+      if (highlight_selection_kind_ == ObjectKind::Channel && id >= 1 && id <= 512) {
+        raw[id] = 100.0 * master_;
+      } else if (highlight_selection_kind_ == ObjectKind::Fixture) {
+        int address = 0;
+        if (patch_.size() == 0 && id >= 1 && id <= 512)
+          address = id;
+        else if (const auto* entry = patch_.find(id);
+                 entry && entry->universe == 1 && entry->footprint == 1)
+          address = entry->address;
+        if (address != 0 && raw.count(address))
+          raw[address] = 100.0 * master_;
+      }
     }
   }
   // §A5 DMX Tester: layered LAST, over the show AND the programmer, because the tester is a manual

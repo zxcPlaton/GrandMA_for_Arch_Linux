@@ -2062,76 +2062,64 @@ void test_preview_loads_a_cue_without_changing_output() {
   std::cout << "ok: preview loads a cue without changing output\n";
 }
 
-// Highlight is a view, not an edit: the selection goes to full, everything else to
-// zero, and no stored value changes. Turning it off must restore the previous
-// picture exactly -- that is the property that makes it safe to press.
-void test_highlight_shows_only_the_selection() {
-  gma2port::Console console;
-  gma2port::Programmer p;
-  auto run = [&](const std::string& line) {
-    const auto cmd = gma2port::parse_command(line);
-    static_cast<void>(p.apply(cmd));
-    return console.apply(cmd, p);
+// Highlight is a temporary view of the current selection. Solo, not Highlight,
+// blacks unselected fixtures. Exercise both namespaces and a running sequence in memory.
+void test_highlight_follows_current_selection() {
+  Harness h;
+  auto frame = [&] {
+    h.console.tick(0.0, false);
+    return h.console.dmx_frame(1);
   };
-
-  assert(run("Fixture 1 At Full").ok);
-  assert(run("Fixture 2 At 75").ok);
-  assert(run("Fixture 3 At 40").ok);
-  static_cast<void>(console.tick(0.0, false));
-  assert(console.output_values().at(1) == 100.0);
-  assert(console.output_values().at(2) == 75.0);
-  assert(console.output_values().at(3) == 40.0);
-
-  // Select only fixture 2 and highlight.
-  assert(run("Fixture 2").ok);
-  assert(run("Highlight").ok);
-  static_cast<void>(console.tick(1.0, false));
-  assert(console.output_values().at(1) == 0.0);
-  assert(console.output_values().at(2) == 100.0);
-  assert(console.output_values().at(3) == 0.0);
-
-  // The programmer still holds the real values; highlight changed no data.
-  assert(p.raw_values().at(1) == 100.0);
-  assert(p.raw_values().at(2) == 75.0);
-
-  // Turning it off restores the picture exactly.
-  assert(run("Highlight Off").ok);
-  static_cast<void>(console.tick(2.0, false));
-  assert(console.output_values().at(1) == 100.0);
-  assert(console.output_values().at(2) == 75.0);
-  assert(console.output_values().at(3) == 40.0);
-
-  // A bare Highlight toggles: on, then off again.
-  assert(run("Highlight").ok);
-  static_cast<void>(console.tick(3.0, false));
-  assert(console.output_values().at(2) == 100.0);
-  assert(console.output_values().at(1) == 0.0);
-  assert(run("Highlight").ok);
-  static_cast<void>(console.tick(4.0, false));
-  assert(console.output_values().at(1) == 100.0);
-
-  // Highlighting an empty selection must not black the rig out. Clear wipes the
-  // programmer, so there is nothing on output either -- the point is that the
-  // refusal adds no darkness and reports why.
-  assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
-  assert(run("Clear").ok);
-  static_cast<void>(console.tick(5.0, false));
-  const auto before = console.output_values();
-  const auto r = run("Highlight On");
-  assert(!r.ok);
-  assert(r.message.find("nothing selected") != std::string::npos);
-  static_cast<void>(console.tick(5.1, false));
-  assert(console.output_values() == before);
-  assert(!console.highlight_on());
-
-  // Parsing: only On/Off are accepted, anything else is refused.
-  assert(gma2port::parse_command("Highlight On").highlight_explicit);
-  assert(!gma2port::parse_command("Highlight On").highlight_on == false);
-  assert(!gma2port::parse_command("Highlight Off").highlight_on);
+  h.run("Patch Fixture 1 At Universe 1 Address 21");
+  h.run("Patch Fixture 2 At Universe 1 Address 22");
+  h.run("Patch Fixture 3 At Universe 2 Address 10");
+  h.run("Fixture 1 At 37");
+  h.run("Channel 10 At 50");
+  h.run("Store Cue 1");
+  h.run("Clear");
+  h.run("Clear");
+  h.run("Go Cue 1");
+  h.run("Fixture 2 At 40");
+  h.run("Channel 21 At 70");
+  h.run("Fixture 2");
+  const auto before = frame();
+  assert(before.at(20) == 179 && before.at(21) == 102 && before.at(9) == 128);
+  h.run("Highlight");
+  auto f = frame();
+  assert(f.at(20) == 179 && f.at(21) == 255 && f.at(9) == 128);
+  assert(h.programmer.raw_values().at(2) == 40);
+  // Change selection while active: dimmer 1's underlying raw value must not hide
+  // Highlight, and dimmer 2 returns to its actual stored/manual value.
+  h.run("Fixture 1");
+  f = frame();
+  assert(f.at(20) == 255 && f.at(21) == 102 && f.at(9) == 128);
+  h.run("Channel 10");
+  f = frame();
+  assert(f.at(20) == 179 && f.at(21) == 102 && f.at(9) == 255);
+  assert(h.programmer.selection_kind() == gma2port::ObjectKind::Channel);
+  assert(h.console.dmx_frame(2).at(9) == 0);
+  // Off on the other namespace with the same ID preserves current selection.
+  h.run("Off Fixture 10");
+  assert(frame() == f);
+  h.run("Highlight Off");
+  assert(frame() == before);
+  // Empty selection does not black the rig or latch a stale selection.
+  h.run("Clear");
+  h.run("Highlight On");
+  assert(h.console.highlight_on());
+  assert(frame() == before);
+  h.run("Fixture 2");
+  assert(frame().at(21) == 255);
+  h.run("Highlight");
+  assert(frame() == before);
+  // Generic At acts in the current selection namespace.
+  h.run("Channel 10");
+  h.run("At Full");
+  assert(h.programmer.raw_channels().at(10) == 100);
+  assert(h.programmer.raw_values().count(10) == 0);
   assert(gma2port::parse_command("Highlight Sometimes").kind ==
          gma2port::CommandKind::Invalid);
-  std::cout << "ok: highlight shows only the selection\n";
+  std::cout << "ok: Highlight follows selection without Solo or programmer edits\n";
 }
 
 // A Time trigger makes a sequence run itself: cue 2 fires `t` seconds after cue 1
@@ -2846,28 +2834,31 @@ void test_native_save_without_source_keeps_target_bytes() {
 void test_selection_does_not_clobber_running_playback() {
   Harness h;
   h.run("Fixture 1 At 100");
+  h.run("Channel 10 At 50");
   h.run("Store Cue 1");
   h.run("Clear");
   h.run("Clear");
-  assert(h.console.apply(gma2port::parse_command("Go Cue 1"), h.programmer).ok);
-  h.console.tick(0.0, false);
-  // Fixture 1 is playing at 100 from cue 1. Selecting another fixture, or Off of a fixture the
-  // programmer does not hold, must leave it at 100.
+  h.run("Go Cue 1");
+  auto frame = [&] {
+    h.console.tick(0.0, false);
+    return h.console.dmx_frame(1);
+  };
+  const auto before = frame();
+  assert(before.at(0) == 255 && before.at(9) == 128);
   h.run("Fixture 2");
-  h.console.tick(0.0, false);
-  assert(h.console.output_values().at(1) == 100.0);
+  assert(frame() == before);
   h.run("Off Fixture 1");
-  h.console.tick(0.0, false);
-  assert(h.console.output_values().at(1) == 100.0);
-  // The programmer layers by HTP: a lower manual level does not dim the playing cue, and
-  // releasing it leaves the cue at 100.
+  assert(frame() == before);
+  h.run("Off Channel 10");
+  assert(frame() == before);
   h.run("Fixture 1 At 37");
-  h.console.tick(0.0, false);
-  assert(h.console.output_values().at(1) == 100.0);
+  assert(frame() == before);
+  h.run("Channel 10 At 80");
+  assert(frame().at(9) == 204);
   h.run("Off Fixture 1");
-  h.console.tick(0.0, false);
-  assert(h.console.output_values().at(1) == 100.0);
-  std::printf("ok: selection and Off leave the playing sequence level intact\n");
+  h.run("Off Channel 10");
+  assert(frame() == before);
+  std::printf("ok: selection and Off leave both running sequence layers intact\n");
 }
 
 // Audit R3 P0-A: preset collisions. Typed 5.1001 used to pack to the same key as typed 6.1 and
@@ -3215,6 +3206,11 @@ void test_delete_preset_and_sequence() {
 }
 
 int main(int argc, char** argv) {
+  if (argc == 2 && std::string(argv[1]) == "--playback-only") {
+    test_highlight_follows_current_selection();
+    test_selection_does_not_clobber_running_playback();
+    return 0;
+  }
   if (argc == 2 && std::string(argv[1]) == "--vendor") {
     test_save_does_not_clobber_foreign_tmp();
     test_native_save_refuses_patch_macro_timer_changes();
@@ -3281,7 +3277,7 @@ int main(int argc, char** argv) {
   test_macros_store_and_replay_commands();
   test_block_cue_captures_the_whole_picture();
   test_preview_loads_a_cue_without_changing_output();
-  test_highlight_shows_only_the_selection();
+  test_highlight_follows_current_selection();
   test_time_trigger_advances_the_sequence();
   test_follow_trigger_waits_for_the_fade_to_finish();
   test_list_reports_the_stored_sequences();
