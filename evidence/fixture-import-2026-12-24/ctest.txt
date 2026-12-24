@@ -1,0 +1,141 @@
+Test project: Release (Debian 13, GCC 14.2)
+      Start  1: container-unit
+ 1/68 Test  #1: container-unit ...................   Passed    0.01 sec
+      Start  2: binary-reader-unit
+ 2/68 Test  #2: binary-reader-unit ...............   Passed    0.01 sec
+      Start  3: record-unit
+ 3/68 Test  #3: record-unit ......................   Passed    0.01 sec
+      Start  4: root-start-unit
+ 4/68 Test  #4: root-start-unit ..................   Passed    0.01 sec
+      Start  5: effect-curve-unit
+ 5/68 Test  #5: effect-curve-unit ................   Passed    0.01 sec
+      Start  6: cue-unit
+ 6/68 Test  #6: cue-unit .........................   Passed    0.01 sec
+      Start  7: tree-unit
+ 7/68 Test  #7: tree-unit ........................   Passed    0.01 sec
+      Start  8: show-file-unit
+ 8/68 Test  #8: show-file-unit ...................   Passed    0.01 sec
+      Start  9: cue-levels-unit
+ 9/68 Test  #9: cue-levels-unit ..................   Passed    0.00 sec
+      Start 10: show-patch-unit
+10/68 Test #10: show-patch-unit ..................   Passed    0.00 sec
+      Start 11: group-members-unit
+11/68 Test #11: group-members-unit ...............   Passed    0.00 sec
+      Start 12: setup-bar-unit
+12/68 Test #12: setup-bar-unit ...................   Passed    0.00 sec
+      Start 13: edit-fixture-unit
+13/68 Test #13: edit-fixture-unit ................   Passed    0.00 sec
+      Start 14: patch-layers-unit
+14/68 Test #14: patch-layers-unit ................   Passed    0.00 sec
+      Start 15: assign-executor-unit
+15/68 Test #15: assign-executor-unit .............   Passed    0.00 sec
+      Start 16: browser-unit
+16/68 Test #16: browser-unit .....................   Passed    0.00 sec
+      Start 17: command-line-unit
+17/68 Test #17: command-line-unit ................   Passed    0.07 sec
+      Start 18: command-unit
+18/68 Test #18: command-unit .....................   Passed    0.00 sec
+      Start 19: programmer-unit
+19/68 Test #19: programmer-unit ..................   Passed    0.01 sec
+      Start 20: fade-unit
+20/68 Test #20: fade-unit ........................   Passed    0.00 sec
+      Start 21: artnet-unit
+21/68 Test #21: artnet-unit ......................   Passed    0.01 sec
+      Start 22: console-unit
+22/68 Test #22: console-unit .....................   Passed    0.01 sec
+      Start 23: off-executor
+23/68 Test #23: off-executor .....................   Passed    0.01 sec
+      Start 24: executor-zone
+24/68 Test #24: executor-zone ....................   Passed    0.00 sec
+      Start 25: encoder-unit
+25/68 Test #25: encoder-unit .....................   Passed    0.00 sec
+      Start 26: screen-switch
+26/68 Test #26: screen-switch ....................   Passed    0.03 sec
+      Start 27: store-method
+27/68 Test #27: store-method .....................   Passed    0.00 sec
+      Start 28: update-goto
+28/68 Test #28: update-goto ......................   Passed    0.00 sec
+      Start 29: sheet-options
+29/68 Test #29: sheet-options ....................   Passed    0.02 sec
+      Start 30: setup-tree
+30/68 Test #30: setup-tree .......................   Passed    0.00 sec
+      Start 31: command-dialogs
+31/68 Test #31: command-dialogs ..................   Passed    0.01 sec
+      Start 32: executor-unit
+32/68 Test #32: executor-unit ....................   Passed    0.01 sec
+      Start 33: effect-unit
+33/68 Test #33: effect-unit ......................   Passed    0.01 sec
+      Start 34: show-save-unit
+34/68 Test #34: show-save-unit ...................   Passed    0.01 sec
+      Start 35: show-load-unit
+35/68 Test #35: show-load-unit ...................   Passed    0.01 sec
+      Start 36: patch-unit
+36/68 Test #36: patch-unit .......................   Passed    0.00 sec
+      Start 37: sacn-unit
+37/68 Test #37: sacn-unit ........................   Passed    0.00 sec
+      Start 38: input-unit
+38/68 Test #38: input-unit .......................   Passed    0.01 sec
+      Start 39: discovery-unit
+39/68 Test #39: discovery-unit ...................   Passed    0.31 sec
+      Start 40: surface-unit
+40/68 Test #40: surface-unit .....................   Passed    0.03 sec
+      Start 41: console-layout
+41/68 Test #41: console-layout ...................   Passed    0.11 sec
+      Start 42: window-layout
+42/68 Test #42: window-layout ....................   Passed    0.00 sec
+      Start 43: stage-view
+43/68 Test #43: stage-view .......................   Passed    0.01 sec
+      Start 44: attribute-columns
+44/68 Test #44: attribute-columns ................   Passed    0.00 sec
+      Start 45: filters
+45/68 Test #45: filters ..........................   Passed    0.00 sec
+      Start 46: cell-edit
+46/68 Test #46: cell-edit ........................   Passed    0.00 sec
+      Start 47: pool
+47/68 Test #47: pool .............................   Passed    0.01 sec
+      Start 48: masters
+48/68 Test #48: masters ..........................   Passed    0.01 sec
+      Start 49: playback-window
+49/68 Test #49: playback-window ..................   Passed    0.00 sec
+      Start 50: backup-workflow
+50/68 Test #50: backup-workflow ..................   Passed    0.01 sec
+      Start 51: fixture-library
+51/68 Test #51: fixture-library ..................   Passed    0.01 sec
+      Start 52: fixture-catalog
+52/68 Test #52: fixture-catalog ..................   Passed    0.01 sec
+      Start 53: fixture-profile-registry
+53/68 Test #53: fixture-profile-registry .........   Passed    0.00 sec
+      Start 54: imported-profile
+54/68 Test #54: imported-profile .................   Passed    0.02 sec
+      Start 55: session-dispatch
+55/68 Test #55: session-dispatch .................   Passed    0.01 sec
+      Start 56: dmx-sheet
+56/68 Test #56: dmx-sheet ........................   Passed    0.00 sec
+      Start 57: readout
+57/68 Test #57: readout ..........................   Passed    0.01 sec
+      Start 58: channel-sheet
+58/68 Test #58: channel-sheet ....................   Passed    0.00 sec
+      Start 59: button-audit
+59/68 Test #59: button-audit .....................   Passed    0.00 sec
+      Start 60: presets-unit
+60/68 Test #60: presets-unit .....................   Passed    0.00 sec
+      Start 61: independent-show-unit
+61/68 Test #61: independent-show-unit ............   Passed    0.01 sec
+      Start 62: independent-cli
+62/68 Test #62: independent-cli ..................   Passed    0.14 sec
+      Start 63: executor-functions-unit
+63/68 Test #63: executor-functions-unit ..........   Passed    0.00 sec
+      Start 64: session-dispatch-entrypoint
+64/68 Test #64: session-dispatch-entrypoint ......   Passed    0.58 sec
+      Start 65: fixture-library-entrypoint
+65/68 Test #65: fixture-library-entrypoint .......   Passed    0.16 sec
+      Start 66: storage-safety-entrypoint
+66/68 Test #66: storage-safety-entrypoint ........   Passed    0.55 sec
+      Start 67: command-safety-entrypoint
+67/68 Test #67: command-safety-entrypoint ........   Passed    0.10 sec
+      Start 68: native-patch-entrypoint
+68/68 Test #68: native-patch-entrypoint ..........   Passed    0.27 sec
+
+100% tests passed out of 68
+
+Total Test time (real) =   2.80 sec

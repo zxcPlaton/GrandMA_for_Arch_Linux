@@ -1,0 +1,101 @@
+{
+  "date_utc": "2026-12-24",
+  "code_revision": "8cb628d",
+  "build": "Debian 13 GCC 14.2 Release, CMake 4.5.1; no vendor fixtures or executable",
+  "arch_runtime": {
+    "bootstrap": "2026.12.01",
+    "bootstrap_sha256": "9aae9261f3cbbbec396f73ca0173834f0f451e33679ad753f1a80a0dec7eeb0c",
+    "verified_packages": [
+      "libx11-1.8.14-1-x86_64",
+      "libxcb-1.17.0-1-x86_64",
+      "libxau-1.0.12-1-x86_64",
+      "libxdmcp-1.1.5-2-x86_64"
+    ],
+    "scope": "same Debian-built ELF under official Arch loader/libraries and isolated Xvfb; not Arch compiler/package/desktop or physical equipment test",
+    "dependencies": [
+      "libX11.so.6",
+      "libz.so.1",
+      "libexpat.so.1",
+      "libstdc++.so.6",
+      "libm.so.6",
+      "libgcc_s.so.1",
+      "libc.so.6"
+    ]
+  },
+  "automated_ctest": {
+    "passed": 68,
+    "total": 68,
+    "seconds": 2.8
+  },
+  "live_x11": [
+    {
+      "test": "actual Please submitted a Window command"
+    },
+    {
+      "test": "Please committed numeric DMX editor"
+    },
+    {
+      "test": "Solo key and fixture mouse selection affect live DMX cells",
+      "baseline_to_solo": [
+        0,
+        50,
+        53
+      ],
+      "selection_change": [
+        47,
+        50,
+        0
+      ],
+      "back_to_baseline": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "test": "fixture order and first Clear visible",
+      "changed_pixels": 3530
+    },
+    {
+      "test": "raw-channel mask rendered and hit the intended owner"
+    },
+    {
+      "test": "Channel Sort live cell follows selection order; dialog boundary does not scroll underlying sheet"
+    },
+    {
+      "test": "real Playback Big page 2 button started executor 31/sequence 31"
+    },
+    {
+      "test": "real Action Buttons page 2 used the same slot"
+    },
+    {
+      "test": "Stage Follow refused visibly rather than pretending to select all scenery"
+    },
+    {
+      "test": "direct Setup click, pending prompt, real Schedule Add/Edit, Types, Close, Setup-to-Backup Save"
+    },
+    {
+      "test": "actual Backup key preserves pending prompt, Save/New/Load through mouse, own show roundtrip"
+    },
+    {
+      "test": "folder beside bin -> XML catalog filtered -> real patch -> same type retains reserved footprint -> generic attribute -> Backup Save"
+    }
+  ],
+  "private_user_sample_check": {
+    "files": 6,
+    "supported_fixture_type_profiles": 1,
+    "non_type_fixture_instances_skipped": 3,
+    "html_reports_skipped": 2,
+    "known_physical_span": 10,
+    "explicitly_reserved_span": 11,
+    "independent_patch_save_load_and_cue_update": "passed, fresh process without XML, no hardware output"
+  },
+  "portable_archive": {
+    "name": "gma2port-v1.35.0-linux-x86_64.tar.gz",
+    "size": 1379709,
+    "sha256": "1338ed8cb7e97f716013d57d447122cef26a71d0e3be0f591458f70ff4419303",
+    "binary_sha256": "f1f4f175424588da18bd296938067ad40f07cb425f455186f43a50086f1e96ac",
+    "comparison_and_empty_library_startup": "passed"
+  },
+  "limitations": "Single module/instance and explicit coarse/fine physical offsets only; incomplete MA2 fixture default, virtual attributes, multi-instance/channel functions, DMX break and hardware semantics. No user XML or show content published."
+}

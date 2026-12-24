@@ -1,0 +1,28 @@
+NAME="Arch Linux"
+PRETTY_NAME="Arch Linux"
+ID=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;23;147;209"
+	linux-vdso.so.1 (0x00007f1257e3c000)
+	libX11.so.6 => /mnt/usr/lib/libX11.so.6 (0x00007f1257cdd000)
+	libz.so.1 => /usr/lib/libz.so.1 (0x00007f1257cc2000)
+	libexpat.so.1 => /usr/lib/libexpat.so.1 (0x00007f12579d1000)
+	libstdc++.so.6 => /usr/lib/libstdc++.so.6 (0x00007f1257600000)
+	libm.so.6 => /usr/lib/libm.so.6 (0x00007f12574c9000)
+	libgcc_s.so.1 => /usr/lib/libgcc_s.so.1 (0x00007f12579a4000)
+	libc.so.6 => /usr/lib/libc.so.6 (0x00007f1257200000)
+	libxcb.so.1 => /mnt/usr/lib/libxcb.so.1 (0x00007f1257979000)
+	/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2 (0x00007f1257e3e000)
+	libXau.so.6 => /mnt/usr/lib/libXau.so.6 (0x00007f1257cbb000)
+	libXdmcp.so.6 => /mnt/usr/lib/libXdmcp.so.6 (0x00007f1257cb3000)
+file:    Untitled.show
+version: gma2port-show 2
+show:    Untitled
+objects: 0
+text:    0
+stations:  0
+sequences: 1
+cues:      0
+tree:      0 nodes, depth 0
+browser rows: 1
+  1  SEQUENCE 1

@@ -6,33 +6,43 @@ x86-64, независимая реализация поддержанного �
 части формата grandMA2. **Без Wine, Windows, исполняемых файлов MA Lighting и
 исходного шоу.**
 
-> Текущая версия — [v1.34.1 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.34.1).
+> Текущая версия — [v1.35.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.35.0).
 > Это работающая независимая реконструкция, а не оригинальная программа или
 > доказанная полная замена onPC. Совместимость с реальным оборудованием ещё не проверена.
 
 ## Скачать и запустить
 
-**[Скачать v1.34.1 — Linux x86_64 (1,27 МБ)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.34.1/gma2port-v1.34.1-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
+**[Скачать v1.35.0 — Linux x86_64 (1,38 МБ)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.35.0/gma2port-v1.35.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
 
 В терминале Arch Linux, в каталоге со скачанным архивом:
 
 ```bash
-sudo pacman -S --needed libx11 zlib gcc-libs
-tar -xzf gma2port-v1.34.1-linux-x86_64.tar.gz
-cd gma2port-v1.34.1-linux-x86_64
+sudo pacman -S --needed libx11 zlib gcc-libs expat
+tar -xzf gma2port-v1.35.0-linux-x86_64.tar.gz
+cd gma2port-v1.35.0-linux-x86_64
 ./bin/gma2-port --new
 ```
 
-Откроется пустое шоу. В самом приложении **Backup → Load Show** позволяет выбрать
-файл, **Backup → Save Show** сохраняет своё шоу (например, `test.show`), **New Show**
-создаёт независимое пустое шоу. **Setup → Patch & Fixture Schedule → Add Fixture**
-готовит команду добавления прибора; допишите адрес и тип (например `11 Type DIMMER`),
-затем Please. Физический пульт не нужен.
+Откроется пустое шоу. Физический пульт не нужен.
 
-Для существующей **копии** шоу можно также использовать прямой запуск:
+### Fixtures и shows
+
+- Скопируйте свои **Fixture Type XML** в папку `fixtures/` рядом с `bin/`,
+  подпапки поддержаны. После перезапуска: **Setup → Patch & Fixture Schedule →
+  Add Fixture → From Library**, найдите и выберите нужный тип, проверьте адрес
+  и полную длину `Footprint`, затем Please. Настоящие типы загружаются автоматически
+  в пределах реализованного формата. В Setup → Fixture Types → Diagnostics видны
+  причины пропусков. HTML-отчёты и XML отдельных экземпляров не заменяют FixtureType.
+- Копии шоу можно положить в `shows/` или любую другую папку,
+  открыть через **Backup → Load Show**. **Backup → Save Show** сохраняет своё шоу
+  даже с внешними использованными импортированными профилями; **New Show**
+  создаёт независимое пустое шоу.
+
+Можно выбрать другой каталог или открыть существующее шоу сразу:
 
 ```bash
-./bin/gma2-port --open "/путь/к/копии.show.gz"
+./bin/gma2-port --fixtures "/путь/к/своим/fixtures" --new
+./bin/gma2-port --open "shows/my-copy.show.gz"
 ```
 
 Для установки в пользовательский каталог без `sudo` (если `~/.local/bin` есть в `PATH`):
@@ -40,39 +50,47 @@ cd gma2port-v1.34.1-linux-x86_64
 ```bash
 install -Dm755 bin/gma2-port ~/.local/bin/gma2-port
 install -Dm755 bin/gma2-show ~/.local/bin/gma2-show
+mkdir -p ~/.local/share/gma2port/fixtures
 gma2-port --new
 ```
 
 Нужен графический сеанс X11 или XWayland. Архив содержит `gma2-port`, утилиту
-`gma2-show`, инструкцию и лицензию MIT; Wine, установочные файлы MA Lighting,
-vendor-шоу и сторонний рантайм приложения не нужны. `--new` и `--open` сами по себе
-не включают сетевой световой выход. SHA-256 опубликованного архива:
-`150ff729a4e3d27b084f1e158b6feb0d4dd7116bd58b2b462cbd90db76119ec6`.
+`gma2-show`, две папки для собственных данных, инструкцию и лицензию MIT; Wine,
+установочные файлы MA Lighting, vendor-шоу и сторонний рантайм приложения не нужны.
+`--new` и `--open` сами по себе не включают сетевой световой выход. SHA-256 архива:
+`1338ed8cb7e97f716013d57d447122cef26a71d0e3be0f591458f70ff4419303`.
 
-![Нативное окно gma2-port — синтетическая проверка Playback](evidence/vm-fixes-2026-12-24/native-workspace.png)
+![Нативное окно gma2-port — синтетическая проверка Playback](evidence/fixture-import-2026-12-24/playback_page2_go31.png)
 
-## Состояние релиза v1.34.1
+## Состояние релиза v1.35.0
 
 | Проверка | Результат |
 |---|---|
 | Linux x86-64 Release, GCC 14.2 / Debian 13 | сборка и установленный бинарник запускаются самостоятельно |
-| Автоматические тесты | **63/63 CTest** на Debian |
-| Живые X11-сценарии | **9/9** регрессионных сценариев и два сквозных Backup/Setup прогона того же ELF в Arch Linux userland 2026.12.01 |
+| Автоматические тесты | **68/68 CTest** на Debian |
+| Живые X11-сценарии | **12/12** групп: 9 регрессий, Setup, Backup и новый XML-каталог в Arch Linux userland 2026.12.01 |
 | Независимое шоу | Create New → Patch → Store → Save → новый процесс → Load → Go |
+| Библиотека XML | сканирование папки рядом с bin → каталог/поиск → настоящий Patch → Save; профиль встраивается в своё шоу и загружается без исходного XML |
 | Контроль запакованного релиза | повторно распакован, исполняемые файлы побайтно совпали с проверенной сборкой |
 
-Точный бинарник hotfix проверен с loader/libc/libstdc++ и X11-библиотеками
-официального Arch Linux bootstrap, используя отдельный аутентифицированный Xvfb.
-Подписи пакетов `libx11`, `libxcb`, `libxau`, `libxdmcp` проверены по официальному
+Точный бинарник проверен с loader/libc/libstdc++ и X11-библиотеками официального
+Arch Linux bootstrap, используя отдельный аутентифицированный Xvfb. Подписи
+пакетов `libx11`, `libxcb`, `libxau`, `libxdmcp` проверены по официальному
 Arch keyring; результаты и динамические зависимости сохранены в
-[доказательстве Arch runtime](evidence/vm-fixes-2026-12-24/results.json). Это не новый
-Arch-сборочный прогон или проверка обычного Arch desktop/package manager: `makepkg`,
+[доказательстве Arch runtime](evidence/fixture-import-2026-12-24/results.json).
+Это не новая сборка под Arch или тест обычного desktop/package manager: `makepkg`,
 реальные контроллеры, физические выходы и эквивалентность оригинальному onPC не засчитаны.
 
 Поддержаны в собственном движке: программатор Fixture/Channel, группы и пресеты,
 cue/sequence и исполнители, часть таймингов и форм эффектов, независимые Highlight/Solo,
 Fixture/Channel/DMX Sheet, ограниченные patch-операции и безопасное сохранение собственного
 формата. Art-Net и sACN проверялись только локальными протокольными тестами.
+
+**Граница нового импорта:** поддерживается один физический модуль/инстанс и точные
+coarse/fine offsets. Более сложные Fixture Types, virtual attributes, физические
+диапазоны/defaults, DMX breaks и поведение оригинальных многомодульных приборов
+пока не реализованы полностью. Пользовательские библиотеки не входят в релиз.
+[Инструкция к fixtures и shows](docs/fixture-library-import.md).
 
 Подробнее: [исправления после VM](docs/vm-feedback-fixes.md), [аудит](docs/audit-2026-12-24.md), [текущая реализация](docs/stage3-behavior.md),
 [границы native writer](docs/native-address-consistency.md), [архитектура и исследование](docs/PROJECT.md).
@@ -139,6 +157,9 @@ onPC 3.9.63.11. Native Save по-прежнему редактирует лиш�
 После проверки пользователя на VM выпущен v1.34.1: работающие Backup и Setup на
 пустом шоу, обновлённый UI; **63/63 CTest** и все предыдущие 9 плюс 2 сквозных
 live-сценария под Arch runtime. См. [hotfix и доказательства](docs/vm-feedback-fixes.md).
+Версия v1.35.0 добавила загрузку поддержанных FixtureType XML из пользовательских
+папок и поле зарезервированной длины: 68/68 CTest и 12 X11-сценариев; см.
+[инструкцию и новый аудит](docs/fixture-library-import.md).
 Исторические результаты ниже относятся к прежним ревизиям и не заменяют новую проверку.
 
 ## Что это умеет (расширенный реестр)
@@ -360,7 +381,7 @@ for_my_deepseek   55822 / 57552  (97 %)
 запускает синтетическую проверку native-декодера, не является зависимостью приложения.
 
 ```bash
-sudo pacman -S --needed base-devel cmake ninja libx11 zlib python
+sudo pacman -S --needed base-devel cmake ninja libx11 zlib expat python
 git clone https://github.com/zxcPlaton/GrandMA_for_Arch_Linux
 cd GrandMA_for_Arch_Linux
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
