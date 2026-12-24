@@ -251,7 +251,10 @@ std::string fixture_instance_inspection_diagnostic(const FixtureInstanceResult& 
         ", source index " + std::to_string(i.fixture_index) +
         "); referenced type '" + i.fixture_type_name + "' (source No " +
         std::to_string(i.fixture_type_no) + "); subfixture " + std::to_string(i.subfixture_index) +
-        ", raw patch address " + std::to_string(i.patch_address) + ", " +
+        ", raw patch address " + std::to_string(i.patch_address) +
+        (i.patch_address == 0 ? " (unpatched)" :
+          " (Universe " + std::to_string((i.patch_address - 1) / 512 + 1) +
+          " Address " + std::to_string((i.patch_address - 1) % 512 + 1) + ")") + ", " +
         std::to_string(i.channel_records) + " channel records (not a footprint)";
     if (match.status == FixtureInstanceTypeStatus::Unique)
         out += "; type candidate '" + match.profile_id + "' (mode not verified)";
