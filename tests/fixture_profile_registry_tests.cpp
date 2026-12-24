@@ -16,10 +16,32 @@ int main() {
     p.imported = true;
     p.slots = {{"dim",2,true,9}, {"colorrgb1",0}, {"colorrgb2",3}, {"colorrgb5",5},
                {"screen4height",6}, {"pan",4,true,8}};
+    auto expect_full_zero = [&] {
+        for (const auto* text : {"Fixture 1 At Full", "At Full", "Fixture 1 At Zero", "At Zero"}) {
+            const auto cmd = parse_command(text, {"FULL", "ZERO"});
+            assert(cmd.kind == CommandKind::SetAt && cmd.error.empty() && cmd.attribute.empty());
+            assert(cmd.at.percent == (std::string(text).ends_with("Full") ? 100.0 : 0.0));
+        }
+        const auto relative = parse_command("Fixture 1 At +10", {"+10", "50%"});
+        assert(relative.kind == CommandKind::SetAt && relative.error.empty() &&
+               relative.attribute.empty() && relative.at.mode == AtMode::RelativeAdd && relative.at.percent == 10);
+        const auto percent = parse_command("Fixture 1 At 50%", {"50%"});
+        assert(percent.kind == CommandKind::SetAt && percent.error.empty() &&
+               percent.attribute.empty() && percent.at.percent == 50);
+    };
+    expect_full_zero();
+    for (const auto* name : {"full", "zero", "50%", "+10", "NaN", "thru", "please"}) {
+        auto wrong = p;
+        wrong.name = "XML:KEYWORD|PROBE|1";
+        wrong.slots = {{name,0}};
+        assert(!register_fixture_profiles({wrong}).ok);
+        expect_full_zero();
+    }
     const auto count = all_profiles().size();
     assert(p.footprint() == 10);
     auto verdict = register_fixture_profiles({p});
     assert(verdict.ok && verdict.added == 1 && all_profiles().size() == count+1);
+    expect_full_zero();
     verdict = register_fixture_profiles({p});
     assert(verdict.ok && !verdict.added);
     auto conflict = p;

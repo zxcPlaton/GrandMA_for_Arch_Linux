@@ -229,7 +229,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
       if (!profile || !profile->imported) continue;
       const auto attr = profile->canonical_attribute(key.second);
       if (!imported_mapping_valid(*patch, t->second) || attr.empty() ||
-          !mapped.emplace(t->second, attr).second)
+          is_dimmer_attribute(attr) || !mapped.emplace(t->second, attr).second)
         return {false, "Preset: imported fixture " + std::to_string(t->second) +
                        " cannot uniquely map " + key.second};
       canonical.emplace(key, attr);
@@ -914,6 +914,13 @@ Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch
       }
     }
     if (cmd.container.kind == ObjectKind::Preset) {
+      if (patch) {
+        const auto error = validate_imported_levels(*patch, values_, attributes_);
+        if (!error.empty()) {
+          r = {false, "Store Preset: " + error};
+          break;
+        }
+      }
       // Validate the ENTIRE address list before storing its first entry. A failed operation must
       // not overwrite an existing 5.1 merely because a later typed/flat address was invalid.
       if (values_.empty() && attributes_.empty()) {

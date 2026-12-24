@@ -162,6 +162,10 @@ struct DimmerMapping {
     int offset = -1;
     int fine_offset = -1;
 };
+// Empty string is valid; authored imported attributes must use their exact
+// declared non-intensity key, never a UI alias or a duplicate dimmer namespace.
+[[nodiscard]] std::string validate_imported_levels(const PatchTable& patch,
+    const std::map<int, double>& values, const AttributeLevels& attributes);
 [[nodiscard]] bool imported_mapping_valid(const PatchTable& patch, int fixture);
 [[nodiscard]] bool is_dimmer_attribute(std::string name);
 [[nodiscard]] DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture);

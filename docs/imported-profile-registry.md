@@ -55,3 +55,34 @@ Tests:
 - imported_profile_tests: Console Patch/At/Store/Save, then a genuinely fresh
   process without XML or preloaded registry restores the embedded profile
   and reproduces the same DMX frame. No physical output.
+
+## Canonical intensity and tracking safety
+
+The own-format persisted/imported attribute key is the exact declared raw
+name. User-facing default color aliases are accepted when programming, then
+canonicalized before the programmer/sequence maps are changed. Imported
+records containing an alias such as `red` in place of `colorrgb1`, or any
+DIM/DIMMER entry in the attribute map, are rejected rather than entering a
+second independent tracking lane. Fixture intensity is stored only in the
+fixture values map. An imported preset, cue, or patch transition with
+inconsistent attribute keys refuses before updating authored data. This
+also rejects previously malformed own-format files rather than attempting
+a silent repair.
+
+The existing effect engine modulates fixture intensity. Imported fixtures
+with no usable physical dimmer therefore cannot be targeted by this effect
+backend; creating, loading or retyping into such a target is refused rather
+than reporting a successful but invisible effect. This is not a claim to
+support arbitrary MA2 attribute effects.
+
+Imported names cannot redefine command/value tokens (Full, Zero, Thru,
+Please or numeric/relative/percent values). The parser independently gives
+the value vocabulary precedence, including for a native attribute list
+that happens to contain one of those names.
+
+Regression coverage: user alias Red Full → cue 1 yields 255, explicit raw
+ColorRGB1 Zero → cue 2 yields 0 (including a new-process Load); malformed
+noncanonical cue/preset and duplicate intensity records refuse; an
+unsupported imported intensity effect or a repatch of an existing effect
+to a dimmer-less type refuses. Full/Zero remain valid after importing or
+rejecting fixture profiles.

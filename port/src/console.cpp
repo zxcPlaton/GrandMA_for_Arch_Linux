@@ -154,6 +154,11 @@ double Console::timer_value(int number) const {
 }
 
 void Console::put_cue(const StoredCue& cue) {
+  if (const auto error = validate_imported_levels(patch_, cue.values, cue.attributes); !error.empty()) {
+    last_message_ = "Rejected cue: " + error;
+    std::fprintf(stderr, "%s\n", last_message_.c_str());
+    return;
+  }
   const auto existing = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
     return c.number == cue.number && c.sequence == cue.sequence;
   });
@@ -341,6 +346,10 @@ std::vector<Console::UpdatableCue> Console::updatable_cues(const Programmer& pro
 }
 
 Console::Result Console::store(const Command& cmd, const Programmer& programmer) {
+  if (const auto error = validate_imported_levels(patch_, programmer.raw_values(), programmer.attributes());
+      !error.empty())
+    return {false, error};
+
   // `Store Cue 3` or `Store Sequence 1 Cue 3`. The outer object, when given, is
   // the sequence; the inner one is the cue.
   ObjectKind cue_kind = cmd.container.kind;
@@ -481,6 +490,10 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
 // pending timing, while Update keeps the cue's own timing and only touches the
 // fixtures the programmer actually holds.
 Console::Result Console::update(const Command& cmd, const Programmer& programmer) {
+  if (const auto error = validate_imported_levels(patch_, programmer.raw_values(), programmer.attributes());
+      !error.empty())
+    return {false, error};
+
   ObjectKind cue_kind = cmd.container.kind;
   std::vector<NumberRange> cue_ranges = cmd.container.ranges;
   int sequence = 1;
@@ -1641,6 +1654,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         has_intensity = has_intensity || preset.values.count(fixture);
       for (const auto& [sequence, values] : tracked_)
         has_intensity = has_intensity || values.count(fixture);
+      for (const auto& effect : effects_.effects())
+        has_intensity = has_intensity || std::find(effect.fixtures.begin(), effect.fixtures.end(), fixture) != effect.fixtures.end();
       if (has_intensity)
         return {false, "Patch: imported type has no declared dimmer for existing intensity data"};
     }
@@ -1654,6 +1669,27 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     candidate.set_type(fixture, new_type);
     if (profile && profile->imported && !imported_mapping_valid(candidate, fixture))
       return {false, "Patch: imported profile conflicts with existing explicit channel map"};
+
+    if (profile && profile->imported) {
+      // Adding the first profile to a previously unpatched fixture is also a
+      // type change: reject old alias/intensity keys rather than silently
+      // introducing noncanonical tracking data into the new physical layout.
+      const auto check = [&](const auto& values, const auto& attrs) {
+        return validate_imported_levels(candidate, values, attrs);
+      };
+      std::string error = check(programmer.raw_values(), programmer.attributes());
+      if (error.empty()) error = check(programmer_values_, attributes_);
+      if (error.empty()) error = check(preview_values_, preview_attributes_);
+      if (error.empty()) error = check(last_output_, last_attrs_);
+      for (const auto& cue : cues_)
+        if (error.empty()) error = check(cue.values, cue.attributes);
+      for (const auto& [number, preset] : programmer.presets())
+        if (error.empty()) error = check(preset.values, preset.attributes);
+      for (const auto& [sequence, attrs] : tracked_attrs_)
+        if (error.empty()) error = check(std::map<int, double>{}, attrs);
+      if (!error.empty())
+        return {false, "Patch: " + error};
+    }
 
     // Raw channels bypass the fixture map. A move, resize or mode change cannot
     // safely relocate those values and a native Save cannot rewrite the patch.
@@ -1710,6 +1746,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     e.number = cmd.effect_number;
     if (cmd.effect_has_fixtures)
       e.fixtures = cmd.effect_fixtures;
+    for (const int fixture : e.fixtures) {
+      const auto* profile = find_profile(patch_.type_of(fixture));
+      if (profile && profile->imported &&
+          resolve_dimmer(patch_, fixture).kind != DimmerKind::Physical)
+        return {false, "Effect: imported fixture " + std::to_string(fixture) +
+                       " has no usable physical dimmer"};
+    }
     if (cmd.effect_has_period)
       e.period = cmd.effect_period;
     if (cmd.effect_has_width)
@@ -2825,6 +2868,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // Writing them into seats_[1] meant selecting another fixture or `Off Fixture 1` replaced
     // the levels cue 999 was playing from the same map, so the running sequence went dark
     // (audit R3 §3.3: 94/128 -> 0/128 after `Fixture 2`).
+    if (const auto error = validate_imported_levels(patch_, programmer.raw_values(), programmer.attributes());
+        !error.empty())
+      return {false, error};
     programmer_values_ = programmer.raw_values();
     // Raw channels bypass the patch and go straight to the wire, so they are
     // carried separately from the fixture map.

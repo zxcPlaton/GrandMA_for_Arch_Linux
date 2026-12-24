@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <set>
 
@@ -244,6 +245,18 @@ private:
 };
 
 bool is_attribute_name(const std::string& word) {
+  // The value vocabulary has precedence even if a native/custom vocabulary
+  // happens to contain one of these words.
+  if (word == "full" || word == "zero" || word == "thru" || word == "please")
+    return false;
+  std::string possible_value = word;
+  if (!possible_value.empty() && possible_value.back() == '%')
+    possible_value.pop_back();
+  char* end = nullptr;
+  if (!possible_value.empty()) static_cast<void>(std::strtod(possible_value.c_str(), &end));
+  if (end && end != possible_value.c_str() && *end == '\0')
+    return false;
+
   // The built-in ten are the port's guess at one rig. A show brings its own names
   // (measured 233/210/238 across three real shows, each different), so the parser
   // consults the active vocabulary as well. Recognising a name only lets it parse;
@@ -305,7 +318,7 @@ bool parse_at_value(const std::vector<Token>& toks, std::size_t& i, AtValue& at,
     error = "At value is not a number: " + toks[i].text;
     return false;
   }
-  if (v < 0.0 || v > 100.0) {
+  if (!std::isfinite(v) || v < 0.0 || v > 100.0) {
     error = "At value out of range 0..100";
     return false;
   }

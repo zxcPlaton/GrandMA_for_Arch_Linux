@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <optional>
@@ -118,6 +119,16 @@ std::string invalid_profile(const FixtureProfile& p) {
         std::any_of(attr.begin(), attr.end(), [](unsigned char c) { return std::isspace(c) != 0; }) ||
         !attributes.insert(attr).second)
       return "duplicate or invalid attribute name";
+    // A profile may add attribute names, not redefine existing command/value
+    // tokens. Also reject numeric/relative/percent-looking attribute tokens.
+    std::string possible_value = attr;
+    if (!possible_value.empty() && possible_value.back() == '%')
+      possible_value.pop_back();
+    char* end = nullptr;
+    if (!possible_value.empty()) static_cast<void>(std::strtod(possible_value.c_str(), &end));
+    if (attr == "FULL" || attr == "ZERO" || attr == "THRU" || attr == "PLEASE" ||
+        (end && end != possible_value.c_str() && *end == '\0'))
+      return "reserved command/value token cannot be an imported attribute: " + slot.name;
     if (attr == "DIM" || attr == "DIMMER") {
       if (dimmer) return "ambiguous intensity attributes";
       dimmer = true;

@@ -196,6 +196,28 @@ bool imported_mapping_valid(const PatchTable& patch, int fixture) {
          (it == attrs.end() || it->first.first != fixture);
 }
 
+std::string validate_imported_levels(const PatchTable& patch,
+    const std::map<int, double>& values, const AttributeLevels& attributes) {
+  for (const auto& [fixture, level] : values) {
+    static_cast<void>(level);
+    const auto* profile = find_profile(patch.type_of(fixture));
+    if (profile && profile->imported &&
+        resolve_dimmer(patch, fixture).kind != DimmerKind::Physical)
+      return "Imported fixture " + std::to_string(fixture) + ": no usable physical dimmer";
+  }
+  for (const auto& [key, level] : attributes) {
+    static_cast<void>(level);
+    const auto* profile = find_profile(patch.type_of(key.first));
+    if (!profile || !profile->imported) continue;
+    const auto name = profile->canonical_attribute(key.second);
+    if (!imported_mapping_valid(patch, key.first) || name.empty() || name != key.second ||
+        is_dimmer_attribute(name))
+      return "Imported fixture " + std::to_string(key.first) +
+             ": noncanonical, undeclared or intensity attribute " + key.second;
+  }
+  return {};
+}
+
 DimmerMapping resolve_dimmer(const PatchTable& patch, int fixture) {
   const auto* entry = patch.find(fixture);
   if (!entry)
@@ -316,24 +338,25 @@ std::vector<std::uint8_t> percent_to_dmx_patched(const std::map<int, double>& va
     // name (measured: type_of is empty for every show fixture), so before this the
     // attribute loop skipped them all and `At Gobo1 50` reached no channel at all.
     // Now the offset comes from the file's own attribute index.
+    const auto* profile = find_profile(patch.type_of(fixture));
+    if (profile && profile->imported) {
+      // Only authored canonical non-dimmer keys may reach the renderer. UI aliases
+      // have already been normalized and intensity lives in the values map.
+      if (!imported_mapping_valid(patch, fixture))
+        continue;
+      const auto attr = profile->canonical_attribute(attribute);
+      if (attr.empty() || attr != attribute || is_dimmer_attribute(attr))
+        continue;
+      const double level = mirrored(fixture, attr, percent);
+      write_slot(*e, profile->offset_of(attr), profile->fine_offset_of(attr), level);
+      continue;
+    }
     const auto dimmer = resolve_dimmer(patch, fixture);
     if (is_dimmer_attribute(attribute)) {
       if (dimmer.kind == DimmerKind::Physical)
         write_slot(*e, dimmer.offset, dimmer.fine_offset, percent);
       continue;
     }
-    const auto* profile = find_profile(patch.type_of(fixture));
-    if (profile && profile->imported) {
-      if (!imported_mapping_valid(patch, fixture))
-        continue;
-      const auto attr = profile->canonical_attribute(attribute);
-      if (attr.empty())
-        continue;
-      const double level = mirrored(fixture, attr, percent);
-      write_slot(*e, profile->offset_of(attr), profile->fine_offset_of(attr), level);
-      continue;
-    }
-
     const auto level_for = [&] {
       if (dimmer.kind != DimmerKind::Virtual || !profile || profile->offset_of(attribute) < 0)
         return percent;

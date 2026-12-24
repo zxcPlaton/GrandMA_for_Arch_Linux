@@ -176,9 +176,10 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
       if (it == imported_fixtures.end())
         continue;
       const auto canonical = it->second->canonical_attribute(key.second);
-      if (canonical.empty() || !resolved.emplace(key.first, canonical).second) {
+      if (canonical.empty() || canonical != key.second || is_dimmer_attribute(canonical) ||
+          !resolved.emplace(key.first, canonical).second) {
         error = "Imported fixture " + std::to_string(key.first) +
-                " has an undeclared or duplicate channel attribute " + key.second;
+                " has a noncanonical, undeclared, duplicate or intensity attribute " + key.second;
         return false;
       }
     }
@@ -190,6 +191,15 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
     static_cast<void>(number);
     if (!validate_levels(preset.values, preset.attributes)) return false;
   }
+  for (const auto& effect : show.effects)
+    for (const int fixture : effect.fixtures) {
+      const auto it = imported_fixtures.find(fixture);
+      if (it != imported_fixtures.end() && it->second->offset_of("dim") < 0) {
+        error = "Effect " + std::to_string(effect.number) + " targets imported fixture " +
+                std::to_string(fixture) + " without a declared dimmer";
+        return false;
+      }
+    }
   return true;
 }
 
