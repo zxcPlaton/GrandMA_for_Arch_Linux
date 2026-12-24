@@ -42,8 +42,10 @@ try:
     for _ in range(6):
         desk.key("BackSpace")
     desk.wait_log('cmd=""')
-    clicked(77, 281, "Please to add one")
-    desk.type("11 type dimmer")
+    # Add Fixture now opens the real searchable catalog. The first built-in
+    # profile is DIMMER; selecting it proposes the first free start address.
+    clicked(77, 281, "Add Fixture: choose a supported fixture type")
+    clicked(240, 318, "Review fixture number and address")
     clicked(1031, 564, "-> ok=1 Patched fixture")
     desk.grab("patched")
     clicked(158, 315, "setup: ok=1 Fixture 1")
