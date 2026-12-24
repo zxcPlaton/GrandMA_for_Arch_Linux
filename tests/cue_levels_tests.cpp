@@ -2,9 +2,7 @@
 // These tests pin the chain itself, so a future change that "simplifies" it fails here
 // instead of silently lighting the wrong channels on a stage.
 //
-// The chain: a level record's id is the DFS position of a DB_CHANNEL; that channel's
-// DB_FIXTURE ancestor holds a DB_SUBFIXTURE whose +32 is the block start; the address is
-// that start plus the channel's own DFS index inside the fixture.
+// Each class-47 record owns its address at +28, even beneath a subfixture.
 #include "gma2/cue_levels.hpp"
 #include "gma2/container.hpp"
 #include "gma2/tree.hpp"
@@ -47,16 +45,16 @@ constexpr std::size_t kLevelFlags = 0x00002001u;
 
 } // namespace
 
-// A patched subfixture's +32 is the block start, and the first channel of the fixture
-// lands exactly on it. Getting the index base wrong by one puts every cue one channel
-// off, which looks like a working show on the wrong rig.
+// The child +28 address, not the subfixture +32 field, decides the wire address.
 void test_first_channel_lands_on_the_block_start() {
     Fixture f;
     f.container.bytes.assign(4096, std::byte{0});
 
     auto fixture = make_node(45, 0, 16);
     auto sub = make_node(46, 16, 288);
-    put_u32(f.container, 16 + 32, 100); // block start, 1-based
+    put_u32(f.container, 16 + 32, 177); // fixture number, NOT a DMX base
+    put_u32(f.container, 304 + 28, 99);
+    put_u32(f.container, 372 + 28, 100);
     auto ch1 = make_node(47, 304, 68);
     auto ch2 = make_node(47, 372, 68);
     sub.children.push_back(ch1);
@@ -127,15 +125,15 @@ void test_an_unpatched_fixture_writes_nothing() {
     std::cout << "ok: an unpatched fixture writes nothing\n";
 }
 
-// An all-ones subfixture address means "patched nowhere". Reading it as a number lands
-// on 65535, and every channel of that fixture collapses onto one wrapped address.
+// An all-ones channel address is the explicit unpatched marker.
 void test_an_unset_subfixture_address_is_not_an_address() {
     Fixture f;
     f.container.bytes.assign(4096, std::byte{0});
 
     auto fixture = make_node(45, 0, 16);
     auto sub = make_node(46, 16, 288);
-    put_u32(f.container, 16 + 32, 0xffffffffu);
+    put_u32(f.container, 16 + 32, 177);
+    put_u32(f.container, 304 + 28, 0xffffffffu);
     sub.children.push_back(make_node(47, 304, 68));
     fixture.children.push_back(sub);
 
@@ -155,7 +153,8 @@ void test_a_collision_inside_one_cue_untrusts_only_that_cue() {
 
     auto fixture = make_node(45, 0, 16);
     auto sub = make_node(46, 16, 288);
-    put_u32(f.container, 16 + 32, 10);
+    put_u32(f.container, 304 + 28, 9);
+    put_u32(f.container, 372 + 28, 10);
     sub.children.push_back(make_node(47, 304, 68)); // id 0 -> address 10
     sub.children.push_back(make_node(47, 372, 68)); // id 1 -> address 11
     fixture.children.push_back(sub);
@@ -202,7 +201,7 @@ void test_an_id_past_the_channel_table_is_ignored() {
 
     auto fixture = make_node(45, 0, 16);
     auto sub = make_node(46, 16, 288);
-    put_u32(f.container, 16 + 32, 5);
+    put_u32(f.container, 304 + 28, 4);
     sub.children.push_back(make_node(47, 304, 68));
     fixture.children.push_back(sub);
 
@@ -288,7 +287,45 @@ void test_a_level_write_reports_when_the_id_is_absent() {
     std::cout << "ok: a missing id writes nothing\n";
 }
 
+void test_reverse_dfs_and_refusal() {
+    Fixture f;
+    f.container.bytes.assign(4096, std::byte{0});
+    auto fixture = make_node(45, 0, 16);
+    fixture.children.push_back(make_node(47, 100, 68));
+    fixture.children.push_back(make_node(47, 200, 68));
+    // DFS runs high address first; no artificial sequential reinterpretation.
+    put_u32(f.container, 128, 366);
+    put_u32(f.container, 228, 365);
+    auto cue = make_node(95, 1000, 84);
+    put_u32(f.container, 1064, kLevelFlags);
+    put_u32(f.container, 1076, 0);
+    put_f32(f.container, 1080, 65.0f);
+    auto sequence = make_node(93, 900, 4);
+    sequence.children.push_back(cue);
+    f.roots = {fixture, sequence};
+    const auto map = gma2::resolve_native_patch(f.container, f.roots);
+    assert(map[0].base == 366 && map[0].addresses[0] == 367);
+    const auto d = gma2::decode_cue_levels(f.container, f.roots);
+    assert(d.sequences.at(1)[0].levels[0].address == 367);
+    // Duplicate, gap, mixed unpatched, out-of-range: fixture cannot be represented.
+    for (const auto raw : {366u, 364u, 0xffffffffu, 512u}) {
+        put_u32(f.container, 228, raw);
+        const auto bad = gma2::decode_cue_levels(f.container, f.roots);
+        assert(!bad.sequences.at(1)[0].trusted && bad.patched_channels == 0);
+    }
+    put_u32(f.container, 228, 365);
+    // A conflicting fixture poisons both owners, even if a given cue names just one.
+    auto other = make_node(45, 300, 16);
+    other.children.push_back(make_node(47, 400, 68));
+    put_u32(f.container, 428, 366);
+    f.roots.push_back(other);
+    const auto bad = gma2::decode_cue_levels(f.container, f.roots);
+    assert(!bad.address_map_reliable && bad.patched_channels == 0);
+    std::cout << "ok: exact DFS addresses, refusal of ambiguous blocks and overlapping fixtures\n";
+}
+
 int main() {
+    test_reverse_dfs_and_refusal();
     test_first_channel_lands_on_the_block_start();
     test_an_unpatched_fixture_writes_nothing();
     test_an_unset_subfixture_address_is_not_an_address();

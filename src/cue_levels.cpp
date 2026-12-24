@@ -1,5 +1,6 @@
 #include "gma2/cue_levels.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <set>
@@ -11,15 +12,8 @@ namespace {
 constexpr std::uint32_t kSequenceClass = 93;
 constexpr std::uint32_t kCueClass = 95;
 constexpr std::uint32_t kFixtureClass = 45;
-constexpr std::uint32_t kSubfixtureClass = 46;
 constexpr std::uint32_t kChannelClass = 47;
-
-// First DMX address of a subfixture's channel block, 1-based.
-constexpr std::size_t kSubfixtureAddress = 32;
-// A channel's own DMX address, 0-based, for fixtures whose channels hang directly
-// off the fixture with no subfixture. Same field the patch loader uses.
 constexpr std::size_t kChannelAddress = 28;
-
 constexpr std::size_t kCueRecordStart = 64;
 constexpr std::size_t kCueRecordSize = 20;
 constexpr std::size_t kCueRecordId = 12;
@@ -48,90 +42,83 @@ bool is_level_flags(std::uint32_t flags) {
     return (flags & kLevelFlagsMask) == kLevelFlagsValue && flags != kNotALevelFlags;
 }
 
-// id -> address, in the DFS order the ids index. 0 means "this channel has no patch".
-//
-// A fixture is patched when one of its children is a DB_SUBFIXTURE, whose +32 field is
-// the first DMX address of the fixture's block. Every channel of that fixture then
-// occupies base + its own DFS index. Measured on three shows: the theatre show gives
-// 14/14 cues with no address collision and a credible RGB picture, and Mean Girls gives
-// 314/314. A fixture with no subfixture has no patch anywhere in the file, so its
-// channels are reported unpatched rather than laid over some neighbouring block.
-struct ChannelMap {
-    std::vector<std::uint16_t> address; // index = id
-    std::size_t patched = 0;
-    std::size_t unpatched = 0;
-};
-
-ChannelMap build_channel_map(const Container& c, const std::vector<TreeNode>& roots) {
-    ChannelMap map;
-    std::function<void(const TreeNode&)> walk = [&](const TreeNode& n) {
-        if (n.record.class_id != kFixtureClass) {
-            for (const auto& child : n.children)
-                walk(child);
-            return;
-        }
-        std::uint16_t base = 0;
-        bool patched = false;
-        bool has_subfixture = false;
-        for (const auto& child : n.children) {
-            if (child.record.class_id == kSubfixtureClass) {
-                has_subfixture = true;
-                const auto raw = read_u32(c, child.record.payload_offset + kSubfixtureAddress);
-                // A subfixture may exist and be unpatched: measured, the word is all
-                // ones there. Taking the first subfixture blindly put every channel of
-                // such a fixture on the wrapped address 65535, so the first *patched*
-                // one wins instead.
-                if (raw != 0 && raw != 0xffffffffu) {
-                    base = static_cast<std::uint16_t>(raw & 0xffffu);
-                    patched = base != 0;
-                    break;
-                }
-            }
-        }
-        std::size_t index = 0;
-        // Address of each channel when the fixture has no subfixture at all: every
-        // multi-channel fixture stores its own 0-based address per channel at +28.
-        // Missing this made every followed channel unpatched, so cue levels for
-        // movers and RGB fixtures had no address to land on and were dropped.
-        bool direct = false;
-        std::function<void(const TreeNode&)> channels = [&](const TreeNode& m) {
-            if (m.record.class_id == kChannelClass) {
-                std::uint16_t addr = 0;
-                if (patched) {
-                    addr = static_cast<std::uint16_t>(base + index);
-                } else if (!has_subfixture) {
-                    // The two patch shapes are exclusive. An unpatched subfixture means
-                    // this fixture has no address of that kind; its channels must not
-                    // then be read through the other shape, or a zero field would turn
-                    // into address 1 and a dark fixture would light something.
-                    direct = true;
-                    const auto raw = read_u32(c, m.record.payload_offset + kChannelAddress);
-                    if (raw != 0xffffffffu && raw < 512u)
-                        addr = static_cast<std::uint16_t>(raw + 1u);
-                }
-                (void)direct;
-                if (addr != 0) {
-                    map.address.push_back(addr);
-                    ++map.patched;
-                } else {
-                    map.address.push_back(0);
-                    ++map.unpatched;
-                }
-                ++index;
-                return;
-            }
-            for (const auto& y : m.children)
-                channels(y);
-        };
-        for (const auto& child : n.children)
-            channels(child);
-    };
-    for (const auto& r : roots)
-        walk(r);
-    return map;
+// Refuse malformed/truncated records instead of reading adjacent payload bytes.
+bool read_channel_address(const Container& c, const TreeNode& n, std::uint32_t& raw) {
+    const auto p = n.record.payload_offset;
+    const auto end = n.record.end_offset;
+    if (p > end || end > c.bytes.size() || end - p < kChannelAddress + 4)
+        return false;
+    raw = read_u32(c, p + kChannelAddress);
+    return true;
 }
 
 } // namespace
+
+std::vector<NativeFixturePatch>
+resolve_native_patch(const Container& c, const std::vector<TreeNode>& roots) {
+    std::vector<NativeFixturePatch> out;
+    std::function<void(const TreeNode&)> visit = [&](const TreeNode& n) {
+        if (n.record.class_id != kFixtureClass) {
+            for (const auto& y : n.children)
+                visit(y);
+            return;
+        }
+        NativeFixturePatch f;
+        f.fixture = &n;
+        bool malformed = false;
+        std::set<std::uint16_t> used;
+        std::function<void(const TreeNode&)> scan = [&](const TreeNode& m) {
+            if (m.record.class_id == kChannelClass) {
+                f.channels.push_back(&m);
+                std::uint32_t raw = 0;
+                std::uint16_t addr = 0;
+                if (!read_channel_address(c, m, raw)) {
+                    malformed = true;
+                } else if (raw != 0xffffffffu) {
+                    if (raw >= 512) {
+                        malformed = true;
+                    } else {
+                        addr = static_cast<std::uint16_t>(raw + 1);
+                        if (!used.insert(addr).second)
+                            malformed = true;
+                    }
+                }
+                f.addresses.push_back(addr);
+                return;
+            }
+            for (const auto& y : m.children)
+                scan(y);
+        };
+        for (const auto& y : n.children)
+            scan(y);
+        if (!used.empty()) {
+            f.base = *used.begin();
+            if (used.size() != f.channels.size() ||
+                static_cast<std::size_t>(*used.rbegin() - f.base + 1) != used.size())
+                malformed = true;
+            f.status = NativePatchStatus::Valid;
+        }
+        if (malformed)
+            f.status = NativePatchStatus::Refused;
+        out.push_back(std::move(f));
+    };
+    for (const auto& r : roots)
+        visit(r);
+    // Compare *all* claimed addresses, including malformed blocks, so a valid-looking
+    // fixture cannot silently take ownership of a channel another record claims.
+    std::map<std::uint16_t, std::size_t> owner;
+    for (std::size_t i = 0; i < out.size(); ++i)
+        for (const auto address : out[i].addresses) {
+            if (address == 0)
+                continue;
+            const auto [it, fresh] = owner.emplace(address, i);
+            if (!fresh && it->second != i) {
+                out[i].status = NativePatchStatus::Refused;
+                out[it->second].status = NativePatchStatus::Refused;
+            }
+        }
+    return out;
+}
 
 std::size_t channel_count(const std::vector<TreeNode>& roots) {
     std::size_t count = 0;
@@ -148,11 +135,17 @@ std::size_t channel_count(const std::vector<TreeNode>& roots) {
 
 CueLevelDecode
 decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots) {
-    const ChannelMap channels = build_channel_map(container, roots);
-
+    struct Channel { std::uint16_t address; bool refused; };
+    std::vector<Channel> channels;
     CueLevelDecode result;
-    result.patched_channels = channels.patched;
-    result.unpatched_channels = channels.unpatched;
+    for (const auto& fixture : resolve_native_patch(container, roots))
+        for (const auto address : fixture.addresses) {
+            const bool refused = fixture.status == NativePatchStatus::Refused;
+            const auto resolved = fixture.status == NativePatchStatus::Valid ? address : std::uint16_t{0};
+            channels.push_back({resolved, refused});
+            if (resolved) ++result.patched_channels;
+            else ++result.unpatched_channels;
+        }
 
     std::map<std::size_t, std::vector<CueLevels>>& out = result.sequences;
     std::size_t sequence = 0;
@@ -189,9 +182,13 @@ decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots
                     const std::uint32_t id = read_u32(container, pos + kCueRecordId);
                     const float value = read_f32(container, pos + kCueRecordValue);
                     pos += kCueRecordSize;
-                    if (id >= channels.address.size())
+                    if (id >= channels.size())
                         continue; // names nothing this show has
-                    const std::uint16_t address = channels.address[id];
+                    if (channels[id].refused) {
+                        trusted = false;
+                        continue;
+                    }
+                    const std::uint16_t address = channels[id].address;
                     if (address == 0) {
                         // The show never patched this channel; there is no wire to put
                         // the value on. Not a fault of the cue, and not a number to

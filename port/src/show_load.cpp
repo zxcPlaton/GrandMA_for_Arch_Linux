@@ -4,6 +4,7 @@
 #include "gma2/tree.hpp"
 #include "gma2port/presets.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -113,12 +114,7 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
 }
 
 namespace {
-constexpr std::uint32_t kFixtureClass = 45;
-constexpr std::uint32_t kSubfixtureClass = 46;
-constexpr std::uint32_t kChannelClass = 47;
 constexpr std::uint32_t kChannelAttributeIndex = 36;
-constexpr std::uint32_t kSubfixtureAddress = 32;
-constexpr std::uint32_t kChannelAddress = 28;
 
 std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t at) {
     std::uint32_t v = 0;
@@ -146,66 +142,26 @@ std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary
     // sharing the fixture's start address, exactly like load_channel_attributes.
     std::map<std::uint32_t, std::pair<int, std::string>> channel_map;
     std::uint32_t next_channel_id = 0;
-    std::function<void(const gma2::TreeNode&)> index_fixture = [&](const gma2::TreeNode& n) {
-        if (n.record.class_id == kFixtureClass) {
-            // Fixture identity comes from the patch, exactly like load_patch_from: the address is
-            // the LOWEST channel address (+28, stored 0-based) in the fixture, never the subfixture
-            // +32 word (measured: that carries the fixture number 177, not a DMX address) and never
-            // the first channel the tree walk happened to visit (the walk order is not file order).
-            std::uint32_t base = 0;
-            bool found = false;
-            std::function<void(const gma2::TreeNode&)> scan = [&](const gma2::TreeNode& m) {
-                if (m.record.class_id == kChannelClass) {
-                    const auto raw = word_at(container.bytes, m.record.payload_offset + kChannelAddress);
-                    if (raw != 0xffffffffu) {
-                        const std::uint32_t addr = raw + 1;
-                        if (!found || addr < base) {
-                            base = addr;
-                            found = true;
-                        }
-                    }
-                }
-                for (const auto& y : m.children)
-                    scan(y);
-            };
-            for (const auto& child : n.children)
-                scan(child);
-            int fixture = 0;
-            if (found) {
-                for (const auto& e : patch.entries()) {
-                    if (e.address == static_cast<std::uint16_t>(base)) {
-                        fixture = e.fixture;
-                        break;
-                    }
-                }
+    for (const auto& block : gma2::resolve_native_patch(container, tree)) {
+        const auto entry = std::find_if(patch.entries().begin(), patch.entries().end(),
+            [&](const PatchEntry& e) {
+                return block.status == gma2::NativePatchStatus::Valid &&
+                       e.universe == 1 && e.address == block.base &&
+                       e.footprint == block.channels.size();
+            });
+        for (const auto* node : block.channels) {
+            if (entry != patch.entries().end() &&
+                node->record.end_offset <= container.bytes.size() &&
+                node->record.end_offset - node->record.payload_offset >= kChannelAttributeIndex + 4) {
+                const auto idx = word_at(container.bytes,
+                                        node->record.payload_offset + kChannelAttributeIndex);
+                if (idx < summary.attribute_names.size())
+                    channel_map.emplace(next_channel_id,
+                        std::make_pair(entry->fixture, summary.attribute_names[idx]));
             }
-            std::function<void(const gma2::TreeNode&, int&)> count_channels =
-                [&](const gma2::TreeNode& m, int& offset) {
-                    if (m.record.class_id == kChannelClass) {
-                        const auto idx =
-                            word_at(container.bytes, m.record.payload_offset + kChannelAttributeIndex);
-                        const std::string attr =
-                            idx < summary.attribute_names.size() ? summary.attribute_names[idx]
-                                                                : std::string();
-                        if (fixture > 0)
-                            channel_map.emplace(next_channel_id, std::make_pair(fixture, attr));
-                        ++next_channel_id;
-                        ++offset;
-                        return;
-                    }
-                    for (const auto& y : m.children)
-                        count_channels(y, offset);
-                };
-            int offset = 0;
-            for (const auto& child : n.children)
-                count_channels(child, offset);
-            return;
+            ++next_channel_id;
         }
-        for (const auto& child : n.children)
-            index_fixture(child);
-    };
-    for (const auto& r : tree)
-        index_fixture(r);
+    }
 
     std::map<int, Programmer::Preset> presets;
     std::map<int, std::string> labels;

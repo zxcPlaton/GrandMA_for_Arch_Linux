@@ -10,16 +10,8 @@ namespace gma2 {
 
 // One stored level or position from a cue, resolved to where it lands on the wire.
 //
-// The chain, established by measurement (evidence/native-cue-levels-located.md):
-//
-//   a level record in the DB_CUE body carries an id
-//   the id is the DFS position of a DB_CHANNEL record
-//   that DB_CHANNEL's parent DB_SUBFIXTURE carries the first DMX address at +32
-//   the channel's own position among its siblings is the offset into that block
-//
-// A channel whose parent is a DB_FIXTURE and not a DB_SUBFIXTURE has no patch:
-// measured, no field anywhere in either class names an address for it. Those
-// channels are reported as unpatched and never given an address by guessing.
+// A cue id indexes the class-47 channels in fixture DFS order. The address
+// uses class-47 payload+28 (0-based), not the legacy subfixture+32 hypothesis.
 struct CueLevel {
     std::uint16_t address = 0; // 1-based DMX address of the patched block
     // The channel id this record names. Writing a level needs it: the record is addressed by
@@ -52,6 +44,20 @@ struct CueLevelDecode {
     std::size_t unpatched_channels = 0; // channels the show never patched
     std::size_t patched_channels = 0;
 };
+
+// Single source of native patch addresses. Pointers refer to the supplied roots.
+// A fixture is representable only as a disjoint, contiguous universe-1 block;
+// missing, mixed, overflow, duplicate and overlapping addresses are never guessed.
+enum class NativePatchStatus { Unpatched, Valid, Refused };
+struct NativeFixturePatch {
+    const TreeNode* fixture = nullptr;
+    std::vector<const TreeNode*> channels;
+    std::vector<std::uint16_t> addresses; // aligned to channels (DFS ids)
+    std::uint16_t base = 0;
+    NativePatchStatus status = NativePatchStatus::Unpatched;
+};
+[[nodiscard]] std::vector<NativeFixturePatch>
+resolve_native_patch(const Container& container, const std::vector<TreeNode>& roots);
 
 [[nodiscard]] CueLevelDecode
 decode_cue_levels(const Container& container, const std::vector<TreeNode>& roots);
