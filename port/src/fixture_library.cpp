@@ -147,7 +147,7 @@ bool read_file(const fs::path& directory, const fs::path& relative, std::string&
     }
 }
 
-enum class Tag { Other, Root, Type, Modules, Module, Instances, Instance, Manufacturer, Channel, Function, Set };
+enum class Tag { Other, Root, Type, Modules, Module, Instances, Instance, Manufacturer, Channel, Function, Set, Wheels };
 struct Frame { Tag tag; std::string text; };
 struct Parse {
     XML_Parser parser = nullptr;
@@ -207,6 +207,10 @@ struct Parse {
             } else if (parent == Tag::Type && local == "manufacturer") {
                 if (manufacturer_seen) { fail("duplicate manufacturer metadata"); return; }
                 manufacturer_seen = true; tag = Tag::Manufacturer;
+            } else if (parent == Tag::Type && local == "Wheels") {
+                tag = Tag::Wheels;
+            } else if (parent == Tag::Wheels) {
+                ignored_fields.emplace("Wheels (wheel/slot behavior not interpreted)");
             } else if (parent == Tag::Type && local == "Modules") {
                 if (++module_lists != 1) { fail("duplicate Modules element"); return; }
                 tag = Tag::Modules;
@@ -255,7 +259,7 @@ struct Parse {
             }
         } else if (parent == Tag::Root || parent == Tag::Type || parent == Tag::Modules ||
                    parent == Tag::Module || parent == Tag::Instances || parent == Tag::Instance ||
-                   parent == Tag::Manufacturer || parent == Tag::Channel || parent == Tag::Function || parent == Tag::Set) {
+                   parent == Tag::Manufacturer || parent == Tag::Channel || parent == Tag::Function || parent == Tag::Set || parent == Tag::Wheels) {
             fail("foreign namespace in fixture structure"); return;
         }
         stack.push_back({tag, {}});
