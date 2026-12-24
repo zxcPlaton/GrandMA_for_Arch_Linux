@@ -26,7 +26,9 @@ def build(path, addresses):
 
     sub = bytearray(68)
     struct.pack_into("<I", sub, 32, 49)  # legacy hypothesis would light 49 instead of 367
-    record(45, b"", [(46, sub, [channel(a) for a in addresses])])
+    # Two real fixture children make the outer child block decisive; otherwise
+    # the generic tree heuristic can flatten the nested channel block.
+    record(45, b"", [(46, sub, [channel(a) for a in addresses]), (46, bytes(sub))])
     cue = bytearray(84)
     struct.pack_into("<I", cue, 64, 0x2001)
     struct.pack_into("<I", cue, 76, 0)
