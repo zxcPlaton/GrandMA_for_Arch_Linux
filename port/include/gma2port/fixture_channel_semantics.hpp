@@ -83,6 +83,10 @@ inline std::string validate_fixture_channel_semantics(const FixtureChannelSemant
 // Several different sets or several overlapping functions means no label.
 inline std::string fixture_channel_set_label(const FixtureChannelSemantics& s,
                                               std::uint32_t raw) {
+    // For modes/multiple subattributes the active channel function requires
+    // separate mode and native-to-24-bit range resolution. Never select one
+    // set just because another function happens not to declare set labels.
+    if (s.functions.size() != 1) return {};
     const FixtureChannelSet* selected = nullptr;
     for (const auto& f : s.functions) {
         for (const auto& cs : f.sets) {
