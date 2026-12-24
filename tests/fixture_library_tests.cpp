@@ -99,6 +99,15 @@ int main() {
     }
     refuse(xml("<ChannelType attribute='PAN' coarse='1' break='2'/>"), "explicit DMX break");
     refuse(xml("<ChannelType attribute='PAN' coarse='1' invert='true'/>"), "unsupported active ChannelType transform");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' snap='true'/>"), "unsupported active ChannelType transform");
+    refuse(xml("<ChannelType attribute='PAN' coarse='1' react_to_master='true'/>"), "unsupported active non-dimmer master transform");
+    {
+        TempDir t;
+        t.file("neutral.xml", xml(dim, "Neutral", "1", "<Instance index='0' module_index='0' patch='1' X='1.25'/>"));
+        auto s = scan_fixture_library(t.dir);
+        assert(s.ok && s.profiles.size() == 1 && s.profiles.front().slots.front().offset == 0);
+        assert(says(s, "Instance geometry"));
+    }
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0' min_dmx_24='123' max_dmx_24='1'/></ChannelType>"), "24-bit range");
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0' from='nan' to='360'/></ChannelType>"), "natural/physical range");
     refuse(xml("<ChannelType attribute='PAN' coarse='1'><ChannelFunction index='0'><ChannelSet index='0' name='Oversize' from_dmx='256' to_dmx='256'/></ChannelFunction></ChannelType>"), "ChannelSet");

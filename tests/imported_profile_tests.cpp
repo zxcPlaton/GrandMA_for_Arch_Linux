@@ -185,6 +185,19 @@ int main(int argc, char** argv) {
     const auto revision = d.console.load_revision();
     assert(!d.run("Load " + malformed_path) && d.console.load_revision() == revision);
     assert(d.console.current_cue_of(1) == 2 && d.console.dmx_frame(1)[19] == 0);
+    // Different exact raw spellings under the same profile ID cannot be
+    // registered idempotently: renderer keys use the canonical raw spelling.
+    std::string case_text = stream.str();
+    const auto replace_all = [&](std::string_view from, std::string_view to) {
+        std::size_t pos = 0;
+        while ((pos = case_text.find(from, pos)) != std::string::npos) {
+            case_text.replace(pos, from.size(), to); pos += to.size();
+        }
+    };
+    replace_all("\"pan\"", "\"PAN\"");
+    replace_all("a 1 pan ", "a 1 PAN ");
+    { std::ofstream out(malformed_path); out << case_text; }
+    assert(!d.run("Load " + malformed_path) && d.console.load_revision() == revision);
 
     // No physical DIM means no intensity Effect, whether authored or loaded.
     FixtureProfile no_dim;

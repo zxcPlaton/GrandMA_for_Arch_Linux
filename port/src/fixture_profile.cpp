@@ -95,7 +95,10 @@ bool same_layout(const FixtureProfile& a, const FixtureProfile& b) {
     return false;
   for (const auto& slot : a.slots) {
     const auto other = std::find_if(b.slots.begin(), b.slots.end(), [&](const auto& s) {
-      return upper(s.name) == upper(slot.name);
+      // Authored cue/attribute keys use the exact raw name. A same-ID
+      // profile with different canonical spelling would otherwise pass
+      // staged load validation and silently lose output after registration.
+      return s.name == slot.name;
     });
     if (other == b.slots.end() || slot.offset != other->offset ||
         effective_fine(slot) != effective_fine(*other) || slot.ultra_offset != other->ultra_offset || slot.default_dmx != other->default_dmx ||

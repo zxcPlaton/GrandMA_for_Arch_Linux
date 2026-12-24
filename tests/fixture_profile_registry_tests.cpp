@@ -45,6 +45,9 @@ int main() {
     verdict = register_fixture_profiles({p});
     assert(verdict.ok && !verdict.added);
     auto conflict = p;
+    conflict.slots.back().name = "PAN";
+    assert(!register_fixture_profiles({conflict}).ok);
+    conflict = p;
     conflict.slots.back().fine_offset = 7;
     assert(!register_fixture_profiles({conflict}).ok);
     conflict = p; conflict.name = "XML:INVALID"; conflict.slots.back().fine_offset = 9;

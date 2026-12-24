@@ -254,13 +254,18 @@ struct Parse {
                     !integer(attr(attrs, "module_index"), instance_module, 0, 1000000)) {
                     fail("Instance index or module_index is missing or invalid"); return;
                 }
-                // No evidence for interpreting extra instance offset/link fields.
-                // Reject rather than rebase channels to a guessed address.
+                // The documented Patch column is an offset relative to the
+                // fixture base. A single explicit patch=1 is the neutral start;
+                // do not infer rebasing or parent links for other values.
                 for (std::size_t i = 0; attrs[i]; i += 2) {
                     std::string_view key = attrs[i];
-                    if (key != "index" && key != "module_index") {
-                        fail("unsupported Instance field: " + std::string(key)); return;
+                    if (key == "index" || key == "module_index") continue;
+                    if (key == "patch" && std::string_view(attrs[i+1]) == "1") continue;
+                    if (key == "X" || key == "Y" || key == "Z" || key == "locked") {
+                        ignored_fields.emplace("Instance geometry (not used by physical DMX mapping)");
+                        continue;
                     }
+                    fail("unsupported Instance field: " + std::string(key)); return;
                 }
                 tag = Tag::Instance;
             } else if (parent == Tag::Module && local == "ChannelType") {
@@ -305,11 +310,20 @@ struct Parse {
         // Unsupported active DMX transforms cannot be represented by the raw
         // percentage backend. Refuse them instead of writing inverted/mode-
         // dependent output as if the raw mapping were equivalent.
-        for (auto field : {"invert", "profile", "dmx_profile", "mode", "mode_channel", "react_to_dim"}) {
+        for (auto field : {"invert", "profile", "dmx_profile", "mode", "mode_channel", "react_to_dim", "snap", "trigger"}) {
             if (!has_attr(attrs, field)) continue;
             const auto v = lower(trim(attr(attrs, field)));
             if (!v.empty() && v != "0" && v != "false" && v != "none" && v != "off") {
                 fail("unsupported active ChannelType transform: " + std::string(field)); return;
+            }
+        }
+        if (name != "dim" && name != "dimmer") {
+            for (auto field : {"react_to_master", "master"}) {
+                if (!has_attr(attrs, field)) continue;
+                const auto v = lower(trim(attr(attrs, field)));
+                if (!v.empty() && v != "0" && v != "false" && v != "none" && v != "off") {
+                    fail("unsupported active non-dimmer master transform: " + std::string(field)); return;
+                }
             }
         }
         note_fields(attrs, "ChannelType", {"index", "attribute", "feature", "preset", "coarse", "fine", "ultra", "default"});
@@ -574,6 +588,8 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
             continue;
         }
         for (const auto& warning : warnings) scan.diagnostics.push_back(file + ": " + warning);
+        total_semantics += profile.virtual_dimmer_semantics.functions.size();
+        for (const auto& fn : profile.virtual_dimmer_semantics.functions) total_semantics += fn.sets.size();
         for (const auto& slot : profile.slots) {
             total_semantics += slot.semantics.functions.size();
             for (const auto& f : slot.semantics.functions) total_semantics += f.sets.size();

@@ -72,21 +72,16 @@ inline std::vector<std::string> fixture_catalog_detail_rows(const FixtureProfile
     };
     if (profile.imported)
         rows.push_back("Source: " + profile.source);
-    for (const auto& slot : profile.slots) {
-        const int fine = slot.is_16bit ? (slot.fine_offset >= 0 ? slot.fine_offset :
-                                                        static_cast<int>(slot.offset) + 1) : -1;
-        rows.push_back("Slot: " + slot.name + " | coarse offset " + std::to_string(slot.offset) +
-                       (fine >= 0 ? " | fine offset " + std::to_string(fine) : " | no fine") +
-                       (slot.ultra_offset >= 0 ? " | ultra offset " + std::to_string(slot.ultra_offset) : ""));
+    const auto describe = [&](const FixtureChannelSemantics& semantics, const std::optional<std::uint32_t>& default_dmx) {
         const auto append_text = [&](const std::string& field, const std::string& value) {
             if (!value.empty())
                 rows.push_back(field + ": " + value);
         };
-        if (slot.default_dmx)
-            rows.push_back("  Default raw DMX: " + std::to_string(*slot.default_dmx));
-        append_text("  Feature", slot.semantics.feature);
-        append_text("  Preset", slot.semantics.preset);
-        for (const auto& function : slot.semantics.functions) {
+        if (default_dmx)
+            rows.push_back("  Default raw DMX: " + std::to_string(*default_dmx));
+        append_text("  Feature", semantics.feature);
+        append_text("  Preset", semantics.preset);
+        for (const auto& function : semantics.functions) {
             const auto prefix = "  Function #" + std::to_string(function.index);
             rows.push_back(prefix + (function.name.empty() ? "" : ": " + function.name));
             append_text("    Attribute", function.attribute);
@@ -108,6 +103,18 @@ inline std::vector<std::string> fixture_catalog_detail_rows(const FixtureProfile
                                std::to_string(set.to_dmx) +
                                (set.name.empty() ? "" : " | " + set.name));
         }
+    };
+    if (profile.virtual_dimmer) {
+        rows.push_back("Logical dimmer: virtual DIM (no physical DMX slot)");
+        if (profile.imported) describe(profile.virtual_dimmer_semantics, profile.virtual_dimmer_default);
+    }
+    for (const auto& slot : profile.slots) {
+        const int fine = slot.is_16bit ? (slot.fine_offset >= 0 ? slot.fine_offset :
+                                                        static_cast<int>(slot.offset) + 1) : -1;
+        rows.push_back("Slot: " + slot.name + " | coarse offset " + std::to_string(slot.offset) +
+                       (fine >= 0 ? " | fine offset " + std::to_string(fine) : " | no fine") +
+                       (slot.ultra_offset >= 0 ? " | ultra offset " + std::to_string(slot.ultra_offset) : ""));
+        describe(slot.semantics, slot.default_dmx);
     }
     return rows;
 }
