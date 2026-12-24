@@ -155,46 +155,18 @@ inline const std::vector<Glyph>& stroke_font() {
         set('"', 0.38f, {seg(0.34f,0.04f,0.34f,0.26f), seg(0.54f,0.04f,0.54f,0.26f)});
         set('\'', 0.24f, {seg(0.42f,0.04f,0.42f,0.26f)});
         set('|', 0.24f, {seg(0.44f,0.00f,0.44f,1.00f)});
+        // Missing Unicode/ASCII glyphs remain visibly unknown rather than silently blank.
+        set(static_cast<char>(kFallbackGlyphIndex), 0.62f, {poly({{0.12f,0.10f},{0.72f,0.10f},{0.72f,0.94f},{0.12f,0.94f}}, true)});
         return f;
     }();
     return font;
 }
 
-// Draws text with the stroke font. `height` is the pixel height of a capital letter; the stroke
-// width follows it, so a 20-pixel label and a 9-pixel label are both legible instead of one being
-// a blob and the other a hairline.
-inline int stroke_text(Surface& s, int x, int y, const std::string& text, std::uint32_t colour,
-                       int height, float stroke_scale = 0.11f) {
-    const auto& font = stroke_font();
-    const float em = static_cast<float>(height);
-    const float fy = static_cast<float>(y);
-    const float thickness = std::max(1.0f, em * stroke_scale);
-    float cursor = static_cast<float>(x);
-    for (const char ch : text) {
-        // FIX-14: `font` holds 128 glyphs but the index came from an unsigned char, which spans
-        // 0..255. Any byte >= 128 read PAST the end of the table -- AddressSanitizer reported a
-        // heap-buffer-overflow on exactly that read. The index is now range-checked and an
-        // unmapped byte renders the fallback box, so a text field can never walk off the table.
-        const unsigned char uc = static_cast<unsigned char>(ch);
-        const Glyph& g = font[uc < font.size() ? uc : kFallbackGlyphIndex];
-        const float gw = g.advance * em;
-        for (const auto& st : g.strokes) {
-            const std::size_t n = st.points.size();
-            const std::size_t last = st.closed ? n : (n > 0 ? n - 1 : 0);
-            for (std::size_t i = 0; i < last; ++i) {
-                const auto& a = st.points[i];
-                const auto& b = st.points[(i + 1) % n];
-                s.thick_line(static_cast<float>(std::lround(cursor + a.first * gw * 0.92f)),
-                             static_cast<float>(std::lround(fy + a.second * em)),
-                             static_cast<float>(std::lround(cursor + b.first * gw * 0.92f)),
-                             static_cast<float>(std::lround(fy + b.second * em)),
-                             thickness, colour);
-            }
-        }
-        cursor += gw;
-    }
-    return static_cast<int>(cursor) - x;
-}
+// Draws the built-in stroke glyphs as a coverage raster. Horizontal advances stay identical
+// to the layout measurement; the raster fits the ink inside that advance, rather than reducing
+// the already-proportional glyph coordinates by another factor of its own advance.
+int stroke_text(Surface& s, int x, int y, const std::string& text, std::uint32_t colour,
+                int height, float stroke_scale = 0.11f);
 
 // Width the same text would occupy, so a caller can centre or right-align without drawing first.
 inline int stroke_text_width(const std::string& text, int height) {
@@ -205,7 +177,9 @@ inline int stroke_text_width(const std::string& text, int height) {
         // read past the table. A width of 0 would also make two different strings render
         // identically, which is its own kind of lie.
         const unsigned char uc = static_cast<unsigned char>(ch);
-        total += font[uc < font.size() ? uc : kFallbackGlyphIndex].advance *
+        const auto index = uc < font.size() && (uc == ' ' || !font[uc].strokes.empty())
+                               ? uc : kFallbackGlyphIndex;
+        total += font[index].advance *
                  static_cast<float>(height);
     }
     return static_cast<int>(total);

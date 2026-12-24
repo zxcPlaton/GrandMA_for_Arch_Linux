@@ -340,6 +340,12 @@ ConsolePanel::LabelLayout ConsolePanel::fit_label(const std::string& text, int f
     if (face_w <= 4 || face_h <= 4)
         return out;
     const int max_w = face_w - 6;
+    // Reference service-key labels are closer to a quarter of the key width in cap height;
+    // they are not fixed 15px on every sized window. Keypad numerals are deliberately larger
+    // (visible in host-onpc-reference-load.png). Wide two-cell Please reaches the same cap.
+    const bool numeral = text.size() == 1 && text[0] >= '0' && text[0] <= '9';
+    const int nominal = std::max(8, std::min(Theme::kKeyTextH,
+                                             (face_w + 2) / (numeral ? 3 : 4)));
     std::string line1 = text;
     std::string line2;
 
@@ -356,7 +362,7 @@ ConsolePanel::LabelLayout ConsolePanel::fit_label(const std::string& text, int f
     } else {
         // Two lines only fit if the face is tall enough for both plus a pixel of leading.
         const bool can_wrap = face_h >= 24 && text.find(' ') != std::string::npos &&
-                              stroke_text_width(text, Theme::kKeyTextH) > max_w;
+                              stroke_text_width(text, nominal) > max_w;
         if (can_wrap) {
             const std::size_t split = text.rfind(' ');
             line1 = text.substr(0, split);
@@ -364,13 +370,17 @@ ConsolePanel::LabelLayout ConsolePanel::fit_label(const std::string& text, int f
         }
     }
 
-    int th = std::min(Theme::kKeyTextH, face_h - 2);
+    // Include both lines and their leading in the vertical fit; otherwise a small key
+    // containing two lines paints its legend in the adjacent key.
+    int th = std::min(nominal, line2.empty() ? face_h - 4 : (face_h - 5) / 2);
     auto widest = [&](int h) {
         return std::max(stroke_text_width(line1, h), stroke_text_width(line2, h));
     };
-    while (th > 8 && widest(th) > max_w)
+    while (th > 6 && widest(th) > max_w)
         --th;
 
+    if (th <= 0 || widest(th) > max_w)
+        return out; // too small to hold the authored caption without overlap
     out.lines.push_back(line1);
     if (!line2.empty())
         out.lines.push_back(line2);
@@ -410,16 +420,19 @@ void draw_key(Surface& s, const Rect& r, const Theme& t, const char* label, bool
         return;
     const int th = layout.height;
     const std::uint32_t colour = (pressed || lit) ? t.key_text_lit : t.key_text;
+    // The reference uses visibly heavier keypad numerals and Please than its service keys.
+    const bool emphasis = text == "Please" || (text.size() == 1 && text[0] >= '0' && text[0] <= '9');
+    const float weight = emphasis ? 0.18f : 0.11f;
     if (layout.lines.size() == 1) {
         const int tw = stroke_text_width(layout.lines[0], th);
-        stroke_text(s, r.x + (r.w - tw) / 2, r.y + (r.h - th) / 2, layout.lines[0], colour, th);
+        stroke_text(s, r.x + (r.w - tw) / 2, r.y + (r.h - th) / 2, layout.lines[0], colour, th, weight);
     } else {
         const int lh = th + 1;
         const int y0 = r.y + (r.h - 2 * lh) / 2;
         for (std::size_t i = 0; i < layout.lines.size(); ++i) {
             const int tw = stroke_text_width(layout.lines[i], th);
             stroke_text(s, r.x + (r.w - tw) / 2, y0 + static_cast<int>(i) * lh, layout.lines[i],
-                        colour, th);
+                        colour, th, weight);
         }
     }
 }

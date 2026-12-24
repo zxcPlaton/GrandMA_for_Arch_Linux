@@ -275,15 +275,32 @@ public:
         // Vertical rims keep the light value, as the reference draws them.
         fill_rect(x, y + r, t, h - 2 * r, side);
         fill_rect(x + w - t, y + r, t, h - 2 * r, side);
-        // Corners are arcs of the side colour: the reference's corners read as rim, not as lip.
-        const float fr = static_cast<float>(std::max(0, r - t / 2));
-        const float centres[4][2] = {
-            {static_cast<float>(x + r), static_cast<float>(y + r)},
-            {static_cast<float>(x + w - r), static_cast<float>(y + r)},
-            {static_cast<float>(x + r), static_cast<float>(y + h - r)},
-            {static_cast<float>(x + w - r), static_cast<float>(y + h - r)}};
-        for (const auto& [ccx, ccy] : centres)
-            disc(ccx, ccy, fr, side);
+        // A corner belongs to the OUTLINE, not the face. The previous loop drew four full
+        // discs at the arc centres; on the actual panel that made every key appear to have
+        // four solid yellow screws. Use a clipped quarter-ring with the same thickness as
+        // the straight edges. Pixel-centre coverage agrees with rounded_rect's outer radius.
+        if (r == 0)
+            return;
+        const float outer = static_cast<float>(r);
+        const float inner = std::max(0.0f, outer - static_cast<float>(t));
+        for (int q = 0; q < 4; ++q) {
+            const int left = (q % 2 == 0) ? x : x + w - r;
+            const int upper = (q < 2) ? y : y + h - r;
+            const float ccx = static_cast<float>((q % 2 == 0) ? x + r : x + w - r);
+            const float ccy = static_cast<float>((q < 2) ? y + r : y + h - r);
+            for (int yy = upper; yy < upper + r; ++yy) {
+                for (int xx = left; xx < left + r; ++xx) {
+                    const float dx = static_cast<float>(xx) + 0.5f - ccx;
+                    const float dy = static_cast<float>(yy) + 0.5f - ccy;
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    const float coverage = std::min(outer - d + 0.5f,
+                                                    d - inner + 0.5f);
+                    if (coverage > 0.0f)
+                        put_blended(xx, yy, side,
+                                    static_cast<int>(std::min(1.0f, coverage) * 255.0f));
+                }
+            }
+        }
     }
 
     // Outline of a rounded rectangle: the shape of every hard key on the console.

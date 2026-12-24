@@ -1161,7 +1161,69 @@ void test_face_metrics_match_the_measured_reference() {
   std::cout << "ok: face metrics match the measured reference letterforms\n";
 }
 
+// A beveled key has a thin curved outline, not four opaque gold dots over its face.
+void test_bevel_corners_are_rims_not_discs() {
+  gma2port::Theme t;
+  gma2port::Surface s(70, 50);
+  s.clear(t.background);
+  s.rounded_rect(10, 10, 40, 30, 5, t.key_face);
+  s.bevel_frame(10, 10, 40, 30, 5, t.key_outline, t.kRefMetalDark, t.kRefMetalMid, 1);
+  assert(s.at(10, 10) == t.background); // outside the rounded shape, not painted
+  assert(s.at(10, 25) == t.key_outline);
+  assert(s.at(30, 10) == t.kRefMetalMid);
+  assert(s.at(30, 39) == t.kRefMetalDark);
+  // Former full discs painted both points gold. The inner corner must retain the black face.
+  for (const auto& [x, y] : {std::pair{15,15}, std::pair{14,14}, std::pair{44,14},
+                           std::pair{14,34}, std::pair{44,34}})
+    assert(s.at(x, y) == t.key_face);
+  assert(s.at(11, 12) != t.background); // the curve itself exists
+  assert(s.at(9, 15) == t.background && s.at(50, 25) == t.background);
+  std::cout << "ok: measured metal edges remain and corner faces are not filled with gold\n";
+}
+
+void test_stroke_ink_fills_the_measured_advance() {
+  gma2port::Surface s(200, 80);
+  s.clear(0);
+  const int h = 16, left = 20;
+  const int width = gma2port::stroke_text_width("H", h);
+  assert(gma2port::stroke_text(s, left, 10, "H", 0xFFFFFF, h) == width);
+  int minx = 200, maxx = -1, partial = 0;
+  for (int y = 0; y < 80; ++y)
+    for (int x = 0; x < 200; ++x) {
+      const auto pixel = s.at(x, y);
+      if (pixel != 0) {
+        minx = std::min(minx, x); maxx = std::max(maxx, x);
+        if (pixel != 0xFFFFFF) ++partial;
+      }
+    }
+  assert(maxx - minx + 1 >= width * 8 / 10); // no extra horizontal squeeze
+  assert(minx >= left && maxx <= left + width);
+  assert(partial > 0); // real coverage, not nearest-pixel hairlines
+  const auto* pixels = s.data();
+  std::vector<std::uint32_t> first(pixels, pixels + 200 * 80);
+  s.clear(0);
+  assert(gma2port::stroke_text(s, left, 10, "H", 0xFFFFFF, h) == width);
+  assert(std::equal(first.begin(), first.end(), s.data())); // cache doesn't alter pixels
+  std::cout << "ok: proportional widths, broad anti-aliased ink and deterministic glyph cache\n";
+}
+
+void test_panel_label_metric_fits_small_keys() {
+  using gma2port::ConsolePanel;
+  const auto ordinary = ConsolePanel::fit_label("Tools", 47, 40);
+  const auto number = ConsolePanel::fit_label("7", 47, 40);
+  assert(ordinary.lines.size() == 1 && ordinary.height >= 10 && ordinary.height <= 13);
+  assert(number.height > ordinary.height);
+  const auto pair = ConsolePanel::fit_label("CMD\nScr", 45, 22);
+  assert(pair.lines.size() == 2 && 2 * (pair.height + 1) <= 22 - 2);
+  for (const auto& line : pair.lines)
+    assert(gma2port::stroke_text_width(line, pair.height) <= 45 - 6);
+  std::cout << "ok: panel captions adapt to width, emphasize numerals and fit both lines\n";
+}
+
 int main() {
+  test_bevel_corners_are_rims_not_discs();
+  test_stroke_ink_fills_the_measured_advance();
+  test_panel_label_metric_fits_small_keys();
   test_fully_off_right_does_not_crash();
   test_fully_off_left_and_bottom();
   test_partial_still_draws();
