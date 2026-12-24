@@ -53,3 +53,10 @@ In isolated environments that block UNIX sockets only, the pre-existing
 authenticated loopback driver additionally accepts `--tcp-loopback`.
 No physical lighting output flags are passed. Screenshots, logs and show files
 are written only to the supplied new test directory.
+
+The actual relinked X11 executable passed this optional probe using the reported
+right-side key center (1045,57). Starting from `--new`, pending "Channel 9" remained
+unchanged; Save wrote Untitled.show, Load selected a synthetic own-format show
+from the directory list, Save wrote a path containing a space, New reset the
+model, Save produced an empty show, and Load/Save restored the same cue/patch
+projection. The private screenshot demonstrates the visible Backup modal.
