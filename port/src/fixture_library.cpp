@@ -535,6 +535,10 @@ FixtureLibraryScan scan_fixture_library(const fs::path& directory) {
             scan.diagnostics.push_back(file + ": skipped HTML report, not a FixtureType XML");
             continue;
         }
+        if (extension == ".xmlp") {
+            scan.diagnostics.push_back(file + ": packed MA2 Fixture Type XMLP format not supported; export a plain FixtureType XML");
+            continue;
+        }
         if (extension != ".xml") continue;
         std::string data, error;
         FixtureProfile profile;

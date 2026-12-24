@@ -62,6 +62,7 @@ int main() {
             "Example 8ch", "2", "<Instance index='0' module_index='0'/>", {},
             "xmlns='http://schemas.malighting.de/grandma2/xml/MA'"));
         t.file("guide.html", "<html>not XML</html>");
+        t.file("packed.xmlp", "no packed format assumed");
         t.file("instance.xml", "\xef\xbb\xbf<?xml version='1.0'?><MA><Fixture><FixtureType name='Reference'/></Fixture></MA>");
         auto s = scan_fixture_library(t.dir);
         assert(s.ok && s.profiles.size() == 1);
@@ -80,6 +81,7 @@ int main() {
         assert(fixture_channel_set_label(p.slots[2].semantics, 32769).empty());
         assert(says(s, "channel-count label says 8, explicit DMX offsets occupy 7"));
         assert(says(s, "HTML report") && says(s, "Fixture instance export"));
+        assert(says(s, "packed MA2 Fixture Type XMLP format not supported"));
         assert(s.instances.size() == 1 && !s.instances[0].result.ok);
         auto again = scan_fixture_library(t.dir);
         assert(again.profiles[0].name == p.name && again.diagnostics == s.diagnostics);

@@ -59,6 +59,9 @@ int main() {
     assert(has("Slot: red | coarse offset 5 | fine offset 2"));
     assert(has("  Feature: Color") && has("  Preset: Color preset"));
     assert(has("  Default raw DMX: 32768"));
+    imported.slots[1].ultra_offset = 7;
+    auto wide_detail = fixture_catalog_detail_rows(imported);
+    assert(std::find(wide_detail.begin(), wide_detail.end(), "Slot: red | coarse offset 5 | fine offset 2 | ultra offset 7") != wide_detail.end());
     assert(has("  Function #3: Synthetic function") && has("  Function #4"));
     assert(has("    DMX24: 123 .. 16777215"));
     assert(has("    Natural: -1.5 .. 0.125"));

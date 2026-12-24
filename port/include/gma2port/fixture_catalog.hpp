@@ -76,7 +76,8 @@ inline std::vector<std::string> fixture_catalog_detail_rows(const FixtureProfile
         const int fine = slot.is_16bit ? (slot.fine_offset >= 0 ? slot.fine_offset :
                                                         static_cast<int>(slot.offset) + 1) : -1;
         rows.push_back("Slot: " + slot.name + " | coarse offset " + std::to_string(slot.offset) +
-                       (fine >= 0 ? " | fine offset " + std::to_string(fine) : " | no fine"));
+                       (fine >= 0 ? " | fine offset " + std::to_string(fine) : " | no fine") +
+                       (slot.ultra_offset >= 0 ? " | ultra offset " + std::to_string(slot.ultra_offset) : ""));
         const auto append_text = [&](const std::string& field, const std::string& value) {
             if (!value.empty())
                 rows.push_back(field + ": " + value);
