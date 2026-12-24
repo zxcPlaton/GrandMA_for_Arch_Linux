@@ -198,6 +198,8 @@ int main(int argc, char** argv) {
     replace_all("a 1 pan ", "a 1 PAN ");
     { std::ofstream out(malformed_path); out << case_text; }
     assert(!d.run("Load " + malformed_path) && d.console.load_revision() == revision);
+    { std::ofstream out(malformed_path); out << stream.str() << "\nptype 1 \"" << id << "\"\n"; }
+    assert(!d.run("Load " + malformed_path) && d.console.load_revision() == revision);
 
     // No physical DIM means no intensity Effect, whether authored or loaded.
     FixtureProfile no_dim;

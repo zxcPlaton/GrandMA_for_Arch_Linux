@@ -127,6 +127,13 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
       return false;
     }
   std::map<int, const FixtureProfile*> imported_fixtures;
+  std::set<int> patched_ids;
+  for (const auto& patch : show.patches) patched_ids.insert(patch.fixture);
+  for (const auto& [fixture, type] : show.patch_types)
+    if (!patched_ids.count(fixture) || type.empty()) {
+      error = "Fixture type record has no corresponding patch or empty type";
+      return false;
+    }
   std::set<std::string> used;
   for (const auto& patch : show.patches) {
     const auto t = show.patch_types.find(patch.fixture);
@@ -866,7 +873,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       std::string type;
       if (!(is >> fixture >> std::quoted(type)) || fixture <= 0 || type.empty())
         return (error = "line " + std::to_string(line_no) + ": bad fixture type name"), false;
-      result.patch_types[fixture] = type;
+      is >> std::ws;
+      if (!is.eof() || !result.patch_types.emplace(fixture, type).second)
+        return (error = "line " + std::to_string(line_no) + ": duplicate or trailing fixture type data"), false;
     } else if (kind == "macro") {
       int number = 0;
       std::string command;
