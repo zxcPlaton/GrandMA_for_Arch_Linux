@@ -330,4 +330,29 @@ const char* stage_bar_label(StageBarButton which) {
     return "";
 }
 
+bool stage_bar_action(StageBarButton which, bool& zoom_to_fit, std::string& message) {
+    switch (which) {
+    case StageBarButton::ZoomToFit:
+        zoom_to_fit = !zoom_to_fit;
+        message = std::string("Stage Zoom to Fit: ") + (zoom_to_fit ? "on" : "off (1:1 metres)");
+        return true;
+    case StageBarButton::Follow:
+    case StageBarButton::LinkSelected:
+        message = std::string("Stage ") + stage_bar_label(which) +
+                  ": no verified binding between fixture IDs and 3D items";
+        return false;
+    case StageBarButton::Select:
+        message = "Stage Select: scenery is a read-only plan, no selectable 3D identity";
+        return false;
+    case StageBarButton::Setup:
+        message = "Stage Setup: 3D setup editor is not implemented";
+        return false;
+    case StageBarButton::Count:
+        message = "Stage: no button";
+        return false;
+    }
+    message = "Stage: unknown button";
+    return false;
+}
+
 } // namespace gma2port

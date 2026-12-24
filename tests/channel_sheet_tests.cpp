@@ -267,6 +267,48 @@ int main() {
     std::printf("ok: Channel Sheet Columns grid maps painted cells to hit tests\n");
   }
 
+  // Independent Channel Sheet: real fixture patch and raw Cue addresses work without any native
+  // cue decoder. Universe 2 must not accidentally borrow addresses/IDs/selection from U1.
+  {
+    Console con{std::shared_ptr<OutputSink>{}};
+    Programmer prog;
+    SessionState st;
+    st.console = &con;
+    st.programmer = &prog;
+    auto run = [&](const std::string& line) {
+      const auto cmd = parse_command(line, {});
+      assert(cmd.error.empty());
+      const auto pr = prog.apply(cmd);
+      const auto cr = con.apply(cmd, prog);
+      assert(cr.message.empty() ? pr.ok : cr.ok);
+    };
+    run("Patch Fixture 40 At Universe 1 Address 11 Type RGBW");
+    run("Patch Fixture 90 At Universe 2 Address 11 Type DIMMER");
+    run("Channel 50 At 37");
+    run("Store Cue 1");
+    run("Clear"); run("Clear"); run("Clear");
+    ShowSummary no_vendor;
+    refresh_channel_rows(st, no_vendor, true);
+    assert(st.channel_rows.size() == 5);
+    assert(st.channel_rows[0].address == 11 && st.channel_rows[0].fixture == 40);
+    assert(st.channel_rows[0].channel_id == 0 && !st.channel_rows[0].attribute.empty());
+    assert(st.channel_rows[4].address == 50 && st.channel_rows[4].fixture == 0);
+    run("Channel 50 + 11");
+    st.channel_display.channel_sort = true;
+    auto order = channel_visible_rows(st, no_vendor);
+    assert(st.channel_rows[order[0]].address == 50 && st.channel_rows[order[1]].address == 11);
+    st.universe = 2;
+    st.channel_scroll = 15;
+    refresh_channel_rows(st, no_vendor, false);
+    assert(st.channel_rows.size() == 1 && st.channel_rows[0].fixture == 90 && st.channel_scroll == 0);
+    assert(st.channel_rows[0].address == 11 && st.channel_rows[0].channel_id == 0);
+    st.channel_display.enable_mask = true;
+    assert(channel_visible_rows(st, no_vendor).empty()); // raw U1 selection cannot select U2
+    run("Fixture 90");
+    assert(channel_visible_rows(st, no_vendor).size() == 1);
+    std::printf("ok: independent patched and stored raw rows, real selection, universe isolation\n");
+  }
+
   // --- shared visible-row maps (#42/44/45/51/54/59) --------------------------------------
   {
     using namespace gma2port;

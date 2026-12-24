@@ -121,4 +121,8 @@ struct StageBarRect {
 // the click handler's response and the test all name the same five things.
 [[nodiscard]] const char* stage_bar_label(StageBarButton which);
 
+// The only established stage action is Zoom to Fit. The decoder has no fixture/scene-object
+// identity mapping and no 3D editor, so the remaining controls must refuse without changing state.
+[[nodiscard]] bool stage_bar_action(StageBarButton which, bool& zoom_to_fit, std::string& message);
+
 } // namespace gma2port

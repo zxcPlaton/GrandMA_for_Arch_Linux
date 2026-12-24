@@ -36,11 +36,11 @@ void stage_bar(Surface& s, int x, int y, int w, const SessionState& session, con
     const auto r = stage_bar_rect(x, y, w, which);
     if (r.empty)
       return; // too narrow for five honest buttons: draw none rather than squashed ones
-    const bool on = (which == StageBarButton::Follow && session.stage_follow) ||
-                    (which == StageBarButton::LinkSelected && session.stage_link_selected) ||
-                    (which == StageBarButton::ZoomToFit && session.stage_zoom_to_fit);
+    const bool supported = which == StageBarButton::ZoomToFit;
+    const bool on = supported && session.stage_zoom_to_fit;
     s.fill_rect(r.x, r.y, r.w, r.h, on ? t.tab_selected : t.well);
-    s.text(r.x + 3, r.y + 3, stage_bar_label(which), on ? t.text : t.text_dim, 1);
+    s.text(r.x + 3, r.y + 3, stage_bar_label(which),
+           on ? t.text : supported ? t.text_dim : t.text_muted, 1);
   }
 }
 // The hard keys of a grandMA, in the order they sit under the command line. Each sends a
@@ -346,7 +346,8 @@ int fixture_header_heading_right(int x, int th, int level_offset) {
 }
 
 int channel_header_heading_right(const SessionState& session, int x, int th) {
-  return x + 6 + stroke_text_width(channel_sheet_heading(session.channel_display), th);
+  return x + 6 + stroke_text_width("U" + std::to_string(session.universe) + "  " +
+                                 channel_sheet_heading(session.channel_display), th);
 }
 
 namespace {
@@ -360,7 +361,10 @@ bool fixture_is_selected(const SessionState& session, int fixture) {
 bool channel_is_selected(const SessionState& session, const ChannelRow& row) {
   if (!session.programmer)
     return false;
-  const int key = session.programmer->selection_kind() == ObjectKind::Channel ? row.address : row.fixture;
+  const bool raw = session.programmer->selection_kind() == ObjectKind::Channel;
+  if (raw && session.universe != 1)
+    return false;
+  const int key = raw ? row.address : row.fixture;
   const auto& selection = session.programmer->selection();
   return key > 0 && std::find(selection.begin(), selection.end(), key) != selection.end();
 }
@@ -479,12 +483,109 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
   return order;
 }
 
+void refresh_channel_rows(SessionState& session, const ShowSummary& show, bool refresh_sources) {
+  if (!session.console) {
+    session.channel_rows.clear();
+    session.channel_source_ids.clear();
+    return;
+  }
+  if (refresh_sources) {
+    std::map<std::uint16_t, std::uint32_t> ids;
+    // Native cue-level IDs are evidence only when trusted. If two IDs disagree at an address,
+    // keep the address but mark its identity unknown rather than choosing an arbitrary winner.
+    for (const auto& [sequence, cues] : show.levels) {
+      static_cast<void>(sequence);
+      for (const auto& cue : cues) {
+        if (!cue.trusted) continue;
+        for (const auto& level : cue.levels) {
+          if (level.address < 1 || level.address > 512) continue;
+          const auto [it, inserted] = ids.emplace(level.address, level.id);
+          if (!inserted && it->second != level.id) it->second = 0;
+        }
+      }
+    }
+    // The port's authored cue channels are explicit absolute U1 addresses, even if they have no
+    // patch owner and no native ID. Show them when a new show is reopened, including dark channels.
+    for (const auto& cue : session.console->cues())
+      for (const auto& [address, level] : cue.channels) {
+        static_cast<void>(level);
+        if (address >= 1 && address <= 512)
+          ids.try_emplace(static_cast<std::uint16_t>(address), 0);
+      }
+    session.channel_source_ids.assign(ids.begin(), ids.end());
+  }
+  std::map<std::uint16_t, ChannelRow> rows;
+  if (session.universe == 1) {
+    for (const auto& [address, id] : session.channel_source_ids)
+      rows.emplace(address, ChannelRow{id, address, 0, {}});
+    if (session.programmer) {
+      for (const auto& [address, level] : session.programmer->raw_channels()) {
+        static_cast<void>(level);
+        if (address >= 1 && address <= 512)
+          rows.try_emplace(static_cast<std::uint16_t>(address),
+                           ChannelRow{0, static_cast<std::uint16_t>(address), 0, {}});
+      }
+      if (session.programmer->selection_kind() == ObjectKind::Channel)
+        for (const int address : session.programmer->selection())
+          if (address >= 1 && address <= 512)
+            rows.try_emplace(static_cast<std::uint16_t>(address),
+                             ChannelRow{0, static_cast<std::uint16_t>(address), 0, {}});
+    }
+  }
+  const auto& patch = session.console->patch();
+  for (const auto& fixture : patch.entries()) {
+    if (fixture.universe != session.universe) continue;
+    const auto type = patch.type_of(fixture.fixture);
+    const auto* profile = type.empty() ? &dimmer_profile() : find_profile(type);
+    for (std::uint16_t offset = 0; offset < fixture.footprint; ++offset) {
+      const auto address = static_cast<std::uint16_t>(fixture.address + offset);
+      if (address < 1 || address > 512) continue;
+      auto& row = rows[address];
+      row.address = address;
+      row.fixture = fixture.fixture;
+      // A decoded native ID and the patch's Fixture/Channel IDs are distinct. For an own show the
+      // author may have provided an explicit Channel ID; associate it only with its first row.
+      if (session.console->source_show().empty() && row.channel_id == 0 && offset == 0)
+        row.channel_id = fixture.channel_id;
+      row.attribute = patch.channel_attribute_of(fixture.fixture, offset);
+      if (row.attribute.empty() && profile)
+        for (const auto& slot : profile->slots) {
+          if (slot.offset == offset) {
+            row.attribute = slot.name;
+            break;
+          }
+          if (slot.is_16bit && slot.offset + 1 == offset) {
+            row.attribute = slot.name + " fine";
+            break;
+          }
+        }
+    }
+  }
+  session.channel_rows.clear();
+  session.channel_rows.reserve(rows.size());
+  for (auto& [address, row] : rows) {
+    static_cast<void>(address);
+    session.channel_rows.push_back(std::move(row));
+  }
+  if (session.channel_rows_universe != session.universe) {
+    session.channel_scroll = 0;
+    session.channel_rows_universe = session.universe;
+  }
+  if (session.channel_scroll < 0 || static_cast<std::size_t>(session.channel_scroll) >= session.channel_rows.size())
+    session.channel_scroll = 0;
+  if (refresh_sources)
+    std::fprintf(stderr, "channel-sheet: U%u %zu actual address(es)\n",
+                 static_cast<unsigned>(session.universe), session.channel_rows.size());
+}
+
 std::vector<std::size_t> channel_visible_rows(const SessionState& session,
                                               const ShowSummary& show) {
+  const bool raw = session.programmer != nullptr &&
+                   session.programmer->selection_kind() == ObjectKind::Channel;
   std::vector<std::size_t> visible_rows = channel_visible_indices(
       session.channel_display, session.channel_rows,
-      session.programmer != nullptr ? session.programmer->selection() : std::vector<int>{},
-      session.programmer != nullptr && session.programmer->selection_kind() == ObjectKind::Channel);
+      session.programmer != nullptr && (!raw || session.universe == 1)
+          ? session.programmer->selection() : std::vector<int>{}, raw);
   const std::string local_name = !session.local_mask_filter_name.empty()
                                      ? session.local_mask_filter_name
                                      : session.mask_filter_name;
@@ -2410,9 +2511,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
           continue;
         // Follow: the selected fixtures' positions are marked in the accent colour instead of the
         // background tone, so "Follow" changes the PICTURE rather than only its own highlight.
-        const bool followed = session.stage_follow && session.programmer != nullptr &&
-                              !session.programmer->selection().empty();
-        s.fill_rect(sx - 2, sy - 2, 5, 5, followed ? t_.accent : t_.accent_dark);
+        s.fill_rect(sx - 2, sy - 2, 5, 5, t_.accent_dark);
         if (!it.name.empty()) {
           std::string nm = it.name;
           if (nm.size() > 18)
@@ -3711,12 +3810,12 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                                                                      : Theme::kLabelH,
                                          lh - 2));
     if (session.channel_rows.empty()) {
-      // Honest empty state: no channel ids were decoded, so there are no channels to list. Drawing
-      // DMX bytes here and calling them channels is what this window used to do.
-      s.stroke_text_line(x + 6, y + 3, "no channel ids in this show", t_.text_dim, th);
+      s.stroke_text_line(x + 6, y + 6, "No patched or authored channels in U" +
+                                        std::to_string(session.universe), t_.text_dim, th);
       break;
     }
-    s.stroke_text_line(x + 6, y + 3, gma2port::channel_sheet_heading(session.channel_display),
+    s.stroke_text_line(x + 6, y + 3, "U" + std::to_string(session.universe) + "  " +
+                                      gma2port::channel_sheet_heading(session.channel_display),
                        t_.text_dim, th);
   {
     // Channel Sheet Title Buttons: same shared geometry and hit test as the Fixture Sheet.
@@ -3800,7 +3899,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       std::string text;
       std::string prefix;
       if (session.channel_display.channel_id)
-        prefix += std::to_string(row.channel_id) + "  ";
+        prefix += (row.channel_id ? std::to_string(row.channel_id) : std::string("-")) + "  ";
       if (session.channel_display.fixture_id)
         prefix += (row.fixture > 0 ? std::to_string(row.fixture) : std::string("-")) + "  ";
       if (session.channel_display.namefield) {
@@ -4480,11 +4579,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const int sy = static_cast<int>(py0 - (it.y - cy) * scale) - clip_y;
       if (sx < 0 || sx >= w || sy < 0 || sy >= clip_h)
         continue;
-      // Follow marks the selected fixtures' positions in the accent colour, the same rule the
-      // offscreen path uses: one state, two renderers, one visible difference.
-      const bool followed = session.stage_follow && session.programmer != nullptr &&
-                            !session.programmer->selection().empty();
-      s.fill_rect(sx - 1, sy - 1, 3, 3, followed ? t_.accent : t_.accent_dark);
+      // The decoded item is scenery, not a proven fixture identity. Do not color every object
+      // as selected merely because the programmer has any arbitrary selection.
+      s.fill_rect(sx - 1, sy - 1, 3, 3, t_.accent_dark);
       if (!it.name.empty()) {
         std::string nm = it.name;
         if (nm.size() > 16)

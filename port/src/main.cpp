@@ -439,53 +439,6 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "presets-loaded: %zu\n", preset_count);
     console.record_native_pool_baseline(programmer);
   }
-  // §A3: the Channel Sheet lists CHANNELS the show has an id for, read from the cue level records
-  // (those records address channels by id, so the id is real show data and not a renumbering of the
-  // patch). Built AFTER the patch and the attribute map, because the fixture and attribute are
-  // lookups into them.
-  {
-    // address -> channel id. Ids are consistent across cues for one address; the first id seen wins,
-    // and a disagreement is not invented over: an address with two ids in one show would mean the
-    // decoder is confused, and picking one silently would hide that.
-    std::map<std::uint16_t, std::uint32_t> id_of_address;
-    for (const auto& [seq, cues] : summary.levels) {
-      static_cast<void>(seq);
-      for (const auto& cue : cues) {
-        if (!cue.trusted)
-          continue;
-        for (const auto& level : cue.levels) {
-          if (level.address == 0)
-            continue;
-          id_of_address.emplace(level.address, level.id);
-        }
-      }
-    }
-    std::vector<std::pair<std::uint16_t, std::uint32_t>> pairs(id_of_address.begin(),
-                                                             id_of_address.end());
-    gma2port::ChannelPatchLookup lookup;
-    lookup.ctx = &console.patch();
-    lookup.fixture_at = [](void* ctx, std::uint16_t universe, std::uint16_t address) -> int {
-      auto* table = static_cast<gma2port::PatchTable*>(ctx);
-      for (const auto& e : table->entries())
-        if (e.universe == universe && address >= e.address &&
-            address < static_cast<std::uint16_t>(e.address + e.footprint))
-          return e.fixture;
-      return 0;
-    };
-    lookup.attribute_at = [](void* ctx, std::uint16_t, std::uint16_t address) -> std::string {
-      auto* table = static_cast<gma2port::PatchTable*>(ctx);
-      for (const auto& e : table->entries())
-        if (address >= e.address &&
-            address < static_cast<std::uint16_t>(e.address + e.footprint))
-          return table->channel_attribute_of(e.fixture,
-                                             static_cast<int>(address - e.address));
-      return std::string();
-    };
-    session.channel_rows = gma2port::build_channel_rows(pairs, lookup);
-    if (!session.channel_rows.empty())
-      std::fprintf(stderr, "channel-sheet: %zu channel(s) with a show id\n",
-                   session.channel_rows.size());
-  }
   } // native startup loading
   // §A6: the Layers column starts as ONE layer holding the real patched fixtures. The show does not
   // carry named layers this port can decode, so building several would be inventing structure; what
@@ -528,6 +481,7 @@ int main(int argc, char** argv) {
   // Universe the Setup view works in. Mutable so the header buttons can move it;
   // it is the same number the DMX grid draws and patch clicks use.
   session.universe = 1;
+  gma2port::refresh_channel_rows(session, summary, true);
   // Resolved response of the last command, kept here so the response line shows what
   // actually happened. Printing only the programmer's message displayed a refusal
   // for commands the console had just accepted.
@@ -556,7 +510,7 @@ int main(int argc, char** argv) {
     if (now_source.empty()) {
       summary = gma2port::summarize_port(console.loaded_file(), console, programmer, bank);
       browser.load(summary.hierarchy);
-      session.channel_rows.clear();
+      gma2port::refresh_channel_rows(session, summary, true);
       std::vector<int> fixtures;
       for (const auto& entry : console.patch().entries())
         fixtures.push_back(entry.fixture);
@@ -586,42 +540,7 @@ int main(int argc, char** argv) {
     } catch (const std::exception& e) {
       std::fprintf(stderr, "load-refresh: attributes failed: %s\n", e.what());
     }
-    // Channel Sheet rows belong to the show's cue levels and the console's newly loaded patch.
-    std::map<std::uint16_t, std::uint32_t> id_of_address;
-    for (const auto& [seq, cues] : summary.levels) {
-      static_cast<void>(seq);
-      for (const auto& cue : cues) {
-        if (!cue.trusted)
-          continue;
-        for (const auto& level : cue.levels) {
-          if (level.address == 0)
-            continue;
-          id_of_address.emplace(level.address, level.id);
-        }
-      }
-    }
-    std::vector<std::pair<std::uint16_t, std::uint32_t>> pairs(id_of_address.begin(),
-                                                             id_of_address.end());
-    gma2port::ChannelPatchLookup lookup;
-    lookup.ctx = &console.patch();
-    lookup.fixture_at = [](void* ctx, std::uint16_t universe, std::uint16_t address) -> int {
-      auto* table = static_cast<gma2port::PatchTable*>(ctx);
-      for (const auto& e : table->entries())
-        if (e.universe == universe && address >= e.address &&
-            address < static_cast<std::uint16_t>(e.address + e.footprint))
-          return e.fixture;
-      return 0;
-    };
-    lookup.attribute_at = [](void* ctx, std::uint16_t, std::uint16_t address) -> std::string {
-      auto* table = static_cast<gma2port::PatchTable*>(ctx);
-      for (const auto& e : table->entries())
-        if (address >= e.address &&
-            address < static_cast<std::uint16_t>(e.address + e.footprint))
-          return table->channel_attribute_of(e.fixture,
-                                             static_cast<int>(address - e.address));
-      return std::string();
-    };
-    session.channel_rows = gma2port::build_channel_rows(pairs, lookup);
+    gma2port::refresh_channel_rows(session, summary, true);
     std::fprintf(stderr, "load-refresh: summary re-read from %s (%zu fixtures, %zu presets)\n",
                  now_source.c_str(), summary.fixtures.size(), summary.presets.size());
   };
@@ -659,6 +578,13 @@ int main(int argc, char** argv) {
           }
       }
     }
+    if (applied.ok && console.load_revision() == summary_revision) {
+      using CK = gma2port::CommandKind;
+      const auto k = parsed.kind;
+      const bool changed_cues = k == CK::Store || k == CK::Update || k == CK::Delete ||
+                                k == CK::Copy || k == CK::Move || k == CK::Macro;
+      gma2port::refresh_channel_rows(session, summary, changed_cues);
+    }
     session.preview_on = console.preview_edit();
     if (parsed.kind == gma2port::CommandKind::Incomplete) {
       const std::string head = submitted.substr(0, submitted.find(' '));
@@ -692,6 +618,8 @@ int main(int argc, char** argv) {
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
     refresh_show_if_loaded();
+    if (std::find(session.windows.begin(), session.windows.end(), SessionState::WindowType::ChannelSheet) != session.windows.end())
+      gma2port::refresh_channel_rows(session, summary, false);
     // The drawn grand master must be the Console's master, whichever key moved it: a
     // typed `Black` changes `Console::master` without touching `session.grand_master`,
     // so the panel showed 100% over a blackout and the next B.O. click re-zeroed it.
@@ -3851,15 +3779,15 @@ int main(int argc, char** argv) {
                                    "channel-click: chan_id=%u addr=%u fixture=%d ok=%d\n",
                                    static_cast<unsigned>(row.channel_id),
                                    static_cast<unsigned>(row.address), fixture, r.ok ? 1 : 0);
+                    } else if (session.universe == 1 && row.address > 0) {
+                      const auto result = gma2port::dispatch_command(
+                          gma2port::parse_command("Channel " + std::to_string(row.address), summary.attribute_names),
+                          session, console, programmer);
+                      response_text = result.message;
+                      session.set_response(response_text, result.ok);
                     } else {
-                      // An unpatched channel must NOT clear the programmer by selecting nothing.
-                      response_text = "Channel " + std::to_string(row.channel_id) +
-                                      " is not patched to a fixture";
-                      session.set_response(response_text);
-                      session.response_ok = false;
-                      std::fprintf(stderr, "channel-click: chan_id=%u addr=%u unpatched, refused\n",
-                                   static_cast<unsigned>(row.channel_id),
-                                   static_cast<unsigned>(row.address));
+                      response_text = "Unpatched address outside U1: raw Channel commands are U1 only";
+                      session.set_response(response_text, false);
                     }
                     redraw();
                     channel_handled = true;
@@ -4629,45 +4557,9 @@ int main(int argc, char** argv) {
               const auto sb = gma2port::stage_bar_at(body.x, body.y, body.w, mx, my);
               if (sb != gma2port::StageBarButton::Count) {
                 const char* lbl = gma2port::stage_bar_label(sb);
-                switch (sb) {
-                case gma2port::StageBarButton::Follow:
-                  session.stage_follow = !session.stage_follow;
-                  response_text = std::string("Stage Follow: ") +
-                                  (session.stage_follow ? "on" : "off");
-                  session.response_ok = true;
-                  break;
-                case gma2port::StageBarButton::LinkSelected:
-                  // On the desk this makes the stage follow the SELECTED executor. The port has the
-                  // selection but the 3D items carry no executor association, so the switch is
-                  // HONOURED as state and the plan says what it can: the selected fixtures.
-                  session.stage_link_selected = !session.stage_link_selected;
-                  response_text = std::string("Stage Link Selected: ") +
-                                  (session.stage_link_selected ? "on" : "off");
-                  session.response_ok = true;
-                  break;
-                case gma2port::StageBarButton::ZoomToFit:
-                  session.stage_zoom_to_fit = !session.stage_zoom_to_fit;
-                  response_text = std::string("Stage Zoom to Fit: ") +
-                                  (session.stage_zoom_to_fit ? "on" : "off (1:1 metres)");
-                  session.response_ok = true;
-                  break;
-                case gma2port::StageBarButton::Select:
-                  // The desk's Select button selects 3D objects ON the stage. This port's stage is a
-                  // read-only plan: items are not selectable, and pretending otherwise would let a
-                  // click invent a selection the show does not have.
-                  response_text =
-                      std::string("Stage ") + lbl +
-                      ": 3D items are drawn as a read-only plan here; nothing is selectable";
-                  session.set_response(response_text, false);
-                  break;
-                case gma2port::StageBarButton::Setup:
-                  response_text = std::string("Stage ") + lbl +
-                                  ": the 3D setup editor is not implemented in this port";
-                  session.set_response(response_text, false);
-                  break;
-                case gma2port::StageBarButton::Count:
-                  break;
-                }
+                const bool stage_ok = gma2port::stage_bar_action(sb, session.stage_zoom_to_fit,
+                                                                       response_text);
+                session.set_response(response_text, stage_ok);
                 std::fprintf(stderr, "stage-bar: %s ok=%d\n", lbl,
                              session.response_ok ? 1 : 0);
                 redraw();

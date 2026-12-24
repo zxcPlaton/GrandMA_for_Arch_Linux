@@ -25,7 +25,7 @@
 
 namespace gma2port {
 
-// One row of the Channel Sheet: a channel the show actually has an id for.
+// One actual address in the selected universe. A decoded channel ID is optional, never invented.
 struct ChannelRow {
     std::uint32_t channel_id = 0; // the show's own channel id
     std::uint16_t address = 0;    // 1-based DMX address this channel drives

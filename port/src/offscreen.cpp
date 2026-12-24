@@ -625,53 +625,8 @@ int main(int argc, char** argv) {
   // offscreen fall back to the even grid while the window drew its layout object, so even with
   // identical state the two frames disagreed across the whole window area. Same construction,
   // same area rectangle, same count as main.cpp uses.
-  // FIX-12: the Channel Sheet reads `session.channel_rows`, which only the live window used to
-  // fill. Offscreen left it empty, so its Channel Sheet honestly drew "no channel ids in this show"
-  // while the window listed 33 channels -- identical state, different DATA, and the pixel diff
-  // blamed the renderer. Same construction as main.cpp.
-  {
-    // address -> channel id. Ids are consistent across cues for one address; the first id seen wins,
-    // and a disagreement is not invented over: an address with two ids in one show would mean the
-    // decoder is confused, and picking one silently would hide that.
-    std::map<std::uint16_t, std::uint32_t> id_of_address;
-    for (const auto& [seq, cues] : summary.levels) {
-      static_cast<void>(seq);
-      for (const auto& cue : cues) {
-        if (!cue.trusted)
-          continue;
-        for (const auto& level : cue.levels) {
-          if (level.address == 0)
-            continue;
-          id_of_address.emplace(level.address, level.id);
-        }
-      }
-    }
-    std::vector<std::pair<std::uint16_t, std::uint32_t>> pairs(id_of_address.begin(),
-                                                             id_of_address.end());
-    gma2port::ChannelPatchLookup lookup;
-    lookup.ctx = &console.patch();
-    lookup.fixture_at = [](void* ctx, std::uint16_t universe, std::uint16_t address) -> int {
-      auto* table = static_cast<gma2port::PatchTable*>(ctx);
-      for (const auto& e : table->entries())
-        if (e.universe == universe && address >= e.address &&
-            address < static_cast<std::uint16_t>(e.address + e.footprint))
-          return e.fixture;
-      return 0;
-    };
-    lookup.attribute_at = [](void* ctx, std::uint16_t, std::uint16_t address) -> std::string {
-      auto* table = static_cast<gma2port::PatchTable*>(ctx);
-      for (const auto& e : table->entries())
-        if (address >= e.address &&
-            address < static_cast<std::uint16_t>(e.address + e.footprint))
-          return table->channel_attribute_of(e.fixture,
-                                             static_cast<int>(address - e.address));
-      return std::string();
-    };
-    session.channel_rows = gma2port::build_channel_rows(pairs, lookup);
-    if (!session.channel_rows.empty())
-      std::fprintf(stderr, "channel-sheet: %zu channel(s) with a show id\n",
-                   session.channel_rows.size());
-  }
+  // Same real patch/address model as the live view (including new independent shows).
+  gma2port::refresh_channel_rows(session, summary, true);
   // §A6: the Layers column starts as ONE layer holding the real patched fixtures. The show does not
   gma2port::WindowLayout window_frames;
   {

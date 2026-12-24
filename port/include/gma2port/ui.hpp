@@ -274,11 +274,11 @@ struct SessionState {
     std::string local_mask_filter_name;
     bool local_mask_loaded = false;
     //
-    // A vector of rows rather than (address -> id) pairs, because the sheet needs the fixture each
-    // channel is patched to and that is a lookup the patch table can only answer once it is filled.
-    // Empty when the show decoded no channel ids, and the sheet then says so rather than listing
-    // DMX bytes and calling them channels.
+    // Canonical rows for the currently displayed universe. A missing decoded channel ID stays 0
+    // (shown as '-'); new owned-format patches do not require a vendor cue to become visible.
     std::vector<ChannelRow> channel_rows;
+    std::vector<std::pair<std::uint16_t, std::uint32_t>> channel_source_ids;
+    std::uint16_t channel_rows_universe = 1;
     // Result of the last command, as the window resolved it from the programmer and
     // the console. The panel used to print the programmer's message alone, so an
     // `Assign` that the console had just accepted still showed the programmer's
@@ -602,19 +602,8 @@ struct SessionState {
 
     // ---- Stage View top bar ------------------------------------------------------------
     //
-    // State for the five controls the desk's Stage View carries (Select / Follow / Setup /
-    // Link Selected / Zoom to Fit, measured on the desk's own bar). Only the ones whose effect the
-    // port can actually honour have a field here:
-    //
-    //   stage_follow  -- when on, the plan highlights the selected fixtures' positions.
-    //   stage_link_selected -- when on, the plan follows the SELECTED executor's fixture set.
-    //   stage_zoom_to_fit   -- when on (the default, as on the desk) the plan is fitted to the
-    //                          window; turning it off shows the plot at 1:1 metres around the origin.
-    //
-    // Select and Setup open a real dialog/refusal path instead of a field: Select is the programmer's
-    // own selection, and Setup is the show's 3D setup, which this port has no editor for.
-    bool stage_follow = false;
-    bool stage_link_selected = false;
+    // Geometry is a read-only stage plan; Zoom to Fit is its only verified action. Follow,
+    // Link Selected, Select and Setup refuse by name until fixture-to-scene identity is decoded.
     bool stage_zoom_to_fit = true;
 
     // ---- a command dialog open over the workspace -------------------------------------
@@ -1096,6 +1085,11 @@ struct FixtureHScrollLayout {
 // `show` supplies the filter table and attribute names. Indexes patch entries (console.patch()).
 [[nodiscard]] std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
                                                             const ShowSummary& show);
+
+// Rebuild the current universe's actual channel rows from the patch and authored raw addresses.
+// refresh_sources is true on initial load/show replacement and after a command may edit cue data;
+// ordinary redraws reuse the decoded ID/address inventory rather than walking every cue again.
+void refresh_channel_rows(SessionState& session, const ShowSummary& show, bool refresh_sources);
 
 // The Channel Sheet's ONE visible row list: channel_visible_indices (Layer Mask) -> Mask (Local)
 // -> Layer Mask filter (Enable/Follow) -> Title Buttons Set1/Set2 -> Hide Empty Cells. Indexes

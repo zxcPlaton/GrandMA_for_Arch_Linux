@@ -16,6 +16,7 @@ if(NOT rc EQUAL 0 OR NOT out MATCHES "cues: +0")
 endif()
 
 set(commands
+  "Window 1 Channel"
   "Patch Fixture 1 At Universe 1 Address 11 Type RGBW"
   "Fixture 1 At 37"
   "Fixture 1 At Red 80"
@@ -31,7 +32,8 @@ set(commands
   "Save \"${show}\"")
 execute_process(COMMAND "${OFFSCREEN}" "${dir}/created.png" --new "" ${commands}
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
-if(NOT rc EQUAL 0 OR out MATCHES "ok=0" OR NOT EXISTS "${show}" OR NOT EXISTS "${dir}/created.png")
+if(NOT rc EQUAL 0 OR out MATCHES "ok=0" OR NOT EXISTS "${show}" OR NOT EXISTS "${dir}/created.png"
+   OR NOT err MATCHES "channel-sheet: U1 5 actual address")
   message(FATAL_ERROR "create/save failed: ${rc}\n${out}\n${err}")
 endif()
 execute_process(COMMAND "${PORT}" --check "${show}"
@@ -40,9 +42,10 @@ if(NOT rc EQUAL 0 OR NOT out MATCHES "1\\.999" OR NOT out MATCHES "gma2port-show
   message(FATAL_ERROR "opening own show failed: ${rc}\n${out}\n${err}")
 endif()
 execute_process(COMMAND "${OFFSCREEN}" "${dir}/reopened.png" "${show}" ""
-  "Go Cue 999" "Pause On Sequence 1" "Pause Off Sequence 1" "Macro 19" "Save \"${reopened}\""
+  "Window 1 Channel" "Go Cue 999" "Pause On Sequence 1" "Pause Off Sequence 1" "Macro 19" "Save \"${reopened}\""
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
-if(NOT rc EQUAL 0 OR out MATCHES "ok=0" OR NOT out MATCHES "Macro 19 ran 1 command" OR NOT EXISTS "${reopened}")
+if(NOT rc EQUAL 0 OR out MATCHES "ok=0" OR NOT out MATCHES "Macro 19 ran 1 command" OR NOT EXISTS "${reopened}"
+   OR NOT err MATCHES "channel-sheet: U1 5 actual address")
   message(FATAL_ERROR "reopen/play/save failed: ${rc}\n${out}\n${err}")
 endif()
 file(READ "${show}" saved_text)

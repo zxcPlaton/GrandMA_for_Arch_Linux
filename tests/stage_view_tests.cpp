@@ -100,6 +100,20 @@ void test_stage_bar_refuses_to_squash() {
     std::printf("ok: a body too narrow for five buttons draws none rather than overlapping them\n");
 }
 
+void test_stage_bar_actions_are_real_or_refused() {
+    using namespace gma2port;
+    bool zoom = true;
+    std::string message;
+    for (const auto b : {StageBarButton::Select, StageBarButton::Follow, StageBarButton::Setup,
+                         StageBarButton::LinkSelected}) {
+        assert(!stage_bar_action(b, zoom, message));
+        assert(zoom && message.find(stage_bar_label(b)) != std::string::npos);
+    }
+    assert(stage_bar_action(StageBarButton::ZoomToFit, zoom, message) && !zoom);
+    assert(stage_bar_action(StageBarButton::ZoomToFit, zoom, message) && zoom);
+    std::printf("ok: stage zoom toggles; missing identity and 3D edit actions refuse visibly\n");
+}
+
 void test_stage_bar_labels_are_the_desk_five() {
     assert(std::string(gma2port::stage_bar_label(gma2port::StageBarButton::Select)) == "Select");
     assert(std::string(gma2port::stage_bar_label(gma2port::StageBarButton::Follow)) == "Follow");
@@ -140,6 +154,7 @@ int main() {
     test_stage_bar_click_lands_on_the_painted_button();
     test_stage_bar_refuses_to_squash();
     test_stage_bar_labels_are_the_desk_five();
+    test_stage_bar_actions_are_real_or_refused();
     test_wireframe_refusal_names_the_measured_reason();
     test_stage_project_maps_plan_and_height();
     std::printf("stage view tests passed\n");
