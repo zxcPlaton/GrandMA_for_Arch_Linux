@@ -21,3 +21,7 @@ evidence/ab-function-test/
 # Local fixture library belongs to the operator; never publish dropped XML/other assets.
 /fixtures/**
 !/fixtures/README.md
+
+# Local shows are private, too.
+/shows/**
+!/shows/README.md
