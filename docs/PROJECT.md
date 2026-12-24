@@ -41,7 +41,7 @@
 | Метрика | Значение |
 |---|---|
 | Версия пакета | **1.33.0** (`packaging/PKGBUILD`) |
-| Коммитов в истории | **495** |
+| Коммитов в истории | **496** |
 | Строк C/C++ | **58 475** |
 | Файлов `port/src` | 47 |
 | Заголовков `port/include/gma2port` | **47** |
@@ -54,7 +54,7 @@
 | Теги | `v1.15.0`, `v1.16.0`, `v1.27.0`…`v1.33.0` |
 
 ```bash
-git rev-list --count HEAD            # 495
+git rev-list --count HEAD            # 496
 find port include src tests -name '*.cpp' -o -name '*.hpp' | xargs wc -l | tail -1
 ls port/include/gma2port/*.hpp | wc -l          # 47
 grep -oE 'add_test\(NAME [a-z0-9-]+' CMakeLists.txt | wc -l
