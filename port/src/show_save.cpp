@@ -292,9 +292,28 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     f << "fprofile " << std::quoted(p.name) << ' ' << std::quoted(p.manufacturer)
       << ' ' << std::quoted(p.display_name) << ' ' << std::quoted(p.mode)
       << ' ' << std::quoted(p.source) << "\n";
-    for (const auto& slot : p.slots)
+    for (const auto& slot : p.slots) {
       f << "fslot " << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' '
         << slot.offset << ' ' << (slot.is_16bit ? 1 : 0) << ' ' << slot.fine_offset << "\n";
+      const auto prefix = [&] (const char* record) {
+        f << record << ' ' << std::quoted(p.name) << ' ' << std::quoted(slot.name) << ' ';
+      };
+      prefix("fchannelmeta");
+      f << std::quoted(slot.semantics.feature) << ' ' << std::quoted(slot.semantics.preset) << "\n";
+      for (const auto& fn : slot.semantics.functions) {
+        prefix("ffunction");
+        f << fn.index << ' ' << std::quoted(fn.subattribute) << ' ' << std::quoted(fn.attribute)
+          << ' ' << std::quoted(fn.name) << ' ' << std::quoted(fn.feature) << ' ' << std::quoted(fn.preset)
+          << ' ' << fn.has_dmx << ' ' << fn.min_dmx_24 << ' ' << fn.max_dmx_24
+          << ' ' << fn.has_natural << ' ' << fn.natural_from << ' ' << fn.natural_to
+          << ' ' << fn.has_physical << ' ' << fn.physical_from << ' ' << fn.physical_to << "\n";
+        for (const auto& set : fn.sets) {
+          prefix("fset");
+          f << fn.index << ' ' << set.index << ' ' << std::quoted(set.name)
+            << ' ' << set.from_dmx << ' ' << set.to_dmx << "\n";
+        }
+      }
+    }
   }
   // Patch, one line per fixture. Writing nothing when there is no patch is correct:
   // an absent patch means the identity mapping, and a reader can tell that apart
@@ -416,6 +435,15 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   int line_no = 1;
   std::set<std::pair<int, int>> cue_ids;
   std::set<int> effect_ids, executor_ids, patch_ids;
+  std::set<std::pair<std::string,std::string>> explicit_channel_metadata;
+  std::size_t semantic_records = 0;
+  const auto find_slot = [&](const std::string& id, const std::string& name) -> AttributeSlot* {
+    for (auto& profile : result.fixture_profiles)
+      if (fold_profile_id(profile.name) == fold_profile_id(id))
+        for (auto& slot : profile.slots)
+          if (slot.name == name) return &slot;
+    return nullptr;
+  };
   SavedCue* cur_cue = nullptr;
   SavedEffect* cur_effect = nullptr;
   // A preset's pv/pa lines follow its `preset` record, so the reader needs to know
@@ -738,6 +766,49 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         return (error = "embedded fixture slot has no profile"), false;
       it->slots.push_back(std::move(slot));
       cur_cue = nullptr; cur_effect = nullptr; cur_preset = nullptr;
+    } else if (kind == "fchannelmeta" || kind == "ffunction" || kind == "fset") {
+      std::string id, name;
+      if (++semantic_records > 524288 || !(is >> std::quoted(id) >> std::quoted(name)))
+        return (error = "invalid or excessive fixture metadata records"), false;
+      auto* slot = find_slot(id, name);
+      if (!slot) return (error = "fixture channel metadata references unknown slot"), false;
+      const auto key = std::make_pair(fold_profile_id(id), name);
+      if (kind == "fchannelmeta") {
+        if (!explicit_channel_metadata.insert(key).second ||
+            !(is >> std::quoted(slot->semantics.feature) >> std::quoted(slot->semantics.preset)))
+          return (error = "invalid or duplicate fixture channel metadata"), false;
+      } else {
+        if (!explicit_channel_metadata.count(key))
+          return (error = "fixture function/set has no preceding channel metadata"), false;
+        auto& functions = slot->semantics.functions;
+        if (kind == "ffunction") {
+          FixtureChannelFunction fn;
+          int dm = 0, natural = 0, physical = 0;
+          if (functions.size() >= kMaxFixtureChannelFunctions ||
+              !(is >> fn.index >> std::quoted(fn.subattribute) >> std::quoted(fn.attribute)
+                >> std::quoted(fn.name) >> std::quoted(fn.feature) >> std::quoted(fn.preset)
+                >> dm >> fn.min_dmx_24 >> fn.max_dmx_24
+                >> natural >> fn.natural_from >> fn.natural_to
+                >> physical >> fn.physical_from >> fn.physical_to) ||
+              (dm != 0 && dm != 1) || (natural != 0 && natural != 1) || (physical != 0 && physical != 1) ||
+              std::any_of(functions.begin(), functions.end(), [&](const auto& f) { return f.index == fn.index; }))
+            return (error = "invalid or duplicate fixture channel function"), false;
+          fn.has_dmx = dm != 0; fn.has_natural = natural != 0; fn.has_physical = physical != 0;
+          functions.push_back(std::move(fn));
+        } else {
+          int function = -1;
+          FixtureChannelSet cs;
+          if (!(is >> function >> cs.index >> std::quoted(cs.name) >> cs.from_dmx >> cs.to_dmx))
+            return (error = "invalid fixture channel set"), false;
+          auto f = std::find_if(functions.begin(), functions.end(), [&](const auto& fn) { return fn.index == function; });
+          if (f == functions.end() || f->sets.size() >= kMaxFixtureChannelSets ||
+              std::any_of(f->sets.begin(), f->sets.end(), [&](const auto& set) { return set.index == cs.index; }))
+            return (error = "orphan, duplicate or excessive fixture channel sets"), false;
+          f->sets.push_back(std::move(cs));
+        }
+      }
+      is >> std::ws;
+      if (!is.eof()) return (error = "trailing fixture channel metadata"), false;
     } else if (kind == "ptype") {
       int fixture = 0;
       std::string type;
@@ -1019,6 +1090,21 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   if (f.bad()) {
     error = "read error in " + path;
     return false;
+  }
+  // Older imported shows carried only physical slots. If the matching XML is
+  // available and its physical map agrees, upgrade absent metadata; explicit
+  // new-format empty metadata never silently changes to a different definition.
+  for (auto& p : result.fixture_profiles) {
+    const auto* registered = find_profile(p.name);
+    if (!registered) continue;
+    for (auto& slot : p.slots) {
+      if (explicit_channel_metadata.count({fold_profile_id(p.name), slot.name})) continue;
+      const auto exact = std::find_if(registered->slots.begin(), registered->slots.end(), [&](const auto& s) {
+        return s.name == slot.name && s.offset == slot.offset && s.is_16bit == slot.is_16bit &&
+               s.fine_offset == slot.fine_offset;
+      });
+      if (exact != registered->slots.end()) slot.semantics = exact->semantics;
+    }
   }
   if (!validate_saved_profiles(result, error))
     return false;

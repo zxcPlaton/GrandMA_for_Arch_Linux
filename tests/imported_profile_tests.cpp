@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
         Desk d;
         assert(d.run(std::string("Load ") + argv[2]));
         assert(find_profile(id) && find_profile(id)->footprint() == 10);
+        assert(find_profile(id)->slots.back().semantics.functions.at(0).sets.at(0).name == "Home");
         assert(d.console.patch().find(1)->footprint == 11);
         assert(d.run("Go Cue 1"));
         verify_frame(d);
@@ -46,6 +47,15 @@ int main(int argc, char** argv) {
     p.name = id; p.imported = true; p.display_name = "Synthetic Profile"; p.mode = "11";
     p.source = "synthetic.xml";
     p.slots = {{"dim",2,true,9},{"colorrgb1",0},{"colorrgb5",5},{"screen4height",6},{"pan",4,true,8}};
+    p.slots.back().semantics.feature = "POSITION";
+    p.slots.back().semantics.preset = "POSITION";
+    FixtureChannelFunction pan_fn;
+    pan_fn.index = 0; pan_fn.subattribute = "PAN"; pan_fn.attribute = "PAN";
+    pan_fn.has_dmx = true; pan_fn.max_dmx_24 = 16777215;
+    pan_fn.has_natural = true; pan_fn.natural_from = -270; pan_fn.natural_to = 270;
+    pan_fn.has_physical = true; pan_fn.physical_from = -1.5; pan_fn.physical_to = 1.5;
+    pan_fn.sets.push_back({0,"Home",32768,32768});
+    p.slots.back().semantics.functions.push_back(pan_fn);
     assert(register_fixture_profiles({p}).ok);
     Desk d;
     assert(!d.run("Patch Fixture 1 At Universe 1 Address 20 Footprint 9 Type " + id));
