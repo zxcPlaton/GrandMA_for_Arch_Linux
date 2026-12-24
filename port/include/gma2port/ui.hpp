@@ -725,6 +725,8 @@ struct SessionState {
     bool setup_type_diagnostics = false;
     bool setup_type_filter_edit = false;
     std::string setup_type_query;
+    std::string setup_type_detail_id; // canonical ID, not a registry pointer
+    int setup_type_detail_scroll = 0;
     std::vector<std::string> fixture_library_diagnostics;
 };
 

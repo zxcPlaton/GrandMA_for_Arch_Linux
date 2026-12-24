@@ -24,7 +24,9 @@ exe = portable / "bin" / "gma2-port"
 shutil.copy2(args.binary.resolve(), exe)
 (fixture_dir / "synthetic.xml").write_text('''<MA><FixtureType name="Synthetic Eight" mode="safe">
 <manufacturer>Test Rig</manufacturer><Modules><Module index="0">
-<ChannelType attribute="DIM" coarse="1"/><ChannelType attribute="PAN" coarse="7" fine="2"/>
+<ChannelType attribute="DIM" coarse="1"/><ChannelType attribute="PAN" coarse="7" fine="2" feature="POSITION" preset="POSITION">
+<ChannelFunction index="0" from="-270" to="270" physfrom="-1.5" physto="1.5" min_dmx_24="0" max_dmx_24="16777215" subattribute="PAN"><ChannelSet index="0" name="Home" from_dmx="32768" to_dmx="32768"/>''' + ''.join(f'<ChannelSet index="{i}" name="Position {i}" from_dmx="{i}" to_dmx="{i}"/>' for i in range(1, 41)) + '''</ChannelFunction>
+</ChannelType>
 <ChannelType attribute="CUSTOM1" coarse="4"/></Module></Modules>
 <Instances><Instance index="0" module_index="0"/></Instances></FixtureType></MA>''')
 (fixture_dir / "instance.xml").write_text('<MA><Fixture><FixtureType name="not a profile"/></Fixture></MA>')
@@ -68,6 +70,29 @@ try:
     desk.wait_log('Fixture instance export, not FixtureType')
     click(993, 57, "console: Setup -> Setup")
     click(19, 306, "Patch & Fixture Schedule")
+    click(211, 281, "Fixture Types: select a profile")
+    click(300, 281, "Type to filter by manufacturer")
+    desk.type("Synthetic")
+    desk.key("Return")
+    click(240, 318, "Fixture profile detail (read only)")
+    desk.grab("fixture_profile_detail")
+    # Row zero starts at y318. Wheel down once exposes ID as first row.
+    desk.click(240, 318, button=5)
+    click(240, 318, "ID: XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE")
+    desk.click(240, 318, button=4)
+    click(240, 414, "Slot: pan | coarse offset 6 | fine offset 1")
+    for _ in range(6):
+        desk.click(240, 318, button=5)
+    click(240, 446, "Set #0 | DMX raw 32768 .. 32768 | Home")
+    desk.grab("fixture_profile_channel_functions")
+    desk.click(723, 281) # next page (12 rows in the console workspace)
+    click(240, 318, "Set #4 | DMX raw 4 .. 4 | Position 4")
+    desk.click(693, 281) # previous page
+    click(240, 318, "Slot: pan | coarse offset 6 | fine offset 1")
+    click(65, 281, "Fixture Types")
+    click(240, 318, "Fixture profile detail (read only)") # filter preserved
+    click(65, 281, "Fixture Types")
+    click(65, 281, "Patch Schedule")
     click(77, 281, "Add Fixture: choose a supported fixture type")
     select_synthetic()
     desk.grab("new_fixture_prefilled")

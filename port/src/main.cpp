@@ -759,12 +759,33 @@ int main(int argc, char** argv) {
       session.setup_tab = Tab::Types;
       session.setup_type_target_fixture = target;
       session.setup_type_query.clear();
+      session.setup_type_detail_id.clear();
+      session.setup_type_detail_scroll = 0;
       session.setup_type_scroll = 0;
       session.setup_type_diagnostics = false;
       session.setup_type_filter_edit = false;
     };
     if (session.setup_tab == Tab::Types) {
       const auto layout = fixture_catalog_layout(content);
+      if (!session.setup_type_detail_id.empty()) {
+        if (contains(layout.back)) {
+          session.setup_type_detail_id.clear();
+          return reply("Fixture Types", true);
+        }
+        const auto details = fixture_catalog_detail_rows(session.setup_type_detail_id);
+        if (contains(layout.previous) || contains(layout.next)) {
+          session.setup_type_detail_scroll = fixture_catalog_scroll(session.setup_type_detail_scroll,
+              contains(layout.previous) ? -std::max(1,layout.visible) : std::max(1,layout.visible),
+              details.size(), layout.visible);
+          return true;
+        }
+        const int row = fixture_catalog_row_at(layout,mx,my);
+        const int first = fixture_catalog_scroll(session.setup_type_detail_scroll, 0,
+                                                  details.size(), layout.visible);
+        if (row >= 0 && static_cast<std::size_t>(first + row) < details.size())
+          return reply(details[static_cast<std::size_t>(first + row)], true);
+        return true;
+      }
       if (contains(layout.back)) {
         session.setup_tab = Tab::Schedule;
         session.setup_type_filter_edit = false;
@@ -804,9 +825,11 @@ int main(int argc, char** argv) {
       if (!entry.profile)
         return reply(entry.label + ": choose a supported library or built-in profile to patch", false);
       const auto& profile = *entry.profile;
-      if (session.setup_type_target_fixture < 0)
-        return reply(fixture_catalog_label(profile) + " ID: " + profile.name +
-                     (profile.imported ? " Source: " + profile.source : ""), true);
+      if (session.setup_type_target_fixture < 0) {
+        session.setup_type_detail_id = profile.name;
+        session.setup_type_detail_scroll = 0;
+        return reply("Fixture profile detail (read only): " + profile.name, true);
+      }
       if (!line.empty())
         return reply("Finish or clear the pending command before editing the patch", false);
       int fixture = session.setup_type_target_fixture;
@@ -881,7 +904,7 @@ int main(int argc, char** argv) {
     }
     if (contains(setup_schedule_button_rect(content, 1))) {
       open_catalog(-1);
-      return reply("Fixture Types: select a profile to inspect its ID; diagnostics list refused XML", true);
+      return reply("Fixture Types: select a profile to inspect its ID and channel metadata; diagnostics list refused XML", true);
     }
     const auto table = setup_schedule_table_rect(content);
     if (!contains(table) || table.h <= 44)
@@ -1620,10 +1643,17 @@ int main(int argc, char** argv) {
                      session.setup_tab == gma2port::SessionState::SetupTab::Types) {
             const auto layout = gma2port::fixture_catalog_layout(
                 gma2port::setup_content_rect(area.x,area.y,area.w,area.h));
-            const auto total = session.setup_type_diagnostics ? session.fixture_library_diagnostics.size()
-                : gma2port::fixture_catalog_entries(session.setup_type_query, summary.fixture_types).size();
-            session.setup_type_scroll = gma2port::fixture_catalog_scroll(session.setup_type_scroll,
-                ev.xbutton.button == Button4 ? -1 : 1, total, layout.visible);
+            const int delta = ev.xbutton.button == Button4 ? -1 : 1;
+            if (!session.setup_type_detail_id.empty()) {
+              session.setup_type_detail_scroll = gma2port::fixture_catalog_scroll(
+                  session.setup_type_detail_scroll, delta,
+                  gma2port::fixture_catalog_detail_rows(session.setup_type_detail_id).size(), layout.visible);
+            } else {
+              const auto total = session.setup_type_diagnostics ? session.fixture_library_diagnostics.size()
+                  : gma2port::fixture_catalog_entries(session.setup_type_query, summary.fixture_types).size();
+              session.setup_type_scroll = gma2port::fixture_catalog_scroll(session.setup_type_scroll,
+                  delta, total, layout.visible);
+            }
             redraw();
           }
           break;

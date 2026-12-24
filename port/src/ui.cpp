@@ -3055,6 +3055,32 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           label.pop_back();
         s.text(rect.x + 3, rect.y + 5, label, active ? t_.well : t_.text, 1);
       };
+      if (!session.setup_type_detail_id.empty()) {
+        draw_button(layout.back, "Fixture Types");
+        draw_button(layout.previous, "<");
+        draw_button(layout.next, ">");
+        const auto details = fixture_catalog_detail_rows(session.setup_type_detail_id);
+        const int first = fixture_catalog_scroll(session.setup_type_detail_scroll, 0,
+                                                  details.size(), layout.visible);
+        s.stroke_text_line(layout.rows_x, body_y + 26,
+            "PROFILE DETAIL (read only) " + std::to_string(first + 1) + "-" +
+            std::to_string(std::min(details.size(), static_cast<std::size_t>(first + layout.visible))) +
+            " / " + std::to_string(details.size()), t_.accent_dark, 10);
+        for (int i = 0; i < layout.visible && static_cast<std::size_t>(first + i) < details.size(); ++i) {
+          const int ry = layout.rows_y + i * layout.row_h;
+          s.fill_rect(layout.rows_x, ry, layout.rows_w, layout.row_h,
+                      i % 2 ? t_.background : t_.well);
+          auto label = details[static_cast<std::size_t>(first + i)];
+          if (Surface::text_width(label, 1) > layout.rows_w - 8) {
+            while (!label.empty() && Surface::text_width(label + "...", 1) > layout.rows_w - 8)
+              label.pop_back();
+            if (layout.rows_w >= 26)
+              label += "...";
+          }
+          s.text(layout.rows_x + 4, ry + 4, label, t_.text, 1);
+        }
+        break;
+      }
       draw_button(layout.back, "Patch Schedule");
       draw_button(layout.filter, session.setup_type_query.empty()
                       ? "Search manufacturer / type / mode" : session.setup_type_query,
@@ -3071,7 +3097,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const std::string intent = session.setup_type_diagnostics ? "LIBRARY SOURCES / WARNINGS"
           : session.setup_type_target_fixture == 0 ? "ADD FIXTURE - choose type / From Library"
           : session.setup_type_target_fixture > 0 ? "CHANGE FIXTURE TYPE - choose type"
-          : "FIXTURE TYPES - click to inspect canonical ID";
+          : "FIXTURE TYPES - click to inspect channel metadata";
       std::string heading = intent + "  (" + std::to_string(total) + ")";
       if (total)
         heading += "  " + std::to_string(first + 1) + "-" +

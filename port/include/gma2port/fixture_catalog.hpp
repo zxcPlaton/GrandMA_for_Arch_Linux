@@ -6,6 +6,7 @@
 #include "gma2port/setup_bar.hpp"
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <limits>
 #include <string>
 #include <vector>
@@ -53,6 +54,65 @@ inline std::vector<FixtureCatalogEntry> fixture_catalog_entries(
         if (needle.empty() || fixture_catalog_fold(show_type).find(needle) != std::string::npos)
             rows.push_back({nullptr, "Show type (read only): " + show_type});
     return rows;
+}
+
+// A plain read-only inspection, never a conversion of natural/physical values
+// into programmer values. All channel positions below are zero-based offsets.
+inline std::string fixture_catalog_number(double value) {
+    char buffer[64];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    return result.ec == std::errc{} ? std::string(buffer, result.ptr) : "unavailable";
+}
+
+inline std::vector<std::string> fixture_catalog_detail_rows(const FixtureProfile& profile) {
+    std::vector<std::string> rows{
+        fixture_catalog_label(profile),
+        "ID: " + profile.name,
+        "Read only - declared channel metadata, not a value mapping"
+    };
+    if (profile.imported)
+        rows.push_back("Source: " + profile.source);
+    for (const auto& slot : profile.slots) {
+        const int fine = slot.is_16bit ? (slot.fine_offset >= 0 ? slot.fine_offset :
+                                                        static_cast<int>(slot.offset) + 1) : -1;
+        rows.push_back("Slot: " + slot.name + " | coarse offset " + std::to_string(slot.offset) +
+                       (fine >= 0 ? " | fine offset " + std::to_string(fine) : " | no fine"));
+        const auto append_text = [&](const std::string& field, const std::string& value) {
+            if (!value.empty())
+                rows.push_back(field + ": " + value);
+        };
+        append_text("  Feature", slot.semantics.feature);
+        append_text("  Preset", slot.semantics.preset);
+        for (const auto& function : slot.semantics.functions) {
+            const auto prefix = "  Function #" + std::to_string(function.index);
+            rows.push_back(prefix + (function.name.empty() ? "" : ": " + function.name));
+            append_text("    Attribute", function.attribute);
+            append_text("    Subattribute", function.subattribute);
+            append_text("    Feature", function.feature);
+            append_text("    Preset", function.preset);
+            if (function.has_dmx)
+                rows.push_back("    DMX24: " + std::to_string(function.min_dmx_24) + " .. " +
+                               std::to_string(function.max_dmx_24));
+            if (function.has_natural)
+                rows.push_back("    Natural: " + fixture_catalog_number(function.natural_from) + " .. " +
+                               fixture_catalog_number(function.natural_to));
+            if (function.has_physical)
+                rows.push_back("    Physical: " + fixture_catalog_number(function.physical_from) + " .. " +
+                               fixture_catalog_number(function.physical_to));
+            for (const auto& set : function.sets)
+                rows.push_back("    Set #" + std::to_string(set.index) +
+                               " | DMX raw " + std::to_string(set.from_dmx) + " .. " +
+                               std::to_string(set.to_dmx) +
+                               (set.name.empty() ? "" : " | " + set.name));
+        }
+    }
+    return rows;
+}
+
+inline std::vector<std::string> fixture_catalog_detail_rows(const std::string& profile_id) {
+    if (const auto* profile = find_profile(profile_id))
+        return fixture_catalog_detail_rows(*profile);
+    return {"Selected profile is no longer available"};
 }
 
 struct FixtureCatalogLayout {
