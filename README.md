@@ -6,20 +6,20 @@ x86-64, независимая реализация поддержанного �
 части формата grandMA2. **Без Wine, Windows, исполняемых файлов MA Lighting и
 исходного шоу.**
 
-> Текущая версия — [v1.36.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.36.0).
+> Текущая версия — [v1.37.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.37.0).
 > Это работающая независимая реконструкция, а не оригинальная программа или
 > доказанная полная замена onPC. Совместимость с реальным оборудованием ещё не проверена.
 
 ## Скачать и запустить
 
-**[Скачать v1.36.0 — Linux x86_64 (1,43 МБ)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.36.0/gma2port-v1.36.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
+**[Скачать v1.37.0 — Linux x86_64 (1,49 МБ)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.37.0/gma2port-v1.37.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
 
 В терминале Arch Linux, в каталоге со скачанным архивом:
 
 ```bash
 sudo pacman -S --needed libx11 zlib gcc-libs expat
-tar -xzf gma2port-v1.36.0-linux-x86_64.tar.gz
-cd gma2port-v1.36.0-linux-x86_64
+tar -xzf gma2port-v1.37.0-linux-x86_64.tar.gz
+cd gma2port-v1.37.0-linux-x86_64
 ./bin/gma2-port --new
 ```
 
@@ -61,26 +61,51 @@ gma2-port --new
 `gma2-show`, две папки для собственных данных, инструкцию и лицензию MIT; Wine,
 установочные файлы MA Lighting, vendor-шоу и сторонний рантайм приложения не нужны.
 `--new` и `--open` сами по себе не включают сетевой световой выход. SHA-256 архива:
-`627d9548d6e292797bcbbb3537350972c690864e3217e273c88de95f0259db6d`.
+`c6a5da6c0252232d0027aabc092ccfc754466fc8a5e8865174eac4c0162a7e24`.
 
 ![Нативное окно gma2-port — синтетическая проверка Playback](evidence/fixture-library-stage2-2026-12-24/playback_page2_go31.png)
 
-## Состояние релиза v1.36.0
+## Встроенный Stage 3D
+
+Откройте **Stage View** командой `Window 1 Stage` и Please, затем нажмите
+**Plan / 3D** во второй полосе инструментов. Orbit/Pan с перетаскиванием,
+колесо, +/− и Fit управляют перспективной камерой. Клик по прибору
+выбирает его в программаторе. Для собственного шоу:
+
+```text
+StagePosition Fixture 1 X -2.5 Y 1 Z 5 Yaw 30 Pitch 14
+StagePosition Fixture 1 Auto
+```
+
+XYZ задаются в метрах (Z вверх). Из поддержанных старых шоу читаются
+родные позиции по структурным связям SubFixture; неизвестные позиции
+выражены отдельной Auto-раскладкой. Цвет и интенсивность берутся из
+состояния DMX движка; корпуса, угол и оптика приблизительные. Stage 3D
+доступен только в режиме симуляции, когда реальный сетевой DMX-выход не
+активен. Это не полная замена MA3D.
+
+![Нативный 3D Stage — синтетическое шоу](evidence/stage3d-2026-12-25/synthetic-stage-render.png)
+
+[Подробная инструкция и границы 3D](docs/stage-3d-preview.md) ·
+[Разбор ссылок нативных DMX-атрибутов](docs/native-channel-definition-links.md)
+
+## Состояние релиза v1.37.0
 
 | Проверка | Результат |
 |---|---|
 | Linux x86-64 Release, GCC 14.2 / Debian 13 | сборка и установленный бинарник запускаются самостоятельно |
-| Автоматические тесты | **69/69 CTest** на Debian |
-| Живые X11-сценарии | **12/12** групп: 9 регрессий, Setup, Backup и новый XML-каталог в Arch Linux userland 2026.12.01 |
+| Автоматические тесты | **74/74 CTest** на Debian |
+| Живые X11-сценарии | **13/13** групп: 9 регрессий, Setup, Backup, XML-каталог и Stage 3D в Arch Linux userland 2026.12.01 |
 | Независимое шоу | Create New → Patch → Store → Save → новый процесс → Load → Go |
 | Библиотека XML | сканирование папки рядом с bin → каталог/поиск → настоящий Patch → Save; профиль встраивается в своё шоу и загружается без исходного XML; метаданные/functions/sets/defaults сохранены |
+| Stage 3D | перспектива с реальным DMX-состоянием, Native/Manual/Auto XYZ, Orbit/Pan/Zoom/Fit, выбор прибора; синтетический X11-тест и частная проверка собственного шоу пользователя |
 | Контроль запакованного релиза | повторно распакован, исполняемые файлы побайтно совпали с проверенной сборкой |
 
 Точный бинарник проверен с loader/libc/libstdc++ и X11-библиотеками официального
 Arch Linux bootstrap, используя отдельный аутентифицированный Xvfb. Подписи
 пакетов `libx11`, `libxcb`, `libxau`, `libxdmcp` проверены по официальному
 Arch keyring; результаты и динамические зависимости сохранены в
-[доказательстве Arch runtime](evidence/fixture-library-stage2-2026-12-24/results.json).
+[доказательстве Arch runtime](evidence/stage3d-2026-12-25/results.json).
 Это не новая сборка под Arch или тест обычного desktop/package manager: `makepkg`,
 реальные контроллеры, физические выходы и эквивалентность оригинальному onPC не засчитаны.
 
@@ -165,6 +190,7 @@ live-сценария под Arch runtime. См. [hotfix и доказатель
 Версия v1.35.0 добавила загрузку поддержанных FixtureType XML из пользовательских
 папок и поле зарезервированной длины: 68/68 CTest и 12 X11-сценариев; см.
 [инструкцию и новый аудит](docs/fixture-library-import.md).
+Версии v1.36.0/v1.37.0 расширили импорт XML и сохранение метаданных профилей, добавили Stage 3D, чтение родного XYZ и надёжную идентификацию нативных атрибутов. Последняя проверка: 74/74 CTest и 13/13 групп X11 в Arch userland.
 Исторические результаты ниже относятся к прежним ревизиям и не заменяют новую проверку.
 
 ## Что это умеет (расширенный реестр)
