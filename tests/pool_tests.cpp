@@ -228,6 +228,21 @@ int main() {
         std::printf("ok: a labelled preset changes the pool's pixels (%ld px)\n", changed);
     }
 
+    // Actual effect-card renderer: a native hole must match the empty grid, but
+    // a structurally occupied native record paints its own card and warning.
+    {
+        ShowSummary empty,occupied;
+        occupied.effects={{"1","",false},{"2","Synthetic card",false}};
+        SessionState st;st.window_pool_kind[0]=PoolKind::Effect;
+        Browser br;Ui ui;Surface a(400,300),b(400,300);
+        ui.render_window(a,0,0,400,300,SessionState::WindowType::Pool,empty,br,st,0,0);
+        ui.render_window(b,0,0,400,300,SessionState::WindowType::Pool,occupied,br,st,0,0);
+        const auto grid=pool_grid_layout({0,0,400,300});
+        const auto count_diff=[&](Rect r){int n=0;for(int y=r.y;y<r.y+r.h;++y)for(int x=r.x;x<r.x+r.w;++x)n+=a.at(x,y)!=b.at(x,y);return n;};
+        assert(count_diff(pool_grid_rect(grid,0))==0);
+        assert(count_diff(pool_grid_rect(grid,1))>0);
+    }
+
     // --- #23: two Pool WINDOWS of different kinds must NOT show the same content -------------
     {
         gma2port::ShowSummary show;
