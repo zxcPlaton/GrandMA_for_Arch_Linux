@@ -571,7 +571,8 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
         else if (label == "Command Overlay")
             lit = t.expanded_workspace&&t.command_wing_open;
         const bool is_pressed = (i == pressed);
-        draw_key(s, r, t, k.label, is_pressed, lit, false);
+        const char* caption=(t.expanded_workspace&&!t.command_wing_open&&i==find("CMD"))?"CMD Scr":k.label;
+        draw_key(s, r, t, caption, is_pressed, lit, false);
     }
 
     if(t.expanded_workspace&&!t.command_wing_open)return;
