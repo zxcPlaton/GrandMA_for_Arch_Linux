@@ -846,7 +846,7 @@ void draw_console_layout(Surface& s, Ui& ui,
       box(layout.title,"Create Basic Window",0x000076,t.text,blue,11);
       box(layout.clear,"Clear\nScreen",t.well,0xf13323,0xee2b15,10);
       box(layout.close,"",t.well,t.accent,blue,12);
-      const auto cx=layout.close.x+layout.close.w/2,cy=layout.close.y+layout.close.h/2;
+      const float cx=static_cast<float>(layout.close.x+layout.close.w/2),cy=static_cast<float>(layout.close.y+layout.close.h/2);
       s.thick_line(cx-6,cy-6,cx+6,cy+6,3.f,amber);s.thick_line(cx+6,cy-6,cx-6,cy+6,3.f,amber);
       for(std::size_t i=0;i<basic_window_tabs.size();++i) {
         const auto active=static_cast<std::size_t>(session.basic_window_tab)==i;
