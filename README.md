@@ -26,7 +26,7 @@ cd gma2port-v1.38.0-linux-x86_64
 Откроется пустое шоу. Физический пульт не нужен. **Stage открывается мышью**:
 щелчок по свободному рабочему полю → **Other → Stage**. Чтобы сохранить вид
 отдельно: **Screen 2 → Other → Stage → Store → V1 → Please**.
-После очистки вызови **V1**. [Сквозная проверка и границы по всем 14 главам](docs/official-quickstart-acceptance.md).
+После очистки вызови **V1**. [Сквозная проверка и границы по всем 14 главам](docs/official-quickstart-acceptance.md). [Отчёт, 17 GUI-сценариев и два снимка v1.38.0](docs/quickstart-v1.38-verification.md).
 
 ### Fixtures и shows
 

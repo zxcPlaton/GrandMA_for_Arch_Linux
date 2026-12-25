@@ -54,6 +54,8 @@ repository links remain available; raw historical evidence is omitted from
 source release exports. Runtime regression evidence uses independent test
 fixtures and simulated frames only, never venue data.
 
+The [v1.38.0 build verification](quickstart-v1.38-verification.md) lists the exact archive and binary hashes, native Arch GUI evidence and unsupported conditions.
+
 ## Regression gates
 
 1. Reproduce each operator sequence using visible native controls (not just
