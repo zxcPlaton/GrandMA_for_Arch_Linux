@@ -16,6 +16,7 @@ using AttributeLevels = std::map<std::pair<int, std::string>, double>;
 
 struct StagePlacement {
     double x=0, y=0, z=0, yaw=0, pitch=0;
+    bool native_xyz=false;
     bool operator==(const StagePlacement&) const = default;
 };
 [[nodiscard]] bool valid_stage_placement(const StagePlacement&);

@@ -25,10 +25,12 @@ struct Stage3DFixture {
     std::uint32_t color=0xffffff; // 0xRRGGBB, normalized hue; intensity separate
     float intensity=0, beam_angle=22; // intensity [0,1], full cone opening degrees
     bool selected=false, placed=false, light_known=false, approximate=false;
+    bool native_position=false;
 };
 struct Stage3DScene {
     std::vector<Stage3DFixture> fixtures;
     std::size_t automatic_count=0, unresolved_count=0, omitted_count=0;
+    std::size_t native_count=0;
 };
 struct Stage3DPoint { float x=0,y=0,depth=0; };
 

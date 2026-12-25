@@ -2,7 +2,15 @@
 StagePosition Fixture N X x Y y Z z [Yaw deg Pitch deg] sets preview-only placement in
 metres, +Z up. Pitch zero points down; yaw rotates the approximate tilt plane.
 StagePosition Fixture N Auto removes the placement and returns to a bounded
-automatic grid. Native fixture placement/orientation is not decoded or guessed.
+automatic grid. Native fixture placement is now decoded only through a proven structural link:
+class45 owns a class46 subfixture (inline or directly nested), with guarded
+duplicate ID words at +32/+36. Class59 position records with the verified
+128-byte layout, empty name, scale 1, and unique link at +116 supply xyz at
++84/+88/+92. Every subfixture of an accepted fixture must link uniquely;
+different positions refuse flattening. Zero coordinates remain legitimate.
+Native orientation is not decoded; zero yaw/pitch is an approximate preview.
+Own-format records retain native provenance; explicit StagePosition overrides
+it, while Auto releases to the preview grid. No native position is guessed.
 The own show format stores explicit placement as stageposition records keyed
 by internal patch identity; an address move retains placement, unpatch removes
 it. Native Save refuses changed placements instead of dropping them.

@@ -1,4 +1,5 @@
 #include "gma2port/show_summary.hpp"
+#include "gma2port/native_stage_positions.hpp"
 #include "gma2port/show_save.hpp"
 #include "gma2port/console.hpp"
 #include <filesystem>
@@ -765,6 +766,7 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     gather_templates(r);
 
   const auto resolved = gma2::resolve_native_patch(container, roots);
+  const auto positions = native_stage_positions(container,roots);
   // Collected first, numbered afterwards. The console numbers fixtures in DMX order,
   // not in tree order, and that can only be applied once every address is known.
   std::vector<std::pair<PatchEntry, bool>> collected;
@@ -844,6 +846,7 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     entry.name = fixture_name;
     entry.fixture_id = show_fixture_id;
     entry.channel_id = show_channel_id;
+    if (const auto it=positions.find(n.record.payload_offset);it!=positions.end()) entry.stage_position=it->second;
     // The fixture's type, resolved from the show itself (see the template scan above): a
     // "[Preset] <short>" fixture IS the type's template, an operator fixture matches a template
     // by its channel-attribute signature. Unresolved stays EMPTY rather than defaulting to

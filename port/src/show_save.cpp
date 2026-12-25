@@ -341,7 +341,9 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     if (entry.stage_position) {
       const auto& pos = *entry.stage_position;
       f << "stageposition " << entry.fixture << ' ' << pos.x << ' ' << pos.y << ' ' << pos.z
-        << ' ' << pos.yaw << ' ' << pos.pitch << "\n";
+        << ' ' << pos.yaw << ' ' << pos.pitch;
+      if(pos.native_xyz) f << " native";
+      f << "\n";
     }
   // Patch, one line per fixture. Writing nothing when there is no patch is correct:
   // an absent patch means the identity mapping, and a reader can tell that apart
@@ -710,7 +712,13 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           id<=0 || !valid_stage_placement(pos) || !stage_positions.emplace(id,pos).second)
         return (error = "invalid or duplicate stage placement"), false;
       is >> std::ws;
-      if (!is.eof()) return (error = "trailing stage placement data"), false;
+      if (!is.eof()) {
+        std::string source;
+        if(!(is>>source)||source!="native") return (error="invalid stage placement provenance"),false;
+        stage_positions.at(id).native_xyz=true;
+        is>>std::ws;
+        if(!is.eof()) return (error="trailing stage placement data"),false;
+      }
     } else if (kind == "patch") {
       PatchEntry p;
       std::string tok;

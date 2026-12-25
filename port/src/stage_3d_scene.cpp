@@ -84,6 +84,8 @@ Stage3DScene stage_3d_scene(const Console& console,const std::vector<int>& selec
             const auto& pos=*e.stage_position;
             f.position={static_cast<float>(pos.x),static_cast<float>(pos.y),static_cast<float>(pos.z)};
             yaw=pos.yaw; pitch=pos.pitch; f.placed=true;
+            f.native_position=pos.native_xyz;
+            if(f.native_position){++scene.native_count;f.approximate=true;}
         }else{
             const auto n=scene.automatic_count++;
             f.position={static_cast<float>(static_cast<int>(n%16)-7)*1.5f,
