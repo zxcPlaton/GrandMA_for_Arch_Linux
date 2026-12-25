@@ -8,6 +8,7 @@ userland (the X server and test harness remain on the host).
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import tarfile
@@ -18,6 +19,21 @@ from live_x11_driver import Desk
 
 def same(a, b, rect):
     return ImageChops.difference(a.crop(rect), b.crop(rect)).getbbox() is None
+
+
+def preview_pixels(img, rect):
+    left, top, width, height = rect
+    pixel = img.convert("RGB").load()
+    result = []
+    for y in range(20):
+        row=[]
+        for x in range(36):
+            samples=[pixel[left+(8*x+2*i+1)*width//(8*36),
+                           top+(8*y+2*j+1)*height//(8*20)] for j in range(4) for i in range(4)]
+            r,g,b=(sum(c[k] for c in samples)//16 for k in range(3))
+            row.append(f"{((r>>3)<<11)|((g>>2)<<5)|(b>>3):04x}")
+        result.append("".join(row))
+    return result
 
 
 def launch_command(package, session, args):
@@ -116,6 +132,7 @@ def main():
         stage = s.grab("08-screen2-stage")
         assert not same(empty2, stage, panel), "Stage did not appear on Screen 2"
         s.click_wait(778, 384, "console: Store -> line='Store ")
+        before_store=s.grab("08a-actual-view-pixels")
         s.click_wait(700, 50, "view-button: store dialog screen=2 slot=1")
         s.type("Stage view")  # Name editor only, not a command line submission.
         s.grab("09-store-view-name")
@@ -128,9 +145,20 @@ def main():
         assert not same(stage, plan, panel), "Plan view had no visible effect"
         s.click_wait(778, 384, "console: Store -> line='Store ")
         s.click_wait(700, 100, "view-button: store dialog screen=2 slot=2")
-        s.type("Plan view")
+        # Accept the proposed default name, then label the saved View via the
+        # actual Assign key twice and the same view button, like chapter 3.
         start = len(s.logs())
         s.click_wait(447, 565, "view-button: stored screen=2 slot=2 id=2")
+        assert 'view 2 "View 2" ' in profile.read_text(), "Default View name not saved"
+        s.click(940,98);s.click(940,98)
+        s.click_wait(700,100,"view-button: rename dialog id=2")
+        s.type("Plan view");s.click_wait(447,565,"view-button: renamed id=2")
+        assert 'view 2 "Plan view" ' in profile.read_text(), "Rename must replace, not append"
+        bounds=tuple(map(int,re.search(r"view-button: thumbnail area=(\d+),(\d+),(\d+),(\d+)",s.logs()).groups()))
+        lines=profile.read_text().splitlines();i=lines.index("thumbnail RGB565 36 20")+1
+        assert lines[i:i+20]==preview_pixels(before_store,bounds), "Preview is not the captured desk pixels"
+        assert len(set("".join(lines[i:i+20])[j:j+4] for j in range(0,36*20*4,4)))>4
+
         s.wait_log("view-profile: save ok=1", start)
         profile_bytes = profile.read_bytes()
         assert "view 1 \"Stage view\" 1\n" in profile_bytes.decode()
@@ -189,6 +217,8 @@ def main():
             "command_line_submissions": 0,
             "vendor_or_user_data_used": False,
             "lighting_output_flags": [],
+            "stored_thumbnail_matches_actual_workspace_pixels": True,
+            "mouse_double_assign_relabels_default_view": True,
             "not_tested": ["full Arch desktop", "makepkg", "physical lighting output", "complete MA2 parity"],
         }
         (root/"results.json").write_text(json.dumps(results, indent=2)+"\n")

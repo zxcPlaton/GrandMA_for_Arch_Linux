@@ -785,7 +785,9 @@ int main(int argc, char** argv) {
       auto id=session.user_views.store_button(session.store_view_screen,session.store_view_slot,session.store_view_name,
           std::move(set),session.store_view_replace);
       if(!id){session.store_view_notice="Select screen(s) and a valid name";return;}
+      if(session.pending_view_thumbnail)session.user_views.set_thumbnail(*id,*session.pending_view_thumbnail);
       session.set_response("Stored view "+std::to_string(*id),true);
+      session.record_feedback("Store View "+std::to_string(*id),"Screen "+std::to_string(session.store_view_screen)+" V"+std::to_string(session.store_view_slot)+": "+session.store_view_name,true);
       std::fprintf(stderr,"view-button: stored screen=%d slot=%d id=%d\n",session.store_view_screen,session.store_view_slot,*id);
     }
     if(!persist_views())session.set_response("View changed in memory; could not save user profile",false);
@@ -1701,9 +1703,16 @@ int main(int argc, char** argv) {
       if(session.store_view_dialog) {
         if(ks==XK_Escape){session.store_view_dialog=false;session.rename_view_id=0;}
         else if(ks==XK_Return||ks==XK_KP_Enter)apply_store_view();
-        else if(ks==XK_BackSpace&&!session.store_view_name.empty())session.store_view_name.pop_back();
-        else if(n>0&&buf[0]>=32&&buf[0]<127&&session.store_view_name.size()<128)
-          session.store_view_name.append(buf,static_cast<std::size_t>(n));
+        else if(ks==XK_BackSpace){
+          if(session.store_name_selected)session.store_view_name.clear();
+          else if(!session.store_view_name.empty())session.store_view_name.pop_back();
+          session.store_name_selected=false;
+        }else if(n>0&&buf[0]>=32&&buf[0]<127){
+          if(session.store_name_selected)session.store_view_name.clear();
+          session.store_name_selected=false;
+          if(session.store_view_name.size()+static_cast<std::size_t>(n)<=128)
+            session.store_view_name.append(buf,static_cast<std::size_t>(n));
+        }
         redraw();break;
       }
       if (session.basic_window_menu_open) {
@@ -2089,6 +2098,7 @@ int main(int argc, char** argv) {
           const std::string_view hardware=key==ConsolePanel::kNoKey?"":ConsolePanel::keys()[key].label;
           if(lay.close.contains(mx,my)||hardware=="Esc"){session.store_view_dialog=false;session.rename_view_id=0;}
           else if(lay.please.contains(mx,my)||hardware=="Please")apply_store_view();
+          else if(lay.name.contains(mx,my))session.store_name_selected=true;
           else if(!session.rename_view_id&&lay.all.contains(mx,my))session.store_view_screens.fill(true);
           else if(!session.rename_view_id)for(std::size_t i=0;i<lay.screen.size();++i)
             if(lay.screen[i].contains(mx,my))session.store_view_screens[i]=!session.store_view_screens[i];
@@ -3165,12 +3175,17 @@ int main(int argc, char** argv) {
             if(pending==PendingVerb::Store){
               session.store_view_dialog=true;session.store_view_screen=screen;session.store_view_slot=view_slot;
               session.store_view_replace=id!=0;session.rename_view_id=0;
-              session.store_view_name.clear();session.store_view_screens.fill(false);if(screen>0)session.store_view_screens[screen-1]=true;
+              session.store_view_name="View "+std::to_string(session.user_views.next_free_id());session.store_name_selected=true;
+              const auto preview_area=Workspace::window_area_rect(win.width,win.height,th);
+              session.pending_view_thumbnail=ViewThumbnail::capture(surface,preview_area);
+              std::fprintf(stderr,"view-button: thumbnail area=%d,%d,%d,%d\n",preview_area.x,preview_area.y,preview_area.w,preview_area.h);
+              session.store_view_screens.fill(false);if(screen>0)session.store_view_screens[screen-1]=true;
               session.store_view_notice=id?"Replace button assignment? Please confirms":"Select screens and name";
               std::fprintf(stderr,"view-button: store dialog screen=%d slot=%d\n",screen,view_slot);
             } else if((word=="assignassign"||word=="label")&&id){
-              session.store_view_dialog=true;session.rename_view_id=id;session.store_view_name=session.user_views.find(id)->name;
+              session.store_view_dialog=true;session.rename_view_id=id;session.store_view_name=session.user_views.find(id)->name;session.store_name_selected=true;
               session.store_view_notice="Edit name and press Please";
+              std::fprintf(stderr,"view-button: rename dialog id=%d\n",id);
             } else if(pending==PendingVerb::Delete){
               const bool ok=session.user_views.unassign_button(screen,view_slot);
               session.set_response(ok?"View button unassigned":"View button already empty",ok);if(ok&&!persist_views())session.set_response("View unassigned in memory; profile save failed",false);line.clear();

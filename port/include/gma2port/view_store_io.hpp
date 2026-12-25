@@ -86,7 +86,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data << std::setprecision(std::numeric_limits<double>::max_digits10);
-    data << "GMA2PORT_VIEWS 2 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
+    data << "GMA2PORT_VIEWS 3 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
     for (const auto& [id,view]:store.views()) {
         if(id<=0||id>Store::kMaxViews||id!=view.id||!valid_label(view.name)||
            view.screens.empty()||view.screens.size()>S)return {false,"Invalid stored view"};
@@ -104,6 +104,17 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
                 const auto& f=arr.frames[cell];
                 data << "cell " << cell << ' ' << window << ' ' << pool << ' '
                      << f.x << ' ' << f.y << ' ' << f.w << ' ' << f.h << '\n';
+            }
+        }
+        if(view.thumbnail){
+            constexpr char digits[]="0123456789abcdef";
+            data<<"thumbnail RGB565 36 20\n";
+            for(int y=0;y<ViewThumbnail::height;++y){
+                for(int x=0;x<ViewThumbnail::width;++x){
+                    const auto v=view.thumbnail->pixels[static_cast<std::size_t>(y*ViewThumbnail::width+x)];
+                    for(int shift=12;shift>=0;shift-=4)data<<digits[(v>>shift)&15];
+                }
+                data<<'\n';
             }
         }
         data << "endview\n";
@@ -136,7 +147,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
         int version=0,buttons=0;
         std::size_t cells=0,screens=0;
         if(!(header>>tag>>version>>cells>>screens>>buttons)||!finished(header)||
-           tag!="GMA2PORT_VIEWS"||(version!=1&&version!=2)||cells!=C||screens!=S||buttons!=Store::kButtons)
+           tag!="GMA2PORT_VIEWS"||(version<1||version>3)||cells!=C||screens!=S||buttons!=Store::kButtons)
             return reader.error("unsupported format or layout dimensions");
         std::set<std::pair<int,int>> assignments;
         bool seen_button=false;
@@ -173,7 +184,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                 int screen=0;
                 long long focus=-2;
                 int stage_3d=0;
-                if(!(record>>tag>>screen>>focus)||(version==2&&!(record>>stage_3d))||
+                if(!(record>>tag>>screen>>focus)||(version>=2&&!(record>>stage_3d))||
                    (stage_3d!=0&&stage_3d!=1)||!finished(record)||tag!="screen"||
                    screen<=0||static_cast<std::size_t>(screen)>S||set.count(screen)||
                    focus< -1||(focus>=0&&static_cast<unsigned long long>(focus)>=C))
@@ -197,8 +208,28 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                 }
                 set.emplace(screen,std::move(arr));
             }
-            if(!reader.read()||reader.text!="endview"||!staged.store_view(id,name,std::move(set)))
+            if(!reader.read())return reader.error("truncated view");
+            std::optional<ViewThumbnail> thumb;
+            if(version>=3 && reader.text=="thumbnail RGB565 36 20"){
+                thumb.emplace();
+                for(int y=0;y<ViewThumbnail::height;++y){
+                    if(!reader.read()||reader.text.size()!=4u*ViewThumbnail::width)return reader.error("invalid thumbnail row");
+                    for(int x=0;x<ViewThumbnail::width;++x){
+                        unsigned value=0;
+                        for(int i=0;i<4;++i){
+                            const char ch=reader.text[static_cast<std::size_t>(x*4+i)];
+                            int nibble=ch>='0'&&ch<='9'?ch-'0':ch>='a'&&ch<='f'?ch-'a'+10:-1;
+                            if(nibble<0)return reader.error("invalid thumbnail color");
+                            value=(value<<4u)|static_cast<unsigned>(nibble);
+                        }
+                        thumb->pixels[static_cast<std::size_t>(y*ViewThumbnail::width+x)]=static_cast<std::uint16_t>(value);
+                    }
+                }
+                if(!reader.read())return reader.error("truncated view after thumbnail");
+            }
+            if(reader.text!="endview"||!staged.store_view(id,name,std::move(set)))
                 return reader.error("invalid or truncated view terminator");
+            if(thumb)staged.set_thumbnail(id,std::move(*thumb));
         }
         return reader.error("missing end record, unreadable file or input limit exceeded");
     } catch (const std::ios_base::failure&) { return reader.error("input stream failure"); }

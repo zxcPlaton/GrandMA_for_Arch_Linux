@@ -430,8 +430,9 @@ void draw_console_layout(Surface& s, Ui& ui,
       s.stroke_text_line(q.x+2,q.y+2,label,view?t.text:t.text_dim,10);
       if(view) {
         const auto snapshot=view->screens.find(screen);
-        if(snapshot!=view->screens.end()){
-          Rect thumb{q.x+5,q.y+15,q.w-10,std::max(0,q.h-19)};
+        Rect thumb{q.x+5,q.y+15,q.w-10,std::max(0,q.h-19)};
+        if(view->thumbnail)view->thumbnail->draw(s,thumb);
+        else if(snapshot!=view->screens.end()){
           for(const auto& f:snapshot->second.frames){
             auto fr=f.project(thumb);
             if(!fr.empty()){s.fill_rect(fr.x,fr.y,fr.w,fr.h,t.panel);s.frame_rect(fr.x,fr.y,fr.w,fr.h,t.accent_dim);}

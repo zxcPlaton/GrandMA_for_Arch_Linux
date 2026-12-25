@@ -19,6 +19,11 @@ int main(){
     b.frames[5]={0.5,0.5,0.5,0.5};
     assert(store.store_view(1,"Quoted \"view\" \\ name",{{2,a},{6,b}}));
     assert(store.store_view(9999,"Unassigned",{{5,b}}));
+    Surface pixels(72,40);pixels.clear(0xff0000);
+    pixels.fill_rect(36,0,36,40,0x0000ff);
+    auto thumb=ViewThumbnail::capture(pixels,{0,0,72,40});
+    assert(thumb && thumb->pixels[0]==0xf800 && thumb->pixels[35]==0x001f);
+    assert(store.set_thumbnail(1,*thumb) && !store.set_thumbnail(2,*thumb));
     assert(store.assign_button(2,1,1));
     assert(store.assign_button(6,10,1));
     std::ostringstream text;
@@ -40,7 +45,7 @@ int main(){
         auto invalid=text.str(); auto n=invalid.find(before);assert(n!=std::string::npos);
         invalid.replace(n,before.size(),after);refuse(invalid);
     };
-    change("GMA2PORT_VIEWS 2","GMA2PORT_VIEWS 3");
+    change("GMA2PORT_VIEWS 3","GMA2PORT_VIEWS 4");
     change("screen 2 1 1","screen 2 1 2");
     // Legacy files lacked a mode. Read without guessing 3D; keep the old Plan default.
     std::istringstream legacy("GMA2PORT_VIEWS 1 6 6 10\n"
@@ -51,6 +56,14 @@ int main(){
     Store migrated;
     assert(read_view_store(legacy,migrated,window,pool).ok);
     assert(!migrated.recall_button(2,1)->screens.at(2).stage_3d);
+    auto legacy2=legacy.str();
+    legacy2.replace(legacy2.find("VIEWS 1"),7,"VIEWS 2");
+    legacy2.replace(legacy2.find("screen 2 1"),10,"screen 2 1 1");
+    std::istringstream v2input(legacy2);
+    assert(read_view_store(v2input,migrated,window,pool).ok && migrated.recall_button(2,1)->screens.at(2).stage_3d);
+    assert(!migrated.recall_button(2,1)->thumbnail);
+    change("thumbnail RGB565 36 20","thumbnail RGB565 36 21");
+    change("f800f800","z800f800");
     change("view 9999","view 1");
     change("screen 6 ","screen 2 ");
     change("screen 6 ","screen 7 ");

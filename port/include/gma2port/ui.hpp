@@ -559,7 +559,8 @@ struct SessionState {
     using UserViews=ViewStore<WindowType,PoolKind,kWindowCells,6>;
     UserViews user_views;
     int store_view_slot=0,store_view_screen=0,rename_view_id=0;
-    bool store_view_dialog=false,store_view_replace=false;
+    bool store_view_dialog=false,store_view_replace=false,store_name_selected=false;
+    std::optional<ViewThumbnail> pending_view_thumbnail;
     bool fixture_wizard_open=false,fixture_wizard_replace=false;
     int fixture_wizard_focus=-1;
     std::array<std::string,7> fixture_wizard_fields{};

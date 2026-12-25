@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/surface.hpp"
+#include "gma2port/view_thumbnail.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -76,6 +77,7 @@ public:
         int id=0;
         std::string name;
         ScreenSet screens;
+        std::optional<ViewThumbnail> thumbnail;
         bool operator==(const View&) const = default;
     };
 
@@ -85,8 +87,16 @@ public:
         if(id<=0||id>kMaxViews||!valid_screens(screens)||!valid_name(name)||
            (!overwrite&&views_.count(id)))return false;
         if(name.empty())name="View "+std::to_string(id);
-        views_.insert_or_assign(id,View{id,std::move(name),std::move(screens)});
+        views_.insert_or_assign(id,View{id,std::move(name),std::move(screens),{}});
         return true;
+    }
+    [[nodiscard]] int next_free_id() const {
+        for(int id=1;id<=kMaxViews;++id)if(!views_.count(id))return id;
+        return 0;
+    }
+    bool set_thumbnail(int id,ViewThumbnail thumbnail) {
+        auto it=views_.find(id);if(it==views_.end())return false;
+        it->second.thumbnail=std::move(thumbnail);return true;
     }
     [[nodiscard]] std::optional<int> create_view(std::string name,ScreenSet screens) {
         for(int id=1;id<=kMaxViews;++id)if(!views_.count(id)){

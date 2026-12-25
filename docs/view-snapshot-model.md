@@ -34,9 +34,12 @@ Integration:
 
 The desk serializes snapshots and button references transactionally in the
 user-profile file `gma2port/views-v1.txt` under `XDG_CONFIG_HOME` (or `~/.config`).
-The header is now **format 2**, including one `stage_3d` flag on each stored
-screen. The filename remains stable for migration; legacy format 1 is read
-with its original Plan default. Unknown format versions and invalid booleans
+The header is now **format 3**, including one `stage_3d` flag on each stored
+screen and an optional 36×20 RGB565 preview captured from the actual workspace
+before the Store dialog opens. The pixels are only for the button: recall restores
+the saved working windows, not a screenshot. Format 2 is read without a thumbnail;
+format 1 also keeps its original Plan default. The profile filename is stable.
+Named own-format shows use per-show scopes under the same configuration folder. Unknown format versions and invalid booleans
 are refused without partially replacing the model.
 
 Each active screen keeps independent Stage mode, camera and gesture/display
@@ -48,5 +51,6 @@ same screen currently share that screen's viewport. Plan on an independent
 show without imported native geometry reports that distinction instead of
 pretending its unsaved file was unreadable.
 
-View pages, complete window-specific option serialization, and thumbnail
-images are separate work.
+View pages and complete window-specific option serialization remain separate work.
+Store defaults to the next free View name. Typing in the selected name field replaces
+the suggestion. Double Assign and the same view button rename the existing View.
