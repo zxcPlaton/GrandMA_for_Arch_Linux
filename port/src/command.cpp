@@ -2036,6 +2036,11 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
     cmd.kind = head == "store" ? CommandKind::Store : CommandKind::Update;
     const std::string verb = head == "store" ? "Store" : "Update";
     ++i;
+    if (head=="update" && toks.size() > i && !toks.back().is_quoted &&
+        lower(toks.back().text) == "/cueonly") {
+      cmd.cue_only = true;
+      toks.pop_back();
+    }
     if (head=="store") {
       for (std::size_t t=i;t<toks.size();++t) {
         const auto w=lower(toks[t].text);

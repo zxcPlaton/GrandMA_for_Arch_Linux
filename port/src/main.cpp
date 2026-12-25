@@ -633,8 +633,10 @@ int main(int argc, char** argv) {
     if (parsed.kind == gma2port::CommandKind::Incomplete) {
       const std::string head = submitted.substr(0, submitted.find(' '));
       using DK = gma2port::DialogKind;
-      if (head == "Store" || head == "Update")
+      if (head == "Store")
         session.dialog = DK::StoreOptions;
+      else if (head == "Update")
+        session.dialog = DK::Update;
       else if (head == "Assign")
         session.dialog = DK::Assign;
       else if (head == "Delete")
@@ -2628,6 +2630,21 @@ int main(int argc, char** argv) {
                     break;
                   }
                 }
+                if (session.dialog == DialogKind::Update && static_cast<std::size_t>(row)<drs.size() &&
+                    drs[static_cast<std::size_t>(row)].update_cue>0) {
+                  const auto cmd=update_dialog_command(drs[static_cast<std::size_t>(row)],session.update_options);
+                  auto result=dispatch_command(cmd,session,console,programmer);
+                  apply_session_command(cmd,"Update",result);
+                  session.set_response(result.message,result.ok);
+                  session.record_feedback("Update",result.message,result.ok);
+                  std::fprintf(stderr,"update-dialog: sequence=%d cue=%d only=%d ok=%d %s\n",
+                               drs[static_cast<std::size_t>(row)].update_sequence,
+                               drs[static_cast<std::size_t>(row)].update_cue,
+                               cmd.cue_only,result.ok,result.message.c_str());
+                  if(result.ok) session.dialog=DialogKind::Closed;
+                  redraw();
+                  break;
+                }
                 const auto act = activate_dialog_row(
                     session.dialog, drs, static_cast<std::size_t>(row), session.update_options,
                     session.store_options);
@@ -2794,6 +2811,13 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "console: %s -> view %d\n", label.c_str(),
                          static_cast<int>(session.screen_view));
           } else if (k.kind == ConsolePanel::KeyKind::Text) {
+            if (label=="Update" && line.empty() && !console.updatable_cues(programmer).empty()) {
+              session.dialog=DialogKind::Update;
+              session.dialog_selected_row=-1;
+              std::fprintf(stderr,"update-dialog: opened\n");
+              redraw();
+              break;
+            }
             if(!text.empty()&&std::isalpha(static_cast<unsigned char>(text.front()))&&!line.empty()&&
                !std::isspace(static_cast<unsigned char>(line.text().back())))line.insert(' ');
             line.insert(text);

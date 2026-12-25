@@ -15,6 +15,7 @@
 #include <fstream>
 #include <limits>
 #include <set>
+#include <type_traits>
 
 namespace gma2port {
 
@@ -358,6 +359,10 @@ std::vector<Console::UpdatableCue> Console::updatable_cues(const Programmer& pro
       if (c.attributes.find(key) != c.attributes.end())
         ++matches;
     }
+    for (const auto& [address, percent] : programmer.raw_channels()) {
+      static_cast<void>(percent);
+      if (c.channels.count(address)) ++matches;
+    }
     if (matches > 0)
       result.push_back(UpdatableCue{c.sequence, c.number, matches});
   }
@@ -603,36 +608,112 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
   if (programmer.empty())
     return {false, "Update: programmer is empty, nothing to merge"};
 
+  // Cue Only edits one cue, restoring each changed inherited parameter in the
+  // next cue unless it already expressly supplies that parameter or is a Block.
+  // Build a candidate first: failure never leaves partially shielded cue data.
+  if (cmd.tracking_shield)
+    return {false, "Update: Tracking Shield not implemented"};
+  if (cmd.cue_only && (numbers.size()!=1 || !source_show_.empty()))
+    return {false, "Update Cue Only: one own-format cue required"};
+  auto candidate = cues_;
   int updated = 0;
   int missing = 0;
   for (const int n : numbers) {
-    const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
+    auto it = std::find_if(candidate.begin(), candidate.end(), [&](const StoredCue& c) {
       return c.number == n && c.sequence == sequence;
     });
-    if (it == cues_.end()) {
-      // Update never creates a cue. Creating one here would silently put a cue
-      // where the user expected to change an existing one.
-      ++missing;
-      continue;
+    if (it == candidate.end()) { ++missing; continue; }
+
+    auto filtered = [&](const auto& input, const auto& original) {
+      auto result=input;
+      if (cmd.update_original_only)
+        std::erase_if(result,[&](const auto& entry){return !original.count(entry.first);});
+      return result;
+    };
+    const auto dims=filtered(programmer.raw_values(),it->values);
+    const auto channels=filtered(programmer.raw_channels(),it->channels);
+    const auto attrs=filtered(programmer.attributes(),it->attributes);
+    if (dims.empty() && channels.empty() && attrs.empty()) continue;
+
+    if (cmd.cue_only) {
+      auto next=candidate.end();
+      for (auto k=candidate.begin();k!=candidate.end();++k)
+        if(k->sequence==sequence && k->number>n &&
+           (next==candidate.end()||k->number<next->number)) next=k;
+      if (next!=candidate.end() && !next->block) {
+        const auto old=tracked_picture(cues_,sequence,next->number);
+        // Trace original source identity from the last authored entry after
+        // the most recent block, preserving its preset link where applicable.
+        const auto preserve=[&](const auto& edits,auto& next_values,const auto& old_values,
+                                 auto member,auto links_member) {
+          for(const auto& [key,level]:edits) {
+            static_cast<void>(level);
+            if(next_values.count(key)) continue;
+            const auto prior=old_values.find(key);
+            // The own-format engine cannot express a release tombstone:
+            // a synthetic zero would affect another sequence, so refuse.
+            if(prior==old_values.end()) return false;
+            next_values[key]=prior->second;
+            if constexpr (!std::is_same_v<decltype(links_member),std::nullptr_t>) {
+              const StoredCue* author=nullptr;
+              int block=0;
+              for(const auto& c:cues_)
+                if(c.sequence==sequence&&c.number<=next->number&&c.block)
+                  block=std::max(block,c.number);
+              for(const auto& c:cues_)
+                if(c.sequence==sequence&&c.number>=block&&c.number<=next->number&&
+                   (c.*member).count(key)&&(!author||c.number>author->number)) author=&c;
+              auto& links=next->preset_links.*links_member;
+              if(author) {
+                const auto& refs=author->preset_links.*links_member;
+                const auto ref=refs.find(key);
+                if(ref!=refs.end()) links[key]=ref->second;
+              }
+            }
+          }
+          return true;
+        };
+        if(!preserve(dims,next->values,old.values,&StoredCue::values,&PresetLinks::dimmers) ||
+           !preserve(channels,next->channels,old.channels,&StoredCue::channels,nullptr) ||
+           !preserve(attrs,next->attributes,old.attributes,&StoredCue::attributes,&PresetLinks::attributes))
+          return {false,"Update Cue Only: cannot restore an originally absent parameter in the next cue"};
+      }
     }
-    for (const auto& [fixture, percent] : programmer.raw_values())
-      it->values[fixture] = percent;
-    for (const auto& [address, percent] : programmer.raw_channels())
-      it->channels[address] = percent;
-    for (const auto& [key, percent] : programmer.attributes())
-      it->attributes[key] = percent;
-    replace_parameter_links(it->preset_links,programmer.preset_links(),programmer.raw_values(),programmer.attributes());
-    // Timing deliberately untouched: that is what the cue already owns.
+    for (const auto& [fixture, level] : dims) it->values[fixture]=level;
+    for (const auto& [address, level] : channels) it->channels[address]=level;
+    for (const auto& [key, level] : attrs) it->attributes[key]=level;
+    replace_parameter_links(it->preset_links,programmer.preset_links(),dims,attrs);
     ++updated;
+  }
+  if (updated>0) {
+    cues_=std::move(candidate);
+    // Refresh a settled current Cue Only picture without performing another
+    // Go, moving the playhead, or restarting Time/Follow trigger clocks.
+    // In-progress and paused fades retain their existing transition.
+    const auto play=playheads_.find(sequence);
+    if(cmd.cue_only && play!=playheads_.end() && play->second==numbers.front() &&
+       !paused_sequences_.count(sequence) && seats_.count(sequence) &&
+       !seats_[sequence].running() && !channel_seats_[sequence].running() &&
+       !attr_seats_[sequence].running()) {
+      const auto picture=tracked_picture(cues_,sequence,play->second);
+      tracked_[sequence]=picture.values;
+      tracked_channels_[sequence]=picture.channels;
+      tracked_attrs_[sequence]=picture.attributes;
+      seats_[sequence].set_values(picture.values);
+      channel_seats_[sequence].set_values(picture.channels);
+      attr_seats_[sequence].set_values(picture.attributes);
+    }
   }
 
   if (updated == 0) {
+    if(cmd.update_original_only && missing==0)
+      return {false,"Update: no matching original cue content"};
     return {false, "Update: no such cue" +
                        (missing > 0 ? " (" + std::to_string(missing) + " missing)"
                                     : std::string())};
   }
   dirty_ = true;
-  last_message_ = "Updated " + std::to_string(updated) + " cue(s)";
+  last_message_ = std::string(cmd.cue_only ? "Updated Cue Only " : "Updated ") + std::to_string(updated) + " cue(s)";
   if (missing > 0)
     last_message_ += ", " + std::to_string(missing) + " missing";
   return {true, last_message_};
@@ -1226,6 +1307,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return store(cmd, programmer);
   case CommandKind::Update:
     if (cmd.container.kind==ObjectKind::Preset) {
+      if(cmd.cue_only || cmd.tracking_shield)
+        return {false,"Update Preset: cue tracking mode is not applicable"};
       if (!cmd.target.empty() || cmd.container.ranges.size()!=1 ||
           cmd.container.ranges.front().from!=cmd.container.ranges.front().to)
         return {false,"Update Preset: name one exact preset"};

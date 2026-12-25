@@ -273,6 +273,7 @@ struct Command {
     // `Cue Only` and `Tracking Shield` on a Store. Both change how tracking is written forward, so
     // they are command flags, not global modes.
     bool cue_only = false;
+    bool update_original_only = false;
     bool tracking_shield = false;
     // Which page `Setup`/`Cues` asks the viewport to show. A dedicated field so a view command
     // cannot be mistaken for an object selection: `Setup` names a screen, not a fixture.

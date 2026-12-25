@@ -359,7 +359,9 @@ std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
         for (const auto& c : m.cues) {
             DialogRow r;
             r.label = "Cue " + std::to_string(c.number);
-            r.value = std::to_string(c.matches) + " fixtures";
+            r.value = "Seq " + std::to_string(c.sequence) + ": " + std::to_string(c.matches) + " parameters";
+            r.update_sequence = c.sequence;
+            r.update_cue = c.number;
             rows.push_back(r);
         }
         DialogRow pre_h;
@@ -453,6 +455,26 @@ constexpr StoreUseSelection kStoreSelections[] = {
     StoreUseSelection::ActiveForSelected, StoreUseSelection::All, StoreUseSelection::Look};
 
 } // namespace
+
+Command update_dialog_command(const DialogRow& row, const UpdateOptions& opts) {
+    Command c;
+    if (row.update_sequence<=0 || row.update_cue<=0) {
+        c.error="Update: select an existing cue";
+        return c;
+    }
+    // Preserve selected object's explicit sequence even when cue numbers repeat.
+    c.kind=CommandKind::Update;
+    c.container.kind=ObjectKind::Sequence;
+    c.container.ranges={{row.update_sequence,row.update_sequence}};
+    c.target.kind=ObjectKind::Cue;
+    c.target.ranges={{row.update_cue,row.update_cue}};
+    c.cue_only=opts.tracking==UpdateTracking::CueOnly;
+    c.tracking_shield=opts.tracking==UpdateTracking::TrackingShield;
+    c.update_original_only=opts.original_only;
+    if(opts.executor_filter!=ExecutorFilter::AllPossibleExecutors)
+        c.error="Update: this executor filter is not implemented";
+    return c;
+}
 
 DialogActivation activate_dialog_row(DialogKind kind, const std::vector<DialogRow>& rows,
                                      std::size_t row, UpdateOptions& update_opts,

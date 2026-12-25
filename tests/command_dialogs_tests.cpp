@@ -14,6 +14,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/programmer.hpp"
 #include <array>
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -156,6 +157,57 @@ int main() {
         assert(m.cues.empty());
         assert(assign_choices(AssignType::Sequence, nullptr, nullptr).empty());
         std::printf("ok: a null console/programmer yields empty menus, no crash\n");
+    }
+
+    // Actual Update action targets sequence 2, where the cue numbers repeat.
+    {
+        Console c; Programmer p; UpdateOptions uo; StoreOptions so;
+        run(p,c,"Fixture 1 At 25");
+        run(p,c,"Store Sequence 1 Cue 1");
+        run(p,c,"Store Sequence 2 Cue 1");
+        run(p,c,"Clear"); run(p,c,"Clear"); run(p,c,"Clear");
+        run(p,c,"Fixture 2 At 30");
+        run(p,c,"Store Sequence 2 Cue 2");
+        run(p,c,"Clear"); run(p,c,"Clear"); run(p,c,"Clear");
+        c.select_executor_sequence(2);
+        run(p,c,"Goto Cue 1 Time 0");
+        c.tick(0,false);
+        assert(c.current_sequence()==2 && c.current_cue()==1);
+        run(p,c,"Fixture 1 At 80");
+        const auto rows=dialog_rows(DialogKind::Update,&c,&p,uo,so);
+        uo.tracking=UpdateTracking::CueOnly;
+        const auto it=std::find_if(rows.begin(),rows.end(),[](const auto& r){
+            return r.update_sequence==2 && r.update_cue==1;
+        });
+        assert(it!=rows.end());
+        auto cmd=update_dialog_command(*it,uo);
+        assert(cmd.cue_only && cmd.update_original_only && cmd.error.empty());
+        const auto result=c.apply(cmd,p);
+        assert(result.ok);
+        auto cue=[&](int sequence,int number)->const StoredCue& {
+            return *std::find_if(c.cues().begin(),c.cues().end(),[&](const auto& x){
+                return x.sequence==sequence&&x.number==number;
+            });
+        };
+        assert(cue(1,1).values.at(1)==25);
+        assert(cue(2,1).values.at(1)==80);
+        assert(cue(2,2).values.at(1)==25);
+        assert(cue(2,2).values.at(2)==30);
+        run(p,c,"Clear"); run(p,c,"Clear"); run(p,c,"Clear");
+        c.tick(1,false);
+        assert(c.output_values().at(1)==80);
+        run(p,c,"Goto Cue 2 Time 0");
+        c.tick(2,false);
+        assert(c.output_values().at(1)==25 && c.output_values().at(2)==30);
+        assert(parse_command("Update Sequence 2 Cue 1 /CueOnly").cue_only);
+        // Add New Content with no explicit prior parameter cannot be
+        // restored by a zero: refuse without changing either cue.
+        run(p,c,"Fixture 3 At 100");
+        uo.original_only=false;
+        cmd=update_dialog_command(*it,uo);
+        assert(!c.apply(cmd,p).ok);
+        assert(!cue(2,1).values.count(3) && !cue(2,2).values.count(3));
+        std::printf("ok: actual Cue Only Update action addresses exact sequence and shields successor; absent-state refusal atomic\n");
     }
 
     // --- Store Options names ---------------------------------------------------------------

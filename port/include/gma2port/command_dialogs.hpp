@@ -142,6 +142,8 @@ struct DialogRow {
     bool selected = false;
     std::optional<ButtonFunction> button_function = std::nullopt;
     int assign_object_number = 0;
+    int update_sequence = 0;
+    int update_cue = 0;
 };
 
 struct DialogLayout {
@@ -189,6 +191,9 @@ enum class DialogEffect {
     Close,  // the choice is complete; the dialog closes
     Redraw, // the choice changed an option; the dialog stays open showing the new values
 };
+
+// Translate a particular live row to a command without guessing its sequence.
+[[nodiscard]] Command update_dialog_command(const DialogRow&, const UpdateOptions&);
 
 struct DialogActivation {
     DialogEffect effect = DialogEffect::NoOp;
