@@ -70,6 +70,7 @@ struct StageGeometry {
     bool walked = false;
     // True when at least one item resolves to a non-empty stage mesh.
     bool has_wireframe = false;
+    bool limited = false; // bounded geometry budget reached; omitted data is not rendered
 };
 
 [[nodiscard]] StageGeometry load_stage_geometry(const std::string& show_path);

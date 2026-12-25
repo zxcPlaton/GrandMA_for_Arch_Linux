@@ -46,6 +46,9 @@ constexpr std::size_t kFieldsAfterName = 52; // x is the 13th field of the fixed
     return kNameAt + name_bytes + kFieldsAfterName;
 }
 constexpr std::size_t kPosSpan = 12;
+constexpr std::size_t kMaxStageItems = 4096;
+constexpr std::size_t kMaxMeshCoordinates = 2'000'000;
+constexpr std::size_t kMaxMeshIndices = 2'000'000;
 
 } // namespace
 
@@ -103,13 +106,17 @@ StageMesh read_model_mesh(const std::vector<std::byte>& bytes, std::size_t paylo
         }
         if (!ok)
             continue;
+        // Mesh positions ultimately reach projection and integer pixel casts.
+        // Reject non-finite/outlandishly scaled coordinates at the decoder,
+        // not after a malformed triangle has reached either render path.
         mesh.vertices.reserve(static_cast<std::size_t>(nverts) * 3u);
         for (std::uint32_t v = 0; v < nverts; ++v) {
             const std::size_t vo = q + 8 + static_cast<std::size_t>(v) * 32u;
-            mesh.vertices.push_back(read_float(bytes, vo));
-            mesh.vertices.push_back(read_float(bytes, vo + 4));
-            mesh.vertices.push_back(read_float(bytes, vo + 8));
+            const float x=read_float(bytes,vo), y=read_float(bytes,vo+4), z=read_float(bytes,vo+8);
+            if (!plausible_coord(x) || !plausible_coord(y) || !plausible_coord(z)) { ok=false; break; }
+            mesh.vertices.insert(mesh.vertices.end(), {x,y,z});
         }
+        if (!ok) { mesh.vertices.clear(); continue; }
         mesh.indices.resize(nidx);
         for (std::uint32_t k = 0; k < nidx; ++k)
             mesh.indices[k] = u16_at(bytes, ibase + static_cast<std::size_t>(k) * 2u);
@@ -140,6 +147,7 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
     const auto& bytes = container.bytes;
     // First pass: class 55 model id -> decoded mesh.
     std::map<std::uint32_t, StageMesh> models;
+    std::size_t model_coordinates=0, model_indices=0;
     {
         std::stack<const gma2::TreeNode*> model_stack;
         for (const auto& r : roots)
@@ -156,8 +164,15 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
                     if (nl <= 256 && beg + 28 + nl + 4 <= end) {
                         const std::uint32_t id = u32_at(bytes, beg + 28 + nl);
                         StageMesh m = read_model_mesh(bytes, beg, end);
-                        if (!m.empty())
-                            models.emplace(id, std::move(m));
+                        if (!m.empty() && !models.count(id)) {
+                            if (m.vertices.size()>kMaxMeshCoordinates-model_coordinates ||
+                                m.indices.size()>kMaxMeshIndices-model_indices) {
+                                out.limited=true;
+                            } else {
+                                model_coordinates+=m.vertices.size(); model_indices+=m.indices.size();
+                                models.emplace(id,std::move(m));
+                            }
+                        }
                     }
                 }
             }
@@ -170,6 +185,7 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
     for (const auto& r : roots)
         stack.push(&r);
 
+    std::size_t copied_coordinates=0, copied_indices=0;
     while (!stack.empty()) {
         const auto* node = stack.top();
         stack.pop();
@@ -182,10 +198,10 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
             // A u32, not a size_t: copying sizeof(size_t) here swallows the first four name bytes into
             // the length and pushes the triple megabytes past the record.
             std::uint32_t name_bytes = 0;
-            if (end - beg >= kNameLenAt + 4)
+            if (end > beg && end - beg >= kNameLenAt + 4)
                 std::memcpy(&name_bytes, bytes.data() + beg + kNameLenAt, sizeof(name_bytes));
             const std::size_t at = pos_offset(name_bytes);
-            if (end > beg && end - beg >= at + kPosSpan) {
+            if (name_bytes <= 256 && end > beg && end - beg >= at + kPosSpan) {
                 const float x = read_float(bytes, beg + at);
                 const float y = read_float(bytes, beg + at + 4);
                 const float z = read_float(bytes, beg + at + 8);
@@ -199,9 +215,11 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
                     item.z = z;
                     // The uniform scale sits immediately after the triple. Read, not assumed: a show that
                     // scales one object would otherwise be drawn at the same size as every other.
-                    const float scale = read_float(bytes, beg + at + 12);
-                    if (std::isfinite(scale) && scale > 0.0f && scale < 1000.0f)
-                        item.scale = scale;
+                    if (end - beg >= at + kPosSpan + sizeof(float)) {
+                        const float scale = read_float(bytes, beg + at + kPosSpan);
+                        if (std::isfinite(scale) && scale > 0.0f && scale < 1000.0f)
+                            item.scale = scale;
+                    }
                     const auto nm = gma2::read_object_name(container, rec);
                     if (nm)
                         item.name = *nm;
@@ -211,10 +229,17 @@ StageGeometry load_stage_geometry(const std::string& show_path) {
                     if (item.model_id != 0xffffffffu) {
                         const auto mit = models.find(item.model_id);
                         if (mit != models.end()) {
-                            item.mesh = mit->second;
-                            out.has_wireframe = true;
+                            const auto& mesh=mit->second;
+                            if (mesh.vertices.size()>kMaxMeshCoordinates-copied_coordinates ||
+                                mesh.indices.size()>kMaxMeshIndices-copied_indices) {
+                                out.limited=true;
+                            } else {
+                                copied_coordinates+=mesh.vertices.size(); copied_indices+=mesh.indices.size();
+                                item.mesh=mesh; out.has_wireframe=true;
+                            }
                         }
                     }
+                    if (out.items.size() >= kMaxStageItems) { out.limited=true; break; }
                     out.items.push_back(std::move(item));
                 }
             }
