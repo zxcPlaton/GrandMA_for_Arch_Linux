@@ -2393,7 +2393,8 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       const auto& geo = session.stage_preview.cached_geometry(show.file,
           session.console ? session.console->load_revision() : 0);
       if (!geo.walked) {
-        s.text(bx + 4, by + bar_h + 4, "show file could not be read", t_.warn, 1);
+        const bool independent=show.version.rfind("gma2port-show",0)==0;
+        s.text(bx + 4, by + bar_h + 4, independent?"No imported stage geometry":"show file could not be read", independent?t_.text_dim:t_.warn, 1);
         break;
       }
       if (geo.items.empty()) {
@@ -4598,7 +4599,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     const auto& geo = session.stage_preview.cached_geometry(show.file,
         session.console ? session.console->load_revision() : 0);
     if (!geo.walked) {
-      s.stroke_text_line(x + 6, y + bar_h + 4, "show file could not be read", t_.warn, 9);
+      const bool independent=show.version.rfind("gma2port-show",0)==0;
+      s.stroke_text_line(x + 6, y + bar_h + 4, independent?"No imported stage geometry":"show file could not be read", independent?t_.text_dim:t_.warn, 9);
       break;
     }
     if (geo.items.empty()) {

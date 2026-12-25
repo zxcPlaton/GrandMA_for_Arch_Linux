@@ -63,6 +63,8 @@ public:
         std::array<PoolT,Cells> pools{};
         std::array<ViewFrame,Cells> frames{};
         std::size_t focus=kNoFocus;
+        // Stored Stage display mode for this screen. Camera/gesture state is runtime-only.
+        bool stage_3d=false;
         bool operator==(const Arrangement&) const = default;
         [[nodiscard]] bool valid() const {
             if(focus!=kNoFocus&&focus>=Cells)return false;

@@ -1256,9 +1256,11 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
     session.view_focus[idx(session.screen_view)] = session.focus_window;
     session.screen_pool_kinds[idx(session.screen_view)]=session.window_pool_kind;
     session.screen_sheet_options[idx(session.screen_view)]=session.sheet_options;
+    session.screen_stage_settings[idx(session.screen_view)]=session.stage_settings();
     session.view_windows_ready = true;
   }
-  if (session.screen_view != to) {
+  if (session.screen_view == to) return; // a repeated screen key must not restore stale state
+  {
     // Save where we are leaving.
     const std::size_t from = idx(session.screen_view);
     if (from < n) {
@@ -1266,6 +1268,7 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_focus[from] = session.focus_window;
       session.screen_pool_kinds[from]=session.window_pool_kind;
       session.screen_sheet_options[from]=session.sheet_options;
+      session.screen_stage_settings[from]=session.stage_settings();
     }
   }
   session.basic_window_menu_open=false;
@@ -1276,6 +1279,7 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
   session.focus_window = session.view_focus[idx(to)];
   session.window_pool_kind=session.screen_pool_kinds[idx(to)];
   session.sheet_options=session.screen_sheet_options[idx(to)];
+  session.set_stage_settings(session.screen_stage_settings[idx(to)]);
   session.window_pool_scroll.fill(0);
   session.window_pool_selected.fill(-1);
 }

@@ -32,6 +32,21 @@ Integration:
   Invalid input leaves the model unchanged. Existing views remain independent
   of subsequent edits because snapshots own their values.
 
-The model is deliberately in-memory; persistent user-profile/show view
-serialization and view-page support are separate work. Thumbnail images are
-not synthesized; render the stored layout if/when the UI supports thumbnails.
+The desk serializes snapshots and button references transactionally in the
+user-profile file `gma2port/views-v1.txt` under `XDG_CONFIG_HOME` (or `~/.config`).
+The header is now **format 2**, including one `stage_3d` flag on each stored
+screen. The filename remains stable for migration; legacy format 1 is read
+with its original Plan default. Unknown format versions and invalid booleans
+are refused without partially replacing the model.
+
+Each active screen keeps independent Stage mode, camera and gesture/display
+settings in memory. A stored View snapshot persists only Stage's 3D/Plan mode
+alongside window types and geometry, not camera orbit/pan/zoom, Decor or Plan
+fit settings. Recall rebuilds a fresh fit camera for a saved 3D view and
+respects the simulation-only output guard. Multiple Stage windows on the
+same screen currently share that screen's viewport. Plan on an independent
+show without imported native geometry reports that distinction instead of
+pretending its unsaved file was unreadable.
+
+View pages, complete window-specific option serialization, and thumbnail
+images are separate work.

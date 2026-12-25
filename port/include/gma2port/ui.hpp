@@ -660,6 +660,18 @@ struct SessionState {
     // Link Selected, Select and Setup refuse by name until fixture-to-scene identity is decoded.
     bool stage_zoom_to_fit = true;
     StagePreviewState stage_preview;
+    std::array<StageScreenSettings,kScreenViewCount> screen_stage_settings{};
+    [[nodiscard]] StageScreenSettings stage_settings() const {
+        return {stage_preview.enabled,stage_preview.pan,stage_preview.scenery_visible,
+                stage_zoom_to_fit,stage_preview.camera};
+    }
+    void set_stage_settings(const StageScreenSettings& value) {
+        stage_preview.enabled=value.enabled&&stage_preview_output_safe(protocol);
+        stage_preview.pan=value.pan;
+        stage_preview.scenery_visible=value.scenery_visible;
+        stage_zoom_to_fit=value.zoom_to_fit;
+        stage_preview.camera=value.camera;
+    }
 
     // ---- a command dialog open over the workspace -------------------------------------
     //

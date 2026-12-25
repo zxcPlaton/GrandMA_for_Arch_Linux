@@ -13,6 +13,7 @@ int main(){
     a.windows[1]=Kind::Channel;
     a.frames[1]={0.123456789012345,0.2,0.5,0.6};
     a.focus=1;
+    a.stage_3d=true;
     b.windows[5]=Kind::Pool;
     b.pools[5]=Pool::Macro;
     b.frames[5]={0.5,0.5,0.5,0.5};
@@ -39,7 +40,17 @@ int main(){
         auto invalid=text.str(); auto n=invalid.find(before);assert(n!=std::string::npos);
         invalid.replace(n,before.size(),after);refuse(invalid);
     };
-    change("GMA2PORT_VIEWS 1","GMA2PORT_VIEWS 2");
+    change("GMA2PORT_VIEWS 2","GMA2PORT_VIEWS 3");
+    change("screen 2 1 1","screen 2 1 2");
+    // Legacy files lacked a mode. Read without guessing 3D; keep the old Plan default.
+    std::istringstream legacy("GMA2PORT_VIEWS 1 6 6 10\n"
+        "view 1 \"Legacy\" 1\nscreen 2 1\n"
+        "cell 0 0 0 0 0 0 0\ncell 1 1 0 0 0 1 1\ncell 2 0 0 0 0 0 0\n"
+        "cell 3 0 0 0 0 0 0\ncell 4 0 0 0 0 0 0\ncell 5 0 0 0 0 0 0\n"
+        "endview\nbutton 2 1 1\nend\n");
+    Store migrated;
+    assert(read_view_store(legacy,migrated,window,pool).ok);
+    assert(!migrated.recall_button(2,1)->screens.at(2).stage_3d);
     change("view 9999","view 1");
     change("screen 6 ","screen 2 ");
     change("screen 6 ","screen 7 ");

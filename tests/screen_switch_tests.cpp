@@ -352,6 +352,31 @@ int main() {
         std::printf("ok: the Fixtures bar reads the live selection, and nothing else\n");
     }
 
+    // A Stage viewport belongs to the screen that contains it, even when
+    // both screens have Stage windows and the operator changes the camera.
+    {
+        SessionState st;
+        using SV=SessionState::ScreenView;
+        st.windows[0]=SessionState::WindowType::StageView;
+        st.stage_preview.enabled=true;
+        st.stage_preview.camera.yaw=77;
+        st.stage_preview.pan=true;
+        switch_screen_view(st,SV::Screen2);
+        assert(!st.stage_preview.enabled && !st.stage_preview.pan);
+        st.windows[0]=SessionState::WindowType::StageView;
+        st.stage_zoom_to_fit=false;
+        st.stage_preview.camera.yaw=15;
+        switch_screen_view(st,SV::Screen2); // same screen cannot rewind the edits
+        assert(st.windows[0]==SessionState::WindowType::StageView);
+        assert(!st.stage_zoom_to_fit && st.stage_preview.camera.yaw==15);
+        switch_screen_view(st,SV::Command);
+        assert(st.stage_preview.enabled && st.stage_preview.pan && st.stage_preview.camera.yaw==77);
+        switch_screen_view(st,SV::Screen2);
+        assert(!st.stage_preview.enabled && !st.stage_zoom_to_fit && st.stage_preview.camera.yaw==15);
+        st.protocol="artnet";
+        switch_screen_view(st,SV::Command);
+        assert(!st.stage_preview.enabled); // restoring screen/view cannot bypass output safeguard
+    }
     std::printf("all screen switch tests passed\n");
     return 0;
 }

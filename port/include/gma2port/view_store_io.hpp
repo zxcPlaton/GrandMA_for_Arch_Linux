@@ -86,7 +86,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data << std::setprecision(std::numeric_limits<double>::max_digits10);
-    data << "GMA2PORT_VIEWS 1 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
+    data << "GMA2PORT_VIEWS 2 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
     for (const auto& [id,view]:store.views()) {
         if(id<=0||id>Store::kMaxViews||id!=view.id||!valid_label(view.name)||
            view.screens.empty()||view.screens.size()>S)return {false,"Invalid stored view"};
@@ -96,7 +96,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
                 return {false,"Invalid view arrangement"};
             data << "screen " << screen << ' ';
             if(arr.focus==Store::kNoFocus)data << -1; else data << arr.focus;
-            data << '\n';
+            data << ' ' << (arr.stage_3d ? 1 : 0) << '\n';
             for(std::size_t cell=0;cell<C;++cell) {
                 int window=0,pool=0;
                 if(!enum_number(arr.windows[cell],valid_window,window)||
@@ -136,7 +136,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
         int version=0,buttons=0;
         std::size_t cells=0,screens=0;
         if(!(header>>tag>>version>>cells>>screens>>buttons)||!finished(header)||
-           tag!="GMA2PORT_VIEWS"||version!=1||cells!=C||screens!=S||buttons!=Store::kButtons)
+           tag!="GMA2PORT_VIEWS"||(version!=1&&version!=2)||cells!=C||screens!=S||buttons!=Store::kButtons)
             return reader.error("unsupported format or layout dimensions");
         std::set<std::pair<int,int>> assignments;
         bool seen_button=false;
@@ -172,12 +172,16 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                 auto record=fields(reader.text);
                 int screen=0;
                 long long focus=-2;
-                if(!(record>>tag>>screen>>focus)||!finished(record)||tag!="screen"||
+                int stage_3d=0;
+                if(!(record>>tag>>screen>>focus)||(version==2&&!(record>>stage_3d))||
+                   (stage_3d!=0&&stage_3d!=1)||!finished(record)||tag!="screen"||
                    screen<=0||static_cast<std::size_t>(screen)>S||set.count(screen)||
                    focus< -1||(focus>=0&&static_cast<unsigned long long>(focus)>=C))
                     return reader.error("invalid or duplicate screen");
                 typename Store::Arrangement arr;
                 arr.focus=focus<0?Store::kNoFocus:static_cast<std::size_t>(focus);
+                // Version 1 had no Stage mode and recalled the default Plan.
+                arr.stage_3d=stage_3d==1;
                 for(std::size_t cell=0;cell<C;++cell) {
                     if(!reader.read())return reader.error("truncated cell");
                     auto row=fields(reader.text);

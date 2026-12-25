@@ -708,6 +708,8 @@ int main(int argc, char** argv) {
     if(*policy)session.user_views.clear();
     if(!persist_views())backup.profile_write_failed();
   };
+  // Seed the numbered screen arrangements before any snapshot can target an inactive screen.
+  gma2port::switch_screen_view(session,session.screen_view);
   const auto capture_view_screen = [&](int n) {
     using namespace gma2port;
     SessionState::UserViews::Arrangement a;
@@ -717,6 +719,8 @@ int main(int argc, char** argv) {
     a.windows=current?session.windows:session.view_windows[idx];
     a.pools=current?session.window_pool_kind:session.screen_pool_kinds[idx];
     a.focus=current?session.focus_window:session.view_focus[idx];
+    const bool stage_present=std::find(a.windows.begin(),a.windows.end(),SessionState::WindowType::StageView)!=a.windows.end();
+    a.stage_3d=stage_present&&(current?session.stage_preview.enabled:session.screen_stage_settings[idx].enabled);
     Theme th=ui.theme();th.expanded_workspace=n!=1;
     auto area=Workspace::window_area_rect(win.width,win.height,th);
     WindowLayout layout;
@@ -747,8 +751,19 @@ int main(int argc, char** argv) {
           auto q=a.frames[i].project(area);if(!q.empty())restored.set_frame(slot,q,area);++slot;
         }
       session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;
+      // A view remembers the display mode, not the current camera or geometry.
+      // Fit a fresh 3D camera against the current show; other screens retain their modes and cameras.
+      StageScreenSettings stage;
+      stage.enabled=a.stage_3d&&stage_preview_output_safe(session.protocol)&&
+          std::find(a.windows.begin(),a.windows.end(),SessionState::WindowType::StageView)!=a.windows.end();
+      if(stage.enabled){
+        const auto scene=stage_3d_scene(console,programmer.selection_kind()==ObjectKind::Fixture?programmer.selection():std::vector<int>{});
+        stage_3d_fit(stage.camera,StageGeometry{},scene); // default preview hides scenery
+      }
+      session.screen_stage_settings[idx]=stage;
       if(screen==session.screen_view) {
         session.windows=a.windows;session.focus_window=a.focus;session.window_pool_kind=a.pools;
+        session.set_stage_settings(stage);
         session.sheet_options_window=SessionState::kNoWindow;
         window_frames=restored;window_frames_for=count;
       } else {
@@ -2092,6 +2107,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr,"basic-window: cancelled (X)\n");
           } else if(lay.clear.contains(mx,my)) {
             session.windows.fill(SessionState::WindowType::Empty);
+            session.set_stage_settings({});
             session.focus_window=SessionState::kNoWindow;
             session.sheet_options_window=SessionState::kNoWindow;
             session.basic_window_menu_open=false;

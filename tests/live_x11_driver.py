@@ -8,13 +8,16 @@ import ctypes as C, ctypes.util, os, re, struct, subprocess, time, tempfile, pat
 from PIL import ImageGrab
 
 class Desk:
-    def __init__(self, binary, xvfb, root, number=159, show=None, tcp_loopback=False):
+    def __init__(self, binary, xvfb, root, number=159, show=None, tcp_loopback=False,
+                 launch_argv=None, launch_cwd=None, env_overrides=None):
         try:
-            self.start(binary, xvfb, root, number, show, tcp_loopback)
+            self.start(binary, xvfb, root, number, show, tcp_loopback,
+                       launch_argv, launch_cwd, env_overrides)
         except BaseException:
             self.close()
             raise
-    def start(self, binary, xvfb, root, number, show, tcp_loopback):
+    def start(self, binary, xvfb, root, number, show, tcp_loopback,
+              launch_argv=None, launch_cwd=None, env_overrides=None):
         self.root=pathlib.Path(root).resolve()
         self.root.mkdir(parents=True,exist_ok=False)
         self.bin=pathlib.Path(binary).resolve();self.xvfb=pathlib.Path(xvfb).resolve()
@@ -27,7 +30,7 @@ class Desk:
             for v in [b'',str(number).encode(),b'MIT-MAGIC-COOKIE-1',os.urandom(16)]:
                 f.write(struct.pack('>H',len(v)));f.write(v)
         auth.chmod(0o600)
-        self.env=os.environ.copy();self.env.update(DISPLAY=self.display,XAUTHORITY=str(auth),XDG_CONFIG_HOME=str(self.root/'config'))
+        self.env=os.environ.copy();self.env.update(env_overrides or {});self.env.update(DISPLAY=self.display,XAUTHORITY=str(auth),XDG_CONFIG_HOME=str(self.root/'config'))
         os.environ.update(DISPLAY=self.display,XAUTHORITY=str(auth))
         self.xlog=(self.root/'xvfb.log').open('wb')
         transports=['-nolisten','unix','-nolisten','local','-listen','tcp'] if tcp_loopback else ['-nolisten','tcp']
@@ -38,8 +41,9 @@ class Desk:
             if self.xproc.poll() is not None: raise RuntimeError('Xvfb failed')
             time.sleep(.15)
         else: raise RuntimeError('Xvfb startup timeout')
-        self.logpath=self.root/'desk.log';self.log=self.logpath.open('wb')
-        self.app=subprocess.Popen([str(self.bin),str(show) if show else '--new'],env=self.env,cwd=self.root,stdout=self.log,stderr=subprocess.STDOUT)
+        self.launch_argv=([str(self.bin),str(show) if show else '--new']
+                          if launch_argv is None else list(launch_argv))
+        self.launch_cwd=pathlib.Path(launch_cwd).resolve() if launch_cwd else self.root
         self.x=C.CDLL('libX11.so.6'); self.xt=C.CDLL('libXtst.so.6')
         self.x.XOpenDisplay.argtypes=[C.c_char_p];self.x.XOpenDisplay.restype=C.c_void_p
         self.x.XStringToKeysym.argtypes=[C.c_char_p];self.x.XStringToKeysym.restype=C.c_ulong
@@ -50,6 +54,10 @@ class Desk:
         self.xt.XTestFakeMotionEvent.argtypes=[C.c_void_p,C.c_int,C.c_int,C.c_int,C.c_ulong]
         self.xt.XTestFakeButtonEvent.argtypes=[C.c_void_p,C.c_uint,C.c_int,C.c_ulong]
         self.d=self.x.XOpenDisplay(self.display.encode());assert self.d,'XOpenDisplay'
+        self.launch('desk.log')
+    def launch(self, logname):
+        self.logpath=self.root/logname;self.log=self.logpath.open('wb')
+        self.app=subprocess.Popen(self.launch_argv,env=self.env,cwd=self.launch_cwd,stdout=self.log,stderr=subprocess.STDOUT)
         for _ in range(60):
             raw=subprocess.check_output(['xwininfo','-root','-tree'],env=self.env,text=True)
             match=re.search(r'(0x[0-9a-f]+)\s+"([^"\n]*(?:grandMA|gma2)[^"\n]*)"',raw,re.I)
@@ -59,6 +67,12 @@ class Desk:
             time.sleep(.15)
         else: raise RuntimeError('window not found: '+raw)
         self.x.XSetInputFocus(self.d,self.win,2,0);self.x.XSync(self.d,0);time.sleep(.4)
+    def restart(self, logname='desk-restart.log'):
+        self.app.terminate()
+        try: self.app.wait(timeout=5)
+        except subprocess.TimeoutExpired: self.app.kill(); self.app.wait()
+        self.log.close()
+        self.launch(logname)
     def key(self,name,shift=False,wait=.015):
         code=self.x.XKeysymToKeycode(self.d,self.x.XStringToKeysym(name.encode()));assert code,name
         if shift:

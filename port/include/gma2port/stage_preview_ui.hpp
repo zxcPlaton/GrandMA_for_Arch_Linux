@@ -40,6 +40,12 @@ inline StagePreviewButton stage_preview_button_at(const StagePreviewLayout& l, i
     return StagePreviewButton::Count;
 }
 
+// Screen-local UI settings; the read-only geometry cache remains shared across screens.
+struct StageScreenSettings {
+    bool enabled=false, pan=false, scenery_visible=false, zoom_to_fit=true;
+    StageCamera camera;
+};
+
 struct StagePreviewState {
     bool enabled = false;
     bool pan = false;
