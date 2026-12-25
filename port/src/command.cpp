@@ -1476,6 +1476,55 @@ Command parse_command_inner(const std::string& line) {
     if (i < toks.size()) cmd.error = "Delete: unexpected trailing " + toks[i].text;
     return cmd;
   }
+  // Independent Stage 3D placement. Signed coordinates are parsed separately
+  // from fixture IDs/timing, so a minus sign cannot modify selection grammar.
+  if (head == "stageposition") {
+    cmd.kind = CommandKind::StagePosition;
+    if (toks.size() < 4 || toks[1].is_quoted || lower(toks[1].text) != "fixture" || toks[2].is_quoted) {
+      cmd.error = "StagePosition: expected Fixture <ID> X <m> Y <m> Z <m> [Yaw <deg> Pitch <deg>] or Auto";
+      return cmd;
+    }
+    const auto& id = toks[2].text;
+    const auto id_result = std::from_chars(id.data(), id.data()+id.size(), cmd.stage_fixture);
+    if (id_result.ec != std::errc{} || id_result.ptr != id.data()+id.size() ||
+        cmd.stage_fixture < 1 || cmd.stage_fixture > 1000000) {
+      cmd.error = "StagePosition requires one positive integer Fixture ID";
+      return cmd;
+    }
+    cmd.target.kind = ObjectKind::Fixture;
+    cmd.target.ranges.push_back({cmd.stage_fixture, cmd.stage_fixture});
+    if (toks.size() == 4 && !toks[3].is_quoted && lower(toks[3].text) == "auto") {
+      cmd.stage_auto = true;
+      return cmd;
+    }
+    std::set<std::string> seen;
+    for (i=3; i<toks.size(); i+=2) {
+      const auto axis=lower(toks[i].text);
+      if (toks[i].is_quoted || i+1>=toks.size() || toks[i+1].is_quoted || !seen.insert(axis).second) {
+        cmd.error = "StagePosition: missing, quoted or duplicate axis field";
+        return cmd;
+      }
+      double* dest = nullptr;
+      double bound = 10000.0;
+      if (axis=="x") dest=&cmd.stage_x;
+      else if (axis=="y") dest=&cmd.stage_y;
+      else if (axis=="z") dest=&cmd.stage_z;
+      else if (axis=="yaw") {dest=&cmd.stage_yaw; bound=360.0;}
+      else if (axis=="pitch") {dest=&cmd.stage_pitch; bound=180.0;}
+      else {cmd.error="StagePosition: unknown axis " + axis; return cmd;}
+      std::string_view raw=toks[i+1].text;
+      if (!raw.empty() && raw.front()=='+') raw.remove_prefix(1);
+      if (raw.empty()) {cmd.error="StagePosition: missing numeric value"; return cmd;}
+      const auto value=std::from_chars(raw.data(),raw.data()+raw.size(),*dest);
+      if (value.ec!=std::errc{} || value.ptr!=raw.data()+raw.size() || !std::isfinite(*dest) || std::abs(*dest)>bound) {
+        cmd.error="StagePosition: invalid or out-of-range " + axis;
+        return cmd;
+      }
+    }
+    if (!seen.count("x") || !seen.count("y") || !seen.count("z"))
+      cmd.error="StagePosition requires X, Y and Z in metres";
+    return cmd;
+  }
   // Save / Load take a path. Quoted or bare both work, because a console user
   // types a path without ceremony and a path may contain no spaces.
   // `Patch Fixture 1 At Universe 2 Address 10`. Every part is required: a patch

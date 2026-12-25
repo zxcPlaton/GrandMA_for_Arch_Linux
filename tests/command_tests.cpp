@@ -413,6 +413,20 @@ int main() {
     CHECK(gma2port::parse_command("PreviewEdit Maybe").kind == gma2port::CommandKind::Invalid);
   }
 
+  {
+    const auto p=gma2port::parse_command("StagePosition Fixture 23 X -3.25 Y +4 Z 6 Yaw -90 Pitch 20 Please");
+    CHECK(p.kind==gma2port::CommandKind::StagePosition && p.error.empty() && p.stage_fixture==23);
+    CHECK(p.target.kind==gma2port::ObjectKind::Fixture && p.target.ranges.front().from==23);
+    CHECK(p.stage_x==-3.25 && p.stage_y==4 && p.stage_z==6 && p.stage_yaw==-90 && p.stage_pitch==20);
+    const auto auto_layout=gma2port::parse_command("stageposition fixture 23 Auto");
+    CHECK(auto_layout.kind==gma2port::CommandKind::StagePosition && auto_layout.stage_auto);
+    for (const auto* invalid : {"StagePosition Fixture 2.5 X 1 Y 2 Z 3", "StagePosition Fixture 0 Auto",
+      "StagePosition Fixture 3 X 1 Y 2", "StagePosition Fixture 3 X 1 X 2 Y 2 Z 3",
+      "StagePosition Fixture 3 X NaN Y 2 Z 3", "StagePosition Fixture 3 X 10001 Y 2 Z 3",
+      "StagePosition Fixture 3 X 1 Y 2 Z 3 Pitch 181", "StagePosition Fixture 3 Auto X 1"})
+      CHECK(gma2port::parse_command(invalid).kind==gma2port::CommandKind::Invalid);
+  }
+
   if (failures == 0)
     std::printf("command tests: all checks passed\n");
   else

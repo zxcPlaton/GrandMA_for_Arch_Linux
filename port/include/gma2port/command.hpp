@@ -94,6 +94,7 @@ enum class CommandKind {
     Save,     // Save <path>
     Load,     // Load <path>
     Patch,    // Patch Fixture 1 At Universe 1 Address 10
+    StagePosition, // independent 3D preview placement; no DMX/patch address change
     // Effect N Period p [Width w] [Base b] [Phase ph] Fixture f Thru g ...
     Effect,
     // Assign Executor N Sequence M: which sequence an executor's fader and button
@@ -199,6 +200,12 @@ struct Command {
     // fixture needs its real size so the next patch cannot land inside it.
     std::uint16_t patch_footprint = 1;
     bool patch_has_footprint = false; // omitted means preserve the existing fixture size
+
+    // Explicit, own-format Stage 3D placement in metres/degrees. Typed ID is
+    // resolved by Console as a fixture selector, never an assumed patch key.
+    int stage_fixture = 0;
+    double stage_x = 0, stage_y = 0, stage_z = 0, stage_yaw = 0, stage_pitch = 0;
+    bool stage_auto = false;
 
     // Effect authoring. Kept in their own fields so an effect's numbers can never
     // be confused with a selector or an At level; they mean different things.
