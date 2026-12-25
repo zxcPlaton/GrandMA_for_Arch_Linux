@@ -89,6 +89,7 @@ std::size_t Programmer::store_preset(int number) {
   // or above kTypedPresetBase would alias a typed address, so it is refused too.
   if (!flat_preset_number_valid(number)) return 0;
   if (n > 0) presets_[number] = std::move(p);
+  refresh_preset_links();
   return n;
 }
 
@@ -135,6 +136,7 @@ std::size_t Programmer::store_preset_at(int type, int slot) {
   const std::size_t n = p.values.size() + p.attributes.size();
   if (!preset_key_valid(type, slot)) return 0;
   if (n > 0) presets_[preset_key(type, slot)] = std::move(p);
+  refresh_preset_links();
   return n;
 }
 
@@ -232,6 +234,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
       values_[target] = it0->second;
       released_.erase(target);
       dimmer_preset_[target] = number;
+      preset_links_.dimmers[target]={number,0,{}};
       ++applied;
     }
   }
@@ -244,6 +247,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     values_[t->second] = percent;
     released_.erase(t->second);
     dimmer_preset_[t->second] = number;
+    preset_links_.dimmers[t->second]={number,src,{}};
     ++applied;
   }
   for (const auto& [key, percent] : p.attributes) {
@@ -255,6 +259,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     attributes_[{t->second, name}] = percent;
     released_attributes_.erase({t->second,name});
     attribute_preset_[{t->second, name}] = number;
+    preset_links_.attributes[{t->second,name}]={number,key.first,key.second};
     ++applied;
   }
   selection_ = targets;
@@ -297,8 +302,8 @@ std::size_t Programmer::copy_preset(int from, int to, bool move) {
   } else if (move) {
     preset_labels_.erase(from);
   }
-  if (move)
-    presets_.erase(it);
+  if (move) { presets_.erase(it); preset_links_.rekey(from,to); }
+  refresh_preset_links();
   return replaced ? 3 : 1;
 }
 
@@ -308,6 +313,7 @@ std::size_t Programmer::delete_preset(int number) {
   // look: a stale `plabel 105001 RED` survived Delete and printed on a name nobody stored (audit R3
   // P0-A). Anything that still names the deleted preset as its source loses that source too.
   const std::size_t erased = presets_.erase(number);
+  refresh_preset_links();
   preset_labels_.erase(number);
   for (auto it = dimmer_preset_.begin(); it != dimmer_preset_.end();) {
     if (it->second == number)
@@ -365,8 +371,32 @@ void Programmer::set_group_labels(std::map<int, std::string> labels) {
   group_labels_ = std::move(labels);
 }
 
+void Programmer::refresh_preset_links() {
+  resolve_preset_links(preset_links_,values_,attributes_,presets_);
+  dimmer_preset_.clear();
+  attribute_preset_.clear();
+  for (const auto& [key,ref]:preset_links_.dimmers) dimmer_preset_[key]=ref.preset;
+  for (const auto& [key,ref]:preset_links_.attributes) attribute_preset_[key]=ref.preset;
+}
+std::size_t Programmer::update_preset_original(int key) {
+  const auto found=presets_.find(key);
+  if (found==presets_.end()) return 0;
+  std::size_t count=0;
+  for (auto& [fixture,level]:found->second.values) {
+    const auto v=values_.find(fixture);
+    if (v!=values_.end()) { level=v->second; ++count; }
+  }
+  for (auto& [attribute,level]:found->second.attributes) {
+    const auto v=attributes_.find(attribute);
+    if (v!=attributes_.end()) { level=v->second; ++count; }
+  }
+  refresh_preset_links();
+  return count;
+}
+
 void Programmer::set_presets(std::map<int, Preset> presets) {
   presets_ = std::move(presets);
+  refresh_preset_links();
 }
 
 void Programmer::label_preset(int key, const std::string& label) {
@@ -566,6 +596,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       attributes_[{n, name}] = v;
       released_attributes_.erase({n,name});
       attribute_preset_.erase({n, name});
+      preset_links_.attributes.erase({n,name});
     }
     selection_ = nums;
     selection_kind_ = resolved.target.kind;
@@ -591,6 +622,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
                                  static_cast<double>(nums.size() - 1);
       dst[nums[k]] = std::clamp(lo + (hi - lo) * t, 0.0, 100.0);
       inactive.erase(nums[k]);
+      if (resolved.target.kind==ObjectKind::Fixture) { dimmer_preset_.erase(nums[k]); preset_links_.dimmers.erase(nums[k]); }
     }
     selection_ = nums;
     selection_kind_ = resolved.target.kind;
@@ -628,8 +660,10 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
     }
     dst[n] = v;
     inactive.erase(n);
-    if (resolved.target.kind == ObjectKind::Fixture)
+    if (resolved.target.kind == ObjectKind::Fixture) {
       dimmer_preset_.erase(n);
+      preset_links_.dimmers.erase(n);
+    }
   }
   selection_ = nums;
   selection_kind_ = resolved.target.kind;
@@ -650,6 +684,7 @@ Programmer::Result Programmer::clear_all() {
   attributes_.clear();
   dimmer_preset_.clear();
   attribute_preset_.clear();
+  preset_links_={};
   selection_.clear();
   return {true, "programmer cleared"};
 }
@@ -673,6 +708,7 @@ Programmer::Result Programmer::off(const Command& cmd) {
     // gone but its colour stays lit.
     if (cmd.target.kind == ObjectKind::Fixture) {
       dimmer_preset_.erase(n);
+      preset_links_.dimmers.erase(n);
       for (auto it=released_attributes_.begin();it!=released_attributes_.end();) {
         if (it->first.first==n) { it=released_attributes_.erase(it); ++removed; }
         else ++it;
@@ -680,6 +716,7 @@ Programmer::Result Programmer::off(const Command& cmd) {
       for (auto it = attributes_.begin(); it != attributes_.end();) {
         if (it->first.first == n) {
           attribute_preset_.erase(it->first);
+          preset_links_.attributes.erase(it->first);
           it = attributes_.erase(it);
           ++removed;
         } else {
@@ -731,6 +768,7 @@ Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch
       attributes_.clear();
       dimmer_preset_.clear();
       attribute_preset_.clear();
+      preset_links_={};
       r = {true, ""};
     } else {
       r = clear_all();

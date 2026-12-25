@@ -371,6 +371,18 @@ bool Console::select_executor_slot(std::size_t index) {
   return true;
 }
 
+void Console::refresh_cue_preset_links(Programmer& programmer) {
+  programmer.refresh_preset_links();
+  for (auto& cue:cues_)
+    resolve_preset_links(cue.preset_links,cue.values,cue.attributes,programmer.presets());
+  // Programmer's active linked values reflect refreshed preset data immediately;
+  // running sequences keep their current picture until the next Go/Goto.
+  programmer_values_=programmer.output_values();
+  channels_=programmer.output_channels();
+  attributes_=programmer.output_attributes();
+  dirty_=true;
+}
+
 Console::Result Console::store(const Command& cmd, const Programmer& programmer) {
   if (const auto error = validate_imported_levels(patch_, programmer.raw_values(), programmer.attributes());
       !error.empty())
@@ -460,12 +472,15 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
       if (cmd.store_method == Command::StoreMethod::Remove) {
         existing->values.clear();
         existing->attributes.clear();
+        existing->preset_links={};
         existing->channels.clear();
       } else {
         for (const auto& [fixture, percent] : programmer.raw_values()) {
           const auto it = existing->values.find(fixture);
-          if (it != existing->values.end() && it->second == percent)
+          if (it != existing->values.end() && it->second == percent) {
             existing->values.erase(it);
+            existing->preset_links.dimmers.erase(fixture);
+          }
         }
         for (const auto& [address, percent] : programmer.raw_channels()) {
           const auto it = existing->channels.find(address);
@@ -493,6 +508,7 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
         cue.values = existing->values;
         cue.channels = existing->channels;
         cue.attributes = existing->attributes;
+        cue.preset_links=existing->preset_links;
         cue.timing = existing->timing;
       }
     }
@@ -504,6 +520,7 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
       cue.values = tracked_[sequence];
       cue.channels = tracked_channels_[sequence];
       cue.attributes = tracked_attrs_[sequence];
+      cue.preset_links={};
     }
     for (const auto& [fixture, percent] : programmer.raw_values())
       cue.values[fixture] = percent;
@@ -513,6 +530,7 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
       cue.channels[address] = percent;
     for (const auto& [key, percent] : programmer.attributes())
       cue.attributes[key] = percent;
+    replace_parameter_links(cue.preset_links,programmer.preset_links(),programmer.raw_values(),programmer.attributes());
     // Merge keeps the cue's own timing, as the desk does: merging values must not silently
     // rewrite when the cue runs.
     const bool keep_timing = (cmd.store_method == Command::StoreMethod::Merge ||
@@ -603,6 +621,7 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
       it->channels[address] = percent;
     for (const auto& [key, percent] : programmer.attributes())
       it->attributes[key] = percent;
+    replace_parameter_links(it->preset_links,programmer.preset_links(),programmer.raw_values(),programmer.attributes());
     // Timing deliberately untouched: that is what the cue already owns.
     ++updated;
   }
@@ -1194,10 +1213,30 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // Groups and presets are owned by the programmer. An empty message means "not handled here,
     // keep the programmer's answer" -- the old explicit refusal overwrote a successful Store with
     // ok=0 and the same command immediately read the object back (audit R3 §4.2).
-    if (cmd.container.kind == ObjectKind::Group || cmd.container.kind == ObjectKind::Preset)
-      return {true, ""};
+    if (cmd.container.kind == ObjectKind::Preset) {
+      refresh_cue_preset_links(programmer);
+      return {true,""};
+    }
+    if (cmd.container.kind == ObjectKind::Group) return {true,""};
     return store(cmd, programmer);
   case CommandKind::Update:
+    if (cmd.container.kind==ObjectKind::Preset) {
+      if (!cmd.target.empty() || cmd.container.ranges.size()!=1 ||
+          cmd.container.ranges.front().from!=cmd.container.ranges.front().to)
+        return {false,"Update Preset: name one exact preset"};
+      int key=cmd.container.ranges.front().from;
+      if (!cmd.container.preset_addresses.empty()) {
+        const auto [type,slot]=cmd.container.preset_addresses.front();
+        if (slot<=0 || !Programmer::preset_key_valid(type,slot)) return {false,"Update Preset: invalid address"};
+        key=Programmer::preset_key(type,slot);
+      } else if (!Programmer::flat_preset_number_valid(key)) return {false,"Update Preset: invalid address"};
+      if (const auto error=validate_imported_levels(patch_,programmer.raw_values(),programmer.attributes());!error.empty())
+        return {false,error};
+      const auto count=programmer.update_preset_original(key);
+      if (!count) return {false,"Update Preset: no matching original content"};
+      refresh_cue_preset_links(programmer);
+      return {true,"Updated preset "+Programmer::preset_address_text(key)};
+    }
     return update(cmd, programmer);
   case CommandKind::PlaybackFunction: {
     if (cmd.target.empty() && cmd.playback_function == ButtonFunction::Pause)
@@ -1383,6 +1422,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                                 : Programmer::preset_address_text(keys.front())) +
                            " has no stored values in this port, so there is nothing to delete"};
       }
+      refresh_cue_preset_links(programmer);
       last_message_ = "Deleted " + std::to_string(removed) + " preset(s)";
       return {true, last_message_};
     }
@@ -1613,6 +1653,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                            Programmer::preset_address_text(from) +
                            " has no stored values in this port (the show's preset levels are not "
                            "decoded), so there is nothing to copy"};
+      if (move && from!=to)
+        for (auto& cue:cues_) cue.preset_links.rekey(from,to);
+      refresh_cue_preset_links(programmer);
       last_message_ = std::string(move ? "Moved" : "Copied") + " preset " +
                       Programmer::preset_address_text(from) + " -> " +
                       Programmer::preset_address_text(to);
@@ -2416,6 +2459,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         // saved show reloaded with every colour gone -- the attributes line existed in
         // the format but this path never filled it in.
         sc.attributes = c.attributes;
+        sc.preset_links=c.preset_links;
         sc.block = c.block;
         // The name is cue data too. Leaving it out here was the actual cause of the
         // lost labels: the format had no field, and this path would not have filled
@@ -2806,6 +2850,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       c.values = sc.values;
       c.channels = sc.channels;
       c.attributes = sc.attributes;
+      c.preset_links=sc.preset_links;
+      resolve_preset_links(c.preset_links,c.values,c.attributes,saved.presets);
       c.block = sc.block;
       c.label = sc.label;
       staged_cues.push_back(c);

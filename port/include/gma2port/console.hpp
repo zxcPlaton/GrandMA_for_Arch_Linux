@@ -49,6 +49,7 @@ struct StoredCue {
     // stored values are already absolute either way; the flag records the intent so a
     // reloaded show and an operator can tell the two apart.
     bool block = false;
+    PresetLinks preset_links;
 };
 
 // The running console: cues, a playhead, a fade, and an output.
@@ -379,6 +380,7 @@ private:
     // Merges the programmer into an existing cue instead of replacing it, keeping
     // that cue's own timing. Rejecting nothing here would let Update invent a cue.
     Result update(const Command& cmd, const Programmer& programmer);
+    void refresh_cue_preset_links(Programmer& programmer);
     Result go(int cue_number, double now);
     // Sequence-aware Go: a cue number is only unique inside its sequence.
     //

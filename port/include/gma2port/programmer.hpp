@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/command.hpp"
+#include "gma2port/preset_links.hpp"
 #include "gma2port/patch.hpp"
 
 #include <cstddef>
@@ -190,6 +191,9 @@ public:
     // fixture numbers it was recorded from.
     Result apply_preset(int number, const std::vector<int>& targets, const PatchTable* patch = nullptr);
     [[nodiscard]] const std::map<int, Preset>& presets() const { return presets_; }
+    [[nodiscard]] const PresetLinks& preset_links() const { return preset_links_; }
+    void refresh_preset_links();
+    std::size_t update_preset_original(int key);
 
     // Copies or moves preset `from` to `to`. Same return codes as copy_group: 0 missing source,
     // 1 fresh write, 2 source==destination, 3 replaced an existing preset. §C5/C6 asks for Copy/Move
@@ -260,6 +264,7 @@ private:
     ObjectKind selection_kind_ = ObjectKind::Fixture;
     std::map<int, double> released_channels_;
     AttributeLevels released_attributes_;
+    PresetLinks preset_links_;
 };
 
 } // namespace gma2port

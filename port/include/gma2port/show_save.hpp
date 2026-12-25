@@ -53,6 +53,7 @@ struct SavedCue {
     // the reader had no field to fill. Measured on a two-cue file: in memory
     // label='second', after reload no label at all.
     std::string label;
+    PresetLinks preset_links;
 };
 
 struct SavedExecutor {

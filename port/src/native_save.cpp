@@ -165,6 +165,7 @@ bool save_show_native(const std::string& source_path, const std::string& target_
 
     std::size_t expected_written = 0;
     for (const auto& cue : cues) {
+        if (!cue.preset_links.empty()) { error="native Save cannot encode authored preset links"; return false; }
         const std::string id = std::to_string(cue.sequence) + "/" + std::to_string(cue.number);
         if (!cue.values.empty()) {
             error = "cue " + id + " carries " + std::to_string(cue.values.size()) +

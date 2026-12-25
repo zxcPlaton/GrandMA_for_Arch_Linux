@@ -115,6 +115,30 @@ std::string fold_profile_id(std::string name) {
   return name;
 }
 
+bool valid_preset_key(int key) {
+  int type=0,slot=0;
+  return Programmer::flat_preset_number_valid(key) ||
+         (Programmer::preset_address_of(key,type,slot) && slot>0);
+}
+bool valid_preset_links(const SavedShow& show,std::string& error) {
+  for (const auto& cue:show.cues) {
+    for (const auto& [key,ref]:cue.preset_links.dimmers) {
+      if (!cue.values.count(key) || key<=0 || !valid_preset_key(ref.preset) ||
+          ref.source_fixture<0 || !ref.source_attribute.empty()) {
+        error="invalid preset dimmer link or missing numeric fallback"; return false;
+      }
+    }
+    for (const auto& [key,ref]:cue.preset_links.attributes) {
+      if (!cue.attributes.count(key) || key.first<=0 || key.second.empty() ||
+          !valid_preset_key(ref.preset) || ref.source_fixture<0 ||
+          ref.source_attribute.empty() || !fixture_semantic_text_ok(ref.source_attribute)) {
+        error="invalid preset attribute link or missing numeric fallback"; return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool validate_saved_profiles(const SavedShow& show, std::string& error) {
   for (const auto& entry : show.patches)
     if (entry.stage_position && !valid_stage_placement(*entry.stage_position)) {
@@ -247,7 +271,7 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
 }
 
 bool save_show(const std::string& path, const SavedShow& show, std::string& error) {
-  if (!validate_saved_profiles(show, error))
+  if (!validate_saved_profiles(show, error) || !valid_preset_links(show,error))
     return false;
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
   if (!f) {
@@ -285,6 +309,11 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     // for a dimmer level of the same fixture.
     for (const auto& [key, pct] : c.attributes)
       f << "a " << key.first << " " << key.second << " " << pct << "\n";
+    for (const auto& [key,ref]:c.preset_links.dimmers)
+      f << "prefv " << key << ' ' << ref.preset << ' ' << ref.source_fixture << '\n';
+    for (const auto& [key,ref]:c.preset_links.attributes)
+      f << "prefa " << key.first << ' ' << std::quoted(key.second) << ' ' << ref.preset << ' '
+        << ref.source_fixture << ' ' << std::quoted(ref.source_attribute) << '\n';
   }
   for (const auto& e : show.effects) {
     f << "effect " << e.number << " " << std::quoted(e.name) << " base=" << e.base
@@ -497,7 +526,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     is >> kind;
     if (kind.empty())
       continue;
-    if (kind != "v" && kind != "ch" && kind != "a" && kind != "clabel")
+    if (kind != "v" && kind != "ch" && kind != "a" && kind != "clabel" && kind!="prefv" && kind!="prefa")
       cur_cue = nullptr;
     if (kind != "efixture")
       cur_effect = nullptr;
@@ -616,6 +645,22 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       is >> std::ws;
       if (!is.eof() || !cur_cue->attributes.emplace(std::make_pair(fx, attribute), pct).second)
         return (error = "line " + std::to_string(line_no) + ": duplicate or extra attribute value"), false;
+    } else if (kind=="prefv" || kind=="prefa") {
+      if (!cur_cue) { error="line "+std::to_string(line_no)+": preset link outside cue"; return false; }
+      int target=0;
+      std::string attribute;
+      PresetLink ref;
+      const bool dimmer=kind=="prefv";
+      if (!(is>>target) || (!dimmer && !(is>>std::quoted(attribute))) ||
+          !(is>>ref.preset>>ref.source_fixture) ||
+          (!dimmer && !(is>>std::quoted(ref.source_attribute)))) {
+        error="line "+std::to_string(line_no)+": bad preset link"; return false;
+      }
+      is>>std::ws;
+      if (!is.eof()) { error="line "+std::to_string(line_no)+": extra preset link field"; return false; }
+      const bool added=dimmer ? cur_cue->preset_links.dimmers.emplace(target,ref).second :
+          cur_cue->preset_links.attributes.emplace(std::make_pair(target,attribute),ref).second;
+      if (!added) { error="line "+std::to_string(line_no)+": duplicate preset link"; return false; }
     } else if (kind == "effect") {
       SavedEffect e;
       std::string tok;
@@ -1222,7 +1267,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
               });
           if (old != registered->slots.end()) slot.default_dmx = old->default_dmx;
         }
-  if (!validate_saved_profiles(result, error))
+  if (!validate_saved_profiles(result, error) || !valid_preset_links(result,error))
     return false;
   out = std::move(result);
   return true;
@@ -1366,6 +1411,8 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     c.values = sc.values;
     c.channels = sc.channels;
     c.attributes = sc.attributes;
+    c.preset_links=sc.preset_links;
+    resolve_preset_links(c.preset_links,c.values,c.attributes,show.presets);
     c.block = sc.block;
     c.label = sc.label;
     console.put_cue(c);

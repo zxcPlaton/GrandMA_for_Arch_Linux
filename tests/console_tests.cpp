@@ -3442,7 +3442,53 @@ void test_quickstart_cue_workflow() {
     std::cout << "ok: selected empty executor, next cue, directional Time fields, Goto Time 0\n";
 }
 
+void test_linked_presets_survive_cue_playback_and_show() {
+    using namespace gma2port;
+    Console c;
+    Programmer p;
+    const auto run=[&](const std::string& line) {
+        const auto cmd=parse_command(line);
+        const auto pr=p.apply(cmd,&c.patch());
+        const auto cr=c.apply(cmd,p);
+        static_cast<void>(c.tick(0.0,false));
+        return cr.message.empty()?pr.ok:cr.ok;
+    };
+    assert(run("Patch Fixture 3 At Universe 1 Address 1 Type Wash"));
+    assert(run("Patch Fixture 8 At Universe 1 Address 11 Type Wash"));
+    assert(run("Fixture 3 At 25") && run("Fixture 3 At Red 70") && run("Store Preset 4.1"));
+    assert(run("Clear") && run("Clear") && run("Clear"));
+    assert(run("Fixture 8") && run("Preset 4.1") && run("Store Cue 1"));
+    const int key=Programmer::preset_key(4,1);
+    assert(c.find_cue(1,1)->preset_links.dimmers.at(8)==(PresetLink{key,3,{}}));
+    assert(run("Clear") && run("Clear") && run("Clear"));
+    assert(run("Fixture 3 At 60") && run("Fixture 3 At Red 40") && run("Update Preset 4.1"));
+    assert(c.find_cue(1,1)->values.at(8)==60);
+    assert(c.find_cue(1,1)->attributes.at({8,"red"})==40);
+    assert(run("Clear") && run("Clear") && run("Clear"));
+    assert(run("Goto 1 Time 0"));
+    assert(c.dmx_frame(1)[10]==153 && c.dmx_frame(1)[11]==102);
+    char path[]="/tmp/gma2-presetlink-XXXXXX";
+    const auto fd=::mkstemp(path); assert(fd>=0); ::close(fd);
+    assert(run(std::string("Save ")+path) && run(std::string("Load ")+path));
+    ::unlink(path);
+    assert(c.find_cue(1,1)->preset_links.dimmers.at(8)==(PresetLink{key,3,{}}));
+    assert(run("Fixture 3 At 80") && run("Update Preset 4.1"));
+    assert(c.find_cue(1,1)->values.at(8)==80);
+    assert(run("Clear") && run("Clear") && run("Clear"));
+    assert(run("Fixture 8 At 10") && run("Update Cue 1"));
+    assert(!c.find_cue(1,1)->preset_links.dimmers.count(8));
+    assert(c.find_cue(1,1)->preset_links.attributes.count({8,"red"}));
+    assert(run("Move Preset 4.1 At Preset 4.2"));
+    assert(c.find_cue(1,1)->preset_links.attributes.at({8,"red"}).preset==Programmer::preset_key(4,2));
+    assert(run("Delete Preset 4.2"));
+    assert(c.find_cue(1,1)->preset_links.empty());
+    assert(c.find_cue(1,1)->values.at(8)==10 && c.find_cue(1,1)->attributes.at({8,"red"})==40);
+    std::cout << "ok: exact preset source links survive Store, Update, playback, Save/Load, move, detach\n";
+}
+
 int main(int argc, char** argv) {
+  test_linked_presets_survive_cue_playback_and_show();
+  if (argc==2 && std::string(argv[1])=="--preset-links-only") return 0;
   test_quickstart_clear_output_and_store();
   test_quickstart_cue_workflow();
   if (argc==2 && std::string(argv[1])=="--quickstart-only") return 0;

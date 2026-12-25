@@ -495,7 +495,30 @@ void test_selection_order_and_groups() {
   CHECK(p.raw_channels().at(5) == 25.0 && p.raw_channels().at(2) == 25.0);
 }
 
+void test_preset_link_exact_source_mapping() {
+  using namespace gma2port;
+  Programmer p;
+  run(p,"Fixture 3 At 25"); run(p,"Fixture 3 At Red 70");
+  CHECK(run(p,"Store Preset 4.1").ok);
+  p.clear_all();
+  CHECK(run(p,"Fixture 8").ok);
+  CHECK(run(p,"Preset 4.1").ok);
+  const int key=Programmer::preset_key(4,1);
+  CHECK(p.preset_links().dimmers.at(8)==(PresetLink{key,3,{}}));
+  CHECK(p.preset_links().attributes.at({8,"red"})==(PresetLink{key,3,"red"}));
+  CHECK(run(p,"Fixture 3 At 60").ok);
+  CHECK(p.update_preset_original(key)==1);
+  CHECK(p.raw_values().at(8)==60);
+  CHECK(run(p,"Fixture 8 At 40").ok);
+  CHECK(!p.preset_links().dimmers.count(8));
+  CHECK(p.preset_links().attributes.count({8,"red"}));
+  CHECK(p.delete_preset(key)==1);
+  CHECK(p.preset_links().empty());
+  CHECK(p.attributes().at({8,"red"})==70);
+}
+
 int main() {
+  test_preset_link_exact_source_mapping();
   test_selection_order_and_groups();
   test_at_absolute_sets_values();
   test_at_full_and_zero();
