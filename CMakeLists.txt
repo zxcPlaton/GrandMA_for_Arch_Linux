@@ -92,7 +92,7 @@ endif()
 # Own Xlib window + own software renderer and a bounded Expat fixture XML reader.
 find_package(X11 REQUIRED)
 find_package(EXPAT REQUIRED)
-add_library(gma2port_ui port/src/backup.cpp port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/fixture_library.cpp port/src/fixture_instance_import.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/sheet_bars.cpp port/src/sheet_scroll.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp port/src/filters.cpp port/src/attribute_columns.cpp port/src/pool.cpp port/src/masters.cpp port/src/playback_window.cpp port/src/dmx_sheet.cpp port/src/readout.cpp port/src/channel_sheet.cpp port/src/setup_bar.cpp port/src/edit_fixture.cpp port/src/patch_layers.cpp port/src/assign_executor.cpp port/src/presets.cpp port/src/console_view.cpp port/src/stage_view.cpp port/src/stage_3d.cpp port/src/stage_3d_scene.cpp port/src/native_stage_positions.cpp)
+add_library(gma2port_ui port/src/backup.cpp port/src/ui.cpp port/src/browser.cpp port/src/command_line.cpp port/src/command.cpp port/src/programmer.cpp port/src/show_summary.cpp port/src/fade.cpp port/src/artnet.cpp port/src/patch.cpp port/src/fixture_profile.cpp port/src/fixture_library.cpp port/src/fixture_instance_import.cpp port/src/sacn.cpp port/src/output.cpp port/src/console.cpp port/src/executor.cpp port/src/effect.cpp port/src/show_save.cpp port/src/native_save.cpp port/src/show_load.cpp port/src/input.cpp port/src/discovery.cpp port/src/workspace.cpp port/src/sheet_bars.cpp port/src/sheet_scroll.cpp port/src/console_panel.cpp port/src/text.cpp port/src/sheet_options.cpp port/src/setup_tree.cpp port/src/command_dialogs.cpp port/src/window_layout.cpp port/src/cell_edit.cpp port/src/filters.cpp port/src/attribute_columns.cpp port/src/pool.cpp port/src/masters.cpp port/src/playback_window.cpp port/src/dmx_sheet.cpp port/src/readout.cpp port/src/channel_sheet.cpp port/src/setup_bar.cpp port/src/edit_fixture.cpp port/src/patch_layers.cpp port/src/assign_executor.cpp port/src/presets.cpp port/src/console_view.cpp port/src/stage_view.cpp port/src/stage_3d.cpp port/src/stage_3d_scene.cpp port/src/native_stage_positions.cpp port/src/native_channel_attributes.cpp)
 target_include_directories(gma2port_ui PUBLIC port/include)
 target_link_libraries(gma2port_ui PUBLIC gma2_show gma2_effects EXPAT::EXPAT)
 target_compile_options(gma2port_ui PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
@@ -314,6 +314,10 @@ add_executable(native-stage-positions-tests tests/native_stage_positions_tests.c
 target_link_libraries(native-stage-positions-tests PRIVATE gma2port_ui)
 target_compile_options(native-stage-positions-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME native-stage-positions COMMAND native-stage-positions-tests)
+add_executable(native-channel-attributes-tests tests/native_channel_attributes_tests.cpp)
+target_link_libraries(native-channel-attributes-tests PRIVATE gma2port_ui)
+target_compile_options(native-channel-attributes-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME native-channel-attributes COMMAND native-channel-attributes-tests)
 
 # Fixture Sheet attribute columns (A/B #12): show attributes group into the desk's feature columns.
 add_executable(attribute-columns-tests tests/attribute_columns_tests.cpp)
