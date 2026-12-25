@@ -705,7 +705,27 @@ int main(int argc, char** argv) {
     const auto policy=backup.take_new_profile_policy();
     view_config_path=scoped_profile(console.source_show().empty()?console.loaded_file():std::string{});
     if(!policy.has_value()){load_active_profile();return;}
-    if(*policy)session.user_views.clear();
+    if(*policy){
+      session.user_views.clear();
+      // Start a truly new working layout as well, without touching saved views
+      // belonging to the previous show or the anonymous default profile.
+      using namespace gma2port;
+      SessionState defaults;
+      session.windows=defaults.windows;session.focus_window=defaults.focus_window;
+      session.window_pool_kind=defaults.window_pool_kind;session.screen_view=defaults.screen_view;
+      session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
+      session.screen_stage_settings={};session.set_stage_settings({});
+      session.sheet_options_window=SessionState::kNoWindow;session.basic_window_menu_open=false;
+      session.edit_window=SessionState::kNoWindow;session.drag_window=-1;
+      for(std::size_t cell=0;cell<SessionState::kWindowCells;++cell){
+        SheetKind kind;
+        if(sheet_kind_of_window(static_cast<int>(session.windows[cell]),kind))initialize_sheet_window(session,cell,kind);
+      }
+      switch_screen_view(session,session.screen_view);
+      screen_frames_ready.fill(false);window_frames={};window_frames_for=0;
+      frame_screen=session.screen_view;frame_cells=session.windows;new_frame_anchor.reset();
+      std::fprintf(stderr,"view-profile: reset working layouts for new show\n");
+    }
     if(!persist_views())backup.profile_write_failed();
   };
   // Seed the numbered screen arrangements before any snapshot can target an inactive screen.

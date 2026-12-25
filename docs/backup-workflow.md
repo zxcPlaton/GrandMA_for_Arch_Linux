@@ -30,8 +30,8 @@ configuration import.
   `n/a` and clicking one explains why. No unsupported settings are
   silently dropped or changed.
 - A named own-format show has its own View profile in the user's configuration
-  directory. Clearing it when creating a show does not erase the previous
-  or anonymous desk's saved Views. A prior unscoped profile provides backwards-
+  directory. Clearing it when creating a show resets the numbered working screens and their
+  stored buttons in the new show, but does not erase the previous or anonymous desk's saved Views. A prior unscoped profile provides backwards-
   compatible defaults for older shows. Files copied to another machine do not
   automatically include this separate per-user profile. New Show uses the
   current show's directory or the portable `shows/` directory when available.
