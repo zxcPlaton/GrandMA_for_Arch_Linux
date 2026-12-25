@@ -3995,7 +3995,6 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         s.fill_rect(cx + 1, ry, grid.col_w - 2, lh, t_.tab_selected);
       // Built from the same flags as the heading, so a hidden column cannot leave a blank gap that
       // shifts every later column under the wrong label.
-      std::string text;
       std::string prefix;
       if (session.channel_display.channel_id)
         prefix += (row.channel_id ? std::to_string(row.channel_id) : std::string("-")) + "  ";
@@ -4011,7 +4010,6 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         prefix += (nm.empty() ? std::string("-") : nm) + "  ";
       }
       prefix += std::to_string(row.address) + "  ";
-      text = prefix;
       // §A3 Readout: the channel VALUE is a raw DMX byte (0..255), which is exactly what readout_text
       // formats -- so the SAME model that drives the Fixture Sheet's LEVEL column drives this one. It
       // used to print std::to_string(value), i.e. always Decimal, while the Display tab offered seven
@@ -4035,23 +4033,32 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
       }
       const std::string tail = value_text + (!row.attribute.empty() ? "  " + row.attribute : "");
-      text = prefix + tail;
       // Fit the cell: shrink the font, then truncate, so a long row never bleeds into the next
       // column. A cell that clipped into its neighbour would put two channels' data in one place.
       // The PREFIX (id/fixture/name/address) shrinks first so the VALUE token -- the datum the
       // operator reads and colours -- is not the first thing clipped in a narrow cell.
       int fh = th;
-      const int avail = std::max(8, grid.col_w - 8);
+      const int avail = std::max(1, grid.col_w - 4);
       while (fh > 7 && gma2port::stroke_text_width(prefix + tail, fh) > avail)
         --fh;
       std::string shown_prefix = prefix;
       std::string shown_tail = tail;
-      while (!shown_prefix.empty() && gma2port::stroke_text_width(shown_prefix + shown_tail, fh) > avail)
+      // A dense Channel grid must preserve the identity and level together.
+      // Dropping the whole prefix yielded 40 identical "0% dim" cells; the
+      // operator could no longer see which channels the group had selected.
+      // Compact cells omit optional descriptions before truncating a value.
+      if (gma2port::stroke_text_width(shown_prefix + shown_tail,fh) > avail) {
+        if (session.channel_display.channel_id && row.channel_id)
+          shown_prefix = std::to_string(row.channel_id) + " ";
+        else if (session.channel_display.fixture_id && row.fixture>0)
+          shown_prefix = std::to_string(row.fixture) + " ";
+        else shown_prefix = std::to_string(row.address) + " ";
+        shown_tail = value_text;
+        while(fh>6 && gma2port::stroke_text_width(shown_prefix+shown_tail,fh)>avail) --fh;
+      }
+      if (gma2port::stroke_text_width(shown_prefix+shown_tail,fh)>avail) shown_tail.clear();
+      while (!shown_prefix.empty() && gma2port::stroke_text_width(shown_prefix,fh)>avail)
         shown_prefix.pop_back();
-      while (shown_tail.size() > 2 &&
-             gma2port::stroke_text_width(shown_prefix + shown_tail, fh) > avail)
-        shown_tail.pop_back();
-      text = shown_prefix + shown_tail;
       const bool value_shown = shown_tail.size() >= value_text.size();
       // §A3 Display Cue Colors: the same cue_color_role() rule as the Fixture Sheet tints the value
       // token (cyan = altered in the active cue, magenta = tracked from the selected executor).
@@ -4078,15 +4085,40 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         const int gx = cx + grid.col_w - glyph - 3;
         draw_feature_glyph(s, t_, feat, gx, ry + 1, glyph, value * 100.0 / 255.0, true);
       }
-      if (value_shown && value_color != (selected ? t_.text : t_.text_dim)) {
-        const int px_prefix = gma2port::stroke_text_width(shown_prefix, fh);
-        if (!shown_prefix.empty())
-          s.stroke_text_line(cx + 5, ry, shown_prefix, selected ? t_.text : t_.text_dim, fh);
-        s.stroke_text_line(cx + 5 + px_prefix, ry, shown_tail, value_color, fh);
-      } else {
-        s.stroke_text_line(cx + 5, ry, text,
-                           value_shown ? value_color : (selected ? t_.text : t_.text_dim), fh);
+      // Active and inactive programmer levels have distinct visual roles:
+      // active red value background and red text; released red text only.
+      // Resolve the actual controlling parameter, not all rows of a fixture.
+      bool prog_active=false,prog_released=false;
+      if(session.programmer && session.console) {
+        const auto& p=*session.programmer;
+        const auto& patch=session.console->patch();
+        if(session.universe==1) {
+          prog_active=p.raw_channels().count(row.address)!=0;
+          prog_released=p.released_channels().count(row.address)!=0;
+        }
+        if(row.fixture>0) {
+          const auto* entry=patch.find(row.fixture);
+          const auto dim=resolve_dimmer(patch,row.fixture);
+          const bool intensity=entry && dim.kind==DimmerKind::Physical &&
+              row.address==entry->address+dim.offset;
+          if(intensity) {
+            prog_active=prog_active||p.raw_values().count(row.fixture)!=0;
+            prog_released=prog_released||p.released_values().count(row.fixture)!=0;
+          } else if(!row.attribute.empty()) {
+            const auto key=std::make_pair(row.fixture,row.attribute);
+            prog_active=prog_active||p.attributes().count(key)!=0;
+            prog_released=prog_released||p.released_attributes().count(key)!=0;
+          }
+        }
       }
+      if(prog_active||prog_released) value_color=0xFF5050;
+      const int tx=cx+2,px_prefix=gma2port::stroke_text_width(shown_prefix,fh);
+      const int value_width=gma2port::stroke_text_width(value_text,fh);
+      if(value_shown && prog_active)
+        s.fill_rect(tx+px_prefix,ry,std::min(value_width+1,grid.col_w-2-px_prefix),lh,0x500000);
+      if(!shown_prefix.empty())
+        s.stroke_text_line(tx,ry,shown_prefix,selected?t_.accent:t_.text_dim,fh);
+      if(!shown_tail.empty()) s.stroke_text_line(tx+px_prefix,ry,shown_tail,value_color,fh);
       // §A3 Display Symbol Output: the small square next to the channel id, showing the combined
       // output. Like the Fixture Sheet, built from intensity ONLY (this port decodes no colour axis):
       // a dark value draws an empty square rather than an invented colour.
