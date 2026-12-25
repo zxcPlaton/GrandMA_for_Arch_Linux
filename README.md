@@ -70,7 +70,7 @@ gma2-port --new
 
 ## Импорт layout из оригинального шоу (v1.39.0)
 
-Новая возможность после v1.38.0: [импорт User Profile, рабочих окон, Views и View Buttons](docs/native-view-import.md). Это ещё не полный импорт всех типов интерфейса.
+Новая возможность после v1.38.0: [импорт User Profile, рабочих окон, Views и View Buttons](docs/native-view-import.md). Это ещё не полный импорт всех типов интерфейса. [Проверка v1.39.0, контрольные суммы и кадры](docs/native-view-v1.39-verification.md).
 
 ## Встроенный Stage 3D
 
