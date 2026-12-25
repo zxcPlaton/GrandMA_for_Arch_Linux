@@ -16,6 +16,7 @@
 #include "gma2port/programmer.hpp"
 #include "gma2port/sheet_options.hpp"
 #include "gma2port/surface.hpp"
+#include "gma2port/stage_preview_ui.hpp"
 #include "gma2port/theme.hpp"
 #include "gma2port/window_layout.hpp"
 #include <cstdint>
@@ -605,6 +606,7 @@ struct SessionState {
     // Geometry is a read-only stage plan; Zoom to Fit is its only verified action. Follow,
     // Link Selected, Select and Setup refuse by name until fixture-to-scene identity is decoded.
     bool stage_zoom_to_fit = true;
+    StagePreviewState stage_preview;
 
     // ---- a command dialog open over the workspace -------------------------------------
     //

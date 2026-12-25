@@ -632,6 +632,14 @@ int main(int argc, char** argv) {
       bank.set_fader(0, v);
   }
   session.executors = &bank;
+  // The actual Stage preview flag and fit action used by the live mode button.
+  if (const char* stage = std::getenv("GMA2_OFFSCREEN_STAGE3D"); stage && std::string(stage)=="1") {
+    const auto& geo=session.stage_preview.cached_geometry(summary.file,console.load_revision());
+    const auto scene=gma2port::stage_3d_scene(console,
+        programmer.selection_kind()==gma2port::ObjectKind::Fixture
+            ? programmer.selection() : std::vector<int>{});
+    gma2port::stage_preview_action(session.stage_preview,gma2port::StagePreviewButton::Mode,geo,scene);
+  }
   // FIX-12: draw the SAME console the live window draws, not a sibling dashboard.
   //
   // This used to call `ui.render(...)`, an older and different layout. The audit measured

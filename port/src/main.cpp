@@ -382,6 +382,11 @@ int main(int argc, char** argv) {
   // (§A2). Rebuilt whenever the visible window count changes, because the default layout is a grid.
   gma2port::WindowLayout window_frames;
   std::size_t window_frames_for = 0;
+  struct StageDrag {
+    bool active=false, moved=false;
+    int x=0, y=0, start_x=0, start_y=0;
+    gma2port::Rect viewport{};
+  } stage_drag;
 
   // One executor per sequence, as the console assigns by default, so a loaded
   // show is immediately playable from the right-hand column.
@@ -1713,6 +1718,39 @@ int main(int argc, char** argv) {
           }
           break; // an open Sheet Options dialog owns the wheel even on its last/first page
         }
+        bool stage_wheel_consumed = false;
+        if (session.stage_preview.enabled &&
+            session.view != gma2port::SessionState::View::Setup &&
+            session.screen_view == gma2port::SessionState::ScreenView::Command &&
+            session.dialog == gma2port::DialogKind::Closed && session.edit_fixture <= 0) {
+          const int px = ev.xbutton.x, py = ev.xbutton.y;
+          const auto shown = visible_window_count(session);
+          const int hit = window_frames.size() ? window_frames.body_at(px,py)
+              : gma2port::Workspace::window_at(win.width,win.height,ui.theme(),shown,px,py);
+          if (hit >= 0) {
+            std::size_t slot = 0;
+            for (std::size_t cell=0; cell<session.windows.size(); ++cell) {
+              if (session.windows[cell]==gma2port::SessionState::WindowType::Empty) continue;
+              if (slot++ != static_cast<std::size_t>(hit)) continue;
+              if (session.windows[cell]==gma2port::SessionState::WindowType::StageView) {
+                const auto f=window_frames.frame(static_cast<std::size_t>(hit));
+                const auto body=f.empty()
+                    ? gma2port::Workspace::window_body_rect(win.width,win.height,ui.theme(),
+                                                          static_cast<std::size_t>(hit),shown)
+                    : gma2port::Rect{f.x,f.y+18,f.w,f.h-18};
+                if (gma2port::stage_preview_layout(body).viewport.contains(px,py)) {
+                  gma2port::stage_3d_zoom(session.stage_preview.camera,ev.xbutton.button==Button4?1.f:-1.f);
+                  std::fprintf(stderr,"stage-3d: wheel zoom distance=%.2f\n",session.stage_preview.camera.distance);
+                  redraw();
+                  // Consume before other windows' wheel branches.
+                  stage_wheel_consumed = true;
+                }
+              }
+              break;
+            }
+          }
+        }
+        if (stage_wheel_consumed) break;
         // §A2: the Fixture Sheet is longer than its window on every real rig (theatre_demo_show has 33
         // patched fixtures against ~11 visible rows), so a sheet without a wheel cannot reach most of
         // its own data. Checked BEFORE the pool wheel on purpose: the pool branch accepts every Button5
@@ -4795,12 +4833,40 @@ int main(int argc, char** argv) {
               const auto sb = gma2port::stage_bar_at(body.x, body.y, body.w, mx, my);
               if (sb != gma2port::StageBarButton::Count) {
                 const char* lbl = gma2port::stage_bar_label(sb);
-                const bool stage_ok = gma2port::stage_bar_action(sb, session.stage_zoom_to_fit,
-                                                                       response_text);
+                bool stage_ok = false;
+                if (sb == StageBarButton::ZoomToFit && session.stage_preview.enabled) {
+                  const auto& geo = session.stage_preview.cached_geometry(summary.file,console.load_revision());
+                  const auto scene = stage_3d_scene(console, programmer.selection_kind()==ObjectKind::Fixture
+                                                      ? programmer.selection() : std::vector<int>{});
+                  stage_ok = stage_preview_action(session.stage_preview,StagePreviewButton::Fit,geo,scene);
+                  response_text = "Fit native 3D preview";
+                } else {
+                  stage_ok = gma2port::stage_bar_action(sb, session.stage_zoom_to_fit,response_text);
+                }
                 session.set_response(response_text, stage_ok);
                 std::fprintf(stderr, "stage-bar: %s ok=%d\n", lbl,
                              session.response_ok ? 1 : 0);
                 redraw();
+                break;
+              }
+              const auto layout = stage_preview_layout(body);
+              const auto control = stage_preview_button_at(layout,mx,my);
+              if (control != StagePreviewButton::Count && ev.xbutton.button == Button1) {
+                const auto& geo = session.stage_preview.cached_geometry(summary.file,console.load_revision());
+                const auto scene = stage_3d_scene(console, programmer.selection_kind()==ObjectKind::Fixture
+                                                    ? programmer.selection() : std::vector<int>{});
+                const bool ok = stage_preview_action(session.stage_preview, control, geo, scene);
+                response_text = ok ? std::string("Native stage preview: ")+stage_preview_label(control,session.stage_preview.enabled)
+                                   : "Enable 3D preview first";
+                session.set_response(response_text,ok);
+                std::fprintf(stderr,"stage-3d: control=%d enabled=%d ok=%d\n",
+                  static_cast<int>(control),session.stage_preview.enabled?1:0,ok?1:0);
+                redraw();
+                break;
+              }
+              if (session.stage_preview.enabled && ev.xbutton.button == Button1 &&
+                  layout.viewport.contains(mx,my)) {
+                stage_drag = {true,false,mx,my,mx,my,layout.viewport};
                 break;
               }
             }
@@ -5769,6 +5835,31 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonRelease:
+      if (stage_drag.active && ev.xbutton.button == Button1) {
+        stage_drag.active = false;
+        if (!stage_drag.moved && std::abs(ev.xbutton.x-stage_drag.start_x)<=3 &&
+            std::abs(ev.xbutton.y-stage_drag.start_y)<=3 && session.stage_preview.enabled &&
+            stage_drag.viewport.contains(ev.xbutton.x,ev.xbutton.y)) {
+          if (!line.empty()) {
+            session.set_response("Finish or clear pending command before selecting a fixture",false);
+          } else {
+            const auto scene = gma2port::stage_3d_scene(console,
+                programmer.selection_kind()==gma2port::ObjectKind::Fixture
+                    ? programmer.selection() : std::vector<int>{});
+            const int fixture = gma2port::stage_3d_pick_fixture(session.stage_preview.camera,
+                stage_drag.viewport,scene,ev.xbutton.x,ev.xbutton.y);
+            // The scene returns an internal patch identity, never an inferred
+            // public ID. The port's programmer uses those same patch keys.
+            if (fixture>0 && console.patch().find(fixture)) {
+              const auto cmd=gma2port::parse_command("Select Fixture "+std::to_string(fixture),summary.attribute_names);
+              const auto result=gma2port::dispatch_command(cmd,session,console,programmer);
+              std::fprintf(stderr,"stage-3d: pick key=%d ok=%d\n",fixture,result.ok?1:0);
+            }
+          }
+        }
+        redraw();
+        break;
+      }
       dragging_executor = -1;
       // §A2/A3 Tools ScrollBar: end a thumb drag.
       if (session.scrollbar_dragging) {
@@ -5829,6 +5920,22 @@ int main(int argc, char** argv) {
       }
       break;
     case MotionNotify:
+      if (stage_drag.active) {
+        if (!stage_drag.moved &&
+            (std::abs(ev.xmotion.x-stage_drag.start_x)>3 || std::abs(ev.xmotion.y-stage_drag.start_y)>3))
+          stage_drag.moved = true;
+        if (stage_drag.moved) {
+          const float dx=static_cast<float>(ev.xmotion.x-stage_drag.x);
+          const float dy=static_cast<float>(ev.xmotion.y-stage_drag.y);
+          if (session.stage_preview.pan) gma2port::stage_3d_pan(session.stage_preview.camera,dx,dy);
+          else gma2port::stage_3d_orbit(session.stage_preview.camera,dx,dy);
+          stage_drag.x=ev.xmotion.x;
+          stage_drag.y=ev.xmotion.y;
+          std::fprintf(stderr,"stage-3d: %s drag\n",session.stage_preview.pan?"pan":"orbit");
+          redraw();
+        }
+        break;
+      }
       // §A2/A3 Tools ScrollBar: dragging the vertical thumb. Same geometry as the renderer
       // (scrollbar_vertical_rect), so the thumb follows the pointer at the drawn scale.
       if (session.scrollbar_dragging && session.scrollbar_drag_window >= 0) {

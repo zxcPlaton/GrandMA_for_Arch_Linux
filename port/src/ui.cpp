@@ -39,12 +39,55 @@ void stage_bar(Surface& s, int x, int y, int w, const SessionState& session, con
     if (r.empty)
       return; // too narrow for five honest buttons: draw none rather than squashed ones
     const bool supported = which == StageBarButton::ZoomToFit;
-    const bool on = supported && session.stage_zoom_to_fit;
+    const bool on = supported && !session.stage_preview.enabled && session.stage_zoom_to_fit;
     s.fill_rect(r.x, r.y, r.w, r.h, on ? t.tab_selected : t.well);
     s.text(r.x + 3, r.y + 3, stage_bar_label(which),
            on ? t.text : supported ? t.text_dim : t.text_muted, 1);
   }
 }
+// The native 3D preview is visibly separate from the original five-button
+// Stage bar. Keep all projection and camera layout shared with main's hit test.
+bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
+                   const SessionState& session, const Theme& t) {
+  const auto layout = stage_preview_layout(body);
+  const auto& state = session.stage_preview;
+  for (std::size_t n = 0; n < layout.buttons.size(); ++n) {
+    const auto button = static_cast<StagePreviewButton>(n);
+    const auto r = layout.buttons[n];
+    if (r.empty()) continue;
+    const bool active = state.enabled &&
+        (button == StagePreviewButton::Mode ||
+         (button == StagePreviewButton::Orbit && !state.pan) ||
+         (button == StagePreviewButton::Pan && state.pan));
+    s.fill_rect(r.x,r.y,r.w,r.h,active ? t.tab_selected : t.well);
+    auto label = std::string(stage_preview_label(button,state.enabled));
+    while (!label.empty() && Surface::text_width(label,1) > r.w-4) label.pop_back();
+    s.text(r.x+2,r.y+3,label,
+           button == StagePreviewButton::Mode || state.enabled ? t.text : t.text_muted,1);
+  }
+  if (!state.enabled) return false;
+  const auto rev = session.console ? session.console->load_revision() : 0;
+  const auto& geo = state.cached_geometry(show.file,rev);
+  Stage3DScene scene;
+  if (session.console) {
+    const auto selection = session.programmer && session.programmer->selection_kind()==ObjectKind::Fixture
+        ? session.programmer->selection() : std::vector<int>{};
+    scene = stage_3d_scene(*session.console,selection);
+  }
+  const auto placed = static_cast<std::size_t>(std::count_if(scene.fixtures.begin(),scene.fixtures.end(),
+      [](const Stage3DFixture& f){return f.placed;}));
+  auto caption = [&](int row,std::string label) {
+    if (layout.caption.h < row*10+9) return;
+    while (!label.empty() && Surface::text_width(label,1)>layout.caption.w-4) label.pop_back();
+    s.text(layout.caption.x+2,layout.caption.y+row*10,label,t.text_dim,1);
+  };
+  caption(0,geo.limited ? "3D preview (generic) - scenery limited" : "3D preview (generic, not MA3D)");
+  caption(1,"Placed "+std::to_string(placed)+" Auto "+std::to_string(scene.automatic_count)+
+      " Unknown "+std::to_string(scene.unresolved_count)+" Omit "+std::to_string(scene.omitted_count));
+  if (!layout.viewport.empty()) render_stage_3d(s,layout.viewport,geo,scene,state.camera);
+  return true;
+}
+
 // The hard keys of a grandMA, in the order they sit under the command line. Each sends a
 // command the console already understands, so a button can never do anything the command
 // line cannot -- it only removes the typing.
@@ -2342,7 +2385,8 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       // handler hit-tests, so a button cannot be painted where a click misses it. A/B #24 counted
       // ZERO of these in the port while the desk shows five.
       stage_bar(s, bx, by, bw, session, t_);
-      const int bar_h = stage_bar_height();
+      if (stage_preview(s, {bx, by, bw, bh}, show, session, t_)) break;
+      const int bar_h = stage_preview_layout({bx,by,bw,bh}).content.y - by;
       // FIX-15: draw the show's REAL 3D items as a stage plan.
       //
       // The geometry is decoded from class-57 records (payload +96/+100/+104 = x/y/z in metres), not
@@ -2354,7 +2398,8 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
         s.text(bx + 4, by + bar_h + 4, "no show loaded", t_.text_dim, 1);
         break;
       }
-      const auto geo = gma2port::load_stage_geometry(show.file);
+      const auto& geo = session.stage_preview.cached_geometry(show.file,
+          session.console ? session.console->load_revision() : 0);
       if (!geo.walked) {
         s.text(bx + 4, by + bar_h + 4, "show file could not be read", t_.warn, 1);
         break;
@@ -2362,7 +2407,8 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       if (geo.items.empty()) {
         // An empty stage is information: this show carries no positioned 3D items. Saying so is the
         // honest result, distinct from the old claim that the class has no coordinates at all.
-        s.text(bx + 4, by + bar_h + 4, "this show carries no positioned 3D items", t_.text_dim, 1);
+        s.text(bx + 4, by + bar_h + 4, geo.limited ? "scenery limited" :
+               "this show carries no positioned 3D items", t_.text_dim, 1);
         break;
       }
       const auto b = gma2port::stage_bounds(geo);
@@ -2470,19 +2516,20 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
                     static_cast<int>(geo.items.size()), static_cast<double>(b.min_x),
                     static_cast<double>(b.max_x), static_cast<double>(b.min_y),
                     static_cast<double>(b.max_y));
-      s.text(bx + 4, by + 2, hdr, t_.text_dim, 1);
+      s.text(bx + 4, by + bar_h + 2, geo.limited ? std::string("Scenery limited: ")+hdr : hdr,
+             t_.text_dim, 1);
       // Scenery wireframe provenance is stated IN the window: how many items resolved to a
       // DB_3D_MODEL mesh and which link is still refused (fixture symbols, class 59/186/277).
       if (geo.has_wireframe) {
         char wmsg[128];
         std::snprintf(wmsg, sizeof wmsg, "wireframe: %d items drawn from DB_3D_MODEL (%d meshed)",
                       wire_items, static_cast<int>(geo.items.size()));
-        s.text(bx + 4, by + 16, wmsg, t_.text_dim, 1);
+        s.text(bx + 4, by + bar_h + 12, wmsg, t_.text_dim, 1);
       } else {
-        s.text(bx + 4, by + 16, stage_wireframe_unavailable_reason(), t_.text_dim, 1);
+        s.text(bx + 4, by + bar_h + 12, stage_wireframe_unavailable_reason(), t_.text_dim, 1);
       }
       if (drawn == 0)
-        s.text(bx + 4, by + 30, "items lie outside the plotted extent", t_.warn, 1);
+        s.text(bx + 4, by + bar_h + 22, "items lie outside the plotted extent", t_.warn, 1);
       break;
     }
     case SessionState::WindowType::Pool: {
@@ -4504,19 +4551,21 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // same projection as the offscreen one: a plan, x across and y up, fitted with preserved aspect.
     // The geometry comes from the show's class-57 records; nothing here is invented.
     stage_bar(s, x, y, w, session, t_);
-    const int bar_h = stage_bar_height();
+    if (stage_preview(s, {x,y,w,h}, show, session, t_)) break;
+    const int bar_h = stage_preview_layout({x,y,w,h}).content.y - y;
     if (show.file.empty()) {
       s.stroke_text_line(x + 6, y + bar_h + 4, "no show loaded", t_.text_dim, 9);
       break;
     }
-    const auto geo = gma2port::load_stage_geometry(show.file);
+    const auto& geo = session.stage_preview.cached_geometry(show.file,
+        session.console ? session.console->load_revision() : 0);
     if (!geo.walked) {
       s.stroke_text_line(x + 6, y + bar_h + 4, "show file could not be read", t_.warn, 9);
       break;
     }
     if (geo.items.empty()) {
-      s.stroke_text_line(x + 6, y + bar_h + 4, "this show carries no positioned 3D items",
-                         t_.text_dim, 9);
+      s.stroke_text_line(x + 6, y + bar_h + 4, geo.limited ? "scenery limited" :
+                         "this show carries no positioned 3D items", t_.text_dim, 9);
       break;
     }
     const auto b = gma2port::stage_bounds(geo);
@@ -4621,7 +4670,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     (void)any_label;
     char hdr[112];
     std::snprintf(hdr, sizeof hdr, "STAGE  %d items", static_cast<int>(geo.items.size()));
-    s.stroke_text_line(x + 4, y + bar_h + 2, hdr, t_.text_dim, 9);
+    s.stroke_text_line(x + 4, y + bar_h + 2, geo.limited ? std::string("Scenery limited: ")+hdr : hdr,
+                       t_.text_dim, 9);
     // Same statement as the offscreen path: one function, so the two windows cannot word the gap
     // differently.
     if (geo.has_wireframe) {

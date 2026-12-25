@@ -7,6 +7,7 @@
 //   2. the decoder reads positions that are not all the origin (a wrong offset gives zeros);
 //   3. the renderer paints inside its own body and never outside it.
 #include "gma2port/stage_view.hpp"
+#include "gma2port/stage_preview_ui.hpp"
 #include "gma2port/ui.hpp"
 #include <cassert>
 #include <cstdio>
@@ -144,6 +145,38 @@ void test_stage_project_maps_plan_and_height() {
     std::printf("ok: stage_project places x/y on the plan and z as height\n");
 }
 
+void test_native_preview_controls_and_cache() {
+    using namespace gma2port;
+    const Rect body{90,120,246,220};
+    const auto layout = stage_preview_layout(body);
+    for (std::size_t n=0;n<layout.buttons.size();++n) {
+        const auto r=layout.buttons[n];
+        assert(!r.empty());
+        assert(stage_preview_button_at(layout,r.x+r.w/2,r.y+r.h/2)==static_cast<StagePreviewButton>(n));
+        assert(!layout.viewport.contains(r.x,r.y));
+    }
+    assert(stage_preview_button_at(layout,layout.viewport.x+5,layout.viewport.y+5)==StagePreviewButton::Count);
+    assert(layout.viewport.y>body.y+stage_bar_height());
+    StagePreviewState state;
+    StageGeometry geo;
+    Stage3DScene scene;
+    assert(!stage_preview_action(state,StagePreviewButton::ZoomIn,geo,scene));
+    assert(stage_preview_action(state,StagePreviewButton::Mode,geo,scene) && state.enabled);
+    const auto fitted=state.camera;
+    assert(stage_preview_action(state,StagePreviewButton::ZoomIn,geo,scene));
+    assert(state.camera.distance<fitted.distance);
+    assert(stage_preview_action(state,StagePreviewButton::Fit,geo,scene));
+    assert(state.camera==fitted);
+    assert(stage_preview_action(state,StagePreviewButton::Pan,geo,scene) && state.pan);
+    assert(stage_preview_action(state,StagePreviewButton::Orbit,geo,scene) && !state.pan);
+    assert(stage_preview_action(state,StagePreviewButton::Mode,geo,scene) && !state.enabled);
+    assert(!state.cached_geometry("",1).walked);
+    state.geometry.walked=true; // simulate loaded geometry; same key must not reread
+    assert(state.cached_geometry("",1).walked);
+    assert(!state.cached_geometry("",2).walked);
+    std::printf("ok: native 3D controls share geometry, fit/zoom/pan state and cached load revision\n");
+}
+
 } // namespace
 
 int main() {
@@ -157,6 +190,7 @@ int main() {
     test_stage_bar_actions_are_real_or_refused();
     test_wireframe_refusal_names_the_measured_reason();
     test_stage_project_maps_plan_and_height();
+    test_native_preview_controls_and_cache();
     std::printf("stage view tests passed\n");
     return 0;
 }
