@@ -55,6 +55,13 @@ int main(){
     assert(decoded.slots[0].sequence==0&&decoded.slots[1].sequence==9&&decoded.slots[5].sequence==2);
     assert(decoded.slots[6].sequence==0&&decoded.slots[7].sequence==0&&decoded.slots[30].sequence==0);
     assert(decoded.slots[74].sequence==2&&decoded.slots[1].label=="Nine");
+    c.version.patch=60;
+    // The independently checked 3.9.60 shape has the same object framing.
+    const auto old=gma2port::decode_native_executors(c,seq);
+    assert(old.state==State::Ok&&old.imported==3&&old.slots[74].sequence==2);
+    c.version.patch=59;
+    assert(gma2port::decode_native_executors(c,seq).state==State::Unsupported);
+    c.version.patch=63;
     c.bytes.pop_back();
     auto invalid=gma2port::decode_native_executors(c,seq);
     assert(invalid.state==State::Unsupported&&invalid.slots.empty());

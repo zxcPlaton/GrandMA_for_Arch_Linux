@@ -1,6 +1,6 @@
 # Guarded native executor assignments
 
-Modern 3.9.63 show data contains DB_PAGE_POOL_COLLECT (101), DB_PAGE_POOL
+Measured modern 3.9.60/3.9.63 show data contains DB_PAGE_POOL_COLLECT (101), DB_PAGE_POOL
 (103), DB_PAGE (104), DB_EXEC (105), and DB_SEQUENCE (93) records. The
 decoder walks exact absolute child endpoints and preserves null positions
 through the two-level collection hierarchy. In the measured modern shape,
@@ -24,7 +24,7 @@ already verified by the sequence decoder, or the explicit SEQUENCE-number
 fallback if the name cannot be decoded. Non-sequence and dangling
 assignments remain empty with diagnostic counts. A missing or malformed
 native page pool no longer fabricates assignments in sequence order.
-A complete UI comparison and independent second modern file remain necessary.
+A second genuine 3.9.60 control independently confirms the same collection framing and sequence-reference identity rule; it has no sequence references in the supported physical 201–220 domain. Complete UI comparison and evidence for the other physical namespaces remain necessary.
 
 The unit test constructs varied independent record identities, sparse pages
 and slots, reordered sequence entries, non-sequence references, a dangling

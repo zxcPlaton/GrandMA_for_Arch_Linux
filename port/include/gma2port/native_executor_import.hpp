@@ -33,7 +33,7 @@ inline NativeExecutorImport decode_native_executors(const gma2::Container& c,
         }
         if(!page)return result;
         result.state=NativeExecutorImport::State::Unsupported;
-        if(c.version.major!=3||c.version.minor!=9||c.version.patch!=63||!seq)return result;
+        if(c.version.major!=3||c.version.minor!=9||(c.version.patch!=63&&c.version.patch!=60)||!seq)return result;
         auto get=[&](std::size_t p,std::size_t n,std::size_t e)->std::uint64_t{
             if(e>c.bytes.size()||p>e||n>e-p)throw std::runtime_error("truncated executor record");
             std::uint64_t v=0;for(std::size_t i=0;i<n;++i)v|=std::to_integer<std::uint64_t>(c.bytes[p+i])<<(i*8);
