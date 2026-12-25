@@ -49,7 +49,11 @@ try:
     assert same(stage,s.grab('08-expanded-view-recalled'),panel)
     s.click_wait(1230,555,'console: Screen 3 -> view 5')
     assert same(third,s.grab('09-screen3-unchanged'),panel)
-    s.numbered_command();assert same(command,s.grab('10-command-restored'),(760,50,1150,600))
+    s.numbered_command();returned=s.grab('10-command-restored')
+    # The last pressed CMD key is highlighted; all other hardware pixels
+    # in the physical command region must remain unchanged.
+    assert same(command,returned,(760,50,1110,600))
+    assert same(command,returned,(1110,85,1150,600))
     assert 'cmd: "' not in s.logs()
     print('PASS: actual 84%-width numbered workspace, compact View rail, temporary Wing, inert covered chrome, Store/Recall and independent screens; no typed desk commands or lighting output',flush=True)
 finally:s.close()

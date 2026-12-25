@@ -48,7 +48,7 @@ try:
     s.click_wait(45,76,"pool-click: row 0 (preset 4.1)")
     s.click_wait(45,76,"Applied preset 4.1 to 2 fixture(s), 8 value(s)")
     recalled=s.grab("recalled_color")
-    s.click_wait(20,35,"pool-options: opened type=4")
+    s.click_wait(26,35,"pool-options: opened type=4")
     s.grab("pool_options")
     s.numbered_menu(240,388,"pool-options: type=4")
     s.key("Escape")
