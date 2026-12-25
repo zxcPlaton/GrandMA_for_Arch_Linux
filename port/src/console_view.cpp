@@ -53,6 +53,7 @@ void draw_console_layout(Surface& s, Ui& ui,
                          std::size_t focused_window, std::size_t active_tab,
                          std::size_t active_layer,
                          const WindowLayout* window_frames, bool show_layers) {
+  ui.set_expanded_workspace(session.has_workspace() && session.screen_view!=SessionState::ScreenView::Command);
   const Theme t = ui.theme();
   const int w = s.width();
   const int h = s.height();
@@ -281,7 +282,7 @@ void draw_console_layout(Surface& s, Ui& ui,
   Workspace::render(s, w, h, t, active_tab, active_layer, enc, 4, command_text, resp,
                               session.response_ok, execs, per, titles, shown,
                               visible_slot_of(session, focused_window), frames_ptr,
-                              show_layers);
+                              show_layers,session.default_keyword==ObjectKind::Fixture?"[Fixture]> ":"[Channel]> ");
 
   // The view switcher must CHANGE THE SCREEN, or it is a key that reports a state nobody sees.
   // Masters, Extern and the numbered screens replace the working area with their own content; the
@@ -410,6 +411,29 @@ void draw_console_layout(Surface& s, Ui& ui,
   }
 
   } // end: window bodies are the Command screen's content
+
+  if(t.expanded_workspace) {
+    const int screen=session.public_screen_number();
+    for(int slot=1;slot<=10;++slot) {
+      auto q=Workspace::view_button_rect(w,h,t,slot);
+      const auto* view=session.user_views.recall_button(screen,slot);
+      s.fill_rect(q.x,q.y,q.w,q.h,t.well);
+      s.frame_rect(q.x,q.y,q.w,q.h,view?t.accent:t.frame);
+      std::string label=view?view->name:"V"+std::to_string(slot);
+      while(!label.empty()&&stroke_text_width(label,10)>q.w-4)label.pop_back();
+      s.stroke_text_line(q.x+2,q.y+2,label,view?t.text:t.text_dim,10);
+      if(view) {
+        const auto snapshot=view->screens.find(screen);
+        if(snapshot!=view->screens.end()){
+          Rect thumb{q.x+5,q.y+15,q.w-10,std::max(0,q.h-19)};
+          for(const auto& f:snapshot->second.frames){
+            auto fr=f.project(thumb);
+            if(!fr.empty()){s.fill_rect(fr.x,fr.y,fr.w,fr.h,t.panel);s.frame_rect(fr.x,fr.y,fr.w,fr.h,t.accent_dim);}
+          }
+        }
+      }
+    }
+  }
 
   // Setup is a modal workspace view, not a hidden fourth/fifth window.
   // Leave the operator's workspace frames and window types intact underneath.
@@ -823,6 +847,31 @@ void draw_console_layout(Surface& s, Ui& ui,
       while(!notice.empty() && stroke_text_width(notice,10)>layout.notice.w-4)notice.pop_back();
       s.stroke_text_line(layout.notice.x+2,layout.notice.y+3,notice,t.text_dim,10);
     }
+  }
+
+  if(session.store_view_dialog) {
+    const auto lay=store_view_layout(ConsolePanel::workspace_rect(w,h,t));
+    auto tile=[&](Rect q,std::string label,std::uint32_t bg,std::uint32_t fg,bool selected=false){
+      if(q.empty())return;
+      s.fill_rect(q.x,q.y,q.w,q.h,bg);
+      s.frame_rect(q.x,q.y,q.w,q.h,selected?t.accent:t.frame);
+      while(!label.empty()&&stroke_text_width(label,12)>q.w-4)label.pop_back();
+      s.stroke_text_line(q.x+std::max(2,(q.w-stroke_text_width(label,12))/2),q.y+std::max(1,(q.h-12)/2),label,fg,12);
+    };
+    s.fill_rect(lay.box.x,lay.box.y,lay.box.w,lay.box.h,t.panel_dark);
+    s.frame_rect(lay.box.x,lay.box.y,lay.box.w,lay.box.h,t.frame);
+    tile(lay.title,session.rename_view_id?"Label View":"Store View",0x000075,t.text);
+    tile(lay.close,"X",t.well,t.accent);
+    s.stroke_text_line(lay.box.x+5,lay.name.y+12,"Name",t.text,10);
+    tile(lay.name,session.store_view_name+"_",0x174d28,t.text,true);
+    if(!session.rename_view_id){
+      for(int n=1;n<=6;++n)tile(lay.screen[n-1],"Screen "+std::to_string(n),t.well,session.store_view_screens[n-1]?t.accent:t.text,session.store_view_screens[n-1]);
+      tile(lay.all,"All",t.well,t.text);
+    }
+    tile(lay.please,"Please",t.well,t.accent,true);
+    std::string msg=session.store_view_notice;
+    while(!msg.empty()&&stroke_text_width(msg,10)>lay.box.w-8)msg.pop_back();
+    s.stroke_text_line(lay.box.x+4,lay.all.y-23,msg,t.text_dim,10);
   }
 
   if (t.status_bar > 0) {

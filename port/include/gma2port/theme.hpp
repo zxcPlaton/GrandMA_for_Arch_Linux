@@ -115,6 +115,9 @@ struct Theme {
     // At 1600x950 the original's hardware keys are about 60x55 pixels and its text is comfortably
     // readable. These are that layout expressed as fractions and minimums so it scales to any
     // window instead of being pinned to one resolution.
+    // Native single-window presentation: editable numbered/external screens
+    // devote the upper area to the user's windows; command screen retains its measured layout.
+    bool expanded_workspace=false;
     int title_bar = 26;
     int status_bar = 22;
 

@@ -296,6 +296,10 @@ add_executable(window-layout-tests tests/window_layout_tests.cpp)
 target_link_libraries(window-layout-tests PRIVATE gma2port_ui)
 target_compile_options(window-layout-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME window-layout COMMAND window-layout-tests)
+add_executable(view-store-tests tests/view_store_tests.cpp)
+target_link_libraries(view-store-tests PRIVATE gma2port_ui)
+target_compile_options(view-store-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME view-store COMMAND view-store-tests)
 
 # FIX-15: Stage View is a real window backed by decoded show geometry.
 add_executable(stage-view-tests tests/stage_view_tests.cpp)

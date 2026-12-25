@@ -571,7 +571,7 @@ void refresh_channel_rows(SessionState& session, const ShowSummary& show, bool r
     for (const auto& [address, id] : session.channel_source_ids)
       rows.emplace(address, ChannelRow{id, address, 0, {}});
     if (session.programmer) {
-      for (const auto& [address, level] : session.programmer->raw_channels()) {
+      for (const auto& [address, level] : session.programmer->output_channels()) {
         static_cast<void>(level);
         if (address >= 1 && address <= 512)
           rows.try_emplace(static_cast<std::uint16_t>(address),
@@ -885,7 +885,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 14; }
+std::size_t Ui::window_type_count() { return 15; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -909,6 +909,7 @@ const char* Ui::window_type_name(std::size_t index) {
   // appends it to a std::string -- the same crash that happened when the playback types were added.
   case 12: return "Pool";
   case 13: return "Stage View";
+  case 14: return "Command Line Feedback";
   default: return nullptr;
   }
 }
@@ -960,6 +961,7 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   // e.g. "Relaxing M 1" at (1.210, 4.127, 0.000). load_stage_geometry() reads them; the renderer
   // draws them. No wireframe is invented: an item with no readable triple is skipped rather than
   // placed at the origin.
+  if (key=="commandfeedback"||key=="commandlinefeedback"||key=="commandline") { out=SessionState::WindowType::CommandFeedback; return true; }
   if (key == "stage" || key == "stageview") { out = SessionState::WindowType::StageView; return true; }
   return false;
 }
@@ -2365,6 +2367,9 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       row("SEQUENCES  " + std::to_string(show.sequences.size()));
       break;
     }
+    case SessionState::WindowType::CommandFeedback:
+      render_window(s,bx,by,bw,bh,SessionState::WindowType::CommandFeedback,show,browser,session);
+      break;
     case SessionState::WindowType::StageView: {
       // §A1/A2 Stage View top bar: the desk's own five controls, drawn from the SAME layout the click
       // handler hit-tests, so a button cannot be painted where a click misses it. A/B #24 counted
@@ -4528,6 +4533,22 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       }
       const std::string text = pool_prefix + entry.number + "  " + shown_name;
       s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);
+    }
+    break;
+  }
+  case SessionState::WindowType::CommandFeedback: {
+    const int line_h=13, pairs=std::max(1,h/(line_h*2));
+    const auto begin=session.feedback.size()>static_cast<std::size_t>(pairs)?
+        session.feedback.size()-static_cast<std::size_t>(pairs):0;
+    int yy=y+2;
+    auto row=[&](std::string value,std::uint32_t color){
+      while(!value.empty()&&stroke_text_width(value,10)>w-6)value.pop_back();
+      if(yy+10<=y+h)s.stroke_text_line(x+3,yy,value,color,10);
+      yy+=line_h;
+    };
+    for(std::size_t i=begin;i<session.feedback.size();++i) {
+      const auto& f=session.feedback[i];row("> "+f.command,t_.text);
+      row(f.result,f.ok?t_.text_dim:t_.warn);
     }
     break;
   }

@@ -48,16 +48,20 @@ Rect content_of(int width, int height, const Theme& t) {
     return ConsolePanel::workspace_rect(width, height, t);
 }
 Rect attr_band(int width, int height, const Theme& t) {
+    if(t.expanded_workspace)return band_rect(content_of(width,height,t),0.70,0.30);
     return band_rect(content_of(width, height, t), 0.0, Theme::kAttrBand);
 }
 Rect window_band(int width, int height, const Theme& t) {
+    if(t.expanded_workspace){auto q=band_rect(content_of(width,height,t),0.0,0.66);q.w-=std::min(80,std::max(40,q.w/7));return q;}
     return band_rect(content_of(width, height, t), Theme::kAttrBand, Theme::kWindowBand);
 }
 Rect command_band(int width, int height, const Theme& t) {
+    if(t.expanded_workspace)return band_rect(content_of(width,height,t),0.66,0.04);
     return band_rect(content_of(width, height, t), Theme::kAttrBand + Theme::kWindowBand,
                      Theme::kCommandBand);
 }
 Rect exec_band(int width, int height, const Theme& t) {
+    if(t.expanded_workspace)return {};
     return band_rect(content_of(width, height, t),
                      Theme::kAttrBand + Theme::kWindowBand + Theme::kCommandBand,
                      Theme::kExecBand);
@@ -71,6 +75,7 @@ int executor_separator_w(int band_w) {
 }
 
 Rect exec_key_band(int width, int height, const Theme& t) {
+    if(t.expanded_workspace)return {};
     return band_rect(content_of(width, height, t),
                      Theme::kAttrBand + Theme::kWindowBand + Theme::kCommandBand +
                          Theme::kExecBand,
@@ -416,6 +421,14 @@ int Workspace::encoder_precision_at(int width, int height, const Theme& t, int p
 Rect Workspace::window_area_rect(int width, int height, const Theme& t) {
     const Rect band = window_band(width, height, t);
     return Rect{band.x + 1, band.y + 1, band.w - 2, band.h - 2};
+}
+
+Rect Workspace::view_button_rect(int width,int height,const Theme& t,int slot) {
+    if(!t.expanded_workspace||slot<1||slot>10)return {};
+    const auto band=window_band(width,height,t);
+    const auto host=content_of(width,height,t);
+    const int top=band.y+(slot-1)*band.h/10,bottom=band.y+slot*band.h/10;
+    return {band.x+band.w+2,top+1,host.w-band.w-4,std::max(0,bottom-top-2)};
 }
 
 Rect Workspace::window_title_rect(int width, int height, const Theme& t, std::size_t index,
@@ -966,7 +979,7 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
                        const std::string& response, bool response_ok,
                        const ExecutorView* executors, std::size_t exec_count,
                        const char* const* window_titles, std::size_t window_count,
-                       std::size_t focused_window, const Rect* window_frames, bool show_layers) {
+                       std::size_t focused_window, const Rect* window_frames, bool show_layers,const char* command_prompt) {
     // A window draws at its own frame when one was supplied, so a window the user dragged stays
     // where it was put. With no frames the even grid is used, which keeps every existing offscreen
     // screenshot byte-identical.
@@ -1063,7 +1076,7 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
 
         // The prompt, then the typed command. The text is fitted, never clipped: a command line
         // that loses characters is worse than one that shrinks them.
-        const std::string prompt = "[Channel]> ";
+        const std::string prompt = command_prompt;
         int th = std::max(11, std::min(Theme::kKeyTextH, cmd.h - 8));
         const int prompt_w = stroke_text_width(prompt, th);
         int x = cmd.x + dot + 8;
@@ -1229,9 +1242,12 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
     for (std::size_t v = 0; v < n; ++v) {
       session.view_windows[v].fill(SessionState::WindowType::Empty);
       session.view_focus[v] = SessionState::kNoWindow;
+      session.screen_pool_kinds[v].fill(PoolKind::Preset);
     }
     session.view_windows[idx(session.screen_view)] = session.windows;
     session.view_focus[idx(session.screen_view)] = session.focus_window;
+    session.screen_pool_kinds[idx(session.screen_view)]=session.window_pool_kind;
+    session.screen_sheet_options[idx(session.screen_view)]=session.sheet_options;
     session.view_windows_ready = true;
   }
   if (session.screen_view != to) {
@@ -1240,6 +1256,8 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
     if (from < n) {
       session.view_windows[from] = session.windows;
       session.view_focus[from] = session.focus_window;
+      session.screen_pool_kinds[from]=session.window_pool_kind;
+      session.screen_sheet_options[from]=session.sheet_options;
     }
   }
   session.basic_window_menu_open=false;
@@ -1248,6 +1266,10 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
   // Restore where we are going.
   session.windows = session.view_windows[idx(to)];
   session.focus_window = session.view_focus[idx(to)];
+  session.window_pool_kind=session.screen_pool_kinds[idx(to)];
+  session.sheet_options=session.screen_sheet_options[idx(to)];
+  session.window_pool_scroll.fill(0);
+  session.window_pool_selected.fill(-1);
 }
 
 } // namespace gma2port

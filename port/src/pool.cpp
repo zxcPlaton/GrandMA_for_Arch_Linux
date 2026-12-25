@@ -95,6 +95,9 @@ PendingVerb pending_verb_from_word(const std::string& word) {
     lower.reserve(word.size());
     for (char ch : word)
         lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    const auto first=lower.find_first_not_of(" \t\r\n");
+    if(first==std::string::npos)return PendingVerb::None;
+    lower=lower.substr(first,lower.find_last_not_of(" \t\r\n")-first+1);
     if (lower == "store")
         return PendingVerb::Store;
     if (lower == "delete")

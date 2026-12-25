@@ -85,6 +85,7 @@ public:
 
     // --- the window area ------------------------------------------------------------
     static Rect window_area_rect(int width, int height, const Theme& t);
+    static Rect view_button_rect(int width,int height,const Theme& t,int slot);
     static Rect window_title_rect(int width, int height, const Theme& t, std::size_t index,
                                   std::size_t count);
     static Rect window_body_rect(int width, int height, const Theme& t, std::size_t index,
@@ -195,7 +196,8 @@ public:
                        // present a window draws where the user actually dragged it.
                        const Rect* window_frames = nullptr,
                        // Layer Control: false hides the attribute/layer strip row.
-                       bool show_layers = true);
+                       bool show_layers = true,
+                       const char* command_prompt = "[Channel]> ");
 };
 
 } // namespace gma2port

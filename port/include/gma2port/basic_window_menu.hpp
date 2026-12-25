@@ -33,7 +33,7 @@ inline constexpr BasicWindowItem basic_other[] = {
     {"Info",nullptr},{"Layout View",nullptr},{"Masters",nullptr},{"Sequence Info",nullptr},{"Smart",nullptr},
     {"Stage","Stage"},{"Timecode\nView",nullptr},{"VPU Pixel\nMapper View",nullptr}};
 inline constexpr BasicWindowItem basic_system[] = {
-    {"Command Line",nullptr},{"Desk Status",nullptr},{"Help",nullptr},{"Message\nCenter",nullptr},
+    {"Command Line","Command Feedback"},{"Desk Status",nullptr},{"Help",nullptr},{"Message\nCenter",nullptr},
     {"Network\nDimmer",nullptr},{"Performance",nullptr},{"Plugins",nullptr},{"Sound Input",nullptr},{"System\nMonitor",nullptr}};
 inline constexpr std::span<const BasicWindowItem> basic_window_items(BasicWindowTab tab) {
     switch(tab) {

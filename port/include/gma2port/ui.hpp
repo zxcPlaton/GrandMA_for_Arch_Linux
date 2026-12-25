@@ -6,6 +6,8 @@
 #include "gma2/cue_levels.hpp"
 #include "gma2port/command_dialogs.hpp"
 #include "gma2port/basic_window_menu.hpp"
+#include "gma2port/view_store.hpp"
+#include "gma2port/view_ui.hpp"
 #include "gma2port/channel_sheet.hpp"
 #include "gma2port/dmx_sheet.hpp"
 #include "gma2port/command_line.hpp"
@@ -508,6 +510,7 @@ struct SessionState {
         // theatre_demo_show as 24 items with names like "Relaxing M 1" at (1.210, 4.127, 0.000).
         // An earlier pass refused this window claiming those coordinates did not exist; they do.
         StageView,
+        CommandFeedback,
     };
     // How many cells the screen is divided into: two columns by three rows. That is enough to
     // hold the windows an operator uses at once and, at 1280x800, still leaves every cell large
@@ -528,6 +531,34 @@ struct SessionState {
     // constructor, because SessionState is aggregate-initialised in the app and in tests.
     bool view_windows_ready = false;
     bool basic_window_menu_open = false;
+    ObjectKind default_keyword=ObjectKind::Channel;
+    struct FeedbackEntry { std::string command, result; bool ok=true; };
+    std::vector<FeedbackEntry> feedback;
+    void record_feedback(std::string command,std::string result,bool ok) {
+        if(feedback.size()>=256)feedback.erase(feedback.begin());
+        feedback.push_back({std::move(command),std::move(result),ok});
+    }
+    // Official numbered screen keys mapped independently of Masters/Overlay.
+    int public_screen_number() const {
+        switch(screen_view) {
+        case ScreenView::Command:return 1;case ScreenView::Screen2:return 2;
+        case ScreenView::Screen3:return 3;case ScreenView::Screen4:return 4;
+        case ScreenView::Extern1:return 5;case ScreenView::Extern2:return 6;
+        default:return 0;
+        }
+    }
+    static ScreenView view_for_public_screen(int n) {
+        switch(n){case 2:return ScreenView::Screen2;case 3:return ScreenView::Screen3;
+        case 4:return ScreenView::Screen4;case 5:return ScreenView::Extern1;
+        case 6:return ScreenView::Extern2;default:return ScreenView::Command;}
+    }
+    using UserViews=ViewStore<WindowType,PoolKind,kWindowCells,6>;
+    UserViews user_views;
+    int store_view_slot=0,store_view_screen=0,rename_view_id=0;
+    bool store_view_dialog=false,store_view_replace=false;
+    std::string store_view_name,store_view_notice;
+    std::array<bool,6> store_view_screens{};
+
     BasicWindowTab basic_window_tab = BasicWindowTab::Sheets;
     std::string basic_window_notice;
     // Masters and Command Overlay are specialised panels; all numbered and
@@ -704,6 +735,8 @@ struct SessionState {
         PoolKind::Preset, PoolKind::Preset, PoolKind::Preset};
     // The pool kind a window cell shows: per-cell when the cell is known, the session fallback
     // otherwise. One function so renderer, click handler and tests cannot disagree.
+    std::array<std::array<PoolKind,kWindowCells>,kScreenViewCount> screen_pool_kinds{};
+    std::array<std::array<SheetOptionsState,kWindowCells>,kScreenViewCount> screen_sheet_options{};
     [[nodiscard]] PoolKind pool_kind_for(std::size_t cell) const {
         return cell < kWindowCells ? window_pool_kind[cell] : pool_kind;
     }
@@ -753,6 +786,7 @@ public:
     // The theme, so a second presentation (the console layout in main.cpp) draws the same colours
     // instead of keeping its own copy that drifts.
     [[nodiscard]] const Theme& theme() const { return t_; }
+    void set_expanded_workspace(bool b) { t_.expanded_workspace=b; }
 
     // Sets which view the geometry describes. The window calls this before both rendering and
     // hit-testing, so a click always lands on the pixels that were drawn for that view. Default

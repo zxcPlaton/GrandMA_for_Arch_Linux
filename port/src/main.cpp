@@ -635,12 +635,88 @@ int main(int argc, char** argv) {
     }
   };
 
+  const auto capture_view_screen = [&](int n) {
+    using namespace gma2port;
+    SessionState::UserViews::Arrangement a;
+    const auto screen=SessionState::view_for_public_screen(n);
+    const auto idx=static_cast<std::size_t>(screen);
+    const bool current=screen==session.screen_view;
+    a.windows=current?session.windows:session.view_windows[idx];
+    a.pools=current?session.window_pool_kind:session.screen_pool_kinds[idx];
+    a.focus=current?session.focus_window:session.view_focus[idx];
+    Theme th=ui.theme();th.expanded_workspace=n!=1;
+    auto area=Workspace::window_area_rect(win.width,win.height,th);
+    WindowLayout layout;
+    if(current)layout=window_frames;
+    else if(screen_frames_ready[idx]){layout=screen_frames[idx];layout.recontain(screen_frame_areas[idx],area);}
+    else {
+      std::size_t count=0;for(auto wt:a.windows)count+=wt!=SessionState::WindowType::Empty;
+      layout.reset(area.x,area.y,area.w,area.h,count);
+    }
+    std::size_t slot=0;
+    for(std::size_t i=0;i<a.windows.size();++i)
+      if(a.windows[i]!=SessionState::WindowType::Empty)
+        a.frames[i]=ViewFrame::capture(layout.frame(slot++).rect(),area);
+    return a;
+  };
+  const auto restore_view = [&](const gma2port::SessionState::UserViews::View& view) {
+    using namespace gma2port;
+    for(const auto& [n,a]:view.screens) {
+      const auto screen=SessionState::view_for_public_screen(n);
+      const auto idx=static_cast<std::size_t>(screen);
+      Theme th=ui.theme();th.expanded_workspace=n!=1;
+      const auto area=Workspace::window_area_rect(win.width,win.height,th);
+      std::size_t count=0;for(auto wt:a.windows)count+=wt!=SessionState::WindowType::Empty;
+      WindowLayout restored;restored.reset(area.x,area.y,area.w,area.h,count);
+      std::size_t slot=0;
+      for(std::size_t i=0;i<a.windows.size();++i)
+        if(a.windows[i]!=SessionState::WindowType::Empty){
+          auto q=a.frames[i].project(area);if(!q.empty())restored.set_frame(slot,q,area);++slot;
+        }
+      session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;
+      if(screen==session.screen_view) {
+        session.windows=a.windows;session.focus_window=a.focus;session.window_pool_kind=a.pools;
+        session.sheet_options_window=SessionState::kNoWindow;
+        window_frames=restored;window_frames_for=count;
+      } else {
+        screen_frames[idx]=restored;screen_frames_ready[idx]=true;screen_frame_areas[idx]=area;
+      }
+    }
+  };
+  const auto apply_store_view = [&]() {
+    using namespace gma2port;
+    if(session.rename_view_id){
+      if(!session.user_views.rename_view(session.rename_view_id,session.store_view_name)){
+        session.store_view_notice="Enter a valid view name";return;
+      }
+      session.set_response("View renamed",true);
+      std::fprintf(stderr,"view-button: renamed id=%d\n",session.rename_view_id);
+    } else {
+      SessionState::UserViews::ScreenSet set;
+      for(int n=1;n<=6;++n)if(session.store_view_screens[n-1])set.emplace(n,capture_view_screen(n));
+      auto id=session.user_views.store_button(session.store_view_screen,session.store_view_slot,session.store_view_name,
+          std::move(set),session.store_view_replace);
+      if(!id){session.store_view_notice="Select screen(s) and a valid name";return;}
+      session.set_response("Stored view "+std::to_string(*id),true);
+      std::fprintf(stderr,"view-button: stored screen=%d slot=%d id=%d\n",session.store_view_screen,session.store_view_slot,*id);
+    }
+    session.store_view_dialog=false;session.rename_view_id=0;session.store_view_notice.clear();line.clear();
+  };
+
   const auto submit_command = [&]() {
     const std::string submitted = line.text();
     if (submitted.empty())
       return;
     line.submit(submitted);
-    const auto parsed = gma2port::parse_command(submitted, summary.attribute_names);
+    const auto keyword=gma2port::default_object_keyword(submitted);
+    if(keyword==gma2port::ObjectKind::Fixture || keyword==gma2port::ObjectKind::Channel){
+      session.default_keyword=keyword;
+      const std::string msg=keyword==gma2port::ObjectKind::Fixture?"Default keyword Fixture":"Default keyword Channel";
+      session.set_response(msg,true);session.record_feedback(submitted,msg,true);
+      std::fprintf(stderr,"cmd: \"%s\" -> ok=1 %s\n",submitted.c_str(),msg.c_str());
+      return;
+    }
+    const auto parsed = gma2port::parse_command(submitted, summary.attribute_names,session.default_keyword);
     auto applied = gma2port::dispatch_command(parsed, session, console, programmer);
     if (applied.ok && (parsed.kind == gma2port::CommandKind::Load ||
                        parsed.kind == gma2port::CommandKind::Save))
@@ -648,6 +724,7 @@ int main(int argc, char** argv) {
     apply_session_command(parsed, submitted, applied);
     response_text = applied.message;
     session.set_response(response_text, applied.ok);
+    session.record_feedback(submitted,applied.message,applied.ok);
     std::fprintf(stderr, "cmd: \"%s\" -> ok=%d %s\n", submitted.c_str(),
                  applied.ok ? 1 : 0, applied.message.c_str());
   };
@@ -672,12 +749,14 @@ int main(int argc, char** argv) {
     // Keep the frames in step with the visible window count. A new window, a `Window n DMX` or a
     // deleted one changes the count, and the default layout is a grid over that count.
     {
+      const auto previous_area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
+      ui.set_expanded_workspace(session.has_workspace() && session.screen_view!=gma2port::SessionState::ScreenView::Command);
       const std::size_t shown_now = visible_window_count(session);
       const auto area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
       if(frame_screen!=session.screen_view) {
         const auto old=static_cast<std::size_t>(frame_screen);
         screen_frames[old]=window_frames;
-        screen_frame_areas[old]=area;
+        screen_frame_areas[old]=previous_area;
         screen_frames_ready[old]=true;
         frame_screen=session.screen_view;
         const auto next=static_cast<std::size_t>(frame_screen);
@@ -1366,6 +1445,14 @@ int main(int argc, char** argv) {
         break;
       }
 
+      if(session.store_view_dialog) {
+        if(ks==XK_Escape){session.store_view_dialog=false;session.rename_view_id=0;}
+        else if(ks==XK_Return||ks==XK_KP_Enter)apply_store_view();
+        else if(ks==XK_BackSpace&&!session.store_view_name.empty())session.store_view_name.pop_back();
+        else if(n>0&&buf[0]>=32&&buf[0]<127&&session.store_view_name.size()<128)
+          session.store_view_name.append(buf,static_cast<std::size_t>(n));
+        redraw();break;
+      }
       if (session.basic_window_menu_open) {
         if (ks==XK_Escape) {
           session.basic_window_menu_open=false;
@@ -1660,6 +1747,22 @@ int main(int argc, char** argv) {
         session.set_response(backup.status(), backup.status_ok());
         redraw();
         break; // a click on or outside the modal must never hit underlying controls
+      }
+
+      if(session.store_view_dialog) {
+        using namespace gma2port;
+        if(ev.xbutton.button==Button1){
+          const int mx=ev.xbutton.x,my=ev.xbutton.y;
+          const auto lay=store_view_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+          const auto key=ConsolePanel::key_at(win.width,win.height,ui.theme(),mx,my);
+          const std::string_view hardware=key==ConsolePanel::kNoKey?"":ConsolePanel::keys()[key].label;
+          if(lay.close.contains(mx,my)||hardware=="Esc"){session.store_view_dialog=false;session.rename_view_id=0;}
+          else if(lay.please.contains(mx,my)||hardware=="Please")apply_store_view();
+          else if(!session.rename_view_id&&lay.all.contains(mx,my))session.store_view_screens.fill(true);
+          else if(!session.rename_view_id)for(std::size_t i=0;i<lay.screen.size();++i)
+            if(lay.screen[i].contains(mx,my))session.store_view_screens[i]=!session.store_view_screens[i];
+        }
+        redraw();break;
       }
 
       if (session.basic_window_menu_open) {
@@ -2358,7 +2461,17 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "console: %s -> view %d\n", label.c_str(),
                          static_cast<int>(session.screen_view));
           } else if (k.kind == ConsolePanel::KeyKind::Text) {
+            if(!text.empty()&&std::isalpha(static_cast<unsigned char>(text.front()))&&!line.empty()&&
+               !std::isspace(static_cast<unsigned char>(line.text().back())))line.insert(' ');
             line.insert(text);
+            if(label=="At"||label=="."){
+              std::string shortcut=line.text();
+              std::transform(shortcut.begin(),shortcut.end(),shortcut.begin(),[](unsigned char c){return std::tolower(c);});
+              while(!shortcut.empty()&&std::isspace(static_cast<unsigned char>(shortcut.back())))shortcut.pop_back();
+              const auto parsed=parse_command(line.text(),summary.attribute_names,session.default_keyword);
+              const bool double_at=shortcut.ends_with("at at"),double_dot=shortcut.ends_with("..")||shortcut.ends_with(". .");
+              if(parsed.kind==CommandKind::SetAt&&(double_at||double_dot))submit_command();
+            }
             std::fprintf(stderr, "console: %s -> line='%s'\n", label.c_str(),
                          line.text().c_str());
           } else {
@@ -2645,6 +2758,37 @@ int main(int argc, char** argv) {
                        dir < 0 ? "-" : "+", applied.ok ? 1 : 0);
           redraw();
           break;
+        }
+        if(session.has_workspace()&&th.expanded_workspace&&ev.xbutton.button==Button1){
+          int view_slot=0;
+          for(int i=1;i<=10;++i)if(Workspace::view_button_rect(win.width,win.height,th,i).contains(mx,my))view_slot=i;
+          if(view_slot){
+            const int screen=session.public_screen_number();
+            const auto pending=pending_verb_from_word(line.text());
+            const int id=session.user_views.button_id(screen,view_slot);
+            std::string word=line.text();
+            word.erase(std::remove_if(word.begin(),word.end(),[](unsigned char c){return std::isspace(c);}),word.end());
+            std::transform(word.begin(),word.end(),word.begin(),[](unsigned char c){return std::tolower(c);});
+            if(pending==PendingVerb::Store){
+              session.store_view_dialog=true;session.store_view_screen=screen;session.store_view_slot=view_slot;
+              session.store_view_replace=id!=0;session.rename_view_id=0;
+              session.store_view_name.clear();session.store_view_screens.fill(false);if(screen>0)session.store_view_screens[screen-1]=true;
+              session.store_view_notice=id?"Replace button assignment? Please confirms":"Select screens and name";
+              std::fprintf(stderr,"view-button: store dialog screen=%d slot=%d\n",screen,view_slot);
+            } else if((word=="assignassign"||word=="label")&&id){
+              session.store_view_dialog=true;session.rename_view_id=id;session.store_view_name=session.user_views.find(id)->name;
+              session.store_view_notice="Edit name and press Please";
+            } else if(pending==PendingVerb::Delete){
+              const bool ok=session.user_views.unassign_button(screen,view_slot);
+              session.set_response(ok?"View button unassigned":"View button already empty",ok);line.clear();
+            } else if(line.empty()){
+              if(const auto* view=session.user_views.recall_button(screen,view_slot)){
+                restore_view(*view);session.set_response("Recalled "+view->name,true);
+                std::fprintf(stderr,"view-button: recalled screen=%d slot=%d\n",screen,view_slot);
+              } else session.set_response("Empty view button: Store then click",false);
+            } else session.set_response("Finish or clear pending command",false);
+            redraw();break;
+          }
         }
         // Working-window titles focus a window.
         // The SAME capped count the renderer used. Counting all non-empty cells here made `shown`
