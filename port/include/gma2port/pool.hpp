@@ -63,6 +63,17 @@ inline PoolOptionsLayout pool_options_layout(Rect area){
     }
     return l;
 }
+struct PresetScopeLayout {Rect box,selective,global,close,notice;};
+inline PresetScopeLayout preset_scope_layout(Rect area){
+    PresetScopeLayout l;const int w=std::min(400,area.w-16),h=std::min(140,area.h-16);
+    if(w<170||h<110)return l;
+    l.box={area.x+(area.w-w)/2,area.y+(area.h-h)/2,w,h};
+    l.close={l.box.x+w-26,l.box.y,26,24};
+    l.selective={l.box.x+8,l.box.y+48,(w-24)/2,42};
+    l.global={l.box.x+w/2+4,l.box.y+48,(w-24)/2,42};
+    l.notice={l.box.x+8,l.box.y+102,w-16,24};
+    return l;
+}
 struct PoolGridLayout { Rect body;int columns=0,rows=0; };
 inline PoolGridLayout pool_grid_layout(Rect body){
     if(body.w<20||body.h<34)return {};

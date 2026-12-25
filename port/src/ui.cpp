@@ -4530,6 +4530,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           if(session.programmer){
             const auto label=type<0?session.programmer->group_label(slot):session.programmer->preset_label(Programmer::preset_key(type,slot));
             if(!label.empty())name=label;
+            if(type>=0){
+              const auto itp=session.programmer->presets().find(Programmer::preset_key(type,slot));
+              if(itp!=session.programmer->presets().end()&&itp->second.scope!=PresetScope::Legacy)
+                s.stroke_text_line(q.x+q.w-15,q.y+2,itp->second.scope==PresetScope::Global?"G":"S",itp->second.scope==PresetScope::Global?0xe99d38:0xdd5050,10);
+            }
           }
           while(!name.empty()&&stroke_text_width(name,10)>q.w-6)name.pop_back();
           s.stroke_text_line(q.x+3,q.y+16,name,t_.text,10);

@@ -240,6 +240,30 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
   for (const auto& [number, preset] : show.presets) {
     static_cast<void>(number);
     if (!validate_levels(preset.values, preset.attributes)) return false;
+    if(preset.scope!=PresetScope::Legacy){
+      int type=0,slot=0;
+      if(!Programmer::preset_address_of(number,type,slot)||type>9||slot<=0){
+        error="Scoped preset needs standard typed address";return false;
+      }
+      std::set<int> ids;
+      for(const auto& [id,v]:preset.values)ids.insert(id);
+      for(const auto& [key,v]:preset.attributes)ids.insert(key.first);
+      if(ids.empty()){error="Empty scoped preset";return false;}
+      for(int id:ids)if(std::none_of(show.patches.begin(),show.patches.end(),[&](const auto& e){return e.fixture==id;})){
+        error="Scoped preset source not patched";return false;
+      }
+      if(preset.scope==PresetScope::Global){
+        if(ids.size()!=1||preset.global_profile.empty()||!fixture_semantic_text_ok(preset.global_profile)){
+          error="Global preset requires one source profile";return false;
+        }
+        const auto it=show.patch_types.find(*ids.begin());
+        if(it==show.patch_types.end()||fold_profile_id(it->second)!=fold_profile_id(preset.global_profile)){
+          error="Global preset source profile changed";return false;
+        }
+      }else if(preset.scope!=PresetScope::Selective||!preset.global_profile.empty()){
+        error="Invalid scoped preset metadata";return false;
+      }
+    }else if(!preset.global_profile.empty()){error="Legacy preset has global profile";return false;}
   }
   for (const auto& effect : show.effects)
     for (const int fixture : effect.fixtures) {
@@ -467,6 +491,8 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       f << "preset " << type << "." << slot << "\n";
     else
       f << "preset " << number << "\n";
+    if(preset.scope!=PresetScope::Legacy)
+      f << "pscope " << (preset.scope==PresetScope::Selective?"selective":"global") << ' ' << std::quoted(preset.global_profile) << "\n";
     for (const auto& [fx, pct] : preset.values)
       f << "pv " << fx << " " << pct << "\n";
     // Separate records for dimmer and attribute levels, for the same reason cues
@@ -547,7 +573,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       cur_cue = nullptr;
     if (kind != "efixture")
       cur_effect = nullptr;
-    if (kind != "pv" && kind != "pa")
+    if (kind != "pv" && kind != "pa" && kind!="pscope")
       cur_preset = nullptr;
 
     if (kind == "cue") {
@@ -1208,6 +1234,14 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       cur_preset = &result.presets[number];
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if(kind=="pscope"){
+      std::string scope,profile;
+      if(!cur_preset||cur_preset->scope!=PresetScope::Legacy||!(is>>scope>>std::quoted(profile))||
+          (scope!="selective"&&scope!="global"))
+        return (error="line "+std::to_string(line_no)+": bad or duplicate preset scope"),false;
+      is>>std::ws;if(!is.eof())return (error="extra preset scope field"),false;
+      cur_preset->scope=scope=="selective"?PresetScope::Selective:PresetScope::Global;
+      cur_preset->global_profile=std::move(profile);
     } else if (kind == "pv" || kind == "pa") {
       if (cur_preset == nullptr) {
         error = "line " + std::to_string(line_no) + ": " + kind + " outside a preset";

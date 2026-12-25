@@ -918,6 +918,21 @@ void draw_console_layout(Surface& s, Ui& ui,
       s.stroke_text_line(box.x+8,box.y+72,"Please/Enter to save. Esc to cancel.",t.text_dim,11);
     }
   }
+  if(session.preset_scope_open){
+    const auto l=preset_scope_layout(ConsolePanel::workspace_rect(w,h,t));
+    if(!l.box.empty()){
+      s.fill_rect(l.box.x,l.box.y,l.box.w,l.box.h,t.panel_dark);
+      s.fill_rect(l.box.x,l.box.y,l.box.w,24,0x000075);
+      s.stroke_text_line(l.box.x+4,l.box.y+6,"Store Options - Preset Type",t.text,12);
+      s.stroke_text_line(l.close.x+7,l.close.y+6,"X",t.accent,12);
+      for(const auto& [q,label]:std::array<std::pair<Rect,const char*>,2>{{{l.selective,"Selective"},{l.global,"Global (1 source)"}}}){
+        s.fill_rect(q.x,q.y,q.w,q.h,t.well);s.frame_rect(q.x,q.y,q.w,q.h,t.accent_dim);
+        s.stroke_text_line(q.x+5,q.y+15,label,t.text,12);
+      }
+      s.stroke_text_line(l.box.x+8,l.box.y+29,"Choose scope for next typed preset Store",t.text,11);
+      s.stroke_text_line(l.notice.x,l.notice.y,"Universal not implemented; Active for selected",t.text_dim,10);
+    }
+  }
   if(session.pool_options_type>=0){
     const auto lay=pool_options_layout(ConsolePanel::workspace_rect(w,h,t));
     if(!lay.box.empty()){

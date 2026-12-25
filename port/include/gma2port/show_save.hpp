@@ -89,6 +89,8 @@ struct SavedPreset {
     bool operator==(const SavedPreset&) const = default;
     std::map<int, double> values;
     std::map<std::pair<int, std::string>, double> attributes;
+    PresetScope scope=PresetScope::Legacy;
+    std::string global_profile;
 };
 
 // Authored timer settings, not a running clock. Loaded timers always start stopped.

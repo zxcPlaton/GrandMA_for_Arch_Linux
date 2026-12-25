@@ -723,6 +723,8 @@ struct SessionState {
     // absolute pool index being relabelled, or -1.
     int pool_edit_row = -1;
     int pool_options_type=-1;
+    bool preset_scope_open=false;
+    PresetScope pending_preset_scope=PresetScope::Legacy;
     std::array<std::uint32_t,10> preset_frame_colors{};
     std::string pool_edit_buffer;
     // The Preset pool's right-click editor addresses a preset by its typed key (type.slot), not by

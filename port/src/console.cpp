@@ -1762,6 +1762,16 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const int to = preset_sel_key(cmd.target, "destination", address_ok, address_error);
       if (!address_ok)
         return {false, address_error};
+      const auto src=programmer.presets().find(from),dst=programmer.presets().find(to);
+      const bool src_scoped=src!=programmer.presets().end()&&src->second.scope!=PresetScope::Legacy;
+      const bool dst_scoped=dst!=programmer.presets().end()&&dst->second.scope!=PresetScope::Legacy;
+      if(from!=to&&(src_scoped||dst_scoped)){
+        int from_type=0,from_slot=0,to_type=0,to_slot=0;
+        if(!src_scoped||dst!=programmer.presets().end()||
+           !Programmer::preset_address_of(from,from_type,from_slot)||
+           !Programmer::preset_address_of(to,to_type,to_slot)||from_type!=to_type||to_slot<=0)
+          return {false,"Scoped preset Copy/Move requires empty slot of same preset type"};
+      }
       const std::size_t outcome = programmer.copy_preset(from, to, move);
       if (outcome == 0)
         // §C5/C6 honesty: this port decodes preset NUMBERS and NAMES from the show (they appear in the
@@ -1920,6 +1930,19 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // fixture modes/attribute identifiers here, so refuse replacement until those
     // looks are removed. A pure address move retains them unchanged.
     if (previous && type_changed) {
+      for(const auto& [key,preset]:programmer.presets()){
+        if(preset.scope==PresetScope::Legacy)continue;
+        if(preset.values.count(fixture))
+          return {false,"Patch: fixture type used by scoped preset"};
+        for(const auto& cue:cues_){
+          const auto it=cue.preset_links.dimmers.find(fixture);
+          if(it!=cue.preset_links.dimmers.end()&&it->second.preset==key)
+            return {false,"Patch: fixture type used by scoped cue link"};
+        }
+        const auto live=programmer.preset_links().dimmers.find(fixture);
+        if(live!=programmer.preset_links().dimmers.end()&&live->second.preset==key)
+          return {false,"Patch: fixture type used by scoped programmer link"};
+      }
       const auto has_attributes = [fixture](const AttributeLevels& levels) {
         return std::any_of(levels.begin(), levels.end(), [fixture](const auto& item) {
           return item.first.first == fixture;
@@ -2653,6 +2676,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         SavedPreset sp;
         sp.values = preset.values;
         sp.attributes = preset.attributes;
+        sp.scope=preset.scope;sp.global_profile=preset.global_profile;
         saved.presets[number] = std::move(sp);
       }
       // A `.show.gz` target is grandMA2's own format. Writing it is only possible because the
@@ -2739,7 +2763,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
               if (it == b.end())
                 return false;
               const auto& pb = it->second;
-              if (pa.values != pb.values || !same_attrs(pa.attributes, pb.attributes))
+              if (pa.values != pb.values || !same_attrs(pa.attributes, pb.attributes) ||
+                  pa.scope!=pb.scope || pa.global_profile!=pb.global_profile)
                 return false;
             }
             return true;
@@ -3012,6 +3037,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       Programmer::Preset preset;
       preset.values = sp.values;
       preset.attributes = sp.attributes;
+      preset.scope=sp.scope;preset.global_profile=sp.global_profile;
       staged_presets[number] = std::move(preset);
     }
     // The parser validated exact embedded mappings, and patch overlap checks

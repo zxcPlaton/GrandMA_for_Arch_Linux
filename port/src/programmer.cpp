@@ -146,6 +146,93 @@ std::size_t Programmer::store_preset_at(int type, int slot) {
   return n;
 }
 
+namespace {
+bool scoped_attribute(int type,const FixtureProfile& profile,const std::string& attr){
+  if(type==0)return true;
+  if(type==1)return false; // intensity levels are separate
+  for(const auto& slot:profile.slots)if(slot.name==attr){
+    std::string category=slot.semantics.preset;
+    if(!category.empty()){
+      for(char& c:category)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      static const char* names[]={"all","dimmer","position","gobo","color","beam","focus","control","shapers","video"};
+      return category==names[type];
+    }
+    // Known canonical primary attributes are supported without a metadata
+    // declaration; opaque or ambiguous attributes are never classified by guess.
+    if(type==2)return attr=="pan"||attr=="tilt";
+    if(type==3)return attr=="gobo"||attr=="gobo1"||attr=="gobo2";
+    if(type==4)return attr=="red"||attr=="green"||attr=="blue"||attr=="white"||
+      attr=="cyan"||attr=="magenta"||attr=="yellow"||attr=="colorrgb1"||attr=="colorrgb2"||attr=="colorrgb3";
+    if(type==5)return attr=="iris"||attr=="frost"||attr=="prism"||attr=="shutter";
+    if(type==6)return attr=="zoom"||attr=="focus";
+    return false;
+  }
+  return false;
+}
+const FixtureProfile* scope_profile(const PatchTable& patch,int fixture){
+  const auto* entry=patch.find(fixture);
+  const auto* p=find_profile(patch.type_of(fixture));
+  if(!entry||!p||entry->footprint<p->footprint())return nullptr;
+  if(p->imported&&!imported_mapping_valid(patch,fixture))return nullptr;
+  if(!p->imported){
+    auto it=patch.channel_attributes().lower_bound({fixture,0});
+    if(it!=patch.channel_attributes().end()&&it->first.first==fixture)return nullptr;
+  }
+  return p;
+}
+bool preset_source(const Programmer::Preset& p,int id){
+  if(p.values.count(id))return true;
+  auto it=p.attributes.lower_bound({id,{}});
+  return it!=p.attributes.end()&&it->first.first==id;
+}
+}
+Programmer::Result Programmer::store_scoped_preset(int type,int slot,PresetScope scope,const PatchTable& patch){
+  if(type<0||type>9||slot<=0||!preset_key_valid(type,slot)||scope==PresetScope::Legacy)
+    return {false,"Invalid explicit preset scope or address"};
+  if(selection_kind()!=ObjectKind::Fixture||selection_.empty())return {false,"Select fixtures first"};
+  Preset stored;stored.scope=scope;
+  std::set<int> sources;
+  for(int id:selection_){
+    const auto* profile=scope_profile(patch,id);
+    if(!profile)return {false,"Preset: requires a declared unambiguous fixture profile"};
+    if(type==0||type==1)if(auto v=values_.find(id);v!=values_.end()){
+      if(resolve_dimmer(patch,id).kind==DimmerKind::Unavailable)return {false,"No usable dimmer"};
+      stored.values.emplace(*v);sources.insert(id);
+    }
+    for(auto it=attributes_.lower_bound({id,{}});it!=attributes_.end()&&it->first.first==id;++it){
+      if(scoped_attribute(type,*profile,it->first.second)){
+        if(profile->canonical_attribute(it->first.second)!=it->first.second)
+          return {false,"Preset: noncanonical or unsupported stored attribute"};
+        stored.attributes.emplace(*it);sources.insert(id);
+      }
+    }
+  }
+  if(sources.empty())return {false,"No eligible active values for this preset type"};
+  if(scope==PresetScope::Global){
+    if(sources.size()!=1)return {false,"Global requires exactly one fixture with active values"};
+    stored.global_profile=scope_profile(patch,*sources.begin())->name;
+  }
+  const int key=preset_key(type,slot);
+  const auto existing=presets_.find(key);
+  // Overwriting an earlier scope can change the meaning of authored linked
+  // cues. Until re-binding is implemented, insist on an empty scoped slot.
+  if(existing!=presets_.end())return {false,"Explicit scoped Store requires an empty slot; Update the original values"};
+  const auto count=stored.values.size()+stored.attributes.size();
+  presets_.emplace(key,std::move(stored));refresh_preset_links();
+  return {true,"Stored "+std::string(scope==PresetScope::Global?"Global":"Selective")+" Preset "+preset_address_text(key)+" ("+std::to_string(count)+" values)"};
+}
+std::vector<int> Programmer::preset_eligible(int key,const PatchTable& patch) const{
+  std::vector<int> out;const auto it=presets_.find(key);
+  if(it==presets_.end())return out;
+  const auto& p=it->second;
+  for(const auto& e:patch.entries()){
+    if(p.scope==PresetScope::Global){
+      const auto* prof=scope_profile(patch,e.fixture);
+      if(prof&&prof->name==p.global_profile)out.push_back(e.fixture);
+    }else if(preset_source(p,e.fixture))out.push_back(e.fixture);
+  }
+  return out;
+}
 Programmer::Result Programmer::apply_preset_at(int type, int slot,
                                               const std::vector<int>& targets, const PatchTable* patch) {
   if (!preset_key_valid(type, slot))
@@ -170,6 +257,35 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
   if (targets.empty())
     return {false, "Preset: nothing is selected to apply it to"};
   const Preset& p = it->second;
+  if(p.scope!=PresetScope::Legacy){
+    if(!patch)return {false,"Scoped preset requires current patch"};
+    const auto eligible=preset_eligible(number,*patch);
+    const int global_source=!p.values.empty()?p.values.begin()->first:
+       !p.attributes.empty()?p.attributes.begin()->first.first:0;
+    std::size_t applied=0;
+    auto candidate=*this;
+    for(int target:targets){
+      if(std::find(eligible.begin(),eligible.end(),target)==eligible.end())continue;
+      const int src=p.scope==PresetScope::Global?global_source:target;
+      const auto* profile=scope_profile(*patch,target);
+      if(!profile)return {false,"Scoped preset: profile unavailable"};
+      if(const auto v=p.values.find(src);v!=p.values.end()){
+        if(resolve_dimmer(*patch,target).kind==DimmerKind::Unavailable)return {false,"Scoped preset: no usable dimmer"};
+        candidate.values_[target]=v->second;candidate.released_.erase(target);
+        candidate.dimmer_preset_[target]=number;candidate.preset_links_.dimmers[target]={number,src,{}};++applied;
+      }
+      for(auto a=p.attributes.lower_bound({src,{}});a!=p.attributes.end()&&a->first.first==src;++a){
+        auto attr=profile->canonical_attribute(a->first.second);
+        if(attr!=a->first.second||attr.empty())return {false,"Scoped preset: attribute mapping changed"};
+        const auto key=std::make_pair(target,attr);
+        candidate.attributes_[key]=a->second;candidate.released_attributes_.erase(key);
+        candidate.attribute_preset_[key]=number;candidate.preset_links_.attributes[key]={number,src,a->first.second};++applied;
+      }
+    }
+    if(!applied)return {false,"No selected fixture can use this scoped preset"};
+    candidate.selection_=targets;candidate.selection_kind_=ObjectKind::Fixture;*this=std::move(candidate);
+    return {true,"Applied "+label_of(number)+" scoped preset ("+std::to_string(applied)+" values)"};
+  }
 
   // The recording is a list of source fixtures; each one owns ALL of its recorded
   // levels (its dimmer and every attribute). Mapping one level per target was wrong:
@@ -1012,6 +1128,13 @@ Programmer::Result Programmer::apply(const Command& original, const PatchTable* 
       }
     }
     if (cmd.container.kind == ObjectKind::Preset) {
+      if(cmd.preset_scope!=PresetScope::Legacy){
+        if(!patch||cmd.container.preset_addresses.size()!=1){
+          r={false,"Scoped Store needs one typed preset address and patch"};break;
+        }
+        const auto [type,slot]=cmd.container.preset_addresses.front();
+        r=store_scoped_preset(type,slot,cmd.preset_scope,*patch);break;
+      }
       if (patch) {
         const auto error = validate_imported_levels(*patch, values_, attributes_);
         if (!error.empty()) {
@@ -1041,6 +1164,13 @@ Programmer::Result Programmer::apply(const Command& original, const PatchTable* 
           }
         }
         if (!valid) break;
+        for(const auto& [type,slot]:cmd.container.preset_addresses){
+          const auto found=presets_.find(preset_key(type,slot));
+          if(found!=presets_.end()&&found->second.scope!=PresetScope::Legacy){
+            r={false,"Scoped preset cannot be replaced by legacy Store; use Update"};valid=false;break;
+          }
+        }
+        if(!valid)break;
         for (const auto& [type, slot] : cmd.container.preset_addresses) {
           const auto count = store_preset_at(type, slot);
           msg += (msg.empty() ? "" : ", ") + std::string("Preset ") + std::to_string(type) + "." +

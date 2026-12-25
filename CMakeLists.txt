@@ -320,6 +320,11 @@ add_executable(color-picker-tests tests/color_picker_tests.cpp)
 target_link_libraries(color-picker-tests PRIVATE gma2port_ui)
 target_compile_options(color-picker-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
 add_test(NAME color-picker COMMAND color-picker-tests)
+add_executable(scoped-preset-tests tests/scoped_preset_tests.cpp)
+target_link_libraries(scoped-preset-tests PRIVATE gma2port_ui)
+target_compile_options(scoped-preset-tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -UNDEBUG)
+add_test(NAME scoped-preset COMMAND scoped-preset-tests)
+
 
 add_executable(console-patch-batch-tests tests/console_patch_batch_tests.cpp)
 target_link_libraries(console-patch-batch-tests PRIVATE gma2port_ui)

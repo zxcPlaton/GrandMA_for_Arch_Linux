@@ -157,6 +157,8 @@ public:
     struct Preset {
         std::map<int, double> values; // fixture -> percent
         AttributeLevels attributes;   // (fixture, attribute) -> percent
+        PresetScope scope=PresetScope::Legacy;
+        std::string global_profile;
     };
     // Saves the staged levels as preset `number`; returns the entry count.
     std::size_t store_preset(int number);
@@ -172,6 +174,8 @@ public:
     // A typed address that does not fit its slot field is REFUSED by preset_key_valid() before any
     // mutation instead of silently wrapping into another type.
     std::size_t store_preset_at(int type, int slot);
+    Result store_scoped_preset(int type,int slot,PresetScope scope,const PatchTable& patch);
+    std::vector<int> preset_eligible(int key,const PatchTable& patch) const;
     // Applies a TYPED preset address to `targets`.
     Result apply_preset_at(int type, int slot, const std::vector<int>& targets, const PatchTable* patch = nullptr);
     // The key a "<type>.<slot>" address maps to in presets(). Exposed so the pool, the command path and

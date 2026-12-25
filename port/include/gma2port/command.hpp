@@ -168,6 +168,7 @@ enum class CommandKind {
     Solo, // Solo [On|Off]: suppress unselected intensity, independent of Highlight.
 };
 
+enum class PresetScope { Legacy, Selective, Global };
 struct Command {
     CommandKind kind = CommandKind::Invalid;
 
@@ -270,6 +271,7 @@ struct Command {
     // REFUSES the ones it cannot perform rather than storing as if it had.
     enum class StoreMethod { Overwrite, Merge, StatusMerge, Remove, Release };
     StoreMethod store_method = StoreMethod::Overwrite;
+    PresetScope preset_scope=PresetScope::Legacy;
     // `Cue Only` and `Tracking Shield` on a Store. Both change how tracking is written forward, so
     // they are command flags, not global modes.
     bool cue_only = false;

@@ -807,7 +807,12 @@ int main(int argc, char** argv) {
       std::fprintf(stderr,"cmd: \"%s\" -> ok=1 %s\n",submitted.c_str(),msg.c_str());
       return;
     }
-    const auto parsed = gma2port::parse_command(submitted, summary.attribute_names,session.default_keyword);
+    auto parsed = gma2port::parse_command(submitted, summary.attribute_names,session.default_keyword);
+    if(session.pending_preset_scope!=gma2port::PresetScope::Legacy){
+      if(parsed.kind==gma2port::CommandKind::Store&&parsed.container.kind==gma2port::ObjectKind::Preset)
+        parsed.preset_scope=session.pending_preset_scope;
+      session.pending_preset_scope=gma2port::PresetScope::Legacy;
+    }
     auto applied = gma2port::dispatch_command(parsed, session, console, programmer);
     if (applied.ok && (parsed.kind == gma2port::CommandKind::Load ||
                        parsed.kind == gma2port::CommandKind::Save))
@@ -823,6 +828,7 @@ int main(int argc, char** argv) {
   // Redraws the whole frame. Every state change funnels through here so the
   // window can never show rows that disagree with the browser's selection.
   const auto redraw = [&]() {
+    if(line.empty()&&!session.preset_scope_open)session.pending_preset_scope=gma2port::PresetScope::Legacy;
     refresh_show_if_loaded();
     if (console.source_show().empty() && !backup.current_path().empty() &&
         summary.file != backup.current_path()) {
@@ -1515,6 +1521,7 @@ int main(int argc, char** argv) {
   // log records changes and a once-a-second heartbeat instead of 40 lines a second.
   std::map<int, double> last_logged;
   double last_log = 0.0;
+  std::optional<Time> store_press_time;
   while (running) {
     // Wait for input, but never longer than one frame interval: a fade has to
     // keep emitting while the window is idle, and a blocking XNextEvent would
@@ -1674,6 +1681,10 @@ int main(int argc, char** argv) {
           auto& f=session.fixture_wizard_fields[static_cast<std::size_t>(session.fixture_wizard_focus)];
           if(session.fixture_wizard_replace){f.clear();session.fixture_wizard_replace=false;}else if(!f.empty())f.pop_back();
         }else if(n>0&&buf[0]>=32&&buf[0]<127)wizard_input(std::string_view(buf,static_cast<std::size_t>(n)));
+        redraw();break;
+      }
+      if(session.preset_scope_open){
+        if(ks==XK_Escape){session.preset_scope_open=false;session.pending_preset_scope=gma2port::PresetScope::Legacy;line.clear();}
         redraw();break;
       }
       if(session.pool_options_type>=0){
@@ -2026,6 +2037,22 @@ int main(int argc, char** argv) {
               session.fixture_wizard_focus=static_cast<int>(i);session.fixture_wizard_replace=true;
             }
             if(hardware.size()==1&&((hardware[0]>='0'&&hardware[0]<='9')||hardware[0]=='.'))wizard_input(hardware);
+          }
+        }
+        redraw();break;
+      }
+      if(session.preset_scope_open){
+        using namespace gma2port;
+        const auto lay=preset_scope_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+        const int x=ev.xbutton.x,y=ev.xbutton.y;
+        if(ev.xbutton.button==Button1){
+          if(lay.close.contains(x,y)){
+            session.preset_scope_open=false;session.pending_preset_scope=PresetScope::Legacy;line.clear();
+          }else if(lay.selective.contains(x,y)||lay.global.contains(x,y)){
+            session.pending_preset_scope=lay.selective.contains(x,y)?PresetScope::Selective:PresetScope::Global;
+            session.preset_scope_open=false;
+            session.set_response("Click empty typed preset cell to store selected scope",true);
+            std::fprintf(stderr,"preset-scope: selected %s\n",session.pending_preset_scope==PresetScope::Selective?"selective":"global");
           }
         }
         redraw();break;
@@ -2704,6 +2731,7 @@ int main(int argc, char** argv) {
           session.pressed_console_key = key;
           const std::string label = k.label != nullptr ? k.label : "";
           const std::string text = k.text != nullptr ? k.text : "";
+          if(label=="Store"&&ev.xbutton.button==Button1&&line.empty())store_press_time=ev.xbutton.time;
           if (label == "TRACKBALL") {
             std::fprintf(stderr, "console: TRACKBALL (no pointer control in this port)\n");
           } else if (label == "Setup") {
@@ -4957,7 +4985,14 @@ int main(int argc, char** argv) {
                   if (result.ok) line.set_text("");
                 } else if (pc.action == gma2port::PoolAction::Store) {
                   const std::string action = "Store " + std::string(gma2port::pool_kind_keyword(kind)) + " " + entry.number;
-                  const auto parsed = gma2port::parse_command(action, summary.attribute_names);
+                  auto parsed = gma2port::parse_command(action, summary.attribute_names);
+                  if(grid_pool&&kind==PoolKind::Preset&&!parsed.container.preset_addresses.empty())
+                    parsed.preset_scope=session.pending_preset_scope;
+                  else if(session.pending_preset_scope!=PresetScope::Legacy){
+                    session.pending_preset_scope=PresetScope::Legacy;
+                    session.set_response("Explicit preset scope needs a typed preset cell",false);line.clear();redraw();break;
+                  }
+                  session.pending_preset_scope=PresetScope::Legacy;
                   auto result = gma2port::dispatch_command(parsed, session, console, programmer);
                   apply_session_command(parsed, action, result);
                   response_text = result.message;
@@ -5049,12 +5084,7 @@ int main(int argc, char** argv) {
                                                             summary.attribute_names);
                     if(grid_pool&&programmer.selection().empty()&&!cmd.target.preset_addresses.empty()){
                       const auto [type,slot]=cmd.target.preset_addresses.front();
-                      const auto it=programmer.presets().find(Programmer::preset_key(type,slot));
-                      std::set<int> ids;
-                      if(it!=programmer.presets().end()){
-                        for(const auto& [id,v]:it->second.values)if(console.patch().find(id))ids.insert(id);
-                        for(const auto& [key,v]:it->second.attributes)if(console.patch().find(key.first))ids.insert(key.first);
-                      }
+                      const auto ids=programmer.preset_eligible(Programmer::preset_key(type,slot),console.patch());
                       if(ids.empty()){session.set_response("No eligible stored fixtures",false);redraw();break;}
                       Command select;select.kind=CommandKind::Select;select.target.kind=ObjectKind::Fixture;
                       for(int id:ids)select.target.ranges.push_back({id,id});
@@ -6542,6 +6572,14 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonRelease:
+      if(store_press_time&&ev.xbutton.button==Button1){
+        const auto held=ev.xbutton.time-*store_press_time;store_press_time.reset();
+        const auto key=gma2port::ConsolePanel::key_at(win.width,win.height,ui.theme(),ev.xbutton.x,ev.xbutton.y);
+        if(held>=500&&key!=gma2port::ConsolePanel::kNoKey&&std::string_view(gma2port::ConsolePanel::keys()[key].label)=="Store"&&line.text()=="Store "){
+          session.preset_scope_open=true;session.pressed_console_key=gma2port::ConsolePanel::kNoKey;
+          std::fprintf(stderr,"preset-scope: store options opened\n");redraw();break;
+        }
+      }
       if (stage_drag.active && ev.xbutton.button == Button1) {
         stage_drag.active = false;
         if (!stage_drag.moved && std::abs(ev.xbutton.x-stage_drag.start_x)<=3 &&

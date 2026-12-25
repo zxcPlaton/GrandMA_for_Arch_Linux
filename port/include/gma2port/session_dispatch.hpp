@@ -170,6 +170,10 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
             session.set_response(applied.message, applied.ok);
             return applied;
         }
+        if(cmd.kind==CommandKind::Store&&cmd.preset_scope!=PresetScope::Legacy&&!console.source_show().empty()){
+            applied={false,"Explicit scoped presets require an independent show"};
+            session.set_response(applied.message,applied.ok);return applied;
+        }
         applied = console.apply_programmer(cmd,programmer);
         const auto cr = console.apply(cmd, programmer);
         if (!cr.message.empty()) {
