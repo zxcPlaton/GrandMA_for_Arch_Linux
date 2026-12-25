@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,10 @@ struct StageVec3 { float x=0, y=0, z=0; bool operator==(const StageVec3&) const 
 struct StageCamera {
     StageVec3 target{0,0,2};
     float yaw=35, pitch=30, distance=18;
+    float roll=0;
+    // Zero = legacy independent preview focal length. Native camera field is radians.
+    float fov_radians=0;
+    bool wireframe=false;
     bool operator==(const StageCamera&) const = default;
 };
 struct Stage3DFixture {
@@ -34,6 +39,13 @@ struct Stage3DScene {
 };
 struct Stage3DPoint { float x=0,y=0,depth=0; };
 
+[[nodiscard]] bool valid_stage_camera(const StageCamera&);
+
+// Decode a native class-61 *payload* with exact modern framing. This does not
+// choose a camera; profile/default selection belongs to the View importer.
+// Unassigned origin/identity, orthographic and malformed cameras are refused.
+[[nodiscard]] std::optional<StageCamera> decode_native_stage_camera(std::span<const std::byte>);
+
 // One shared camera/projection for rendering, interactions and fixture hit tests.
 [[nodiscard]] std::optional<Stage3DPoint> stage_3d_project(const StageCamera&, Rect, StageVec3);
 void stage_3d_orbit(StageCamera&, float dx, float dy);
@@ -48,6 +60,7 @@ void stage_3d_fit(StageCamera&, const StageGeometry&, const Stage3DScene&);
 struct Stage3DRenderStats {
     bool reduced_resolution=false, geometry_limited=false, budget_limited=false;
     std::size_t fixtures_omitted=0, beams_omitted=0;
+    std::size_t mesh_triangles=0, wireframe_segments=0;
 };
 Stage3DRenderStats render_stage_3d(Surface&, Rect, const StageGeometry&, const Stage3DScene&, const StageCamera&);
 
