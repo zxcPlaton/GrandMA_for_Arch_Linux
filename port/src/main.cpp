@@ -1725,7 +1725,7 @@ int main(int argc, char** argv) {
         redraw();break;
       }
       if(session.color_picker_open){
-        if(ks==XK_Escape||ks==XK_Return)session.color_picker_open=false;
+        if(ks==XK_Escape||ks==XK_Return){session.color_picker_open=false;session.color_picker_drag=-1;}
         redraw();break;
       }
       if(session.attribute_calculator_open) {
@@ -2108,11 +2108,34 @@ int main(int argc, char** argv) {
         const int mx=ev.xbutton.x,my=ev.xbutton.y;
         const auto lay=color_picker_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
         if(ev.xbutton.button==Button1){
-          if(lay.close.contains(mx,my))session.color_picker_open=false;
-          else if(lay.palette.contains(mx,my))color_picker_apply(picker_palette_value(lay.palette,mx,my,session.color_picker_hsb.brightness));
-          else if(lay.brightness.contains(mx,my)){
-            auto hsb=session.color_picker_hsb;hsb.brightness=1-picker_fraction(my,lay.brightness.y,lay.brightness.h);
-            color_picker_apply(hsb);
+          if(lay.close.contains(mx,my)){session.color_picker_open=false;session.color_picker_drag=-1;}
+          else {
+            bool handled=false;
+            for(std::size_t i=0;i<lay.modes.size();++i)if(lay.modes[i].contains(mx,my)){
+              handled=true;session.color_picker_drag=-1;
+              if(i<2){session.color_picker_fader=i==0;
+                std::fprintf(stderr,"color-picker: mode=%s\n",picker_mode_names[i]);}
+              else session.color_picker_notice=std::string(picker_mode_names[i])+": not implemented";
+            }
+            if(!handled&&session.color_picker_fader){
+              for(std::size_t i=0;i<lay.spaces.size();++i)if(lay.spaces[i].contains(mx,my)){
+                session.color_picker_space=static_cast<PickerFaderSpace>(i);
+                std::fprintf(stderr,"color-picker: fader-space=%s\n",picker_space_names[i]);handled=true;break;
+              }
+              if(!handled&&session.color_picker_targets.applicable){
+                for(std::size_t i=0;i<lay.faders.size();++i)if(lay.faders[i].contains(mx,my)){
+                  session.color_picker_drag=static_cast<int>(i);
+                  if(const auto next=picker_fader_edit(session.color_picker_hsb,session.color_picker_space,i,
+                        1-picker_fraction(my,lay.faders[i].y,lay.faders[i].h)))color_picker_apply(*next);
+                }
+              }
+            }else if(!handled&&session.color_picker_targets.applicable){
+              if(lay.palette.contains(mx,my))color_picker_apply(picker_palette_value(lay.palette,mx,my,session.color_picker_hsb.brightness));
+              else if(lay.brightness.contains(mx,my)){
+                auto hsb=session.color_picker_hsb;hsb.brightness=1-picker_fraction(my,lay.brightness.y,lay.brightness.h);
+                color_picker_apply(hsb);
+              }
+            }
           }
         }
         redraw();break;
@@ -3003,6 +3026,28 @@ int main(int argc, char** argv) {
           session.color_picker_notice=session.color_picker_targets.diagnostic;
           if(session.color_picker_targets.applicable)session.color_picker_notice="Click hue/saturation or brightness";
           session.color_picker_hsb={0,0,1};
+          session.color_picker_drag=-1;
+          // Start from uniform staged primary values if every selected fixture
+          // has all three components, otherwise disclose the initial model.
+          const auto staged=programmer.output_attributes();
+          std::optional<ColorPickerRgb> initial;
+          bool uniform=session.color_picker_targets.applicable;
+          for(const auto& target:session.color_picker_targets.targets){
+            std::array<double,3> v{};
+            for(std::size_t i=0;i<3;++i){
+              const auto it=staged.find({target.fixture,target.attributes[i]});
+              if(it==staged.end()){uniform=false;break;}
+              v[i]=target.mix==ColorPickerMix::Rgb?it->second/100:1-it->second/100;
+            }
+            if(!uniform)break;
+            const ColorPickerRgb rgb{v[0],v[1],v[2]};
+            if(!initial)initial=rgb;
+            else if(std::abs(initial->red-rgb.red)>1e-8||std::abs(initial->green-rgb.green)>1e-8||std::abs(initial->blue-rgb.blue)>1e-8){uniform=false;break;}
+          }
+          if(uniform&&initial){
+            if(const auto h=color_picker_to_hsb(*initial))session.color_picker_hsb=*h;
+          }else if(session.color_picker_targets.applicable)
+            session.color_picker_notice="Mixed or unstaged; editing sets one primary mix";
           session.color_picker_open=true;
           std::fprintf(stderr,"color-picker: opened applicable=%d\n",session.color_picker_targets.applicable?1:0);
           redraw();break;
@@ -3188,6 +3233,8 @@ int main(int argc, char** argv) {
           } else {
             cmd = gma2port::Workspace::layer_encoder_command(
                 session.active_value_layer, dir, eff_step, attr, layer_reason);
+            if(session.encoder_precision==2&&!cmd.empty()&&(session.active_value_layer==0||session.active_value_layer==2))
+              cmd=std::string("At ")+(dir<0?"-":"+")+"0.1 "+attr;
           }
           if (cmd.empty()) {
             // §A2 #27: the selected value layer changes what a turn means. A layer without an
@@ -6601,6 +6648,7 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonRelease:
+      if(session.color_picker_open&&ev.xbutton.button==Button1){session.color_picker_drag=-1;break;}
       if(store_press_time&&ev.xbutton.button==Button1){
         const auto held=ev.xbutton.time-*store_press_time;store_press_time.reset();
         const auto key=gma2port::ConsolePanel::key_at(win.width,win.height,ui.theme(),ev.xbutton.x,ev.xbutton.y);
@@ -6682,6 +6730,18 @@ int main(int argc, char** argv) {
       }
       break;
     case MotionNotify:
+      if(session.color_picker_open){
+        using namespace gma2port;
+        if(session.color_picker_fader&&session.color_picker_drag>=0&&(ev.xmotion.state&Button1Mask)){
+          const auto l=color_picker_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+          const auto i=static_cast<std::size_t>(session.color_picker_drag);
+          if(i<l.faders.size())
+            if(const auto next=picker_fader_edit(session.color_picker_hsb,session.color_picker_space,i,
+              1-picker_fraction(ev.xmotion.y,l.faders[i].y,l.faders[i].h)))color_picker_apply(*next);
+          redraw();
+        }
+        break;
+      }
       if (stage_drag.active) {
         if (!stage_drag.moved &&
             (std::abs(ev.xmotion.x-stage_drag.start_x)>3 || std::abs(ev.xmotion.y-stage_drag.start_y)>3))

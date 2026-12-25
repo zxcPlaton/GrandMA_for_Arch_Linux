@@ -1,4 +1,4 @@
-#include "gma2port/color_picker.hpp"
+#include "gma2port/color_picker_ui.hpp"
 #include <cassert>
 #include <iostream>
 using namespace gma2port;
@@ -29,6 +29,22 @@ int main(){
     assert((color_picker_from_cmy({0,1,1})==ColorPickerRgb{1,0,0}));
     assert((color_picker_to_cmy({0.5,0.25,1})==ColorPickerCmy{0.5,0.75,0}));
     assert(!color_picker_from_hsb({361,1,1})&&!color_picker_from_hsb({0,NAN,1}));
+    const ColorPickerHsb seed{0,0,1};
+    const auto rgb1=picker_fader_edit(seed,PickerFaderSpace::Rgb,0,0);
+    assert((rgb1&&color_picker_from_hsb(*rgb1)==ColorPickerRgb{0,1,1}));
+    const auto cmy1=picker_fader_edit(*rgb1,PickerFaderSpace::Cmy,1,.75);
+    assert(cmy1);
+    const auto rgb2=color_picker_from_hsb(*cmy1);
+    assert(rgb2&&std::abs(rgb2->red)<1e-12&&std::abs(rgb2->green-.25)<1e-12&&std::abs(rgb2->blue-1)<1e-12);
+    const auto hsb1=picker_fader_edit(*cmy1,PickerFaderSpace::Hsb,2,.5);
+    assert(hsb1&&hsb1->brightness==.5);
+    assert(!picker_fader_edit(seed,PickerFaderSpace::Rgb,3,.5)&&!picker_fader_edit(seed,PickerFaderSpace::Cmy,0,NAN));
+    const auto lay=color_picker_layout({0,26,742,752});
+    for(std::size_t i=0;i<3;++i){
+        const auto q=lay.faders[i];
+        assert(!q.empty()&&picker_fraction(q.y,q.y,q.h)==0&&picker_fraction(q.y+q.h-1,q.y,q.h)==1);
+    }
+
     auto rgb=profile("Synthetic picker RGB",false),cmy=profile("Synthetic picker CMY",true),
          unknown=profile("Synthetic picker unknown",false,false);
     auto literal=profile("Synthetic picker literal",false);

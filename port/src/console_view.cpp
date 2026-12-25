@@ -966,10 +966,47 @@ void draw_console_layout(Surface& s, Ui& ui,
     if(!lay.box.empty()){
       s.fill_rect(lay.box.x,lay.box.y,lay.box.w,lay.box.h,t.panel_dark);
       s.fill_rect(lay.title.x,lay.title.y,lay.title.w,lay.title.h,0x000075);
-      s.stroke_text_line(lay.title.x+4,lay.title.y+6,"Color Picker - primary HSB",t.text,12);
+      s.stroke_text_line(lay.title.x+4,lay.title.y+6,"Color Picker",t.text,12);
       s.fill_rect(lay.close.x,lay.close.y,lay.close.w,lay.close.h,t.well);
       s.stroke_text_line(lay.close.x+7,lay.close.y+6,"X",t.accent,12);
-      if(session.color_picker_targets.applicable){
+      const auto button=[&](Rect q,std::string name,bool active,bool enabled){
+        s.fill_rect(q.x,q.y,q.w,q.h,active?0x514400:t.well);
+        s.frame_rect(q.x,q.y,q.w,q.h,enabled?t.accent_dim:t.frame);
+        while(!name.empty()&&stroke_text_width(name,10)>q.w-4)name.pop_back();
+        s.stroke_text_line(q.x+2,q.y+std::max(1,(q.h-10)/2),name,enabled?t.text:t.text_muted,10);
+      };
+      for(std::size_t i=0;i<lay.modes.size();++i)
+        button(lay.modes[i],picker_mode_names[i],i==(session.color_picker_fader?0u:1u),i<2);
+      if(session.color_picker_fader){
+        const auto space=static_cast<std::size_t>(session.color_picker_space);
+        const auto values=picker_fader_values(session.color_picker_hsb,session.color_picker_space);
+        for(std::size_t i=0;i<3;++i){
+          button(lay.spaces[i],picker_space_names[i],i==space,true);
+          const auto q=lay.faders[i];
+          const auto label=lay.fader_labels[i];
+          s.stroke_text_line(label.x+2,label.y,picker_fader_names[space][i],t.text,10);
+          const bool hue=space==0&&i==0;
+          const auto number=std::to_string(static_cast<int>(std::lround(values[i]*(hue?360:100))))+(hue?" deg":"%");
+          s.stroke_text_line(label.x+2,label.y+12,number,t.text,10);
+          if(!session.color_picker_targets.applicable){
+            s.fill_rect(q.x,q.y,q.w,q.h,t.well);s.frame_rect(q.x,q.y,q.w,q.h,t.frame);continue;
+          }
+          for(int yy=q.y;yy<q.y+q.h;++yy){
+            const auto v=1-picker_fraction(yy,q.y,q.h);
+            // The hue/saturation/brightness gradients retain the edited
+            // component semantics; show a full hue spectrum even at gray.
+            auto base=session.color_picker_hsb;
+            if(space==0&&i==0){base.saturation=1;base.brightness=1;}
+            const auto next=picker_fader_edit(base,session.color_picker_space,i,v);
+            const auto rgb=next?color_picker_from_hsb(*next):std::nullopt;
+            s.fill_rect(q.x,yy,q.w,1,rgb?picker_pixel(*rgb):t.well);
+          }
+          s.frame_rect(q.x,q.y,q.w,q.h,t.frame);
+          const int cy=q.y+static_cast<int>(std::lround((1-values[i])*(q.h-1)));
+          s.fill_rect(q.x-4,cy-3,q.w+8,7,t.panel);
+          s.frame_rect(q.x-4,cy-3,q.w+8,7,t.accent);
+        }
+      }else if(session.color_picker_targets.applicable){
         for(int yy=lay.palette.y;yy<lay.palette.y+lay.palette.h;yy+=2){
           for(int xx=lay.palette.x;xx<lay.palette.x+lay.palette.w;xx+=2){
             const auto rgb=color_picker_from_hsb(picker_palette_value(lay.palette,xx,yy,session.color_picker_hsb.brightness));
@@ -980,15 +1017,18 @@ void draw_console_layout(Surface& s, Ui& ui,
           auto b=session.color_picker_hsb;b.brightness=1-picker_fraction(yy,lay.brightness.y,lay.brightness.h);
           s.fill_rect(lay.brightness.x,yy,lay.brightness.w,1,picker_pixel(*color_picker_from_hsb(b)));
         }
-        s.fill_rect(lay.preview.x,lay.preview.y,lay.preview.w,lay.preview.h,picker_pixel(*color_picker_from_hsb(session.color_picker_hsb)));
         int cx=lay.palette.x+static_cast<int>(session.color_picker_hsb.hue/360*(lay.palette.w-1));
         int cy=lay.palette.y+static_cast<int>((1-session.color_picker_hsb.saturation)*(lay.palette.h-1));
         s.frame_rect(cx-3,cy-3,7,7,0xffffff);
       }
+      if(session.color_picker_targets.applicable&&!lay.preview.empty()){
+        s.fill_rect(lay.preview.x,lay.preview.y,lay.preview.w,lay.preview.h,picker_pixel(*color_picker_from_hsb(session.color_picker_hsb)));
+        s.frame_rect(lay.preview.x,lay.preview.y,lay.preview.w,lay.preview.h,t.frame);
+      }
       std::string msg=session.color_picker_notice;
       while(!msg.empty()&&stroke_text_width(msg,10)>lay.notice.w-4)msg.pop_back();
       s.stroke_text_line(lay.notice.x,lay.notice.y,msg,t.text,10);
-      s.stroke_text_line(lay.notice.x,lay.notice.y+15,"Primary mix only; no swatch calibration",t.text_dim,10);
+      s.stroke_text_line(lay.notice.x,lay.notice.y+15,"Primary mix only; no swatch or color wheel calibration",t.text_dim,10);
     }
   }
   if(session.attribute_calculator_open) {

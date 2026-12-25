@@ -566,6 +566,9 @@ struct SessionState {
     std::array<std::string,7> fixture_wizard_fields{};
     std::string fixture_wizard_notice;
     bool color_picker_open=false;
+    bool color_picker_fader=false;
+    PickerFaderSpace color_picker_space=PickerFaderSpace::Hsb;
+    int color_picker_drag=-1;
     ColorPickerSelection color_picker_targets;
     ColorPickerHsb color_picker_hsb{0,0,1};
     std::string color_picker_notice;
