@@ -5,8 +5,7 @@ StagePosition Fixture N Auto removes the placement and returns to a bounded
 automatic grid. Native fixture placement is now decoded only through a proven structural link:
 class45 owns a class46 subfixture (inline or directly nested), with guarded
 duplicate ID words at +32/+36. Class59 position records with the verified
-128-byte layout, empty name, scale 1, and unique link at +116 supply xyz at
-+84/+88/+92. Every subfixture of an accepted fixture must link uniquely;
+128-byte layout plus validated name length, finite positive scale, and unique link at name-tail +84 supply xyz at name-tail +52/+56/+60. Every subfixture of an accepted fixture must link uniquely;
 different positions refuse flattening. Zero coordinates remain legitimate.
 Native orientation is not decoded; zero yaw/pitch is an approximate preview.
 Own-format records retain native provenance; explicit StagePosition overrides

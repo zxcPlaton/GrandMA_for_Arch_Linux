@@ -1,5 +1,6 @@
 #include "gma2port/native_stage_positions.hpp"
 #include <bit>
+#include <cmath>
 #include <functional>
 #include <set>
 #include <limits>
@@ -56,15 +57,24 @@ std::map<std::size_t,StagePlacement> native_stage_positions(
             for(const auto& child:n.children)
                 if(child.record.class_id==46)
                     own(start,child.record.payload_offset,child.record.end_offset);
-        }else if(r.class_id==59 && range(c,start,end,120)){
-            const auto link=u32(c,start+116);
-            if(link){
-                std::optional<StagePlacement> pos;
-                if(end-start==128 && u32(c,start+28)==0 && f32(c,start+96)==1.0f){
-                    StagePlacement candidate{f32(c,start+84),f32(c,start+88),f32(c,start+92),0,0,true};
-                    if(valid_stage_placement(candidate))pos=candidate;
+        }else if(r.class_id==59 && range(c,start,end,32)){
+            // Shared StageItem layout: length-prefixed name, then fixed
+            // fields. Validate the entire class59 tail, independent of name.
+            const auto len=u32(c,start+28);
+            if(len<=256 && len<=end-start-32){
+                const auto tail=start+32+len;
+                if(range(c,tail,end,88)){
+                    const auto link=u32(c,tail+84);
+                    if(link){
+                        std::optional<StagePlacement> pos;
+                        const float scale=f32(c,tail+64);
+                        if(end-tail==96 && std::isfinite(scale) && scale>0 && scale<1000){
+                            StagePlacement candidate{f32(c,tail+52),f32(c,tail+56),f32(c,tail+60),0,0,true};
+                            if(valid_stage_placement(candidate))pos=candidate;
+                        }
+                        positions[link].push_back(pos);
+                    }
                 }
-                positions[link].push_back(pos);
             }
         }
         for(const auto& child:n.children)visit(child);

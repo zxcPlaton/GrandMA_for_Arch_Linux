@@ -11,9 +11,12 @@ static void real(Container& c,std::size_t p,float x){word(c,p,std::bit_cast<std:
 static TreeNode node(unsigned cls,std::size_t start,std::size_t length){
     return {{cls,start-12,start,start+length},{},true};
 }
-static TreeNode position(Container& c,std::size_t p,unsigned id,float x){
-    real(c,p+84,x);real(c,p+88,2);real(c,p+92,3);real(c,p+96,1);word(c,p+116,id);
-    return node(59,p,128);
+static TreeNode position(Container& c,std::size_t p,unsigned id,float x,unsigned name_len=0){
+    word(c,p+28,name_len);
+    for(unsigned i=0;i<name_len;++i)c.bytes[p+32+i]=std::byte{'X'};
+    real(c,p+84+name_len,x);real(c,p+88+name_len,2);real(c,p+92+name_len,3);
+    real(c,p+96+name_len,2.5f);word(c,p+116+name_len,id);
+    return node(59,p,128+name_len);
 }
 static void sub(Container& c,std::size_t p,unsigned id){
     word(c,p+28,0x90);word(c,p+32,id);word(c,p+36,id);
@@ -25,7 +28,7 @@ int main(){
     word(c,16+24,4);word(c,tail+64,46);word(c,tail+68,256);sub(c,tail+76,100);
     auto b=node(45,320,240);
     sub(c,420,200);b.children.push_back(node(46,420,80));
-    auto p=position(c,640,100,4),q=position(c,800,200,5);
+    auto p=position(c,640,100,4),q=position(c,800,200,5,7);
     std::vector<TreeNode> roots={a,b,p,q};
     auto found=native_stage_positions(c,roots);
     assert(found.size()==2 && found.at(16).x==4 && found.at(320).x==5);
