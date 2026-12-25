@@ -109,7 +109,7 @@ constexpr ConsolePanel::Key kKeys[] = {
     // FIX-21: the reference captions name BOTH the key and the keyboard shortcut it maps to, on two
     // lines ("CMD" over "Scr", "Shortcut" over "Ins"). The command text is unchanged -- only the
     // printed label carries the hint, so the key still types exactly what it typed before.
-    {"CMD\nScr", "Cmd ", K::Text, B::Right, 0, 0, 1},
+    {"CMD\nScr", "", K::Screen, B::Right, 0, 0, 1},
     {"Shortcut\nIns", "Shortcut ", K::Text, B::Right, 1, 0, 1},
     {"Delete", "Delete ", K::Text, B::Right, 2, 0, 1},
     {"Copy", "Copy ", K::Text, B::Right, 3, 0, 1},

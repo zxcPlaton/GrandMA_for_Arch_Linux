@@ -5,6 +5,7 @@
 #include "gma2port/filters.hpp"
 #include "gma2/cue_levels.hpp"
 #include "gma2port/command_dialogs.hpp"
+#include "gma2port/basic_window_menu.hpp"
 #include "gma2port/channel_sheet.hpp"
 #include "gma2port/dmx_sheet.hpp"
 #include "gma2port/command_line.hpp"
@@ -514,7 +515,7 @@ struct SessionState {
     static constexpr std::size_t kWindowCells = 6;
     std::array<WindowType, kWindowCells> windows = {
         WindowType::FixtureSheet, WindowType::ChannelSheet, WindowType::CueSheet,
-        WindowType::Playback,     WindowType::Setup,        WindowType::Dmx};
+        WindowType::Empty,        WindowType::Empty,        WindowType::Empty};
     // §E: "Каждый экран должен иметь независимое состояние рабочей области. Не сбрасывай содержимое
     // экрана при переключении." One shared `windows` array was exactly that reset in disguise: switch
     // to Extern 1, arrange it, switch away, and Extern 1 held the arrangement of whoever was last
@@ -526,6 +527,14 @@ struct SessionState {
     // True once view_windows has been seeded from the default `windows` above. A flag rather than a
     // constructor, because SessionState is aggregate-initialised in the app and in tests.
     bool view_windows_ready = false;
+    bool basic_window_menu_open = false;
+    BasicWindowTab basic_window_tab = BasicWindowTab::Sheets;
+    std::string basic_window_notice;
+    // Masters and Command Overlay are specialised panels; all numbered and
+    // external screens have their own editable user-defined workspace.
+    bool has_workspace() const {
+        return screen_view != ScreenView::Masters && screen_view != ScreenView::Overlay;
+    }
     // Which cell has focus. The console draws the focused window's title in the accent colour and
     // its border brighter; without a focus an operator cannot tell which window a command acts
     // on. kNoWindow when nothing is focused.
@@ -810,8 +819,6 @@ public:
     // something that is not there, which is a different and untrue statement.
     [[nodiscard]] static const char* window_type_refusal(const std::string& name);
     // Row rect of the type menu, so a click and the painted row cannot disagree.
-    [[nodiscard]] Rect window_menu_row_rect(int width, int height, std::size_t row) const;
-    [[nodiscard]] int window_menu_row_at(int width, int height, int px, int py) const;
 
 
     // Function-key strip: the hard keys a grandMA operator presses instead of typing

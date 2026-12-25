@@ -208,7 +208,6 @@ constexpr int kCueDetailHeight = 56;
 // window, so this is a control, not decoration -- it is the handle the operator grabs.
 constexpr int kWindowTitleH = 15;
 // Row pitch of the screen-config type menu.
-constexpr int kWindowMenuRowH = 15;
 
 // Formats a timing value, or "--" when the field is not set.
 std::string fmt_time(const std::optional<double>& v) {
@@ -977,28 +976,6 @@ const char* Ui::window_type_refusal(const std::string& name) {
   }
   // FIX-15 no longer refuses Stage View: the coordinates exist and the window draws them.
   return nullptr;
-}
-
-Ui::Rect Ui::window_menu_row_rect(int width, int height, std::size_t row) const {
-  if (row >= window_type_count())
-    return {};
-  const auto screen = screen_rect(width, height);
-  // The menu drops from the top-left of the screen, the way a console's screen-config list does,
-  // and is wide enough to read "Fixture Sheet" whole.
-  const int w = 190;
-  const int x = screen.x + 8;
-  const int y = screen.y + 8 + static_cast<int>(row) * kWindowMenuRowH;
-  if (y + kWindowMenuRowH > screen.y + screen.h)
-    return {};
-  return {x, y, w, kWindowMenuRowH};
-}
-
-int Ui::window_menu_row_at(int width, int height, int px, int py) const {
-  for (std::size_t i = 0; i < window_type_count(); ++i) {
-    if (window_menu_row_rect(width, height, i).contains(px, py))
-      return static_cast<int>(i);
-  }
-  return -1;
 }
 
 int Ui::content_bottom(int height) const {

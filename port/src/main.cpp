@@ -382,6 +382,11 @@ int main(int argc, char** argv) {
   // (§A2). Rebuilt whenever the visible window count changes, because the default layout is a grid.
   gma2port::WindowLayout window_frames;
   std::size_t window_frames_for = 0;
+  auto frame_screen=session.screen_view;
+  std::array<gma2port::WindowLayout,gma2port::SessionState::kScreenViewCount> screen_frames{};
+  std::array<gma2port::Rect,gma2port::SessionState::kScreenViewCount> screen_frame_areas{};
+  std::array<bool,gma2port::SessionState::kScreenViewCount> screen_frames_ready{};
+
   struct StageDrag {
     bool active=false, moved=false;
     int x=0, y=0, start_x=0, start_y=0;
@@ -668,17 +673,28 @@ int main(int argc, char** argv) {
     // deleted one changes the count, and the default layout is a grid over that count.
     {
       const std::size_t shown_now = visible_window_count(session);
-      if (shown_now != window_frames_for) {
-        const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
-        // Preserve the frames of windows that were already there: rebuilding the grid on every
-        // count change would throw away a window the user had just dragged, which is the visible
-        // symptom of "my windows jump back". Only the NEW windows get default frames.
-        gma2port::WindowLayout next;
-        next.reset(area.x, area.y, area.w, area.h, shown_now);
-        for (std::size_t i = 0; i < shown_now && i < window_frames_for; ++i)
-          next.set_frame(i, window_frames.frame(i).rect(), area);
-        window_frames = next;
-        window_frames_for = shown_now;
+      const auto area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
+      if(frame_screen!=session.screen_view) {
+        const auto old=static_cast<std::size_t>(frame_screen);
+        screen_frames[old]=window_frames;
+        screen_frame_areas[old]=area;
+        screen_frames_ready[old]=true;
+        frame_screen=session.screen_view;
+        const auto next=static_cast<std::size_t>(frame_screen);
+        if(screen_frames_ready[next]) {
+          window_frames=screen_frames[next];
+          window_frames.recontain(screen_frame_areas[next],area);
+        } else {
+          window_frames.reset(area.x,area.y,area.w,area.h,shown_now);
+        }
+        window_frames_for=window_frames.size();
+      }
+      if(shown_now!=window_frames_for) {
+        // Retile when the set changes: preserving old overlapping columns
+        // made the newly created fourth window unclickable. Ordinary drag
+        // and screen switching preserve unchanged window arrangements.
+        window_frames.reset(area.x,area.y,area.w,area.h,shown_now);
+        window_frames_for=shown_now;
       }
     }
     draw_console_layout(surface, ui, summary, browser, session, line.text(),
@@ -1350,6 +1366,15 @@ int main(int argc, char** argv) {
         break;
       }
 
+      if (session.basic_window_menu_open) {
+        if (ks==XK_Escape) {
+          session.basic_window_menu_open=false;
+          session.basic_window_notice.clear();
+          std::fprintf(stderr,"basic-window: cancelled (escape)\n");
+          redraw();
+        }
+        break; // modal consumes all keys; never alters pending programmer input
+      }
       if (session.setup_tab == gma2port::SessionState::SetupTab::Types &&
           session.setup_type_filter_edit &&
           (session.view == gma2port::SessionState::View::Setup ||
@@ -1637,6 +1662,60 @@ int main(int argc, char** argv) {
         break; // a click on or outside the modal must never hit underlying controls
       }
 
+      if (session.basic_window_menu_open) {
+        using namespace gma2port;
+        if(ev.xbutton.button==Button1) {
+          const int mx=ev.xbutton.x,my=ev.xbutton.y;
+          const auto lay=basic_window_menu_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+          if(lay.close.contains(mx,my)) {
+            session.basic_window_menu_open=false;
+            session.basic_window_notice.clear();
+            std::fprintf(stderr,"basic-window: cancelled (X)\n");
+          } else if(lay.clear.contains(mx,my)) {
+            session.windows.fill(SessionState::WindowType::Empty);
+            session.focus_window=SessionState::kNoWindow;
+            session.sheet_options_window=SessionState::kNoWindow;
+            session.basic_window_menu_open=false;
+            session.basic_window_notice.clear();
+            session.set_response("Cleared current screen windows only",true);
+            std::fprintf(stderr,"basic-window: cleared active screen=%d\n",static_cast<int>(session.screen_view));
+          } else if(const int tab=basic_window_tab_at(lay,mx,my);tab>=0) {
+            session.basic_window_tab=static_cast<BasicWindowTab>(tab);
+            session.basic_window_notice.clear();
+            std::fprintf(stderr,"basic-window: tab=%d\n",tab);
+          } else if(const int item=basic_window_item_at(lay,session.basic_window_tab,mx,my);item>=0) {
+            const auto entry=basic_window_items(session.basic_window_tab)[static_cast<std::size_t>(item)];
+            if(!entry.type) {
+              session.basic_window_notice=std::string(entry.label)+": not implemented";
+              std::replace(session.basic_window_notice.begin(),session.basic_window_notice.end(),'\n',' ');
+              std::fprintf(stderr,"basic-window: unavailable %d\n",item);
+            } else {
+              const auto it=std::find(session.windows.begin(),session.windows.end(),SessionState::WindowType::Empty);
+              if(it==session.windows.end()) {
+                session.basic_window_notice="All six cells in use; delete a window or Clear Screen";
+              } else {
+                const auto cell=static_cast<std::size_t>(it-session.windows.begin());
+                const auto result=dispatch_command(parse_command("Window "+std::to_string(cell+1)+" "+entry.type,summary.attribute_names),session,console,programmer);
+                if(result.ok) {
+                  session.basic_window_menu_open=false;
+                  session.basic_window_notice.clear();
+                  if(session.windows[cell]==SessionState::WindowType::StageView &&
+                     stage_preview_output_safe(session.protocol)) {
+                    const auto& geo=session.stage_preview.cached_geometry(summary.file,console.load_revision());
+                    const auto scene=stage_3d_scene(console,programmer.selection_kind()==ObjectKind::Fixture?programmer.selection():std::vector<int>{});
+                    stage_preview_action(session.stage_preview,session.stage_preview.enabled?StagePreviewButton::Fit:StagePreviewButton::Mode,geo,scene);
+                    std::fprintf(stderr,"basic-window: opened Stage with native 3D\n");
+                  }
+                  std::fprintf(stderr,"basic-window: created cell=%zu type=%s\n",cell+1,entry.type);
+                } else session.basic_window_notice=result.message;
+              }
+            }
+          }
+        }
+        redraw();
+        break; // even clicks outside or scrolls cannot hit any underlying desk controls
+      }
+
       if (session.view == gma2port::SessionState::View::Setup) {
         const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
         if (ev.xbutton.x >= area.x && ev.xbutton.x < area.x + area.w &&
@@ -1721,7 +1800,7 @@ int main(int argc, char** argv) {
         bool stage_wheel_consumed = false;
         if (session.stage_preview.enabled &&
             session.view != gma2port::SessionState::View::Setup &&
-            session.screen_view == gma2port::SessionState::ScreenView::Command &&
+            session.has_workspace() &&
             session.dialog == gma2port::DialogKind::Closed && session.edit_fixture <= 0) {
           const int px = ev.xbutton.x, py = ev.xbutton.y;
           const auto shown = visible_window_count(session);
@@ -2223,7 +2302,9 @@ int main(int argc, char** argv) {
               backup.open();
               redraw();
               break;
-            } else if (label == "Masters")
+            } else if (label == "CMD\nScr")
+              switch_screen_view(session, SV::Command);
+            else if (label == "Masters")
               switch_screen_view(session, SV::Masters);
             else if (label == "Extern 1")
               switch_screen_view(session, SV::Extern1);
@@ -2576,7 +2657,14 @@ int main(int argc, char** argv) {
         // clicked. The live log proved it: clicks on the ball produced "window-drag: mode=move start"
         // and no "workspace: sheet options" line at all.
         {
-          const int ball = Workspace::window_options_ball_at(win.width, win.height, th, shown, mx, my);
+          int ball=-1;
+          for(std::size_t slot=0;slot<window_frames.size();++slot) {
+            const auto tr=window_frames.title_rect(slot,18);
+            const int dot=std::max(6,std::min(10,tr.h-4));
+            if(!tr.empty() && Rect{tr.x+3,tr.y+(tr.h-dot)/2,dot,dot}.contains(mx,my))
+              ball=static_cast<int>(slot);
+          }
+          if(window_frames.size()==0)ball=Workspace::window_options_ball_at(win.width,win.height,th,shown,mx,my);
           if (ball >= 0) {
             std::size_t slot = 0;
             for (std::size_t i = 0; i < SessionState::kWindowCells && slot < shown; ++i) {
@@ -2630,7 +2718,20 @@ int main(int argc, char** argv) {
           // menu, which is handled on release.
           const int title_win = window_frames.title_at(mx, my, 18);
           if (title_win >= 0) {
-            session.focus_window = static_cast<std::size_t>(title_win);
+            std::size_t title_cell=SessionState::kNoWindow;
+            for(std::size_t i=0;i<SessionState::kWindowCells;++i)
+              if(visible_slot_of(session,i)==static_cast<std::size_t>(title_win)){title_cell=i;break;}
+            if(title_cell!=SessionState::kNoWindow && ev.xbutton.button==Button1 &&
+                pending_verb_from_word(line.text())==PendingVerb::Delete) {
+              session.windows[title_cell]=SessionState::WindowType::Empty;
+              session.focus_window=SessionState::kNoWindow;
+              line.clear();
+              session.set_response("Deleted window only",true);
+              std::fprintf(stderr,"basic-window: deleted cell=%zu\n",title_cell+1);
+              redraw();
+              break;
+            }
+            session.focus_window = title_cell;
             session.drag_window = title_win;
             session.drag_mode = gma2port::DragMode::Move;
             session.drag_press_x = mx;
@@ -5209,31 +5310,18 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
-        // A click on a part of the workspace with no window under it opens Create Basic Window
-        // (§A5). This is deliberately NOT a context menu: it creates a window, it does not offer
-        // Close/Move/Resize/Options. The rule that decides "empty" is the same tested function the
-        // layout uses, so the click target and the drawing cannot disagree.
-        {
-          const auto area = Workspace::window_area_rect(win.width, win.height, th);
-          if (is_empty_workspace(window_frames, area, mx, my)) {
-            // The next free CELL, because cells are the session's slot space; the visible SLOT is
-            // what the grid shows. Appending a window must not overwrite an existing one.
-            std::size_t free_cell = SessionState::kNoWindow;
-            for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
-              if (session.windows[i] == SessionState::WindowType::Empty) {
-                free_cell = i;
-                break;
-              }
-            }
-            if (free_cell != SessionState::kNoWindow) {
-              // A new window starts as a Fixture Sheet, which is the desk's basic window.
-              session.windows[free_cell] = SessionState::WindowType::FixtureSheet;
-              session.focus_window = free_cell;
-              std::fprintf(stderr, "workspace: create basic window in cell %zu\n", free_cell);
-              redraw();
-              break;
-            }
-            std::fprintf(stderr, "workspace: no free window cell\n");
+        // Original interaction: an empty area opens the real tabbed menu,
+        // never inserts an unsolicited Fixture Sheet. All clients share the
+        // same visible catalogue and geometry.
+        if (session.has_workspace() && ev.xbutton.button==Button1) {
+          const auto area=Workspace::window_area_rect(win.width,win.height,th);
+          if(is_empty_workspace(window_frames,area,mx,my)) {
+            session.basic_window_menu_open=true;
+            session.basic_window_tab=BasicWindowTab::Sheets;
+            session.basic_window_notice.clear();
+            std::fprintf(stderr,"basic-window: opened screen=%d\n",static_cast<int>(session.screen_view));
+            redraw();
+            break;
           }
         }
         // Mini Executor: three independent zones, as on the desk. The title opens the Assign
@@ -5882,24 +5970,12 @@ int main(int argc, char** argv) {
       // §E: the master drag ends with the button. Without this the fader stayed attached to the
       // pointer and kept following it after release -- a stuck fader on a live desk.
       dragging_master = -1;
-      // A window drag ends here. If the pointer never moved, the press was a CLICK on the title, so
-      // the type menu still works: a drag gesture must not have cost the user the menu.
+      // A click focuses its title; dragging moves the frame. Window creation
+      // is exclusively the visible Create Basic Window modal.
       if (session.drag_window >= 0) {
         const int cell = session.drag_window;
         const bool moved = std::abs(ev.xbutton.x - session.drag_press_x) > 3 ||
                            std::abs(ev.xbutton.y - session.drag_press_y) > 3;
-        if (!moved && session.drag_mode == gma2port::DragMode::Move) {
-          const int row = ui.window_menu_row_at(win.width, win.height, ev.xbutton.x,
-                                                ev.xbutton.y);
-          if (row >= 0) {
-            gma2port::SessionState::WindowType type;
-            const char* name = gma2port::Ui::window_type_name(static_cast<std::size_t>(row));
-            if (name != nullptr && gma2port::Ui::window_type_from_name(name, type)) {
-              session.windows[static_cast<std::size_t>(cell)] = type;
-              std::fprintf(stderr, "window-menu: cell=%d type=%s\n", cell + 1, name);
-            }
-          }
-        }
         const int dx = ev.xbutton.x - session.drag_press_x;
         const int dy = ev.xbutton.y - session.drag_press_y;
         std::fprintf(stderr, "window-drag: cell=%d end dx=%d dy=%d moved=%d\n", cell + 1, dx, dy,

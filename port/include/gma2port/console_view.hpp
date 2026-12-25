@@ -28,7 +28,7 @@ namespace gma2port {
 // dialog hit test MUST share this number: walking all six cells once made the renderer
 // draw 3 slots while a hit test believed there were 6, and the dialog's own tabs then
 // landed "outside" it and closed it.
-constexpr std::size_t kVisibleWindows = 3;
+constexpr std::size_t kVisibleWindows = SessionState::kWindowCells;
 
 // Index of a cell among the VISIBLE slots, or SessionState::kNoWindow when the cell is
 // empty or beyond the cap.

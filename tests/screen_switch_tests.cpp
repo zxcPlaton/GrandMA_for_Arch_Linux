@@ -127,11 +127,13 @@ int main() {
         switch_screen_view(s, SV::Command);
         assert(s.focus_window == 3);
 
-        // A first visit to a never-seen screen inherits the default arrangement rather than being
-        // blank: the operator must not land on six empty cells.
+        // A first visit to a numbered/external screen is a real empty workspace,
+        // matching the official Quick Start Guide.
         SessionState fresh;
         switch_screen_view(fresh, SV::Screen2);
-        assert(fresh.windows[0] == WT::FixtureSheet);
+        assert(fresh.has_workspace());
+        for(auto window:fresh.windows)assert(window==WT::Empty);
+        assert(fresh.focus_window==SessionState::kNoWindow);
         std::printf("ok: each screen keeps its own windows and focus across switches\n");
     }
 

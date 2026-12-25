@@ -280,14 +280,14 @@ void draw_console_layout(Surface& s, Ui& ui,
   }
   Workspace::render(s, w, h, t, active_tab, active_layer, enc, 4, command_text, resp,
                               session.response_ok, execs, per, titles, shown,
-                              focused_window < shown ? focused_window : 0, frames_ptr,
+                              visible_slot_of(session, focused_window), frames_ptr,
                               show_layers);
 
   // The view switcher must CHANGE THE SCREEN, or it is a key that reports a state nobody sees.
   // Masters, Extern and the numbered screens replace the working area with their own content; the
   // overlay is an inset that leaves the desk visible around it.
   using SV = SessionState::ScreenView;
-  if (session.screen_view != SV::Command) {
+  if (!session.has_workspace()) {
     const Rect area = Workspace::window_area_rect(w, h, t);
     if (!area.empty()) {
       const int inset = session.screen_view == SV::Overlay ? area.h / 6 : 0;
@@ -367,7 +367,7 @@ void draw_console_layout(Surface& s, Ui& ui,
   // window bodies afterwards put the old sheet text back on top of it -- measured as Masters bars and
   // headings sharing pixels with stale Fixture/Channel/Cue contents. The bodies are the Command
   // screen's content, so they are drawn only when the Command screen is showing.
-  if (session.screen_view == SV::Command) {
+  if (session.has_workspace()) {
 
   // Fill the window bodies with the real window contents, using the views' own geometry.
   //
@@ -788,6 +788,43 @@ void draw_console_layout(Surface& s, Ui& ui,
   // reference-matched chrome the band is zero and the space belongs to the content above -- the
   // band arithmetic already accounts for that, so this is a genuine reclaim rather than a hidden
   // draw.
+  // The actual official-category Create Basic Window popup. Unimplemented
+  // entries remain read-only/muted, so every highlighted working tile is real.
+  if (session.basic_window_menu_open && session.has_workspace()) {
+    const auto layout=basic_window_menu_layout(ConsolePanel::workspace_rect(w,h,t));
+    if(!layout.box.empty()) {
+      s.fill_rect(layout.box.x,layout.box.y,layout.box.w,layout.box.h,t.panel_dark);
+      s.frame_rect(layout.box.x,layout.box.y,layout.box.w,layout.box.h,t.frame);
+      auto box=[&](Rect q,std::string_view label,std::uint32_t bg,std::uint32_t fg,std::uint32_t border,int height){
+        if(q.empty())return;
+        s.fill_rect(q.x,q.y,q.w,q.h,bg);
+        s.frame_rect(q.x,q.y,q.w,q.h,border);
+        const auto split=label.find('\n');
+        const auto first=label.substr(0,split),second=split==std::string_view::npos?std::string_view{}:label.substr(split+1);
+        auto line=[&](std::string_view txt,int yy) {
+          std::string shown(txt);
+          while(!shown.empty() && stroke_text_width(shown,height)>q.w-4)shown.pop_back();
+          s.stroke_text_line(q.x+std::max(2,(q.w-stroke_text_width(shown,height))/2),yy,shown,fg,height);
+        };
+        const int n=second.empty()?1:2;
+        const int yy=q.y+std::max(1,(q.h-n*height)/2);
+        line(first,yy);
+        if(n==2)line(second,yy+height);
+      };
+      box(layout.title,"Create Basic Window",0x000075,t.text,t.frame,14);
+      box(layout.clear,"Clear Screen",t.well,0xe03030,0xe03030,11);
+      box(layout.close,"X",t.well,t.accent,t.accent_dim,14);
+      for(std::size_t i=0;i<basic_window_tabs.size();++i)
+        box(layout.tabs[i],basic_window_tabs[i],t.panel,static_cast<std::size_t>(session.basic_window_tab)==i?t.accent:t.text,t.frame,11);
+      const auto items=basic_window_items(session.basic_window_tab);
+      for(std::size_t i=0;i<items.size();++i)
+        box(layout.items[i],items[i].label,t.well,items[i].type?t.text:t.text_muted,items[i].type?t.accent_dim:t.frame,11);
+      std::string notice=session.basic_window_notice.empty()?"Grey items: not yet implemented":session.basic_window_notice;
+      while(!notice.empty() && stroke_text_width(notice,10)>layout.notice.w-4)notice.pop_back();
+      s.stroke_text_line(layout.notice.x+2,layout.notice.y+3,notice,t.text_dim,10);
+    }
+  }
+
   if (t.status_bar > 0) {
     const int sy = h - t.status_bar;
     s.fill_rect(0, sy, w, t.status_bar, t.panel_dark);

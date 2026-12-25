@@ -654,6 +654,7 @@ void test_setup_tabs_are_reachable_and_distinct() {
   gma2port::Browser browser;
   gma2port::SessionState session;
   session.view = gma2port::SessionState::View::Setup;
+  session.windows[4]=gma2port::SessionState::WindowType::Setup;
 
   // Every tab renders a DIFFERENT page. The screen is now a grid of windows, so the comparison
   // hashes the cell that shows Setup rather than a fixed viewport rectangle: a fixed rectangle
@@ -732,15 +733,34 @@ void test_screen_is_a_grid_of_independent_windows() {
     assert(ui.window_cell_rect(w, h, i).y + ui.window_cell_rect(w, h, i).h <=
            ui.content_bottom(h));
 
-  // The type menu must be reachable and name every type.
-  assert(gma2port::Ui::window_type_count() >= 8);
-  for (std::size_t i = 0; i < gma2port::Ui::window_type_count(); ++i) {
-    assert(gma2port::Ui::window_type_name(i) != nullptr);
-    const auto r = ui.window_menu_row_rect(w, h, i);
-    assert(r.w > 0 && r.h > 0);
-    assert(ui.window_menu_row_at(w, h, r.x + 5, r.y + 5) == static_cast<int>(i));
+  // The real Create Basic Window popup has six official tabs, and every
+  // implemented tile resolves to a real window. Disabled reference items
+  // stay visible but have no command. Geometry is identical to hit testing.
+  using namespace gma2port;
+  const auto menu=basic_window_menu_layout(Rect{0,0,w,h});
+  assert(!menu.box.empty());
+  assert(basic_window_tabs.size()==6);
+  int stage_count=0, supported_count=0;
+  for(std::size_t tab=0;tab<basic_window_tabs.size();++tab) {
+    auto t=menu.tabs[tab];
+    assert(basic_window_tab_at(menu,t.x+t.w/2,t.y+t.h/2)==static_cast<int>(tab));
+    const auto items=basic_window_items(static_cast<BasicWindowTab>(tab));
+    for(std::size_t i=0;i<items.size();++i) {
+      auto q=menu.items[i];
+      assert(basic_window_item_at(menu,static_cast<BasicWindowTab>(tab),q.x+q.w/2,q.y+q.h/2)==static_cast<int>(i));
+      if(items[i].type) {
+        SessionState::WindowType type;
+        assert(Ui::window_type_from_name(items[i].type,type));
+        ++supported_count;
+        if(type==SessionState::WindowType::StageView) {
+          ++stage_count;
+          assert(tab==static_cast<std::size_t>(BasicWindowTab::Other));
+        }
+      }
+    }
   }
-  assert(gma2port::Ui::window_type_name(gma2port::Ui::window_type_count()) == nullptr);
+  assert(stage_count==1 && supported_count>=12);
+  assert(Ui::window_type_name(Ui::window_type_count())==nullptr);
 
   // Names round-trip, including the spelled-with-spaces form a user would copy from the title.
   for (std::size_t i = 0; i < gma2port::Ui::window_type_count(); ++i) {

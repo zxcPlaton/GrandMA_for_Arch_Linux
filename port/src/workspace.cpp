@@ -1223,12 +1223,15 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
   if (idx(to) >= n)
     return;
   if (!session.view_windows_ready) {
-    // Seed EVERY view from the default arrangement, so the first visit to a screen looks like the
-    // console and not like six blank cells.
+    // The command screen starts with three convenience sheets. Each extra
+    // screen starts as a genuinely empty user-defined workspace; this is
+    // required by the official quick-start workflow.
     for (std::size_t v = 0; v < n; ++v) {
-      session.view_windows[v] = session.windows;
-      session.view_focus[v] = session.focus_window;
+      session.view_windows[v].fill(SessionState::WindowType::Empty);
+      session.view_focus[v] = SessionState::kNoWindow;
     }
+    session.view_windows[idx(session.screen_view)] = session.windows;
+    session.view_focus[idx(session.screen_view)] = session.focus_window;
     session.view_windows_ready = true;
   }
   if (session.screen_view != to) {
@@ -1239,6 +1242,8 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_focus[from] = session.focus_window;
     }
   }
+  session.basic_window_menu_open=false;
+  session.sheet_options_window=SessionState::kNoWindow;
   session.screen_view = to;
   // Restore where we are going.
   session.windows = session.view_windows[idx(to)];
