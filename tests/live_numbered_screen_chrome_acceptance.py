@@ -1,12 +1,20 @@
 """Expanded numbered screens, temporary physical Command Wing, real View buttons."""
 import argparse
+import shutil
 from pathlib import Path
 from PIL import ImageChops
 from live_x11_driver import Desk
+from live_release_view_acceptance import launch_command,arch_server_command
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('binary',type=Path);p.add_argument('xvfb',type=Path);p.add_argument('output',type=Path)
 p.add_argument('--tcp-loopback',action='store_true');p.add_argument('--display-number',type=int,default=252)
-a=p.parse_args();s=Desk(a.binary,a.xvfb,a.output,number=a.display_number,tcp_loopback=a.tcp_loopback,launch_argv=[str(a.binary.resolve())])
+p.add_argument('--arch-root',type=Path);p.add_argument('--arch-native-server',action='store_true');p.add_argument('--arch-x11',type=Path)
+a=p.parse_args();root=a.output.resolve();root.mkdir(parents=True,exist_ok=False)
+package=root/'package';(package/'bin').mkdir(parents=True);shutil.copy2(a.binary.resolve(),package/'bin/gma2-port')
+runner=launch_command(package,root/'session',a);server=arch_server_command(root/'session',a)
+s=Desk(package/'bin/gma2-port',a.xvfb,root/'session',number=a.display_number,tcp_loopback=a.tcp_loopback,
+       launch_argv=runner,launch_cwd=package,xvfb_argv=server,xvfb_auth='/root/auth' if server else None,
+       env_overrides={'HOME':str(root/'session'),'XDG_DATA_HOME':str(root/'session/data')})
 def same(x,y,region):return ImageChops.difference(x.crop(region),y.crop(region)).getbbox() is None
 panel=(20,45,1060,465)
 try:
