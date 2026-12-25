@@ -953,17 +953,35 @@ int main(int argc, char** argv) {
     if(session.fixture_wizard_replace){field.clear();session.fixture_wizard_replace=false;}
     if(field.size()+text.size()<=128)field.append(text);
   };
+  // Explicit comma lists reserve discontiguous IDs during the same atomic batch, rather than
+  // renumbering existing fixture identities after cues/references may already exist.
+  const auto wizard_ids=[&](std::string_view input,std::uint32_t& first,std::vector<std::uint32_t>& list){
+    if(input.find(',')==std::string_view::npos){
+      const auto n=wizard_number(input);if(!n)return false;first=*n;return true;
+    }
+    for(;;){
+      const auto comma=input.find(',');const auto n=wizard_number(input.substr(0,comma));
+      if(!n||!*n)return false;
+      list.push_back(*n);
+      if(comma==std::string_view::npos)break;
+      input.remove_prefix(comma+1);
+    }
+    return true;
+  };
   const auto apply_fixture_wizard=[&]() {
     using namespace gma2port;
     const auto& f=session.fixture_wizard_fields;
-    const auto qty=wizard_number(f[2]),fid=wizard_number(f[3]),cid=wizard_number(f[4]),footprint=wizard_number(f[6]);
+    const auto qty=wizard_number(f[2]),footprint=wizard_number(f[6]);
+    std::uint32_t fid=0,cid=0;
+    std::vector<std::uint32_t> fids,cids;
+    const bool ids_ok=wizard_ids(f[3],fid,fids)&&wizard_ids(f[4],cid,cids);
     const auto dot=f[5].find('.');
     const auto u=dot==std::string::npos?std::optional<std::uint32_t>{}:wizard_number(std::string_view(f[5]).substr(0,dot));
     const auto addr=dot==std::string::npos?std::optional<std::uint32_t>{}:wizard_number(std::string_view(f[5]).substr(dot+1));
-    if(!qty||!fid||!cid||!footprint||!u||!addr||!*u||*u>65535||!*addr||*addr>512||!*footprint||*footprint>512){
+    if(!qty||!ids_ok||!footprint||!u||!addr||!*u||*u>65535||!*addr||*addr>512||!*footprint||*footprint>512){
       session.fixture_wizard_notice="Enter valid IDs, Quantity, U.Address and Footprint";return;
     }
-    PatchBatchRequest request{f[0],f[1],*qty,*fid,*cid,(*u-1)*512+*addr,static_cast<std::uint16_t>(*footprint)};
+    PatchBatchRequest request{f[0],f[1],*qty,fid,cid,(*u-1)*512+*addr,static_cast<std::uint16_t>(*footprint),std::move(fids),std::move(cids)};
     const auto result=console.add_patch_batch(request,programmer);
     session.set_response(result.message,result.ok);
     if(!result.ok){

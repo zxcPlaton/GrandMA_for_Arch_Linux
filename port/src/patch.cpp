@@ -102,13 +102,16 @@ PatchBatchResult PatchTable::add_batch(const PatchBatchRequest& request) {
   constexpr auto max_id=static_cast<std::uint64_t>(std::numeric_limits<int>::max());
   if(!request.quantity||request.quantity>max_quantity)
     return refuse("Patch wizard: quantity must be 1..4096");
-  if(!request.fixture_id&&!request.channel_id)
+  if(!request.fixture_id&&!request.channel_id && request.fixture_ids.empty() && request.channel_ids.empty())
     return refuse("Patch wizard: at least one nonzero Fixture ID or Channel ID is required");
-  const auto valid_ids=[&](std::uint32_t first){
+  const auto valid_ids=[&](std::uint32_t first,const std::vector<std::uint32_t>& ids){
+    if(!ids.empty())
+      return first==0 && ids.size()==request.quantity &&
+          std::all_of(ids.begin(),ids.end(),[&](std::uint32_t id){return id && id<=max_id;});
     return first==0 || static_cast<std::uint64_t>(first)+request.quantity-1<=max_id;
   };
-  if(!valid_ids(request.fixture_id)||!valid_ids(request.channel_id))
-    return refuse("Patch wizard: ID range exceeds supported integer range");
+  if(!valid_ids(request.fixture_id,request.fixture_ids)||!valid_ids(request.channel_id,request.channel_ids))
+    return refuse("Patch wizard: IDs must fit integer range; explicit lists need Quantity positive IDs");
   const auto* profile=find_profile(request.type);
   if(!profile)return refuse("Patch wizard: unknown fixture type");
   const auto minimum=profile->footprint();
@@ -119,7 +122,7 @@ PatchBatchResult PatchTable::add_batch(const PatchBatchRequest& request) {
   if(!request.absolute_address ||
      static_cast<std::uint64_t>(request.absolute_address)+static_cast<std::uint64_t>(request.quantity)*footprint-1>max_absolute)
     return refuse("Patch wizard: absolute DMX address range is invalid");
-  if(!request.fixture_id && (footprint!=1 || profile->offset_of("dim")!=0 ||
+  if(!request.fixture_id && request.fixture_ids.empty() && (footprint!=1 || profile->offset_of("dim")!=0 ||
         profile->fine_offset_of("dim")>=0 || profile->virtual_dimmer))
     return refuse("Patch wizard: Channel-only fixtures currently require a single physical DIM");
   if(request.name.empty()||request.name.size()>128||
@@ -155,8 +158,8 @@ PatchBatchResult PatchTable::add_batch(const PatchBatchRequest& request) {
   std::vector<int> added;
   added.reserve(request.quantity);
   for(std::uint32_t n=0;n<request.quantity;++n){
-    const auto fid=request.fixture_id?request.fixture_id+n:0;
-    const auto cid=request.channel_id?request.channel_id+n:0;
+    const auto fid=!request.fixture_ids.empty()?request.fixture_ids[n]:(request.fixture_id?request.fixture_id+n:0);
+    const auto cid=!request.channel_ids.empty()?request.channel_ids[n]:(request.channel_id?request.channel_id+n:0);
     const int internal=static_cast<int>(fid?fid:cid);
     if((fid&&fixture_ids.count(fid))||(cid&&channel_ids.count(cid))||internal_ids.count(internal))
       return refuse("Patch wizard: Fixture ID, Channel ID or internal key already exists");

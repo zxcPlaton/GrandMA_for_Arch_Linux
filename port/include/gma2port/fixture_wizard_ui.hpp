@@ -5,7 +5,7 @@
 #include <string_view>
 namespace gma2port {
 inline constexpr std::array<std::string_view,7> wizard_labels={
-    "Fixturetype","Name","Quantity","Fixture ID","Channel ID","Patch Break 1","Footprint"};
+    "Fixturetype","Name","Quantity","Fix ID/list","Ch ID/list","Patch Break 1","Footprint"};
 struct FixtureWizardLayout {
     Rect box,title,cancel,apply,notice;
     std::array<Rect,7> labels{},fields{};

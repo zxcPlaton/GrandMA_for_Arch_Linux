@@ -73,6 +73,9 @@ struct PatchBatchRequest {
     std::string type, name;
     std::uint32_t quantity=0, fixture_id=0, channel_id=0, absolute_address=0;
     std::optional<std::uint16_t> reserve_footprint;
+    // Optional explicit IDs in physical patch order, one positive ID per fixture. Empty retains
+    // consecutive or absent namespace behavior; no existing fixture is renumbered.
+    std::vector<std::uint32_t> fixture_ids{}, channel_ids{};
 };
 struct PatchBatchResult {
     bool ok=false;

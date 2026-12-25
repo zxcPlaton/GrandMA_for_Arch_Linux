@@ -58,5 +58,19 @@ int main(){
     native.c.set_source_show("synthetic-native.show.gz"); // no file access
     native.c.tick(0,false);assert(!native.c.add_patch_batch(request,native.p).ok);
     assert(native.c.patch().size()==0&&!native.c.needs_frame());
+    Desk explicit_batch;
+    assert(explicit_batch.c.add_patch_batch({"DIMMER","Conventional",40,0,1,1,{}},explicit_batch.p).ok);
+    assert(explicit_batch.run("Channel 1 At Full"));
+    assert(explicit_batch.run("Store Cue 1"));
+    assert(explicit_batch.run("Clear")&&explicit_batch.run("Clear")&&explicit_batch.run("Clear"));
+    PatchBatchRequest heads{"WASH","Head 1",9,0,0,513,{}};
+    heads.fixture_ids={111,112,113,121,122,123,131,132,133};
+    heads.channel_ids=heads.fixture_ids;
+    assert(explicit_batch.c.add_patch_batch(heads,explicit_batch.p).ok);
+    assert(explicit_batch.run("Channel 133 At 50"));
+    explicit_batch.c.tick(0,false);
+    assert(explicit_batch.c.dmx_frame(2)[explicit_batch.c.patch().find(133)->address-1]==128);
+    // Existing conventional cue stays independently addressable.
+    assert(explicit_batch.c.find_cue(1,1)->values.at(1)==100);
     std::puts("Console batch facade: dirty, own Save/Load, authored/raw/native refusals pass");
 }

@@ -63,5 +63,26 @@ int main(){
     assert(custom.find(10)->footprint==7&&custom.find(11)->address==27);
     auto bytes=percent_to_dmx_patched({{10,50}},custom,1,{});
     assert(bytes[21]==128&&bytes[25]==0);
+    // Explicit discontiguous dual IDs remain independent of addresses and fixture names.
+    PatchTable pattern;
+    PatchBatchRequest grouped{"WASH","Head 1",9,0,0,513,{}};
+    grouped.fixture_ids={111,112,113,121,122,123,131,132,133};
+    grouped.channel_ids={211,212,213,221,222,223,231,232,233};
+    auto made=pattern.add_batch(grouped);
+    assert(made.ok&&made.fixtures.size()==9);
+    const auto fp=pattern.find(111)->footprint;
+    for(std::size_t n=0;n<made.fixtures.size();++n){
+        const auto* e=pattern.find(static_cast<int>(grouped.fixture_ids[n]));
+        assert(e && e->fixture_id==grouped.fixture_ids[n] && e->channel_id==grouped.channel_ids[n]);
+        assert(e->universe==2 && e->address==1+n*fp && e->authored_channel_id);
+    }
+    const auto prior=pattern.entries();
+    grouped.absolute_address=1;
+    assert(!pattern.add_batch(grouped).ok&&pattern.entries()==prior);
+    PatchTable bad_lists;
+    grouped.fixture_ids.pop_back();
+    assert(!bad_lists.add_batch(grouped).ok&&bad_lists.entries().empty());
+    grouped.fixture_ids.push_back(111); // duplicate inside list must refuse whole batch
+    assert(!bad_lists.add_batch(grouped).ok&&bad_lists.entries().empty());
     std::puts("batch wizard: transactional IDs, numbering, addresses and physical frames pass");
 }

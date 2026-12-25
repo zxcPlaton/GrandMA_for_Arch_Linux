@@ -1502,11 +1502,13 @@ void Ui::patch_table(Surface& s, int x, int y, int w, int h,
   } else {
   // Column widths are fractions of the panel so the table follows the window instead of
   // assuming 1280 pixels.
-  const int c_fixture = tx + 6;
+  const int c_fixture = tx + 4;
+  const int c_channel = tx + tw * 11 / 100;
   const int c_type = tx + tw * 22 / 100;
   const int c_univ = tx + tw * 62 / 100;
   const int c_addr = tx + tw * 78 / 100;
-  s.text(c_fixture, y + 5, "FIX", t_.well, 1);
+  s.text(c_fixture, y + 5, "FixID", t_.well, 1);
+  s.text(c_channel, y + 5, "ChID", t_.well, 1);
   s.text(c_type, y + 5, "TYPE", t_.well, 1);
   s.text(c_univ, y + 5, "UNIV", t_.well, 1);
   s.text(c_addr, y + 5, "ADDR", t_.well, 1);
@@ -1534,7 +1536,14 @@ void Ui::patch_table(Surface& s, int x, int y, int w, int h,
     // and a mis-read address is a fixture on the wrong channel.
     if ((i % 2) == 1)
       s.fill_rect(tx + 1, ry - 1, tw - 2, kPatchRowH, t_.background);
-    s.text(c_fixture, ry, std::to_string(e.fixture), t_.text, 1);
+    const auto fid=e.fixture_id?e.fixture_id:(!e.channel_id?static_cast<std::uint32_t>(e.fixture):0u);
+    auto id_text=[&](std::uint32_t id,int width){
+      std::string out=id?std::to_string(id):"-";
+      if(Surface::text_width(out,1)>width)out="...";
+      return out;
+    };
+    s.text(c_fixture,ry,id_text(fid,c_channel-c_fixture-2),t_.text,1);
+    s.text(c_channel,ry,id_text(e.channel_id,c_type-c_channel-2),t_.text,1);
     // A show-loaded fixture now carries its REAL type, resolved from the show's class-35 type
     // table through the fixture's channel layout (load_patch_from). An unresolved fixture prints
     // nothing: the old "DIMMER" fallback labelled every one of mean girls' 170 fixtures as a

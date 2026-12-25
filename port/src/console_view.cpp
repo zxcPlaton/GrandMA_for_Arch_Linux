@@ -914,6 +914,9 @@ void draw_console_layout(Surface& s, Ui& ui,
     tile(lay.cancel,"Cancel",t.well,t.text,t.accent_dim);
     tile(lay.apply,"Apply",t.well,t.accent,t.accent_dim);
     std::string msg=session.fixture_wizard_notice;
+    if((session.fixture_wizard_focus==3||session.fixture_wizard_focus==4) &&
+       (msg.empty() || msg=="Review fixture number and address" || msg=="XML known slots only: verify physical Footprint"))
+      msg="Start ID or explicit comma list (one positive ID per fixture)";
     while(!msg.empty()&&stroke_text_width(msg,10)>lay.notice.w-4)msg.pop_back();
     s.stroke_text_line(lay.notice.x+3,lay.notice.y+3,msg,t.text_dim,10);
   }
