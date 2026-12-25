@@ -2852,9 +2852,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // The programmer's own answer is 0 when nothing was staged, which is legal. The
       // console's copies must nevertheless be refreshed: the programmer just removed the
       // entries, and the wire still carried them from `channels_` / `attributes_`.
-      channels_ = programmer.raw_channels();
-      attributes_ = programmer.attributes();
-      programmer_values_ = programmer.raw_values();
+      channels_ = programmer.output_channels();
+      attributes_ = programmer.output_attributes();
+      programmer_values_ = programmer.output_values();
       dirty_ = true;
       last_message_ = std::string("Off ") +
                       (cmd.target.kind == ObjectKind::Channel ? "Channel " : "Fixture ") +
@@ -2868,9 +2868,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (cmd.target.empty()) {
       sequences.push_back(playhead_sequence_);
       // Bare Off retains the port's documented action (last playhead and programmer).
-      channels_ = programmer.raw_channels();
-      attributes_ = programmer.attributes();
-      programmer_values_ = programmer.raw_values();
+      channels_ = programmer.output_channels();
+      attributes_ = programmer.output_attributes();
+      programmer_values_ = programmer.output_values();
       dirty_ = true;
     } else if (cmd.target.kind == ObjectKind::Sequence) {
       sequences = cmd.target.numbers();
@@ -2906,14 +2906,14 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // Writing them into seats_[1] meant selecting another fixture or `Off Fixture 1` replaced
     // the levels cue 999 was playing from the same map, so the running sequence went dark
     // (audit R3 §3.3: 94/128 -> 0/128 after `Fixture 2`).
-    if (const auto error = validate_imported_levels(patch_, programmer.raw_values(), programmer.attributes());
+    if (const auto error = validate_imported_levels(patch_, programmer.output_values(), programmer.output_attributes());
         !error.empty())
       return {false, error};
-    programmer_values_ = programmer.raw_values();
+    programmer_values_ = programmer.output_values();
     // Raw channels bypass the patch and go straight to the wire, so they are
     // carried separately from the fixture map.
-    channels_ = programmer.raw_channels();
-    attributes_ = programmer.attributes();
+    channels_ = programmer.output_channels();
+    attributes_ = programmer.output_attributes();
     dirty_ = true;
     // These cases are handled here, so the result must say so. Returning false made
     // every `Fixture 1 At 50` report an error to the user even though the value was

@@ -427,6 +427,36 @@ int main() {
       CHECK(gma2port::parse_command(invalid).kind==gma2port::CommandKind::Invalid);
   }
 
+  // Official MA2 3.9 quick-start chapter 04: omitted object, Normal,
+  // Zero, exclusions, and separated relative value keys.
+  {
+    using namespace gma2port;
+    CHECK(default_object_keyword(" Channel Please ")==ObjectKind::Channel);
+    CHECK(default_object_keyword("Fixture")==ObjectKind::Fixture);
+    CHECK(default_object_keyword("Fixture 1")==ObjectKind::None);
+    CHECK(default_object_keyword("\"Fixture\"")==ObjectKind::None);
+    const auto bare=parse_command("1 At 50 Please");
+    CHECK(bare.kind==CommandKind::SetAt && bare.target.kind==ObjectKind::Channel);
+    CHECK(bare.at.percent==50);
+    CHECK(parse_command("7",{},ObjectKind::Fixture).target.kind==ObjectKind::Fixture);
+    CHECK(parse_command("Channel 7",{},ObjectKind::Fixture).target.kind==ObjectKind::Channel);
+    CHECK(parse_command("Fixture 7",{},ObjectKind::Channel).target.kind==ObjectKind::Fixture);
+    for (const auto* cmd:{"At At","1 At At","Fixture 2 Normal"})
+      CHECK(parse_command(cmd).kind==CommandKind::SetAt && parse_command(cmd).at.mode==AtMode::Full);
+    for (const auto* cmd:{"..",". .","5 ..","5..","1 Thru 10 + 20 - 5 . ."})
+      CHECK(parse_command(cmd).kind==CommandKind::SetAt && parse_command(cmd).at.mode==AtMode::Zero);
+    CHECK(parse_command("1 Thru 10 + 20 - 5 . .").target.ordered_numbers()==
+          std::vector<int>({1,2,3,4,6,7,8,9,10,20}));
+    CHECK(parse_command("Fixture 3 + 1 Thru 5 - 2 Thru 4 + 8").target.ordered_numbers()==
+          std::vector<int>({1,5,8}));
+    CHECK(parse_command("5 At + 30").at.mode==AtMode::RelativeAdd);
+    CHECK(parse_command("5 At - 50").at.mode==AtMode::RelativeSub);
+    CHECK(parse_command("5 At + 30").at.percent==30);
+    for (const auto* cmd:{"0","1 - 1 At 50","1 -","1 - 0","1.2 At 50",
+                          "At + -30","Store Cue 1 - 1","Preset 1.."})
+      CHECK(parse_command(cmd).kind==CommandKind::Invalid);
+  }
+
   if (failures == 0)
     std::printf("command tests: all checks passed\n");
   else

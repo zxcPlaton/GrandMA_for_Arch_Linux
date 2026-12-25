@@ -117,8 +117,10 @@ ObjectKind kind_from_word(const std::string& w) {
 // know which kind it is reading; callers that do not want it pass nullptr.
 bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
                        std::vector<NumberRange>& ranges, std::string& error,
-                       std::vector<std::pair<int, int>>* cmd_addresses) {
+                       std::vector<std::pair<int, int>>* cmd_addresses,
+                       bool allow_exclusion = false) {
   bool any = false;
+  bool excluding = false;
   bool expect_number = true;
   while (i < toks.size()) {
     const Token& t = toks[i];
@@ -176,7 +178,27 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
       } else {
         ++i;
       }
-      ranges.push_back(r);
+      if (excluding) {
+        if (r.from <= 0 || (cmd_addresses && !cmd_addresses->empty())) {
+          error = "Exclusion needs positive flat object numbers";
+          return false;
+        }
+        // Split intervals without expanding large object lists. Preserve
+        // first-seen selection order and apply later additions left to right.
+        std::vector<NumberRange> remaining;
+        for (const auto& existing : ranges) {
+          if (existing.to < r.from || existing.from > r.to) {
+            remaining.push_back(existing);
+          } else {
+            if (existing.from < r.from) remaining.push_back({existing.from,r.from-1});
+            if (existing.to > r.to) remaining.push_back({r.to+1,existing.to});
+          }
+        }
+        ranges = std::move(remaining);
+        excluding = false;
+      } else {
+        ranges.push_back(r);
+      }
       any = true;
       expect_number = false;
       continue;
@@ -185,19 +207,24 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
       error = "Thru needs a number on both sides";
       return false;
     }
-    if (w == "+" || w == "and") {
+    if (w == "+" || w == "and" || (w == "-" && allow_exclusion)) {
       if (expect_number) {
         error = "expected a number after +";
         return false;
       }
       expect_number = true;
+      excluding = w == "-";
       ++i;
       continue;
     }
     break; // some other keyword: the list is finished
   }
   if (expect_number && any) {
-    error = "trailing + with no number";
+    error = "trailing + or - with no number";
+    return false;
+  }
+  if (any && ranges.empty()) {
+    error = "selection excludes every object";
     return false;
   }
   if (cmd_addresses && !cmd_addresses->empty() && cmd_addresses->size() != ranges.size()) {
@@ -247,7 +274,7 @@ private:
 bool is_attribute_name(const std::string& word) {
   // The value vocabulary has precedence even if a native/custom vocabulary
   // happens to contain one of these words.
-  if (word == "full" || word == "zero" || word == "thru" || word == "please")
+  if (word == "full" || word == "zero" || word == "normal" || word == "at" || word == "thru" || word == "please")
     return false;
   std::string possible_value = word;
   if (!possible_value.empty() && possible_value.back() == '%')
@@ -287,7 +314,9 @@ bool parse_at_value(const std::vector<Token>& toks, std::size_t& i, AtValue& at,
     return false;
   }
   const std::string w = lower(toks[i].text);
-  if (w == "full") {
+  if (w == "full" || w == "at" || w == "normal") {
+    // At At executes Normal. This port currently has no configurable
+    // normal-value user setting, so use the documented default 100%.
     at.mode = AtMode::Full;
     at.percent = 100.0;
     ++i;
@@ -306,6 +335,15 @@ bool parse_at_value(const std::vector<Token>& toks, std::size_t& i, AtValue& at,
     mode = text.front() == '+' ? AtMode::RelativeAdd : AtMode::RelativeSub;
     text.erase(text.begin());
   }
+  if (text.empty() && mode != AtMode::Absolute) {
+    // Separate virtual keys may insert spaces: At + 30 and At - 50.
+    if (++i >= toks.size() || toks[i].is_quoted || toks[i].text.starts_with("+") ||
+        toks[i].text.starts_with("-")) {
+      error = "At relative value needs a number";
+      return false;
+    }
+    text = toks[i].text;
+  }
   if (!text.empty() && text.back() == '%')
     text.pop_back();
   if (text.empty()) {
@@ -314,7 +352,7 @@ bool parse_at_value(const std::vector<Token>& toks, std::size_t& i, AtValue& at,
   }
   char* end = nullptr;
   const double v = std::strtod(text.c_str(), &end);
-  if (end == nullptr || *end != '\0') {
+  if (end == nullptr || end == text.c_str() || *end != '\0') {
     error = "At value is not a number: " + toks[i].text;
     return false;
   }
@@ -332,7 +370,7 @@ bool parse_at_value(const std::vector<Token>& toks, std::size_t& i, AtValue& at,
 
 // Defined below; declared here so the error-kind invariant in parse_command()
 // is applied in exactly one place.
-Command parse_command_inner(const std::string& line);
+Command parse_command_inner(const std::string& line, ObjectKind default_keyword);
 
 std::vector<int> Selector::numbers() const {
   std::vector<int> out;
@@ -388,7 +426,7 @@ const char* object_kind_name(ObjectKind kind) {
   return "";
 }
 
-Command parse_command(const std::string& line) {
+static Command parse_command_with_default(const std::string& line, ObjectKind default_keyword) {
   // §A2 #7: on the desk `Please` is the ENTER key and may also be typed as the final word of a
   // command line ("Fixture 1 At 50 Please"). It is a terminator, not an object: stripping a single
   // trailing word `Please` (case-insensitively, after spaces) before parsing makes the typed form
@@ -412,7 +450,7 @@ Command parse_command(const std::string& line) {
         stripped.pop_back();
     }
   }
-  Command cmd = parse_command_inner(stripped);
+  Command cmd = parse_command_inner(stripped, default_keyword);
   // Keep the raw text as the operator typed it (including the terminator) on the flattened command.
   cmd.raw = line;
   // §C8: "Store /?" and "Assign /?" ask for the OPTIONS of that command. The console takes
@@ -491,17 +529,37 @@ Command parse_command(const std::string& line) {
   return cmd;
 }
 
+Command parse_command(const std::string& line) {
+  return parse_command_with_default(line,ObjectKind::Channel);
+}
+
+ObjectKind default_object_keyword(const std::string& line) {
+  std::vector<Token> toks;
+  std::string error;
+  if (!tokenize(line,toks,error) || toks.empty() || toks[0].is_quoted) return ObjectKind::None;
+  if (toks.size()==2 && !toks[1].is_quoted && lower(toks[1].text)=="please") toks.pop_back();
+  if (toks.size()!=1) return ObjectKind::None;
+  const auto kind=kind_from_word(lower(toks[0].text));
+  return kind==ObjectKind::Fixture || kind==ObjectKind::Channel ? kind : ObjectKind::None;
+}
+
 Command parse_command(const std::string& line,
                       const std::vector<std::string>& known_attributes) {
+  return parse_command(line,known_attributes,ObjectKind::Channel);
+}
+
+Command parse_command(const std::string& line,
+                      const std::vector<std::string>& known_attributes,
+                      ObjectKind default_keyword) {
   // Installs the show's vocabulary for the duration of this parse, then restores the
   // previous one. A scoped swap rather than a parameter threaded through every rule:
   // the attribute check sits deep inside the At rules, and passing a list down 800
   // lines of parser would mean touching every signature for one lookup.
   AttributeVocabularyScope scope(known_attributes);
-  return parse_command(line);
+  return parse_command_with_default(line,default_keyword);
 }
 
-Command parse_command_inner(const std::string& line) {
+Command parse_command_inner(const std::string& line,ObjectKind default_keyword) {
   Command cmd;
   cmd.raw = line;
 
@@ -516,9 +574,34 @@ Command parse_command_inner(const std::string& line) {
     return cmd;
   }
 
+  // The physical dot key appends a character. A second dot at the end of
+  // a flat numeric selector is Zero, not a decimal address. Restrict to
+  // selection contexts; quoted labels and preset addresses are untouched.
+  const auto first_kind=kind_from_word(lower(toks.front().text));
+  if ((toks.front().is_number || first_kind==ObjectKind::Fixture ||
+       first_kind==ObjectKind::Channel || toks.size()==1) && !toks.back().is_quoted) {
+    const auto& text=toks.back().text;
+    if (text.size()>2 && text.ends_with("..") &&
+        std::all_of(text.begin(),text.end()-2,[](unsigned char c){return std::isdigit(c)!=0;})) {
+      const auto number=text.substr(0,text.size()-2);
+      std::vector<Token> split;
+      if (tokenize(number+" ..",split,error) && split[0].is_number) {
+        toks.pop_back();
+        toks.insert(toks.end(),split.begin(),split.end());
+      }
+    }
+  }
   const std::string head = lower(toks[0].text);
   std::size_t i = 0;
 
+  if ((head==".." && toks.size()==1) ||
+      (head=="." && toks.size()==2 && toks[1].text=="." && !toks[1].is_quoted)) {
+    if (toks[0].is_quoted) { cmd.error="quoted command is not Zero"; return cmd; }
+    cmd.kind=CommandKind::SetAt;
+    cmd.target.kind=ObjectKind::Fixture; // current selection
+    cmd.at={AtMode::Zero,0.0};
+    return cmd;
+  }
   if (head == "clear" || head == "clr") {
     cmd.kind = CommandKind::Clear;
     return cmd;
@@ -683,7 +766,7 @@ Command parse_command_inner(const std::string& line) {
   // `Fixture 5 Zero`, where the OBJECT comes first. So they are also accepted as a SUFFIX on an
   // object selector (see the object-selector branch), and here only the bare form is handled:
   // a bare `Full`/`Zero` acts on the current selection, which is what the key does from the desk.
-  if (head == "full" || head == "zero") {
+  if (head == "full" || head == "normal" || head == "zero") {
     // `Fixture 1 Full` / `Fixture 5 Zero` are the DOCUMENTED examples, i.e. the object comes FIRST.
     // Those are handled by the object-selector branch below, which accepts these two words as a
     // value. Reaching here means the bare key was pressed, and its meaning is "apply to the current
@@ -698,8 +781,8 @@ Command parse_command_inner(const std::string& line) {
     }
     cmd.kind = CommandKind::SetAt;
     cmd.target.kind = ObjectKind::Fixture; // empty ranges = the current selection
-    cmd.at.mode = head == "full" ? AtMode::Full : AtMode::Zero;
-    cmd.at.percent = head == "full" ? 100.0 : 0.0;
+    cmd.at.mode = head != "zero" ? AtMode::Full : AtMode::Zero;
+    cmd.at.percent = head != "zero" ? 100.0 : 0.0;
     return cmd;
   }
   if (head == "fix") {
@@ -2016,10 +2099,16 @@ Command parse_command_inner(const std::string& line) {
   }
 
   // Object selector, possibly followed by At: `Fixture 1 Thru 5 At 50`.
-  const ObjectKind kind = kind_from_word(head);
+  const bool implicit=toks[0].is_number && !toks[0].is_quoted;
+  const ObjectKind kind = implicit ? default_keyword : kind_from_word(head);
   if (kind != ObjectKind::None) {
-    ++i;
-    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
+    if (implicit && kind!=ObjectKind::Fixture && kind!=ObjectKind::Channel) {
+      cmd.error="numeric selection requires Fixture or Channel as default keyword";
+      return cmd;
+    }
+    if (!implicit) ++i;
+    if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses,
+                           kind==ObjectKind::Fixture || kind==ObjectKind::Channel))
       return cmd;
     if (cmd.target.ranges.empty()) {
       // §C8: pressing `Cue`, `Fixture`, `Group`, `Sequence`, `Executor`, `Preset`, `Channel`
@@ -2029,7 +2118,7 @@ Command parse_command_inner(const std::string& line) {
       //
       // Measured before this: `Cue` gave "expected an object number after Cue" as CommandKind
       // ::Invalid, so the command line reported an error for a key that had done nothing wrong.
-      cmd.kind = CommandKind::Incomplete;
+      cmd.kind = i==toks.size() ? CommandKind::Incomplete : CommandKind::Invalid;
       cmd.error = "expected an object number after " + toks[0].text;
       return cmd;
     }
@@ -2087,15 +2176,19 @@ Command parse_command_inner(const std::string& line) {
       // worked, i.e. the documented example was the one form that failed.
       //
       // Parsed as the At command it means, not as a new kind: one implementation of "write 100%".
-      if (w == "full" || w == "zero") {
-        ++i;
+      if (w == "full" || w == "normal" || w == "zero" || w == ".." ||
+          (w=="." && i+1<toks.size() && toks[i+1].text=="." && !toks[i+1].is_quoted)) {
+        if ((w==".." || w==".") && kind!=ObjectKind::Fixture && kind!=ObjectKind::Channel) {
+          cmd.error="Zero shortcut requires Fixture or Channel"; return cmd;
+        }
+        i += w=="." ? 2 : 1;
         if (i < toks.size()) {
           cmd.error = "unexpected trailing " + toks[i].text;
           return cmd;
         }
         cmd.kind = CommandKind::SetAt;
-        cmd.at.mode = w == "full" ? AtMode::Full : AtMode::Zero;
-        cmd.at.percent = w == "full" ? 100.0 : 0.0;
+        cmd.at.mode = (w=="full" || w=="normal") ? AtMode::Full : AtMode::Zero;
+        cmd.at.percent = cmd.at.mode==AtMode::Full ? 100.0 : 0.0;
         return cmd;
       }
       // `<selector> Fade 2.5` / `<selector> Delay 1` set the timing a cue stores.

@@ -106,6 +106,7 @@ int main() {
         rig.store_cue(1, 1);
         rig.run("Clear");
         rig.run("Clear");
+        rig.run("Clear");
         rig.run("Go Sequence 1");
         rig.console.tick(0.0);
         const auto before = rig.console.output_values();
@@ -136,6 +137,7 @@ int main() {
         rig.store_cue(2, 1);
         rig.run("Clear");
         rig.run("Clear");
+        rig.run("Clear");
         // Play both. Bare `Go` is sequence 1; the second sequence is started explicitly.
         rig.run("Go Sequence 1");
         rig.run("Go Sequence 2");
@@ -158,6 +160,7 @@ int main() {
         Rig rig;
         rig.select_fixture(3, 90);
         rig.store_cue(1, 1);
+        rig.run("Clear");
         rig.run("Clear");
         rig.run("Clear");
         rig.run("Go Sequence 1");

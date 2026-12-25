@@ -28,45 +28,34 @@ std::string join_numbers(const std::vector<int>& nums, std::size_t limit) {
 
 } // namespace
 
+namespace {
+template<class Map> Map active_over_inactive(const Map& active,const Map& inactive) {
+  Map result=inactive;
+  for (const auto& [key,value] : active) result[key]=value;
+  return result;
+}
+}
+
+std::map<int,double> Programmer::output_values() const {
+  return active_over_inactive(values_,released_);
+}
+std::map<int,double> Programmer::output_channels() const {
+  return active_over_inactive(channels_,released_channels_);
+}
+AttributeLevels Programmer::output_attributes() const {
+  return active_over_inactive(attributes_,released_attributes_);
+}
+
 std::vector<ProgrammerValue> Programmer::values() const {
   std::vector<ProgrammerValue> out;
-  out.reserve(values_.size() + channels_.size() + attributes_.size());
-  for (const auto& [number, percent] : values_) {
-    ProgrammerValue v;
-    v.number = number;
-    v.percent = percent;
-    v.is_zero = percent <= 0.0;
-    v.is_fixture = true;
-    out.push_back(v);
-  }
-  // RELEASED levels are listed too: on the desk the second Clear leaves 37.0 printed in the sheet
-  // while the level no longer drives anything. They are appended from released_, never merged into
-  // values_, because `raw_values()` is what feeds DMX and the fade engine.
-  for (const auto& [number, percent] : released_) {
-    ProgrammerValue v;
-    v.number = number;
-    v.percent = percent;
-    v.is_zero = percent <= 0.0;
-    v.is_fixture = true;
-    out.push_back(v);
-  }
-  for (const auto& [number, percent] : channels_) {
-    ProgrammerValue v;
-    v.number = number;
-    v.percent = percent;
-    v.is_zero = percent <= 0.0;
-    v.is_fixture = false;
-    out.push_back(v);
-  }
-  for (const auto& [key, percent] : attributes_) {
-    ProgrammerValue v;
-    v.number = key.first;
-    v.attribute = key.second;
-    v.percent = percent;
-    v.is_zero = percent <= 0.0;
-    v.is_fixture = true;
-    out.push_back(v);
-  }
+  const auto append = [&](const auto& map, bool fixture) {
+    for (const auto& [number,percent] : map)
+      out.push_back({number,percent,percent<=0.0,fixture,{}});
+  };
+  append(output_values(),true);
+  append(output_channels(),false);
+  for (const auto& [key,percent] : output_attributes())
+    out.push_back({key.first,percent,percent<=0.0,true,key.second});
   return out;
 }
 
@@ -241,6 +230,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
   if (const auto it0 = p.values.find(0); it0 != p.values.end()) {
     for (const int target : targets) {
       values_[target] = it0->second;
+      released_.erase(target);
       dimmer_preset_[target] = number;
       ++applied;
     }
@@ -252,6 +242,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     if (t == source_to_target.end())
       continue;
     values_[t->second] = percent;
+    released_.erase(t->second);
     dimmer_preset_[t->second] = number;
     ++applied;
   }
@@ -262,6 +253,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     const auto it_name = canonical.find(key);
     const auto& name = it_name == canonical.end() ? key.second : it_name->second;
     attributes_[{t->second, name}] = percent;
+    released_attributes_.erase({t->second,name});
     attribute_preset_[{t->second, name}] = number;
     ++applied;
   }
@@ -562,7 +554,9 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       case AtMode::RelativeSub: {
         const auto it = attributes_.find({n, name});
         const double fallback = patch ? imported_default_percent(*patch, n, name).value_or(0.0) : 0.0;
-        const double base = it == attributes_.end() ? fallback : it->second;
+        const auto inactive=released_attributes_.find({n,name});
+        const double base = it != attributes_.end() ? it->second
+            : inactive != released_attributes_.end() ? inactive->second : fallback;
         v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
                                                : base - cmd.at.percent;
         v = std::clamp(v, 0.0, 100.0);
@@ -570,6 +564,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       }
       }
       attributes_[{n, name}] = v;
+      released_attributes_.erase({n,name});
       attribute_preset_.erase({n, name});
     }
     selection_ = nums;
@@ -580,6 +575,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
   // Fixtures and channels are distinct namespaces. Writing both into values_
   // meant `Fixture 10 At 50` then `Channel 10 At 90` left one entry at 90.
   auto& dst = edit_map(resolved.target.kind);
+  auto& inactive = resolved.target.kind==ObjectKind::Channel ? released_channels_ : released_;
   const char* noun = resolved.target.kind == ObjectKind::Channel ? "channel" : "fixture";
 
   // Align: spread levels evenly from the low value to the high one across the
@@ -594,6 +590,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
                            : static_cast<double>(k) /
                                  static_cast<double>(nums.size() - 1);
       dst[nums[k]] = std::clamp(lo + (hi - lo) * t, 0.0, 100.0);
+      inactive.erase(nums[k]);
     }
     selection_ = nums;
     selection_kind_ = resolved.target.kind;
@@ -621,7 +618,8 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       const auto it = dst.find(n);
       const double fallback = patch && resolved.target.kind == ObjectKind::Fixture
           ? imported_default_percent(*patch, n, "dim").value_or(0.0) : 0.0;
-      const double base = it == dst.end() ? fallback : it->second;
+      const auto prior=inactive.find(n);
+      const double base = it != dst.end() ? it->second : prior != inactive.end() ? prior->second : fallback;
       v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
                                              : base - cmd.at.percent;
       v = std::clamp(v, 0.0, 100.0);
@@ -629,6 +627,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
     }
     }
     dst[n] = v;
+    inactive.erase(n);
     if (resolved.target.kind == ObjectKind::Fixture)
       dimmer_preset_.erase(n);
   }
@@ -641,6 +640,8 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
 
 Programmer::Result Programmer::clear_all() {
   released_.clear();
+  released_channels_.clear();
+  released_attributes_.clear();
   values_.clear();
   channels_.clear();
   // Colour/position levels are part of the programmer too. Leaving them behind
@@ -667,10 +668,15 @@ Programmer::Result Programmer::off(const Command& cmd) {
   std::size_t removed = 0;
   for (const int n : cmd.target.numbers()) {
     removed += src.erase(n);
+    removed += (cmd.target.kind==ObjectKind::Channel ? released_channels_ : released_).erase(n);
     // Off must drop that fixture's attributes as well, otherwise the level is
     // gone but its colour stays lit.
     if (cmd.target.kind == ObjectKind::Fixture) {
       dimmer_preset_.erase(n);
+      for (auto it=released_attributes_.begin();it!=released_attributes_.end();) {
+        if (it->first.first==n) { it=released_attributes_.erase(it); ++removed; }
+        else ++it;
+      }
       for (auto it = attributes_.begin(); it != attributes_.end();) {
         if (it->first.first == n) {
           attribute_preset_.erase(it->first);
@@ -716,12 +722,10 @@ Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch
       selection_.clear();
       r = {true, ""};
     } else if (!values_.empty() || !channels_.empty() || !attributes_.empty()) {
-      // Second press: the levels are RELEASED, not deleted. On the desk the value stays printed in
-      // the sheet (37.0) while its highlight dims, and only the third press closes it. Keeping them
-      // in released_ reproduces that middle state, and because released_ is not part of
-      // raw_values(), none of it reaches the DMX output.
-      for (const auto& [k, v] : values_)
-        released_[k] = v;
+      // Deactivate all staged parameters, retaining the output layer.
+      for (const auto& [k,v] : values_) released_[k]=v;
+      for (const auto& [k,v] : channels_) released_channels_[k]=v;
+      for (const auto& [k,v] : attributes_) released_attributes_[k]=v;
       values_.clear();
       channels_.clear();
       attributes_.clear();

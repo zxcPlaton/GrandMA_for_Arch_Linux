@@ -342,12 +342,14 @@ void test_copy_onto_occupied_destination_reports_it() {
   h.run("Fixture 1 At 100");
   h.run("Store Cue 1");
   h.run("Clear");
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  h.run("Clear");
   h.run("Clear");
   h.run("Fixture 1 At 50");
   h.run("Store Cue 2");
   h.run("Clear");
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  h.run("Clear");
   h.run("Clear");
   const auto r = h.console.apply(gma2port::parse_command("Copy Cue 1 At Cue 2"), h.programmer);
   assert(r.ok);
@@ -737,7 +739,8 @@ void test_go_is_sequence_aware() {
                                  h.programmer);
   assert(s1.ok);
   h.run("Clear");
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  h.run("Clear");
   h.run("Clear");
   h.run("Fixture 1 At 20");
   const auto s2 = h.console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"),
@@ -817,7 +820,8 @@ void test_update_merges_and_keeps_timing() {
   // Change one fixture only, and set a different pending timing that Update must
   // NOT apply: the cue keeps its own 2.5s.
   h.run("Clear");
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  h.run("Clear");
   h.run("Clear");
   h.run("Fade 9");
   h.run("Fixture 1 At 60");
@@ -878,6 +882,7 @@ void test_flash_reaches_wire_and_restores() {
   run("Store Cue 1");
   run("Clear");
   run("Clear");
+  run("Clear");
   run("Go Cue 1");
 
   gma2port::ExecutorBank bank;
@@ -918,7 +923,8 @@ void test_two_sequences_play_at_once() {
                                  h.programmer);
   assert(s1.ok);
   h.run("Clear");
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  h.run("Clear");
   h.run("Clear");
   h.run("Fixture 2 At 100");
   const auto s2 = h.console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"),
@@ -927,6 +933,7 @@ void test_two_sequences_play_at_once() {
   // Clear the programmer so the cue is the only source of output: the programmer is its own
   // layer now (audit R3 §3.3) and would otherwise keep fixture 2 at 100 after sequence 2 is
   // mastered down.
+  h.run("Clear");
   h.run("Clear");
   h.run("Clear");
 
@@ -1003,11 +1010,12 @@ void test_stored_cue_keeps_colour_and_fades_it() {
 
   // Clear the programmer: without the stored attribute the fixture goes dark.
   //
-  // Two Clears. The desk's first Clear only drops the selection -- the staged values survive it, which
+  // Three Clears. The desk's first Clear only drops the selection -- the staged values survive it, which
   // the A/B test measured directly (row 5). The port used to wipe everything on the first press; that
   // was the difference, so the expectation moves rather than the behaviour being bent back.
   run("Clear");  // selection
-  run("Clear");  // values
+  run("Clear");  // deactivate
+  run("Clear");  // remove
   assert(red_channel(0.0) == 0);
 
   // Go brings the colour back from the cue over two seconds.
@@ -1161,7 +1169,8 @@ void test_groups_and_presets_survive_save_and_load() {
   assert(p.apply(gma2port::parse_command("Store Group 1")).ok);
   assert(run("Label Group 1 \"back truss\"").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(run("Fixture 1 At Full").ok);
   assert(run("Fixture 1 At Red Full").ok);
@@ -1587,17 +1596,19 @@ void test_cues_track_what_they_do_not_mention() {
     return console.apply(cmd, p);
   };
 
-  // Cue 1 lights fixture 1. Two Clears each time, because the desk's first Clear only drops the
+  // Cue 1 lights fixture 1. Three Clears each time, because the desk's first Clear only drops the
   // selection and leaves the staged values (A/B row 5); with one Clear, Cue 2 would record fixture
   // 1's leftover level as part of itself and stop being the single-value "change" this test checks.
   assert(run("Fixture 1 At Full").ok);
   assert(run("Store Cue 1").ok);
   assert(run("Clear").ok);
   assert(run("Clear").ok);
+  assert(run("Clear").ok);
 
   // Cue 2 only moves fixture 2's dimmer. It says nothing about fixture 1.
   assert(run("Fixture 2 At 50").ok);
   assert(run("Store Cue 2").ok);
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(run("Clear").ok);
 
@@ -1637,7 +1648,8 @@ void test_cues_track_what_they_do_not_mention() {
   assert(run("Fixture 3 At 25").ok);
   assert(console.apply(gma2port::parse_command("Store Sequence 2 Cue 1"), p).ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(console.apply(gma2port::parse_command("Go Sequence 2 Cue 1"), p).ok);
   static_cast<void>(console.tick(0.4, false));
@@ -1719,7 +1731,8 @@ void test_macros_store_and_replay_commands() {
   // Running it replays both commands through the normal path, so the programmer
   // ends up holding exactly what typing them by hand would produce.
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(run("Macro 1").ok);
   assert(p.raw_values().count(1) == 1);
@@ -1765,12 +1778,14 @@ void test_block_cue_captures_the_whole_picture() {
   assert(run("Fixture 1 At Full").ok);
   assert(run("Store Cue 1").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(run("Fixture 2 At 50").ok);
   assert(run("Store Cue 2").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(console.apply(gma2port::parse_command("Go Cue 1"), p).ok);
   static_cast<void>(console.tick(0.0, false));
@@ -1784,7 +1799,8 @@ void test_block_cue_captures_the_whole_picture() {
   assert(run("Fixture 3 At 25").ok);
   assert(run("Store Cue 3 Block").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
 
   const auto& cues = console.cues();
@@ -1802,7 +1818,8 @@ void test_block_cue_captures_the_whole_picture() {
   assert(run("Fixture 4 At 75").ok);
   assert(run("Store Cue 4").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   const auto c4 = std::find_if(cues.begin(), cues.end(),
                                [](const auto& c) { return c.number == 4; });
@@ -2078,6 +2095,7 @@ void test_highlight_follows_current_selection() {
   h.run("Store Cue 1");
   h.run("Clear");
   h.run("Clear");
+  h.run("Clear");
   h.run("Go Cue 1");
   h.run("Fixture 2 At 40");
   h.run("Channel 21 At 70");
@@ -2143,6 +2161,7 @@ void test_solo_masks_intensity_without_mutating_sources() {
   h.run("Fixture 3 At 65");
   h.run("Fixture 4 At Red 80");
   h.run("Store Cue 1");
+  h.run("Clear");
   h.run("Clear");
   h.run("Clear");
   h.run("Go Cue 1");
@@ -2234,12 +2253,14 @@ void test_time_trigger_advances_the_sequence() {
   assert(run("Fixture 1 At Full").ok);
   assert(run("Store Cue 1").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(run("Fixture 1 At 0").ok);
   assert(run("Store Cue 2").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
 
   // Parsing: the interval is required for Time and Follow, and a trigger on a bare
@@ -2285,12 +2306,14 @@ void test_time_trigger_advances_the_sequence() {
   assert(mrun("Fixture 1 At Full").ok);
   assert(mrun("Store Cue 1").ok);
   assert(mrun("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(mrun("Clear").ok);
   assert(mrun("Clear").ok);
   assert(mrun("Fixture 1 At 0").ok);
   assert(mrun("Store Cue 2").ok);
   assert(mrun("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(mrun("Clear").ok);
   assert(mrun("Clear").ok);
   assert(mrun("Go Cue 1").ok);
   static_cast<void>(manual.tick(0.0, false));
@@ -2337,12 +2360,14 @@ void test_follow_trigger_waits_for_the_fade_to_finish() {
   assert(run("Fade 2").ok);
   assert(run("Store Cue 1").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(run("Fixture 1 At 0").ok);
   assert(run("Store Cue 2").ok);
   assert(run("Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates for Store; third removes the programmer output
+  assert(run("Clear").ok);
   assert(run("Clear").ok);
   assert(run("Cue 2 Trigger Follow 1").ok);
 
@@ -2935,6 +2960,7 @@ void test_selection_does_not_clobber_running_playback() {
   h.run("Store Cue 1");
   h.run("Clear");
   h.run("Clear");
+  h.run("Clear");
   h.run("Go Cue 1");
   auto frame = [&] {
     h.console.tick(0.0, false);
@@ -3312,7 +3338,54 @@ void test_delete_preset_and_sequence() {
   std::printf("ok: Delete reaches presets and sequences, and refuses what is not there\n");
 }
 
+// Quick-start Clear semantics tested through the actual parser and in-memory
+// DMX frame. Inactive is still output, but only active parameters are stored.
+void test_quickstart_clear_output_and_store() {
+    using namespace gma2port;
+    Console c;
+    Programmer p;
+    const auto run=[&](const std::string& line) {
+        const auto cmd=parse_command(line);
+        const auto pr=p.apply(cmd,&c.patch());
+        const auto cr=c.apply(cmd,p);
+        static_cast<void>(c.tick(0.0,false));
+        return cr.message.empty() ? pr.ok : cr.ok;
+    };
+    assert(run("Patch Fixture 20 At Universe 1 Address 100 Type RGB"));
+    assert(run("1 At At"));
+    assert(run("At 50"));
+    assert(run("Fixture 20 At 100"));
+    assert(run("Fixture 20 At Red 50"));
+    assert(run("Clear"));
+    const auto before=c.dmx_frame(1);
+    assert(before[0]==128);
+    assert(run("Clear"));
+    assert(p.empty() && p.has_clearable_content());
+    assert(p.released_channels().at(1)==50 && p.released_values().at(20)==100);
+    assert(p.released_attributes().at({20,"red"})==50);
+    assert(c.dmx_frame(1)==before);
+    assert(!run("Store Cue 1"));
+    assert(run("1 At + 30"));
+    assert(p.raw_channels().at(1)==80 && !p.released_channels().count(1));
+    assert(run("Store Cue 1"));
+    assert(c.cues().size()==1 && c.cues()[0].channels.at(1)==80);
+    assert(c.cues()[0].values.empty() && c.cues()[0].attributes.empty());
+    assert(run("Off Fixture 20"));
+    assert(!p.released_values().count(20) && !p.released_attributes().count({20,"red"}));
+    assert(run("Off Channel 1"));
+    assert(!p.has_clearable_content());
+    assert(run("1 Thru 10 + 20 - 5 At 20"));
+    assert(c.dmx_frame(1)[0]==51 && c.dmx_frame(1)[4]==0 && c.dmx_frame(1)[19]==51);
+    assert(run("Clear") && run("Clear"));
+    assert(c.dmx_frame(1)[19]==51 && p.empty());
+    assert(run("Clear"));
+    assert(c.dmx_frame(1)[19]==0 && !p.has_clearable_content());
+    std::cout << "ok: quick-start selectors, inactive output, reactivation and active-only Store\n";
+}
+
 int main(int argc, char** argv) {
+  test_quickstart_clear_output_and_store();
+  if (argc==2 && std::string(argv[1])=="--quickstart-only") return 0;
   if (argc == 2 && std::string(argv[1]) == "--playback-only") {
     test_highlight_follows_current_selection();
     test_solo_masks_intensity_without_mutating_sources();

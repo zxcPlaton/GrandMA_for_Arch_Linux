@@ -66,26 +66,23 @@ public:
         last_ok_ = true;
     }
 
-    // Direct access used by the console when it records a cue and when the fade
-    // engine drives output. Values are percents in 0..100, keyed by fixture.
+    // Active-only access used by the console when it records a cue. Values are percents in 0..100, keyed by fixture.
     [[nodiscard]] const std::map<int, double>& raw_values() const { return values_; }
 
-    // Values that are VISIBLE but no longer active: the console's middle `Clear` step.
-    //
-    // Measured against real grandMA2 onPC on one identical show (evidence/ab-function-test.md,
-    // same-show recheck): after `Fixture 1 At 37` the cell reads 37.0; the first Clear drops only the
-    // selection and the cell is unchanged; the SECOND Clear leaves 37.0 still printed but dims it
-    // (its red-pixel count falls 138 -> 54); the THIRD Clear leaves it closed (0 px).
-    //
-    // So the desk's Clear is a three-step walk -- active, released, gone -- and this port collapsed it
-    // into two. These values are kept OUT of `raw_values()` on purpose: `raw_values()` feeds the DMX
-    // output and the fade engine, and a released level must not drive any light. They exist only so
-    // the fixture sheet can keep printing the number while it is fading out of the programmer.
+    // Second Clear deactivates values for Store but retains them in the
+    // programmer and on output (official MA2 3.9 quick-start chapter 04).
+    // Third Clear removes the inactive values. A direct edit reactivates
+    // just the touched parameter; the others continue to output.
     [[nodiscard]] const std::map<int, double>& released_values() const { return released_; }
+    [[nodiscard]] const std::map<int, double>& released_channels() const { return released_channels_; }
+    [[nodiscard]] const AttributeLevels& released_attributes() const { return released_attributes_; }
+    [[nodiscard]] std::map<int, double> output_values() const;
+    [[nodiscard]] std::map<int, double> output_channels() const;
+    [[nodiscard]] AttributeLevels output_attributes() const;
 
-    // Everything `Clear` still has to remove: live values plus released ones.
     [[nodiscard]] bool has_clearable_content() const {
-        return !values_.empty() || !channels_.empty() || !attributes_.empty() || !released_.empty();
+        return !empty() || !released_.empty() || !released_channels_.empty() ||
+               !released_attributes_.empty();
     }
 
     // Raw DMX channels, kept apart from fixtures. `Channel 10 At 50` writes here
@@ -261,6 +258,8 @@ private:
     std::string last_message_;
     bool last_ok_ = true;
     ObjectKind selection_kind_ = ObjectKind::Fixture;
+    std::map<int, double> released_channels_;
+    AttributeLevels released_attributes_;
 };
 
 } // namespace gma2port

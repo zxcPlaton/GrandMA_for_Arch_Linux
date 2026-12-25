@@ -54,9 +54,12 @@ void test_channel_relative_and_clear() {
   CHECK(run(p, "Channel 1 At -20").ok);
   CHECK(p.raw_channels().at(1) == 30.0);
   CHECK(run(p, "Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates staged values for recording, not output
   CHECK(run(p, "Clear").ok);
   CHECK(p.raw_channels().empty());
+  CHECK(p.output_channels().at(1)==30.0);
+  CHECK(run(p,"Clear").ok);
+  CHECK(p.output_channels().empty());
 }
 
 // The listed values must say which namespace each entry came from, otherwise a
@@ -121,7 +124,7 @@ void test_relative_on_unset_fixture_starts_at_zero() {
 void test_clear_empties_everything() {
   gma2port::Programmer p;
   run(p, "Fixture 1 Thru 3 At 50");
-  // Two Clears, matching the desk: the first drops the selection, the second the values (A/B row 5).
+  // First Clear drops selection, second deactivates values, third removes them.
   auto r = run(p, "Clear");
   CHECK(p.selection().empty());
   CHECK(p.value_count() == 3);
@@ -129,6 +132,9 @@ void test_clear_empties_everything() {
   CHECK(r.ok);
   CHECK(p.value_count() == 0);
   CHECK(p.selection().empty());
+  CHECK(p.output_values().size()==3);
+  CHECK(run(p,"Clear").ok);
+  CHECK(p.output_values().empty());
 }
 
 void test_off_removes_selected_only() {
@@ -318,7 +324,7 @@ void test_preset_stores_and_reapplies_a_look() {
   // Change the look, then recall the preset: the recorded values come back.
   //
   // THREE Clears, because that is what the desk does and this port now does too: the first drops the
-  // selection, the second RELEASES the levels (still printed in the sheet, no longer driving DMX),
+  // selection, the second deactivates the levels for Store but retains programmer output,
   // and only the third removes them. Measured on real onPC, one show: red pixels 138 -> 138 -> 54 -> 0
   // with 37.0 printed until the final press.
   run("Clear");  // selection only -- values still staged
@@ -437,7 +443,7 @@ void test_align_spreads_values_across_the_selection() {
 
   // Descending endpoints work: the high value may be lower than the low one.
   CHECK(run(p, "Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates staged values for recording, not output
   CHECK(run(p, "Clear").ok);
   CHECK(run(p, "Fixture 1 Thru 3 At 80 Thru 20").ok);
   CHECK(p.raw_values().at(1) == 80.0);
@@ -447,7 +453,7 @@ void test_align_spreads_values_across_the_selection() {
   // One fixture has no spread to make; it takes the low value rather than an
   // invented midpoint, which would be a different command.
   CHECK(run(p, "Clear").ok);
-  // Second Clear clears the staged values; the first only dropped the selection
+  // Second Clear deactivates staged values for recording, not output
   CHECK(run(p, "Clear").ok);
   CHECK(run(p, "Fixture 7 At 30 Thru 90").ok);
   CHECK(p.raw_values().size() == 1);

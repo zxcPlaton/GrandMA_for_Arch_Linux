@@ -348,4 +348,13 @@ struct Command {
 [[nodiscard]] Command parse_command(const std::string& line,
                                    const std::vector<std::string>& known_attributes);
 
+// MA2 quick-start: numeric selectors use the active default keyword. Omitted
+// context means Channel, as on a new show; explicit Fixture/Channel wins.
+[[nodiscard]] Command parse_command(const std::string& line,
+                                   const std::vector<std::string>& known_attributes,
+                                   ObjectKind default_keyword);
+// A bare object key followed by Please changes the prompt, not selection.
+// The UI calls this only upon submitting a command, not while editing it.
+[[nodiscard]] ObjectKind default_object_keyword(const std::string& line);
+
 } // namespace gma2port
