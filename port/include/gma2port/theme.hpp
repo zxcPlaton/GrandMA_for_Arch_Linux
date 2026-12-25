@@ -118,6 +118,9 @@ struct Theme {
     // Native single-window presentation: editable numbered/external screens
     // devote the upper area to the user's windows; command screen retains its measured layout.
     bool expanded_workspace=false;
+    // Numbered workspace keeps its full dimensions while the optional
+    // hardware Command Wing covers it temporarily.
+    bool command_wing_open=false;
     int title_bar = 26;
     int status_bar = 22;
 

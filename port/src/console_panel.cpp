@@ -207,12 +207,12 @@ int ConsolePanel::block_cols(Block b) {
 }
 
 Rect ConsolePanel::workspace_rect(int width, int height, const Theme& t) {
-    const int w = static_cast<int>(width * Theme::kWorkspaceFraction);
+    const int w = t.expanded_workspace ? width-std::min(width/3,std::max(64,width*3/40)) : static_cast<int>(width * Theme::kWorkspaceFraction);
     return Rect{0, t.title_bar, w, height - t.title_bar - t.status_bar};
 }
 
 Rect ConsolePanel::console_rect(int width, int height, const Theme& t) {
-    const int x = static_cast<int>(width * Theme::kWorkspaceFraction);
+    const int x = (t.expanded_workspace&&!t.command_wing_open) ? workspace_rect(width,height,t).w : static_cast<int>(width * Theme::kWorkspaceFraction);
     return Rect{x, t.title_bar, width - x, height - t.title_bar - t.status_bar};
 }
 
@@ -227,6 +227,14 @@ Rect ConsolePanel::block_rect(int width, int height, const Theme& t, Block b) {
     const auto* box = box_for(b);
     if (box == nullptr)
         return Rect{};
+    if(t.expanded_workspace&&!t.command_wing_open){
+        if(b!=B::Far)return {};
+        // Preserve the familiar vertical order/centres of every screen key,
+        // while giving the compact strip its own full horizontal width.
+        Theme legacy=t;legacy.expanded_workspace=false;
+        const auto old=block_rect(width,height,legacy,b),compact=console_content_rect(width,height,t);
+        return {compact.x,old.y,compact.w,old.h};
+    }
     const Rect c = console_content_rect(width, height, t);
     return Rect{c.x + static_cast<int>(std::lround(c.w * box->x)),
                 c.y + static_cast<int>(std::lround(c.h * box->y)),
@@ -238,6 +246,11 @@ Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t i
     if (index >= kKeyCount)
         return Rect{};
     const auto& k = kKeys[index];
+    if(t.expanded_workspace&&!t.command_wing_open&&index==find("CMD")){
+        const Rect strip=console_content_rect(width,height,t),far=block_rect(width,height,t,B::Far);
+        const int y=far.y+far.h+1;
+        return {strip.x+1,y,strip.w-2,std::max(0,strip.y+strip.h-y)};
+    }
     const Rect area = block_rect(width, height, t, k.block);
     if (area.empty())
         return Rect{};
@@ -555,10 +568,13 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
             lit = highlight;
         else if (label == "Solo")
             lit = solo;
+        else if (label == "Command Overlay")
+            lit = t.expanded_workspace&&t.command_wing_open;
         const bool is_pressed = (i == pressed);
         draw_key(s, r, t, k.label, is_pressed, lit, false);
     }
 
+    if(t.expanded_workspace&&!t.command_wing_open)return;
     // A small ops strip at the bottom of the console: these are the states an operator glances at,
     // and drawing them here means the panel is not only decoration.
     const int sy = console.y + console.h - 16;

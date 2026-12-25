@@ -104,6 +104,17 @@ class Desk:
         else:self.key('Return',wait=wait)
         self.wait_log('cmd: "'+text+'" -> ok='+str(int(ok)),start)
         return self.logs()[start:]
+    # Fixed 1280×800 test surface. These helpers deliberately use the
+    # visible compact-screen controls (not CLI or hidden action hooks).
+    # The full Command screen keeps its original physical key coordinates.
+    def wing(self, open):
+        return self.click_wait(1230,708,'command-wing: open='+str(int(open)))
+    def numbered_menu(self,x,y,needle):
+        return self.click_wait(x+221,y,needle)
+    def numbered_view(self,slot,needle):
+        return self.click_wait(1130,54+(slot-1)*55,needle)
+    def numbered_command(self):
+        return self.click_wait(1230,763,"console: CMD\nScr -> view 0")
     def click_wait(self,x,y,needle,button=1):
         start=len(self.logs());self.click(x,y,button=button);return self.wait_log(needle,start)
     def click(self,x,y,button=1,wait=.15):

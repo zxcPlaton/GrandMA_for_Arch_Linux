@@ -76,6 +76,35 @@ void test_every_console_key_is_reachable_and_inside_the_panel() {
   std::cout << "ok: every console key has a rect that its own centre hits\n";
 }
 
+void test_numbered_screen_chrome_and_temporary_wing() {
+  for(const auto& [w,h]:kSizes){
+    Theme t;t.expanded_workspace=true;
+    const Rect work=Workspace::window_area_rect(w,h,t),rail=Workspace::view_button_rect(w,h,t,1);
+    const Rect compact=ConsolePanel::console_rect(w,h,t);
+    assert(work.w>=w*83/100&&work.w<=w*86/100);
+    assert(work.h>=h*68/100&&work.h<=h*75/100);
+    assert(work.x+work.w<=rail.x&&rail.x+rail.w<=compact.x);
+    for(int i=1;i<=10;++i){const auto r=Workspace::view_button_rect(w,h,t,i);assert(!r.empty());assert(r.x==rail.x&&r.w==rail.w);}
+    for(std::size_t i=0;i<ConsolePanel::key_count();++i){
+      const auto& k=ConsolePanel::keys()[i];const auto rect=ConsolePanel::key_rect(w,h,t,i);
+      if(k.block==ConsolePanel::Block::Far||i==ConsolePanel::find("CMD")){
+        assert(!rect.empty());assert(compact.contains(rect.x+rect.w/2,rect.y+rect.h/2));
+        assert(ConsolePanel::key_at(w,h,t,rect.x+rect.w/2,rect.y+rect.h/2)==i);
+      }else assert(rect.empty());
+    }
+    const auto store=ConsolePanel::find("Store");assert(ConsolePanel::key_rect(w,h,t,store).empty());
+    t.command_wing_open=true;
+    const Rect expanded=Workspace::window_area_rect(w,h,t),rail2=Workspace::view_button_rect(w,h,t,1);
+    assert(expanded.x==work.x&&expanded.y==work.y&&expanded.w==work.w&&expanded.h==work.h);
+    assert(rail2.x==rail.x&&rail2.y==rail.y&&rail2.w==rail.w&&rail2.h==rail.h);
+    const auto store_rect=ConsolePanel::key_rect(w,h,t,store);assert(!store_rect.empty());
+    assert(ConsolePanel::key_at(w,h,t,store_rect.x+store_rect.w/2,store_rect.y+store_rect.h/2)==store);
+    Theme command;const auto legacy=ConsolePanel::key_rect(w,h,command,store);
+    assert(legacy.x==store_rect.x&&legacy.y==store_rect.y&&legacy.w==store_rect.w&&legacy.h==store_rect.h);
+  }
+  std::cout << "ok: numbered workspace spans 84% responsive width, separate rail, real temporary Wing keeps layout" << std::endl;
+}
+
 void test_console_keys_do_not_overlap_except_the_special_controls() {
   for (const auto& [w, h] : kSizes) {
     Theme t;
@@ -1051,6 +1080,7 @@ int main() {
   test_console_panel_has_no_holes();
   test_every_console_key_is_reachable_and_inside_the_panel();
   test_console_keys_do_not_overlap_except_the_special_controls();
+  test_numbered_screen_chrome_and_temporary_wing();
   test_reference_chrome_reclaims_its_bands();
   test_workspace_controls_are_reachable();
   test_command_band_and_long_response();

@@ -54,6 +54,7 @@ void draw_console_layout(Surface& s, Ui& ui,
                          std::size_t active_layer,
                          const WindowLayout* window_frames, bool show_layers) {
   ui.set_expanded_workspace(session.has_workspace() && session.screen_view!=SessionState::ScreenView::Command);
+  ui.set_command_wing_open(session.command_wing_open);
   const Theme t = ui.theme();
   const int w = s.width();
   const int h = s.height();

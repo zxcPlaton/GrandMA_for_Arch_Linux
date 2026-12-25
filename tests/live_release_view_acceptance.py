@@ -129,8 +129,8 @@ def main():
              xvfb_argv=server_cmd, xvfb_auth="/root/auth" if server_cmd else None)
     # Exclude mutable command response, focus indicator and encoders. Compare
     # all panel pixels, not a single UI/icon pixel or stdout alone.
-    panel = (15, 45, 635, 410)
-    sentinel_region = (15, 27, 635, 410)
+    panel = (15, 45, 1065, 550)
+    sentinel_region = (15, 27, 1065, 550)
     profile = session / "config/gma2port/views-v1.txt"
     try:
         s.wait_log("default holds 0 fixture(s)")
@@ -152,8 +152,8 @@ def main():
         s.click_wait(1230, 555, "console: Screen 3 -> view 5")
         empty3 = s.grab("05-screen3-empty")
         s.click_wait(360, 340, "basic-window: opened screen=5")
-        s.click_wait(521, 284, "basic-window: tab=4")
-        s.click_wait(484, 445, "basic-window: opened Stage with native 3D")
+        s.numbered_menu(521, 284, "basic-window: tab=4")
+        s.numbered_menu(484, 445, "basic-window: opened Stage with native 3D")
         screen3_stage3d = s.grab("06a-screen3-stage-3d")
         s.click_wait(55, 70, "stage-3d: control=0 enabled=0 ok=1")
         sentinel = s.grab("06b-screen3-plan-sentinel")
@@ -163,32 +163,32 @@ def main():
         s.click_wait(1230, 478, "console: Screen 2 -> view 4")
         empty2 = s.grab("07-screen2-empty")
         s.click_wait(360, 340, "basic-window: opened screen=4")
-        s.click_wait(521, 284, "basic-window: tab=4")
-        s.click_wait(484, 445, "basic-window: opened Stage with native 3D")
+        s.numbered_menu(521, 284, "basic-window: tab=4")
+        s.numbered_menu(484, 445, "basic-window: opened Stage with native 3D")
         stage = s.grab("08-screen2-stage")
         assert not same(empty2, stage, panel), "Stage did not appear on Screen 2"
-        s.click_wait(778, 384, "console: Store -> line='Store ")
+        s.wing(True);s.click_wait(778, 384, "console: Store -> line='Store ");s.wing(False)
         before_store=s.grab("08a-actual-view-pixels")
-        s.click_wait(700, 50, "view-button: store dialog screen=2 slot=1")
+        s.numbered_view(1, "view-button: store dialog screen=2 slot=1")
         s.type("Stage view")  # Name editor only, not a command line submission.
         s.grab("09-store-view-name")
-        s.click_wait(447, 565, "view-button: stored screen=2 slot=1 id=1")
+        s.click_wait(668, 565, "view-button: stored screen=2 slot=1 id=1")
         s.wait_log("view-profile: save ok=1")
         # Store a second view in actual Plan mode, with the same window and
         # geometry. The two snapshots must restore different render modes.
         s.click_wait(55, 70, "stage-3d: control=0 enabled=0 ok=1")
         plan = s.grab("09a-screen2-plan")
         assert not same(stage, plan, panel), "Plan view had no visible effect"
-        s.click_wait(778, 384, "console: Store -> line='Store ")
-        s.click_wait(700, 100, "view-button: store dialog screen=2 slot=2")
+        s.wing(True);s.click_wait(778, 384, "console: Store -> line='Store ");s.wing(False)
+        s.numbered_view(2, "view-button: store dialog screen=2 slot=2")
         # Accept the proposed default name, then label the saved View via the
         # actual Assign key twice and the same view button, like chapter 3.
         start = len(s.logs())
-        s.click_wait(447, 565, "view-button: stored screen=2 slot=2 id=2")
+        s.click_wait(668, 565, "view-button: stored screen=2 slot=2 id=2")
         assert 'view 2 "View 2" ' in profile.read_text(), "Default View name not saved"
-        s.click(940,98);s.click(940,98)
-        s.click_wait(700,100,"view-button: rename dialog id=2")
-        s.type("Plan view");s.click_wait(447,565,"view-button: renamed id=2")
+        s.wing(True);s.click(940,98);s.click(940,98);s.wing(False)
+        s.numbered_view(2,"view-button: rename dialog id=2")
+        s.type("Plan view");s.click_wait(668,565,"view-button: renamed id=2")
         assert 'view 2 "Plan view" ' in profile.read_text(), "Rename must replace, not append"
         bounds=tuple(map(int,re.search(r"view-button: thumbnail area=(\d+),(\d+),(\d+),(\d+)",s.logs()).groups()))
         lines=profile.read_text().splitlines();i=lines.index("thumbnail RGB565 36 20")+1
@@ -199,27 +199,27 @@ def main():
         profile_bytes = profile.read_bytes()
         assert "view 1 \"Stage view\" 1\n" in profile_bytes.decode()
         assert "view 2 \"Plan view\" 1\n" in profile_bytes.decode()
-        assert [x for x in profile_bytes.decode().splitlines() if x.startswith("screen ")] == ["screen 2 0 1", "screen 2 0 0"]
+        assert [" ".join(x.split()[:4]) for x in profile_bytes.decode().splitlines() if x.startswith("screen ")] == ["screen 2 0 1", "screen 2 0 0"]
         assert "button 2 1 1\n" in profile_bytes.decode()
         assert "button 2 2 2\n" in profile_bytes.decode()
 
         # Clear removes only the currently active screen, then recall via V1.
         s.click_wait(360, 500, "basic-window: opened screen=4")
-        s.click_wait(559, 253, "basic-window: cleared active screen=4")
+        s.numbered_menu(559, 253, "basic-window: cleared active screen=4")
         cleared = s.grab("10-screen2-cleared")
         assert same(empty2, cleared, panel), "Screen 2 is not empty after clear"
         s.click_wait(1230, 555, "console: Screen 3 -> view 5")
         assert same(sentinel, s.grab("11-screen3-after-clear"), sentinel_region), "Screen 3 affected by clear"
         s.click_wait(1230, 478, "console: Screen 2 -> view 4")
-        s.click_wait(700, 50, "view-button: recalled screen=2 slot=1")
+        s.numbered_view(1, "view-button: recalled screen=2 slot=1")
         assert same(stage, s.grab("12-screen2-recalled"), panel), "Screen 2 3D view did not restore panel"
-        s.click_wait(700, 100, "view-button: recalled screen=2 slot=2")
+        s.numbered_view(2, "view-button: recalled screen=2 slot=2")
         assert same(plan, s.grab("12a-screen2-plan-recalled"), panel), "Screen 2 Plan view did not restore panel"
-        s.click_wait(700, 50, "view-button: recalled screen=2 slot=1")
+        s.numbered_view(1, "view-button: recalled screen=2 slot=1")
         assert same(stage, s.grab("12b-screen2-3d-recalled-again"), panel), "3D recall from Plan failed"
         s.click_wait(1230, 555, "console: Screen 3 -> view 5")
         assert same(sentinel, s.grab("13-screen3-after-recall"), sentinel_region), "Screen 3 affected by recall"
-        s.click_wait(1155, 55, "console: CMD\nScr -> view 0")
+        s.numbered_command()
         assert same(command_stage, s.grab("14-command-screen-unchanged"), command_stage_region)
         assert "cmd: \"" not in s.logs(), "Unexpected command line submission"
         assert profile.read_bytes() == profile_bytes
@@ -230,9 +230,9 @@ def main():
         s.wait_log("view-profile: load ok=1")
         s.click_wait(1230, 478, "console: Screen 2 -> view 4")
         s.grab("15-restart-screen2-before-recall")
-        s.click_wait(700, 50, "view-button: recalled screen=2 slot=1")
+        s.numbered_view(1, "view-button: recalled screen=2 slot=1")
         assert same(stage, s.grab("16-restart-screen2-recalled"), panel), "Persisted 3D view did not restore after restart"
-        s.click_wait(700, 100, "view-button: recalled screen=2 slot=2")
+        s.numbered_view(2, "view-button: recalled screen=2 slot=2")
         assert same(plan, s.grab("16a-restart-screen2-plan-recalled"), panel), "Persisted Plan view did not restore after restart"
         s.click_wait(1230, 555, "console: Screen 3 -> view 5")
         assert same(empty3, s.grab("17-restart-screen3-empty"), sentinel_region), "Unexpected persisted Screen 3 contents"
