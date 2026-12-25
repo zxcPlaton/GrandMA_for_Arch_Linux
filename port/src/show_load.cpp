@@ -1,4 +1,5 @@
 #include "gma2port/show_load.hpp"
+#include "gma2port/native_channel_attributes.hpp"
 
 #include "gma2/container.hpp"
 #include "gma2/tree.hpp"
@@ -113,18 +114,6 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
     return installed;
 }
 
-namespace {
-constexpr std::uint32_t kChannelAttributeIndex = 36;
-
-std::uint32_t word_at(const std::vector<std::byte>& bytes, std::size_t at) {
-    std::uint32_t v = 0;
-    if (at + 4 <= bytes.size())
-        std::memcpy(&v, bytes.data() + at, 4);
-    return v;
-}
-
-} // namespace
-
 std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary,
                               const PatchTable& patch) {
     if (summary.file.empty() || summary.file == "demo show")
@@ -133,6 +122,7 @@ std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary
     if (container.bytes.empty())
         return 0;
     const auto tree = gma2::build_tree(container);
+    const auto definitions=native_channel_definitions(container,tree,summary.attribute_names,summary.attribute_indices);
 
     // Channel id -> (fixture number, attribute name). Same DFS ordering as the cue level decoder:
     // each class-47 channel in the tree walk is one id. Fixture number comes from the patch entry
@@ -147,14 +137,9 @@ std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary
                        e.footprint == block.channels.size();
             });
         for (const auto* node : block.channels) {
-            if (entry != patch.entries().end() &&
-                node->record.end_offset <= container.bytes.size() &&
-                node->record.end_offset - node->record.payload_offset >= kChannelAttributeIndex + 4) {
-                const auto idx = word_at(container.bytes,
-                                        node->record.payload_offset + kChannelAttributeIndex);
-                if (idx < summary.attribute_names.size())
-                    channel_map.emplace(next_channel_id,
-                        std::make_pair(entry->fixture, summary.attribute_names[idx]));
+            if (entry != patch.entries().end()) {
+                if(const auto attr=native_channel_attribute(container,*node,definitions))
+                    channel_map.emplace(next_channel_id,std::make_pair(entry->fixture,*attr));
             }
             ++next_channel_id;
         }

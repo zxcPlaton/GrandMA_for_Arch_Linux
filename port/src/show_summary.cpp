@@ -1,4 +1,5 @@
 #include "gma2port/show_summary.hpp"
+#include "gma2port/native_channel_attributes.hpp"
 #include "gma2port/native_stage_positions.hpp"
 #include "gma2port/show_save.hpp"
 #include "gma2port/console.hpp"
@@ -646,8 +647,10 @@ ShowSummary load_summary(const std::string& path) {
       stack.pop_back();
       if (n->record.class_id == 33) {
         const std::size_t p = n->record.payload_offset;
+        const auto end=n->record.end_offset;
+        if(p>end || end>container.bytes.size() || end-p<28)continue;
         const std::uint32_t len = word_at(container.bytes, p + 24);
-        if (len > 0 && len < 64 && p + 28 + len <= container.bytes.size()) {
+        if (len > 0 && len < 64 && len <= end-p-28) {
           std::string name;
           for (std::uint32_t i = 0; i < len; ++i) {
             const auto ch = static_cast<unsigned char>(container.bytes[p + 28 + i]);
@@ -655,16 +658,16 @@ ShowSummary load_summary(const std::string& path) {
               break;
             name.push_back(static_cast<char>(ch));
           }
-          if (!name.empty()) {
+          if (name.size()==len) {
             // Body starts after the length-prefixed name and pretty name: u32 0x18, then
             // attribute_index at body+4. Measured on theatre/vpu/deepseek. When the magic is not
             // 0x18 the index stays unassigned so a filter never matches the wrong attribute.
             const std::size_t after = p + 28 + len;
             std::uint32_t index = 0xffffffffu;
-            if (after + 4 <= container.bytes.size()) {
+            if (end-after>=4) {
               const std::uint32_t pretty_len = word_at(container.bytes, after);
               const std::size_t body = after + 4 + pretty_len;
-              if (body + 8 <= container.bytes.size() &&
+              if (pretty_len<=end-after-4 && body<=end && end-body>=8 &&
                   word_at(container.bytes, body) == 0x18u)
                 index = word_at(container.bytes, body + 4);
             }
@@ -692,11 +695,8 @@ constexpr std::uint32_t kFixtureClass = 45;
 constexpr std::uint32_t kChannelClass = 47;
 // A channel's own DMX address, 0-based. Present on channels that hang directly off
 // a fixture; measured contiguous across every multi-channel fixture in mean girls.
-// A channel's attribute, as a 0-based index into the show's attribute table (class
-// 33). Proven where the index differs from the channel's own position: the
-// 10-channel mover at addresses 12..17 in mean girls maps through 28,29,30,32,33,34
-// to GOBO1, GOBO1_POS, GOBO1OFFSET, GOBO2, GOBO2_POS, GOBO2WHEELOFFSET.
-constexpr std::size_t kChannelAttributeIndex = 36;
+// Channel-definition ID, not an attribute row: use only for template signatures.
+constexpr std::size_t kChannelDefinitionId = 36;
 
 } // namespace
 
@@ -723,7 +723,8 @@ std::size_t load_patch_from(const ShowSummary& summary, PatchTable& patch) {
     std::vector<std::uint32_t> indices;
     std::function<void(const gma2::TreeNode&)> collect = [&](const gma2::TreeNode& m) {
       if (m.record.class_id == kChannelClass) {
-        const auto idx = word_at(container.bytes, m.record.payload_offset + kChannelAttributeIndex);
+        if(m.record.payload_offset>m.record.end_offset || m.record.end_offset>container.bytes.size() || m.record.end_offset-m.record.payload_offset<40)return;
+        const auto idx = word_at(container.bytes, m.record.payload_offset + kChannelDefinitionId);
         if (idx != 0xffffffffu)
           indices.push_back(idx);
       }
@@ -893,6 +894,7 @@ std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable
   if (summary.attribute_names.empty())
     return 0; // no attribute table in this show; nothing to link
 
+  const auto definitions=native_channel_definitions(container,roots,summary.attribute_names,summary.attribute_indices);
   std::size_t linked = 0;
   for (const auto& fixture : gma2::resolve_native_patch(container, roots)) {
     if (fixture.status != gma2::NativePatchStatus::Valid)
@@ -906,15 +908,10 @@ std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable
       continue;
     for (std::size_t i = 0; i < fixture.channels.size(); ++i) {
       const auto* node = fixture.channels[i];
-      if (node->record.end_offset > container.bytes.size() ||
-          node->record.end_offset - node->record.payload_offset < kChannelAttributeIndex + 4)
-        continue;
-      const auto index = word_at(container.bytes,
-                                node->record.payload_offset + kChannelAttributeIndex);
-      if (index >= summary.attribute_names.size())
-        continue;
+      const auto attr=native_channel_attribute(container,*node,definitions);
+      if(!attr)continue;
       const auto offset = static_cast<int>(fixture.addresses[i] - fixture.base);
-      out[std::make_pair(entry->fixture, offset)] = summary.attribute_names[index];
+      out[std::make_pair(entry->fixture, offset)] = *attr;
       ++linked;
     }
   }

@@ -125,13 +125,9 @@ struct ShowSummary {
     // Channel number inside its fixture (0-based) -> the attribute that channel drives,
     // as a name taken from attribute_names.
     //
-    // The link was the last missing piece and it is a 0-based INDEX: a channel record
-    // carries it at +36. Proven where the index does NOT equal the channel position,
-    // which rules out coincidence: the 10-channel mover at addresses 12..17 in mean
-    // girls maps through indices 28,29,30,32,33,34 and lands exactly on
-    // GOBO1, GOBO1_POS, GOBO1OFFSET, GOBO2, GOBO2_POS, GOBO2WHEELOFFSET -- a
-    // coherent gobo wheel in hardware order. theatre_demo_show fixture 1 gives
-    // DIM, DIM2, DIMMERCURVE, ND, PAN, TILT, DIST the same way.
+    // Native class47 +36 is a channel-definition ID. The guarded class38
+    // definition supplies explicit attribute ID (+80), resolved against the
+    // class33 body indices above; storage row numbers are not IDs.
     //
     // Keyed by (fixture, channel offset) rather than by DMX address because the same
     // address in another universe is a different channel, and a patch change must not
