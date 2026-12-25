@@ -17,12 +17,11 @@ https://help2.malighting.com/grandMA2/en/help/grandma2_quick_start_guide/key_02_
 and section 09 moving lights:
 https://help2.malighting.com/grandMA2/en/help/grandma2_quick_start_guide/key_09_add_moving_lights.html .
 
-The UI's programmer currently interprets Channel as raw U1 address, not a
-general public Channel ID mapping. Therefore **Channel-only** fixture batches
-are refused unless every fixture is a one-slot physical DIM on U1 and its
-Channel ID matches its actual DMX address. Both public IDs may be stored for
-fixtures with a Fixture ID; the existing command path should not be claimed
-to resolve arbitrary distinct Channel IDs until that separate routing exists.
+New wizard entries with a declared Channel ID use an explicitly authored
+logical mapping, independent of DMX universe/address. A Channel-only fixture
+still must be a one-slot physical DIM; with both IDs declared, a moving light
+can be selected through either identifier. See [logical-channel-ids.md](logical-channel-ids.md)
+for the persistence boundary and legacy behavior.
 No unsupported physical offsets are inferred. Built-ins require their exact
 footprint; imported types may reserve a larger unknown tail.
 A batch may advance exactly to the next universe, but any fixture straddling

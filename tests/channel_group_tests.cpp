@@ -15,7 +15,12 @@ struct Desk {
 };
 int main(){
     Desk d;
-    assert(d.c.add_patch_batch({"DIMMER","Dim 1",40,0,1,1,{}},d.p).ok);
+    // Legacy patch metadata without the authoring marker retains the raw Channel namespace.
+    for(int id=1; id<=40; ++id) {
+        PatchEntry e{id,1,static_cast<std::uint16_t>(id),1};
+        e.channel_id=static_cast<unsigned>(id); assert(d.c.patch().set(e));
+        d.c.patch().set_type(id,"DIMMER");
+    }
     assert(d.run("Channel 11 + 5 + 7 + 9"));
     assert(d.run("Store Group 1"));
     assert(d.p.group_kind(1)==ObjectKind::Channel);

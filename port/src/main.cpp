@@ -4716,6 +4716,11 @@ int main(int argc, char** argv) {
                                    "channel-click: chan_id=%u addr=%u fixture=%d ok=%d\n",
                                    static_cast<unsigned>(row.channel_id),
                                    static_cast<unsigned>(row.address), fixture, r.ok ? 1 : 0);
+                    } else if (console.patch().has_authored_channel_ids()) {
+                      // This row is an unpatched physical address, not a public logical ID.
+                      // Never let an address click accidentally select some unrelated authored Channel.
+                      response_text = "Unpatched address: select a declared logical Channel or use the DMX tester";
+                      session.set_response(response_text, false);
                     } else if (session.universe == 1 && row.address > 0) {
                       const auto result = gma2port::dispatch_command(
                           gma2port::parse_command("Channel " + std::to_string(row.address), summary.attribute_names),

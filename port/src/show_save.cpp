@@ -147,6 +147,14 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
       error="invalid Channel group";return false;
     }
   }
+  std::map<unsigned, int> channel_counts;
+  for (const auto& entry : show.patches) if (entry.channel_id) ++channel_counts[entry.channel_id];
+  for (const auto& entry : show.patches)
+    if (entry.authored_channel_id && (!entry.channel_id ||
+        entry.channel_id > static_cast<unsigned>(std::numeric_limits<int>::max()) ||
+        channel_counts[entry.channel_id] != 1)) {
+      error = "invalid or duplicate authored Channel ID"; return false;
+    }
   for (const auto& entry : show.patches)
     if (entry.stage_position && !valid_stage_placement(*entry.stage_position)) {
       error = "invalid stage placement"; return false;
@@ -396,6 +404,8 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       f << " fixture_id=" << p.fixture_id;
     if (p.channel_id != 0)
       f << " channel_id=" << p.channel_id;
+    if (p.authored_channel_id)
+      f << " logical_channel=1";
     // Pan/tilt mirroring travels with the patch entry it belongs to, and only when
     // set, so a normal show keeps the same file it had before this existed.
     const auto inv = show.patch_inverted.find(p.fixture);
@@ -815,6 +825,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           auto& id = key == "fixture_id" ? p.fixture_id : p.channel_id;
           if (!parse_u32_field(val, id))
             return (error = "line " + std::to_string(line_no) + ": bad patch ID"), false;
+        } else if (key == "logical_channel") {
+          if (val != "1") return (error = "line " + std::to_string(line_no) + ": invalid logical Channel marker"), false;
+          p.authored_channel_id = true;
         } else if (key == "type") {
           // Kept in the parallel map, matching how it is stored at runtime.
           result.patch_types[p.fixture] = val;

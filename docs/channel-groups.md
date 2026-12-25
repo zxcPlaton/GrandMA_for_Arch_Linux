@@ -9,9 +9,10 @@ https://help2.malighting.com/grandMA2/en/help/grandma2_quick_start_guide/key_05_
   Fixture-only, so callers cannot accidentally send a Channel group to the
   fixture namespace. Pool UI should dispatch `Group N`, not construct
   a `Fixture ...` command.
-- Channel groups contain U1 raw IDs 1..512, consistent with the currently
-  supported Channel-only fixture wizard's matching ID/address requirement.
-  Arbitrarily mapped public Channel IDs are not resolved here.
+- Legacy Channel groups contain U1 raw IDs 1..512. Newly authored logical
+  Channel selections resolve to stable internal fixture identities; therefore
+  the same group model stores them as fixture groups rather than reinterpreting
+  a persisted raw Channel group. See [logical-channel-ids.md](logical-channel-ids.md).
 - `Group a+b` and `Group a+b At v` preserve selection order, deduplicate
   first occurrence, and use the exact same namespace as direct selection.
   Mixed Channel/Fixture groups refuse atomically: a single programmer

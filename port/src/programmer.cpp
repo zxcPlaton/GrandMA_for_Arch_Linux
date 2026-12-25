@@ -749,7 +749,34 @@ Programmer::Result Programmer::off(const Command& cmd) {
   return {true, "Off: " + std::to_string(removed) + " removed"};
 }
 
-Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch) {
+Programmer::Result Programmer::apply(const Command& original, const PatchTable* patch) {
+  Command cmd = original;
+  // New logical Channels are aliases for one patched device, not a U1 byte.
+  // Canonicalize to the stable internal fixture identity before *any* edit,
+  // so relative levels, presets, Clear, groups, cues and Off share existing
+  // authored fixture semantics. Old cgroup and raw cue records are untouched.
+  if (original.error.empty() && patch && patch->has_authored_channel_ids() &&
+      original.target.kind == ObjectKind::Channel && !original.target.ranges.empty() &&
+      (original.kind == CommandKind::Select || original.kind == CommandKind::SetAt ||
+       original.kind == CommandKind::Off)) {
+    cmd.target.kind = ObjectKind::Fixture;
+    cmd.target.ranges.clear();
+    for (int id : original.target.ordered_numbers()) {
+      const auto* entry = patch->find_authored_channel_id(id);
+      if (!entry || resolve_dimmer(*patch, entry->fixture).kind == DimmerKind::Unavailable) {
+        last_ok_ = false;
+        last_message_ = "Channel " + std::to_string(id) +
+            ": no unique authored logical dimmer; use a declared Channel ID";
+        return {false, last_message_};
+      }
+      cmd.target.ranges.push_back({entry->fixture, entry->fixture});
+    }
+    if (cmd.target.ranges.empty()) {
+      last_ok_ = false;
+      last_message_ = "Channel: empty logical selection";
+      return {false, last_message_};
+    }
+  }
   if (!cmd.error.empty() && cmd.kind != CommandKind::Incomplete) {
     last_message_ = cmd.error;
     last_ok_ = false;

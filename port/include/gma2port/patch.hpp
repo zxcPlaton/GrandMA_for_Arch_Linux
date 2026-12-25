@@ -52,6 +52,10 @@ struct PatchEntry {
     // the show carried no id for this record (templates `[Preset] ...`), never "fixture zero".
     std::uint32_t fixture_id = 0;
     std::uint32_t channel_id = 0;
+    // New wizard-authored Channel IDs explicitly opt into logical routing.
+    // Older own-format and decoded native records lack this marker; their raw
+    // U1 Channel command behavior is not silently rewritten.
+    bool authored_channel_id = false;
 
     // Brace-initialisable from the four positional fields alone, so the twenty-odd call sites that say
     // `PatchEntry{n, u, addr, fp}` keep compiling AND keep warning-free: a plain aggregate would report
@@ -91,6 +95,8 @@ public:
     [[nodiscard]] std::string error() const { return error_; }
 
     [[nodiscard]] const PatchEntry* find(int fixture) const;
+    [[nodiscard]] bool has_authored_channel_ids() const;
+    [[nodiscard]] const PatchEntry* find_authored_channel_id(int id) const;
 
     // Removes one fixture's patch entry. Returns false when the fixture was not patched.
     //

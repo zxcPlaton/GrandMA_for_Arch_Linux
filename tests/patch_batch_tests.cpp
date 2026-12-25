@@ -17,8 +17,7 @@ int main(){
     fail({"DIMMER","Identity",2,39,100,100,{}});
     fail({"DIMMER","Channel overlap",2,100,40,100,{}});
     fail({"DIMMER","No ID",1,0,0,100,{}});
-    fail({"DIMMER","Wrong raw",1,0,70,100,{}});
-    fail({"DIMMER","Not U1",1,0,513,513,{}});
+    assert(p.find(1)->authored_channel_id);
     fail({"RGBW","Not single dim",1,0,101,101,{}});
     fail({"UNKNOWN","Unknown",1,100,100,100,{}});
     fail({"RGBW","Wrong footprint",1,100,100,100,3});
@@ -43,6 +42,14 @@ int main(){
     assert(rollback.add_batch({"DIMMER","First",1,100,200,30,{}}).ok);
     assert(rollback.add_batch({"DIMMER","Second",1,200,100,31,{}}).ok);
     assert(!rollback.add_batch({"DIMMER","Duplicate channel",1,300,100,32,{}}).ok);
+    // Channel ID and DMX destination are independent, including U2.
+    PatchTable logical;
+    assert(logical.add_batch({"DIMMER","Logical",1,0,700,535,{}}).ok);
+    assert(logical.find_authored_channel_id(700)->universe==2);
+    assert(logical.find_authored_channel_id(700)->address==23);
+    assert(!logical.find_authored_channel_id(23));
+    PatchEntry conflicting{8,1,20,1};conflicting.channel_id=700;
+    assert(!logical.set(conflicting));
     // Exact boundary transition, not implicit wrapping of a fixture.
     PatchTable crossing;
     assert(crossing.add_batch({"WASH","Boundary",2,1,0,508,{}}).ok);

@@ -36,7 +36,7 @@ try:
     assert len(patches)==40,patches
     assert "patch 40 universe=1 address=40" in saved
     assert "Dim 40" in saved
-    assert "ch 1 50" in saved
+    assert "v 1 50" in saved and "logical_channel=1" in saved
     print("ok: actual fixture wizard 40 dimmers with independent channel IDs; colliding second batch refused atomically; real Backup Save",flush=True)
 finally:
     s.close()

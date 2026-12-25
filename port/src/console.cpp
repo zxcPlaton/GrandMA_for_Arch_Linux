@@ -1184,6 +1184,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // conflate a raw address with a fixture ID or discard half a mixed look.
     if (!fixtures.empty() && !channels.empty())
       return {false,"IfOutput: mixed fixture/raw-channel selection is not supported"};
+    if (!channels.empty() && patch_.has_authored_channel_ids())
+      return {false,"IfOutput: legacy raw output alongside logical Channels cannot be selected by public Channel IDs"};
     Command selection;
     selection.kind=CommandKind::Select;
     selection.target.kind=channels.empty()?ObjectKind::Fixture:ObjectKind::Channel;
@@ -2741,7 +2743,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
               const auto& b = native_patch_entries_[i];
               if (a.fixture != b.fixture || a.universe != b.universe || a.address != b.address ||
                   a.footprint != b.footprint || a.name != b.name || a.fixture_id != b.fixture_id ||
-                  a.channel_id != b.channel_id || a.stage_position != b.stage_position) {
+                  a.channel_id != b.channel_id || a.authored_channel_id != b.authored_channel_id ||
+                  a.stage_position != b.stage_position) {
                 patch_same = false;
                 break;
               }
@@ -3089,6 +3092,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // targets: `Channel 1` is a raw address, `Fixture 1` is a patched fixture. The worker
     // deletes the matching entries from that map and refreshes both.
     if (cmd.target.kind == ObjectKind::Fixture || cmd.target.kind == ObjectKind::Channel) {
+      if (!programmer.last_ok()) return {false, programmer.last_message()};
       // The programmer's own answer is 0 when nothing was staged, which is legal. The
       // console's copies must nevertheless be refreshed: the programmer just removed the
       // entries, and the wire still carried them from `channels_` / `attributes_`.

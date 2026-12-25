@@ -48,6 +48,20 @@ bool PatchTable::set(const PatchEntry& entry) {
     return false;
   }
 
+  if (entry.authored_channel_id && (entry.channel_id == 0 ||
+      entry.channel_id > static_cast<unsigned>(std::numeric_limits<int>::max()))) {
+    error_ = "patch: authored Channel ID must be positive and representable";
+    return false;
+  }
+  for (const auto& other : entries_) {
+    if (other.fixture != entry.fixture && entry.channel_id &&
+        entry.channel_id == other.channel_id &&
+        (entry.authored_channel_id || other.authored_channel_id)) {
+      error_ = "patch: authored Channel ID already exists";
+      return false;
+    }
+  }
+
   // Reject an overlap with another fixture in the same universe. A real console
   // refuses this, and allowing it would mean two fixtures fighting over one
   // channel with the result depending on iteration order.
@@ -105,10 +119,9 @@ PatchBatchResult PatchTable::add_batch(const PatchBatchRequest& request) {
   if(!request.absolute_address ||
      static_cast<std::uint64_t>(request.absolute_address)+static_cast<std::uint64_t>(request.quantity)*footprint-1>max_absolute)
     return refuse("Patch wizard: absolute DMX address range is invalid");
-  if(!request.fixture_id && (footprint!=1 || request.absolute_address!=request.channel_id ||
-        static_cast<std::uint64_t>(request.absolute_address)+request.quantity-1>512 ||
-        profile->offset_of("dim")!=0 || profile->fine_offset_of("dim")>=0 || profile->virtual_dimmer))
-    return refuse("Patch wizard: Channel-only fixtures currently require a single physical DIM on U1 with matching Channel ID/address");
+  if(!request.fixture_id && (footprint!=1 || profile->offset_of("dim")!=0 ||
+        profile->fine_offset_of("dim")>=0 || profile->virtual_dimmer))
+    return refuse("Patch wizard: Channel-only fixtures currently require a single physical DIM");
   if(request.name.empty()||request.name.size()>128||
       std::all_of(request.name.begin(),request.name.end(),[](unsigned char c){return std::isspace(c)!=0;}))
     return refuse("Patch wizard: valid name is required");
@@ -162,6 +175,7 @@ PatchBatchResult PatchTable::add_batch(const PatchBatchRequest& request) {
     PatchEntry entry{internal,universe,address,footprint,std::move(name)};
     entry.fixture_id=fid;
     entry.channel_id=cid;
+    entry.authored_channel_id=cid!=0;
     if(!candidate.set(entry))return refuse(candidate.error());
     candidate.set_type(internal,profile->name);
     added.push_back(internal);
@@ -173,6 +187,18 @@ PatchBatchResult PatchTable::add_batch(const PatchBatchRequest& request) {
   return {true,std::move(added),"Patch wizard: added "+std::to_string(request.quantity)+" fixture(s)"};
 }
 
+bool PatchTable::has_authored_channel_ids() const {
+  return std::any_of(entries_.begin(), entries_.end(), [](const auto& entry) {
+    return entry.authored_channel_id;
+  });
+}
+const PatchEntry* PatchTable::find_authored_channel_id(int id) const {
+  if (id <= 0) return nullptr;
+  const auto it = std::find_if(entries_.begin(), entries_.end(), [&](const auto& entry) {
+    return entry.authored_channel_id && entry.channel_id == static_cast<unsigned>(id);
+  });
+  return it == entries_.end() ? nullptr : &*it;
+}
 const PatchEntry* PatchTable::find(int fixture) const {
   const auto it = std::find_if(entries_.begin(), entries_.end(),
                                [&](const PatchEntry& e) { return e.fixture == fixture; });

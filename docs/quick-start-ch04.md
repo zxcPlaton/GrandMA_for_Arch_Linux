@@ -20,10 +20,10 @@ programmer's output accessors merge inactive and active values. Editing a parame
 reactivates only that parameter. Off removes the addressed active and inactive entries.
 These semantics apply to dimmers, raw channels and attributes.
 
-**Boundary:** this port's established Channel command still addresses raw U1 DMX slots;
-MA2 Channel IDs identify logical devices independently of their DMX addresses. Do not
-claim equivalent operation for a native show where these differ. This is a separate
-identity-model migration, not an implicit change to the meaning of existing cues or commands.
+**Boundary:** explicitly authored wizard Channel IDs now address logical devices on
+any patched universe (see [logical-channel-ids.md](logical-channel-ids.md)). Old/native
+show records lack the mapping marker and retain their legacy raw U1 behavior. Do not
+claim equivalent Channel operation for native shows whose ID and DMX address differ.
 Actual prompt context and automatic second-key submission must be wired by the desk UI.
 No vendor runtime, external output or original user-profile settings were used to validate
 this implementation.
