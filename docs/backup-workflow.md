@@ -12,11 +12,29 @@ Backup screenshot itself is not in this checkout. This modal is therefore
 a **functional independent reconstruction**, not exact original layout or
 configuration import.
 
-- **New Show**: confirms discarding current changes, then resets authored
-  pools, patch, cues, effects, macros, timers, selection and playback to an
-  empty independent show with a new bank. The physical grand master and
-  configured output connection remain unchanged, as in the existing Load
-  reset. Launch with `gma2-port --new` or `gma2-port`.
+- **Internal → New Show**: type a file name, choose which supported sections
+  to clear, and click **Please**. **Check All** selects both supported areas:
+  authored show data (patch, pools, cues, effects) and the independent desk's
+  stored View assignments. A new named, validated own-format `.show` is
+  written on Internal disk before changing the running desk. A name collision
+  with another own-format show requires a separate Overwrite click; Cancel
+  returns to the editable name. Unrelated files and native containers are
+  refused, and a failed write preserves the current desk. Without Clear Show
+  Data, an independent show's authored data is cloned; partially imported
+  native shows cannot be cloned this way. The fresh desk has no real output
+  enabled automatically and the original source is not edited.
+- The clear-options dialog follows the control arrangement in
+  [guide chapter 1](https://help2.malighting.com/grandMA2/en/help/grandma2_quick_start_guide/key_01_create_new_show.html).
+  Global/Local/Network settings, Network Protocols and Time Config are not
+  independent-show data in this reconstruction: those five controls say
+  `n/a` and clicking one explains why. No unsupported settings are
+  silently dropped or changed.
+- A named own-format show has its own View profile in the user's configuration
+  directory. Clearing it when creating a show does not erase the previous
+  or anonymous desk's saved Views. A prior unscoped profile provides backwards-
+  compatible defaults for older shows. Files copied to another machine do not
+  automatically include this separate per-user profile. New Show uses the
+  current show's directory or the portable `shows/` directory when available.
 - **Save Show**: choose a directory/filename through the path field, directory
   list, Up folder, keyboard or scroll. Existing targets require a separate
   Overwrite click; the existing Console writer still validates and atomically

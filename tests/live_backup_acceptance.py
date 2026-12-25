@@ -68,8 +68,13 @@ try:
     assert "patch 1 universe=1 address=11 footprint=1" in copied.read_text()
 
     desk.click(357,307) # New Show
-    desk.grab("backup-confirm-new")
-    click_logged(966,610,"backup: new ok=1")
+    desk.grab("backup-named-new")
+    desk.type("Quick Start Guide 1")
+    desk.click(652,558) # Check All
+    click_logged(775,558,"backup: new ok=1 data-clear=1 profiles-clear=1")
+    assert (desk.root / "Quick Start Guide 1.show").is_file()
+    assert list((desk.root / "config/gma2port/show-profiles").rglob("views-v1.txt"))
+
     desk.click(921,307)
     desk.type("fresh.show")
     click_logged(981,610,"backup: save ok=1")
@@ -85,6 +90,6 @@ try:
     click_logged(981,610,"backup: save ok=1")
     assert projection(copied.read_text()) == projection((desk.root / "roundtrip.show").read_text())
     desk.click(1025,184)
-    print("ok: actual Backup key preserves pending prompt, Save/New/Load through mouse, own show roundtrip",flush=True)
+    print("ok: actual Backup key preserves pending prompt; named New Show, Check All, own show file and scoped views; Save/Load roundtrip",flush=True)
 finally:
     desk.close()

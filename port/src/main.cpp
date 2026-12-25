@@ -1,6 +1,7 @@
 #include "gma2port/console_view.hpp"
 #include "gma2port/view_store_io.hpp"
 #include <fstream>
+#include <functional>
 #include "gma2port/backup.hpp"
 #include "gma2port/session_dispatch.hpp"
 #include "gma2port/output.hpp"
@@ -537,11 +538,13 @@ int main(int argc, char** argv) {
   gma2port::BackupWindow backup;
   backup.set_current_path(path);
   std::uint64_t summary_revision = console.load_revision();
+  std::function<void()> switch_show_profile;
   const auto refresh_show_if_loaded = [&]() {
     if (console.load_revision() == summary_revision)
       return;
     summary_revision = console.load_revision();
     backup.set_current_path(console.loaded_file());
+    if(switch_show_profile)switch_show_profile();
     flashing_executor = -1;
     session.pool_copy_source_number.clear();
     session.window_pool_scroll.fill(0);
@@ -641,7 +644,7 @@ int main(int argc, char** argv) {
     }
   };
 
-  const auto view_config_path=[]() -> std::filesystem::path {
+  const auto default_view_config=[]() -> std::filesystem::path {
     if(const char* x=std::getenv("XDG_CONFIG_HOME");x&&*x&&std::filesystem::path(x).is_absolute())
       return std::filesystem::path(x)/"gma2port"/"views-v1.txt";
     if(const char* h=std::getenv("HOME");h&&*h)
@@ -650,13 +653,32 @@ int main(int argc, char** argv) {
   }();
   const auto valid_window=[](int n){return n>=0&&static_cast<std::size_t>(n)<gma2port::Ui::window_type_count();};
   const auto valid_pool=[](int n){return n>=static_cast<int>(gma2port::PoolKind::Group)&&n<=static_cast<int>(gma2port::PoolKind::PresetVideo);};
-  if(!view_config_path.empty()){
-    std::ifstream in(view_config_path);
-    if(in){
-      const auto r=gma2port::read_view_store(in,session.user_views,valid_window,valid_pool);
-      std::fprintf(stderr,"view-profile: load ok=%d %s\n",r.ok?1:0,r.message.c_str());
-    }
-  }
+  // Named own-format shows have separate user view profiles. In particular
+  // Check All on a new show must not erase the anonymous desk's saved views.
+  const auto scoped_profile=[&](const std::string& own_path)->std::filesystem::path {
+    if(default_view_config.empty()||own_path.empty())return default_view_config;
+    std::error_code e;auto p=std::filesystem::absolute(own_path,e);
+    if(e)return {};
+    return default_view_config.parent_path()/"show-profiles"/p.lexically_normal().relative_path()/"views-v1.txt";
+  };
+  auto view_config_path=scoped_profile(own_show?path:std::string{});
+  const auto read_profile=[&](const std::filesystem::path& filename){
+    if(filename.empty())return false;
+    std::ifstream in(filename);
+    if(!in)return false;
+    const auto r=gma2port::read_view_store(in,session.user_views,valid_window,valid_pool);
+    std::fprintf(stderr,"view-profile: load ok=%d %s\n",r.ok?1:0,r.message.c_str());
+    return r.ok;
+  };
+  const auto load_active_profile=[&](){
+    session.user_views.clear();
+    std::error_code e;
+    if(!view_config_path.empty()&&std::filesystem::exists(view_config_path,e)){(void)read_profile(view_config_path);return;}
+    // Old releases stored a single user profile. Its snapshots can seed an
+    // old show without a scoped profile; writing never changes the fallback.
+    if(view_config_path!=default_view_config&&!e)(void)read_profile(default_view_config);
+  };
+  load_active_profile();
   const auto persist_views=[&]() {
     if(view_config_path.empty())return false;
     std::error_code ec;
@@ -676,6 +698,13 @@ int main(int argc, char** argv) {
     if(!ok){std::error_code ignored;std::filesystem::remove(pattern,ignored);}
     std::fprintf(stderr,"view-profile: save ok=%d\n",ok?1:0);
     return ok;
+  };
+  switch_show_profile=[&](){
+    const auto policy=backup.take_new_profile_policy();
+    view_config_path=scoped_profile(console.source_show().empty()?console.loaded_file():std::string{});
+    if(!policy.has_value()){load_active_profile();return;}
+    if(*policy)session.user_views.clear();
+    if(!persist_views())backup.profile_write_failed();
   };
   const auto capture_view_screen = [&](int n) {
     using namespace gma2port;

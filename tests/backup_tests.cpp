@@ -68,14 +68,29 @@ int main() {
     click(BackupButton::Back);
     assert(b.view() == BackupView::Menu);
 
+    click(BackupButton::Internal);
     click(BackupButton::NewShow);
     assert(b.view() == BackupView::ConfirmNew && c.cues().size() == 1);
-    click(BackupButton::Back);
-    assert(c.cues().size() == 1 && c.load_revision() == old_rev);
+    assert(b.clears_data() && !b.clears_profiles());
+    click(BackupButton::Close);
+    assert(b.view()==BackupView::Menu && c.cues().size() == 1 && c.load_revision() == old_rev);
     click(BackupButton::NewShow);
+    // Name is a leaf in the chosen Internal folder; validation/collision
+    // must not change either the current desk or unrelated files.
+    set_path("../escape");click(BackupButton::Confirm);
+    assert(!b.status_ok() && c.cues().size()==1);
+    set_path("show with spaces");click(BackupButton::Confirm);
+    assert(b.view()==BackupView::ConfirmNewOverwrite && c.cues().size()==1);
+    b.submit(c,p);
+    assert(b.view()==BackupView::ConfirmNewOverwrite);
+    click(BackupButton::Back);
+    set_path("Quick Start Guide 1");
+    click(BackupButton::CheckAll);
+    assert(b.clears_data() && b.clears_profiles());
     click(BackupButton::Confirm);
     assert(c.cues().empty() && c.patch().size() == 0 && p.groups().empty());
-    assert(c.load_revision() == old_rev+1 && b.current_path().empty());
+    assert(c.load_revision()==old_rev+1 && b.current_path()==(tmp.path/"Quick Start Guide 1.show").string());
+    assert(fs::is_regular_file(b.current_path()) && b.take_new_profile_policy()==true);
     c.tick(0,false);
     assert(c.dmx_frame(1)[10] == 0 && bank.size() == 12);
 
@@ -109,6 +124,20 @@ int main() {
     run("Go Cue 1");
     c.tick(1,false);
     assert(c.dmx_frame(1)[10] == 128);
+    // Clearing nothing clones the supported show under a new name. Saving
+    // into an unrelated regular file is refused even if it has a .show name.
+    click(BackupButton::NewShow);click(BackupButton::ClearData);
+    assert(!b.clears_data() && !b.clears_profiles());
+    set_path("bad.show");click(BackupButton::Confirm);
+    assert(!b.status_ok() && c.cues().size()==1);
+    set_path("clone");click(BackupButton::Confirm);
+    assert(b.status_ok() && c.cues().size()==1 && c.patch().size()==1);
+    assert(b.take_new_profile_policy()==false && fs::is_regular_file(tmp.path/"clone.show"));
+    // A deliberate second confirmation changes the colliding *own* show.
+    click(BackupButton::NewShow);set_path("clone");click(BackupButton::Confirm);
+    assert(b.view()==BackupView::ConfirmNewOverwrite && c.cues().size()==1);
+    click(BackupButton::Confirm);
+    assert(b.status_ok() && c.cues().empty() && fs::is_regular_file(saved));
     click(BackupButton::Close);
     assert(!b.visible());
 
