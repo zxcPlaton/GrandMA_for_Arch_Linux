@@ -312,6 +312,10 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
 bool save_show(const std::string& path, const SavedShow& show, std::string& error) {
   if (!validate_saved_profiles(show, error) || !valid_preset_links(show,error))
     return false;
+  for(const auto& cue:show.cues)
+    if(cue.command && !cue.command->valid()) {
+      error="Cue CMD has an invalid internal target"; return false;
+    }
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
   if (!f) {
     error = "cannot open " + path + " for writing";
@@ -344,6 +348,7 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     // whitespace-tokenised, so a label with spaces in it would break the parse.
     if (!c.label.empty())
       f << "clabel " << c.sequence << " " << c.number << " " << c.label << "\n";
+    if(c.command) f << "ccmd " << c.command->cue << ' ' << c.command->executor << '\n';
     // Attribute lines use their own record so a colour level can never be mistaken
     // for a dimmer level of the same fixture.
     for (const auto& [key, pct] : c.attributes)
@@ -569,7 +574,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     is >> kind;
     if (kind.empty())
       continue;
-    if (kind != "v" && kind != "ch" && kind != "a" && kind != "clabel" && kind!="prefv" && kind!="prefa")
+    if (kind != "v" && kind != "ch" && kind != "a" && kind != "clabel" && kind!="prefv" && kind!="prefa" && kind!="ccmd")
       cur_cue = nullptr;
     if (kind != "efixture")
       cur_effect = nullptr;
@@ -633,6 +638,13 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       result.cues.push_back(c);
       cur_cue = &result.cues.back();
       cur_effect = nullptr;
+    } else if(kind=="ccmd") {
+      CueGoto action;
+      if(!cur_cue || cur_cue->command || !(is>>action.cue>>action.executor) || !action.valid())
+        return (error="line "+std::to_string(line_no)+": invalid Cue CMD target"),false;
+      is>>std::ws;
+      if(!is.eof()) return (error="line "+std::to_string(line_no)+": extra Cue CMD field"),false;
+      cur_cue->command=action;
     } else if (kind == "v") {
       if (cur_cue == nullptr) {
         error = "line " + std::to_string(line_no) + ": value outside a cue";
@@ -1340,6 +1352,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sc.attributes = c.attributes;
     sc.label = c.label;
     sc.block = c.block;
+    sc.command=c.command;
     s.cues.push_back(sc);
   }
   for (const auto& e : console.effects().effects()) {
@@ -1470,6 +1483,7 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     resolve_preset_links(c.preset_links,c.values,c.attributes,show.presets);
     c.block = sc.block;
     c.label = sc.label;
+    c.command=sc.command;
     console.put_cue(c);
   }
 }

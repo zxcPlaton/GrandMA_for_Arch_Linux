@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <charconv>
+#include <sstream>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -102,6 +104,7 @@ void Console::reset_show_playback(Programmer& programmer) {
   last_attrs_.clear();
   cue_started_.clear();
   cue_finished_.clear();
+  auto_trigger_faults_.clear();
   pending_timing_ = {};
   selected_effect_ = 0;
   playhead_ = 0;
@@ -182,6 +185,7 @@ std::size_t Console::release_sequence(int sequence) {
   // which is the exact "Off does nothing" failure this fixes.
   cancel_flash(sequence);
   paused_sequences_.erase(sequence);
+  auto_trigger_faults_.erase(sequence);
   std::size_t released = 0;
   released += seats_.erase(sequence);
   released += attr_seats_.erase(sequence);
@@ -505,8 +509,10 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
     // which is correct: there was nothing to merge with.
     // Store replaces values, never the cue's name: dropping the existing label on an
     // overwrite also made native save refuse the cue ("label differs from the show").
-    if (existing != cues_.end())
+    if (existing != cues_.end()) {
       cue.label = existing->label;
+      cue.command = existing->command;
+    }
     if (cmd.store_method == Command::StoreMethod::Merge ||
         cmd.store_method == Command::StoreMethod::StatusMerge) {
       if (existing != cues_.end()) {
@@ -814,7 +820,96 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
   return {true, last_message_};
 }
 
-Console::Result Console::go(int sequence, int cue_number, double now, const char* verb, bool snap) {
+Console::Result Console::plan_cue_actions(int sequence,int cue,std::vector<CuePlanStep>& plan,
+                                         const std::optional<CueGoto>* replacement) const {
+  std::set<std::pair<int,int>> visited;
+  std::optional<std::size_t> slot;
+  for(std::size_t step=0;step<64;++step) {
+    if(!visited.emplace(sequence,cue).second)
+      return {false,"Cue CMD: cyclic Goto chain refused"};
+    const auto* source=find_cue(sequence,cue);
+    if(!source) return {false,"Cue CMD: target cue "+std::to_string(cue)+" in sequence "+
+                             std::to_string(sequence)+" does not exist"};
+    plan.push_back({sequence,cue,slot});
+    const auto& action=(step==0 && replacement) ? *replacement : source->command;
+    if(!action) return {true,{}};
+    if(!action->valid() || !executors_) return {false,"Cue CMD: invalid target or no executor bank"};
+    const auto index=static_cast<std::size_t>(action->executor>=201 ? action->executor-201 : action->executor-1);
+    if(index>=executors_->size() || executors_->sequence_of(index)<=0)
+      return {false,"Cue CMD: executor "+std::to_string(action->executor)+" has no assigned sequence"};
+    slot=index;
+    sequence=executors_->sequence_of(index);
+    cue=action->cue;
+  }
+  return {false,"Cue CMD: Goto chain exceeds 64 cues"};
+}
+
+Console::Result Console::set_cue_command(int sequence,int number,const std::string& text) {
+  if(!source_show_.empty()) return {false,"Cue CMD: native-container edits are not supported"};
+  auto source=std::find_if(cues_.begin(),cues_.end(),[&](const auto& c){
+      return c.sequence==sequence && c.number==number;
+  });
+  if(source==cues_.end()) return {false,"Cue CMD: source cue does not exist"};
+  std::istringstream input(text);
+  std::string verb,kind,cue_word,exec_kind,executor_word,extra;
+  if(!(input>>verb)) {
+    source->command.reset(); dirty_=true; return {true,"Cue CMD cleared"};
+  }
+  const auto lower=[](std::string word){
+    for(char& c:word) c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return word;
+  };
+  if(!(input>>kind>>cue_word>>exec_kind>>executor_word) || (input>>extra) ||
+      lower(verb)!="goto" || lower(kind)!="cue" || lower(exec_kind)!="executor")
+    return {false,"Cue CMD: only Goto Cue N Executor N is supported"};
+  const auto parse=[](const std::string& word,int& value) {
+    const auto result=std::from_chars(word.data(),word.data()+word.size(),value);
+    return result.ec==std::errc{} && result.ptr==word.data()+word.size();
+  };
+  CueGoto action;
+  if(!parse(cue_word,action.cue) || !parse(executor_word,action.executor) || !action.valid())
+    return {false,"Cue CMD: positive integer cue and executor required"};
+  std::optional<CueGoto> replacement=action;
+  std::vector<CuePlanStep> plan;
+  const auto checked=plan_cue_actions(sequence,number,plan,&replacement);
+  if(!checked.ok) return checked;
+  source->command=action;
+  dirty_=true;
+  return {true,action.text()};
+}
+
+Console::Result Console::go(int sequence,int cue_number,double now,const char* verb,bool snap) {
+  // Fast path keeps ordinary missing-cue diagnostics and behavior unchanged.
+  const auto* cue=find_cue(sequence,cue_number);
+  const bool automatic=std::string_view(verb)=="Auto";
+  if(!cue || !cue->command) {
+    auto result=go_single(sequence,cue_number,now,verb,snap);
+    if(result.ok && !automatic) auto_trigger_faults_.erase(sequence);
+    return result;
+  }
+  // Preflight the entire bounded chain first, including current executor
+  // assignments. No partial playback if an edited/loaded chain now cycles or
+  // has an invalid target; no general command parser or external dispatch.
+  std::vector<CuePlanStep> plan;
+  const auto checked=plan_cue_actions(sequence,cue_number,plan);
+  if(!checked.ok) { last_message_=checked.message; return checked; }
+  auto result=go_single(sequence,cue_number,now,verb,snap);
+  if(!automatic) for(const auto& step:plan) auto_trigger_faults_.erase(step.sequence);
+  for(std::size_t i=1;i<plan.size();++i) {
+    const auto& step=plan[i];
+    const auto triggered=go_single(step.sequence,step.cue,now,"Cue CMD",false);
+    if(!triggered.ok) return triggered;
+    if(step.executor) {
+      set_sequence_master(step.sequence,executors_->authored_fader(*step.executor));
+      last_go_executor_=static_cast<int>(*step.executor);
+    }
+  }
+  result.message+="; Cue CMD executed "+std::to_string(plan.size()-1)+" internal Goto(s)";
+  last_message_=result.message;
+  return result;
+}
+
+Console::Result Console::go_single(int sequence, int cue_number, double now, const char* verb, bool snap) {
   const StoredCue* cue = find_cue(sequence, cue_number);
   if (cue == nullptr) {
     return {false, std::string(verb) + ": cue " + std::to_string(cue_number) + " in sequence " +
@@ -2602,6 +2697,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         // the format but this path never filled it in.
         sc.attributes = c.attributes;
         sc.preset_links=c.preset_links;
+        sc.command=c.command;
         sc.block = c.block;
         // The name is cue data too. Leaving it out here was the actual cause of the
         // lost labels: the format had no field, and this path would not have filled
@@ -2736,6 +2832,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                            "cannot be written to a .show.gz)"};
       }
       if (wants_native) {
+        if(std::any_of(cues_.begin(),cues_.end(),[](const auto& cue){return cue.command.has_value();}))
+          return {false,"Save: native format cannot encode Cue CMD"};
         if (!effects_.effects().empty())
           return {false,
                   "Save: the native format does not carry effects; refusing rather than dropping " +
@@ -2998,6 +3096,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       c.channels = sc.channels;
       c.attributes = sc.attributes;
       c.preset_links=sc.preset_links;
+      c.command=sc.command;
       resolve_preset_links(c.preset_links,c.values,c.attributes,saved.presets);
       c.block = sc.block;
       c.label = sc.label;
@@ -3251,7 +3350,7 @@ std::vector<std::uint8_t> Console::dmx_frame(std::uint16_t universe) const {
 bool Console::trigger_pending() const {
   for (const auto& [seq, started] : cue_started_) {
     static_cast<void>(started);
-    if (paused_sequences_.count(seq) ||
+    if (auto_trigger_faults_.count(seq) || paused_sequences_.count(seq) ||
         (flashes_.count(seq) && flashes_.at(seq).temporary))
       continue;
     // This sequence's OWN position: a shared playhead made a trigger chain in sequence 2
@@ -3304,11 +3403,12 @@ std::map<int, double> Console::tick(double now, bool emit) {
   // third of a second of unintended slowness.
   for (const auto& [seq, started] : cue_started_) {
     static_cast<void>(started);
-    if (paused_sequences_.count(seq) ||
+    if (auto_trigger_faults_.count(seq) || paused_sequences_.count(seq) ||
         (flashes_.count(seq) && flashes_.at(seq).temporary))
       continue;
     // Bound the walk: a malformed show could otherwise chain forever inside one tick
     // and hang the window.
+    std::set<int> automatic_targets;
     for (int guard = 0; guard < 512; ++guard) {
       // This sequence's OWN position: a shared playhead made a trigger chain in sequence 2
     // look up sequence 1's cue numbers.
@@ -3327,9 +3427,18 @@ std::map<int, double> Console::tick(double now, bool emit) {
                               : cue_finished_[seq];
       if (now < base + span)
         break;
-      const auto r = go(seq, next->number, now);
-      if (!r.ok)
+      if(!automatic_targets.insert(next->number).second) {
+        auto_trigger_faults_.insert(seq);
+        last_message_="Cue CMD: repeated automatic cue trigger refused (manual Go to continue)";
+        std::fprintf(stderr,"%s\n",last_message_.c_str());
         break;
+      }
+      const auto r = go(seq, next->number, now,"Auto");
+      if (!r.ok) {
+        auto_trigger_faults_.insert(seq);
+        std::fprintf(stderr,"automatic trigger refused: %s\n",r.message.c_str());
+        break;
+      }
       dirty_ = true;
       // Going a cue rewrites cue_started_/cue_finished_, so loop again with the new
       // reference rather than trusting a stale `base`.

@@ -55,6 +55,7 @@ struct SavedCue {
     // label='second', after reload no label at all.
     std::string label;
     PresetLinks preset_links;
+    std::optional<CueGoto> command;
 };
 
 struct SavedExecutor {

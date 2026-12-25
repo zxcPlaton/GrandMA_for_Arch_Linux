@@ -1499,6 +1499,10 @@ int main(int argc, char** argv) {
             wrote_back=choice>=0&&console.set_cue_trigger(seq_no,cue_no,static_cast<gma2port::CueTrigger>(choice));
             if(!wrote_back)accepted=false;
             msg+=wrote_back?" (written)":" (trigger not supported)";
+          } else if(accepted && col==gma2port::CueColumn::Cmd) {
+            const auto response=console.set_cue_command(seq_no,cue_no,value);
+            wrote_back=accepted=response.ok;
+            msg=response.message;
           } else if (accepted) {
             accepted = false;
             msg += " (not written back yet)";
@@ -5296,11 +5300,16 @@ int main(int argc, char** argv) {
               const int col = (mx < body.x + 1 || mx >= body.x + body.w - 1)
                                   ? -1
                                   : gma2port::cue_column_at_point(lay, body.y, mx, my);
-              const int row =
-                  gma2port::cue_row_at_point(lay, body.x, body.y, mx, my) < 0
-                      ? -1
-                      : gma2port::cue_row_at_point(lay, body.x, body.y, mx, my) +
-                            std::max(0, session.cue_scroll);
+              const int local_row=gma2port::cue_row_at_point(lay,body.x,body.y,mx,my);
+              const int sequence=gma2port::cue_sheet_sequence(session);
+              const int bar_h=sheet_bars_height(session,static_cast<int>(SessionState::WindowType::CueSheet));
+              const int effective_h=(bar_h>0&&body.h>bar_h)?body.h-bar_h:body.h;
+              const auto visible_rows=static_cast<std::size_t>(std::max(0,(effective_h-lay.header_h)/lay.row_h));
+              const auto rows=visible_cue_rows(summary,sequence,
+                  static_cast<std::size_t>(std::max(0,session.cue_scroll)),visible_rows,
+                  session.cue_autoscroll,console.current_cue_of(sequence));
+              const int row=local_row>=0&&static_cast<std::size_t>(local_row)<rows.size()
+                  ?static_cast<int>(rows[static_cast<std::size_t>(local_row)]):-1;
               // With horizontal scrolling ON every column is reachable; the clipped point check
               // above takes care of the off-screen ones instead of dropping columns by index.
               const std::size_t shown_cols = session.sheet_scrollbar_horizontal
@@ -5345,10 +5354,7 @@ int main(int argc, char** argv) {
                 // is there rather than from an empty box.
                 const auto& cue = summary.cues[static_cast<std::size_t>(row)];
                 gma2port::CueCellValues v;
-                v.number = 0;
-                for (char ch : cue.number)
-                  if (ch >= '0' && ch <= '9')
-                    v.number = v.number * 10 + (ch - '0');
+                v.number=cue_number_from_row(cue.number);
                 v.name = cue.name;
                 // Same rule as the sheet's renderer: the trigger comes from the console or is blank. Two
                 // sites seeding the same editor from two different answers is how the value shown and the
@@ -5360,8 +5366,10 @@ int main(int argc, char** argv) {
                   v.trigger = gma2port::cue_trigger_from_console(session.console, cue_seq, v.number);
                   if (session.console != nullptr) {
                     const gma2port::StoredCue* sc = session.console->find_cue(cue_seq, v.number);
-                    if (sc != nullptr)
+                    if (sc != nullptr) {
                       v.mode = sc->block ? "Block" : "Normal";
+                      if(sc->command) v.cmd=sc->command->text();
+                    }
                   }
                 }
                 if (static_cast<std::size_t>(row) < summary.cue_timings.size()) {

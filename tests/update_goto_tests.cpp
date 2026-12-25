@@ -13,6 +13,12 @@
 #include <cassert>
 #include <cstdio>
 #include <string>
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
+#include "gma2port/cell_edit.hpp"
+#include "gma2port/show_save.hpp"
+#include "gma2port/show_summary.hpp"
 
 using namespace gma2port;
 
@@ -182,6 +188,72 @@ int main() {
         assert(c.current_sequence() == 2);
         assert(c.current_cue() == 6);
         std::printf("ok: Goto Cue 6 Executor 202 jumps sequence 2's cue 6, not sequence 1's\n");
+    }
+
+    // Actual typed internal Goto action, persisted as structured integers.
+    {
+        Console c; Programmer p; ExecutorBank bank;
+        bank.assign_sequences({"Source","Sentinel","Target"});
+        c.set_executors(&bank);
+        run(p,c,"Fixture 1 At 40"); run(p,c,"Store Sequence 1 Cue 1");
+        run(p,c,"Clear"); run(p,c,"Clear"); run(p,c,"Clear");
+        run(p,c,"Fixture 2 At 70"); run(p,c,"Store Sequence 3 Cue 1");
+        run(p,c,"Clear"); run(p,c,"Clear"); run(p,c,"Clear");
+        assert(c.set_cue_command(1,1,"Goto Cue 1 Executor 3").ok);
+        assert(c.find_cue(1,1)->command->text()=="Goto Cue 1 Executor 3");
+        assert(!c.set_cue_command(1,1,"Goto Cue 1 Executor 3; Off").ok);
+        assert(!c.set_cue_command(1,1,"Save anything").ok);
+        assert(!c.set_cue_command(1,1,"Goto Cue 99 Executor 3").ok);
+        assert(!c.set_cue_command(3,1,"Goto Cue 1 Executor 1").ok); // direct cycle
+        assert(!c.find_cue(3,1)->command);
+        assert(apply(p,c,"Goto Cue 1 Executor 1 Time 0").ok);
+        c.tick(0,false);
+        assert(c.current_cue_of(1)==1 && c.current_cue_of(3)==1);
+        assert(c.output_values().at(1)==40 && c.output_values().at(2)==70);
+        // Sequence-linked rows use the actual cue number, not concatenated "31".
+        const auto summary=summarize_port("Synthetic",c,p,bank);
+        const auto rows=visible_cue_rows(summary,3,0,10,false,0);
+        assert(rows.size()==1 && summary.cues[rows[0]].number=="3.1");
+        assert(cue_number_from_row(summary.cues[rows[0]].number)==1);
+        // Round-trip via the actual Console Save/Load, not a bespoke serializer.
+        char directory[]="/tmp/gma2-cmd-test-XXXXXX";
+        assert(::mkdtemp(directory));
+        const auto path=std::filesystem::path(directory)/"cmd.show";
+        assert(apply(p,c,"Save "+path.string()).ok);
+        Console loaded; Programmer empty; ExecutorBank loaded_bank;
+        loaded.set_executors(&loaded_bank);
+        assert(apply(empty,loaded,"Load "+path.string()).ok);
+        assert(loaded.find_cue(1,1)->command==c.find_cue(1,1)->command);
+        assert(apply(empty,loaded,"Goto Cue 1 Executor 1 Time 0").ok);
+        loaded.tick(0,false);
+        assert(loaded.output_values().at(1)==40 && loaded.output_values().at(2)==70);
+        // A later reassignment makes the source point back at itself. Preflight
+        // rejects without moving any playhead or running any partial command.
+        assert(loaded_bank.assign_sequence(2,1));
+        assert(apply(empty,loaded,"Off Sequence 1").ok);
+        auto rejected=apply(empty,loaded,"Goto Cue 1 Executor 1");
+        assert(!rejected.ok && rejected.message.find("cyclic")!=std::string::npos);
+        assert(loaded.set_cue_command(1,1,"").ok && !loaded.find_cue(1,1)->command);
+        // Malformed serialized commands are not passed to any parser/runtime.
+        std::ofstream(path,std::ios::trunc)<<"gma2port-show 2\ncue 1 1 fade=- delay=-\nccmd 1 3 extra\n";
+        SavedShow invalid; std::string err;
+        assert(!load_show(path.string(),invalid,err));
+        std::filesystem::remove_all(directory);
+        std::printf("ok: Cue CMD internal Go, exact visible row, save/reopen, cyclic/refusal checks\n");
+    }
+
+    // Automatic trigger looping back to the same cue disarms the sequence
+    // instead of repeatedly executing a pathological command every frame.
+    {
+        Console c; Programmer p; ExecutorBank bank;
+        bank.assign_sequences({"Source"}); c.set_executors(&bank);
+        run(p,c,"Fixture 1 At 20"); run(p,c,"Store Cue 1");
+        run(p,c,"Fixture 1 At 40"); run(p,c,"Store Cue 2");
+        assert(c.set_cue_trigger(1,2,CueTrigger::Follow));
+        assert(c.set_cue_command(1,2,"Goto Cue 1 Executor 1").ok);
+        assert(apply(p,c,"Goto Cue 1 Time 0").ok);
+        c.tick(0,false);
+        assert(!c.trigger_pending() && c.last_message().find("repeated automatic")!=std::string::npos);
     }
 
     std::printf("all update/goto tests passed\n");

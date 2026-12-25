@@ -1,11 +1,40 @@
 #include "gma2port/cell_edit.hpp"
 #include "gma2port/console.hpp"
+#include "gma2port/show_summary.hpp"
+#include <charconv>
 
 #include <algorithm>
 #include <cstdio>
 #include <cctype>
 
 namespace gma2port {
+
+int cue_number_from_row(const std::string& number) {
+    const auto dot=number.find('.');
+    const auto* start=number.data()+(dot==std::string::npos?0:dot+1);
+    const auto* end=number.data()+number.size();
+    int value=0;
+    const auto parsed=std::from_chars(start,end,value);
+    return parsed.ec==std::errc{} && parsed.ptr==end && value>0 ? value : 0;
+}
+
+std::vector<std::size_t> visible_cue_rows(const ShowSummary& show,int sequence,
+    std::size_t scroll,std::size_t visible,bool autoscroll,int active_cue) {
+    std::vector<std::size_t> filtered;
+    if(sequence<=0 || visible==0) return filtered;
+    for(std::size_t i=0;i<show.cues.size();++i)
+      if(i<show.cue_sequences.size() && show.cue_sequences[i]==static_cast<std::size_t>(sequence))
+        filtered.push_back(i);
+    if(autoscroll && active_cue>0)
+      for(std::size_t r=0;r<filtered.size();++r)
+        if(cue_number_from_row(show.cues[filtered[r]].number)==active_cue) {
+          scroll=cue_autoscroll_start(true,r,visible,scroll); break;
+        }
+    scroll=std::min(scroll,filtered.size());
+    const auto end=std::min(filtered.size(),scroll+std::min(visible,filtered.size()-scroll));
+    return {filtered.begin()+static_cast<std::ptrdiff_t>(scroll),
+            filtered.begin()+static_cast<std::ptrdiff_t>(end)};
+}
 
 const char* cue_column_name(CueColumn c) {
     switch (c) {

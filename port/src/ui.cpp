@@ -4223,44 +4223,10 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       s.stroke_text_line(x + 6, y + lay.header_h + 2, "not linked to an executor", t_.text_dim, th);
       break;
     }
-    // §A4 Autoscroll: keep the playhead's cue on screen. The row index is taken over the FILTERED list
-    // (the sheet's own sequence), because the window scrolls that list -- using the show-wide index
-    // would scroll to a different cue entirely. With the switch off, `scroll` is used untouched.
-    std::size_t first_row = scroll;
-    if (session.cue_autoscroll && session.console != nullptr) {
-      const int playhead = session.console->current_cue();
-      std::size_t ordinal = 0;
-      std::size_t found = show.cues.size();
-      for (std::size_t i = 0; i < show.cues.size(); ++i) {
-        if (i < show.cue_sequences.size() &&
-            show.cue_sequences[i] != static_cast<std::size_t>(sheet_seq))
-          continue;
-        int num = 0;
-        for (char ch : show.cues[i].number)
-          if (ch >= '0' && ch <= '9')
-            num = num * 10 + (ch - '0');
-        if (num == playhead) {
-          found = ordinal;
-          break;
-        }
-        ++ordinal;
-      }
-      const int visible_rows = std::max(1, (h - lay.header_h) / lay.row_h);
-      if (found < show.cues.size())
-        first_row = gma2port::cue_autoscroll_start(
-            true, found, static_cast<std::size_t>(visible_rows), scroll);
-    }
-    // The FILTERED ordinal, so autoscroll and the row loop count the same list.
-    std::size_t filtered_index = 0;
-    for (std::size_t i = 0; i < show.cues.size(); ++i) {
-      // Skip cues of OTHER sequences. The owning sequence is a real field, not a prefix parsed off
-      // the display number, so sequence 1 cannot swallow sequence 10's cues.
-      if (i < show.cue_sequences.size() &&
-          show.cue_sequences[i] != static_cast<std::size_t>(sheet_seq))
-        continue;
-      // Autoscroll counts in FILTERED order, so the skip below must be on that ordinal.
-      if (filtered_index++ < first_row)
-        continue;
+    const auto visible_rows=static_cast<std::size_t>(std::max(0,(h-lay.header_h)/lay.row_h));
+    const auto rows=visible_cue_rows(show,sheet_seq,scroll,visible_rows,
+        session.cue_autoscroll,session.console?session.console->current_cue_of(sheet_seq):0);
+    for(const std::size_t i:rows) {
       const int ry = y + lay.header_h + line * lay.row_h;
       if (ry + lay.row_h > y + h)
         break;
@@ -4270,17 +4236,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // two can point at different rows -- selecting a cue to edit it must not move the playhead, and
       // the playhead moving on Go must not move the selection. Drawing one as if it were the other
       // would make "where am I" and "what am I editing" the same question.
-      const bool is_active = session.console != nullptr &&
-                             static_cast<int>(i) < static_cast<int>(show.cue_sequences.size()) &&
-                             show.cue_sequences[i] == static_cast<std::size_t>(sheet_seq) &&
-                             [&] {
-                               int n = 0;
-                               for (char ch : cue.number)
-                                 if (ch >= '0' && ch <= '9')
-                                   n = n * 10 + (ch - '0');
-                               return n == session.console->current_cue() &&
-                                      session.console->current_sequence() == sheet_seq;
-                             }();
+      const bool is_active=session.console && cue_number_from_row(cue.number)==
+          session.console->current_cue_of(sheet_seq);
       if (is_active) {
         // A FRAME, not a fill: a filled row would hide the values it is marking. Four thin edges in
         // the theme's warning colour, which is the palette's yellow.
@@ -4306,10 +4263,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       // Real values from the show. Times come from the decoded cue timing; an ABSENT time is drawn
       // empty rather than 0.0, because 0.0 is a real instant time.
       gma2port::CueCellValues v;
-      v.number = 0;
-      for (char ch : cue.number)
-        if (ch >= '0' && ch <= '9')
-          v.number = v.number * 10 + (ch - '0');
+      v.number=cue_number_from_row(cue.number);
       v.name = cue.name;
       // The trigger is NOT in the show file (no such property on the cue class -- measured, and the part
       // bodies carry no trigger word). It is taken from the console, which does hold one per cue, and is
@@ -4319,10 +4273,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         int cue_seq = 0;
         if (i < show.cue_sequences.size())
           cue_seq = static_cast<int>(show.cue_sequences[i]);
-        int cue_num = 0;
-        for (char ch : cue.number)
-          if (ch >= '0' && ch <= '9')
-            cue_num = cue_num * 10 + (ch - '0');
+        const int cue_num=v.number;
         v.trigger = gma2port::cue_trigger_from_console(session.console, cue_seq, cue_num);
         v.trigger_time.clear();
         if (session.console != nullptr) {
@@ -4332,6 +4283,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             // §A4 Mode: "Block" or "Normal", from the cue this port actually holds. A cue read only
             // from the show file stays blank, because its block flag is not decoded either.
             v.mode = sc->block ? "Block" : "Normal";
+            if(sc->command) v.cmd=sc->command->text();
           }
         }
       }

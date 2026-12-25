@@ -29,6 +29,13 @@
 namespace gma2port {
 
 // The editable columns of a Sequence Executor Sheet, in the documented order.
+struct ShowSummary;
+// Shared render/hit-test projection of the linked sequence's visible rows.
+[[nodiscard]] int cue_number_from_row(const std::string& number);
+[[nodiscard]] std::vector<std::size_t> visible_cue_rows(
+    const ShowSummary& show,int sequence,std::size_t scroll,std::size_t visible,
+    bool autoscroll,int active_cue);
+
 enum class CueColumn {
     Number,
     Name,

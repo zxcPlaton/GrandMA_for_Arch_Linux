@@ -22,6 +22,18 @@ namespace gma2port {
 // storing one in the other map would overwrite the fixture's intensity.
 using CueAttributes = std::map<std::pair<int, std::string>, double>;
 
+// A cue-triggered internal Goto only. No shell, macro, file, network,
+// or general command string is stored or evaluated.
+struct CueGoto {
+    int cue=0;
+    int executor=0;
+    bool operator==(const CueGoto&) const = default;
+    [[nodiscard]] bool valid() const { return cue>0 && cue<=1000000 && executor>0 && executor<=9999; }
+    [[nodiscard]] std::string text() const {
+        return "Goto Cue "+std::to_string(cue)+" Executor "+std::to_string(executor);
+    }
+};
+
 // A cue the port itself stored: a snapshot of the programmer plus its timing.
 struct StoredCue {
     int sequence = 1;
@@ -50,6 +62,7 @@ struct StoredCue {
     // reloaded show and an operator can tell the two apart.
     bool block = false;
     PresetLinks preset_links;
+    std::optional<CueGoto> command;
 };
 
 // The running console: cues, a playhead, a fade, and an output.
@@ -302,6 +315,7 @@ public:
     [[nodiscard]] bool set_cue_timing(int sequence, int number, const std::string& field,
                                       double seconds);
     [[nodiscard]] bool set_cue_trigger(int sequence,int number,CueTrigger trigger);
+    [[nodiscard]] Result set_cue_command(int sequence,int number,const std::string& text);
 
     // Releases one sequence's influence on the output, which is what `Off Executor N`
     // does. The sequence stops contributing; its cues, its fader and its assignment
@@ -391,6 +405,10 @@ private:
     // the operator typed Goto precisely because they wanted the named cue and nothing else.
     Result go(int sequence, int cue_number, double now, const char* verb = "Go",
               bool snap = false);
+    struct CuePlanStep { int sequence; int cue; std::optional<std::size_t> executor; };
+    [[nodiscard]] Result plan_cue_actions(int sequence,int cue,std::vector<CuePlanStep>& plan,
+                                          const std::optional<CueGoto>* replacement=nullptr) const;
+    Result go_single(int sequence,int cue,double now,const char* verb,bool snap);
     Result pause_sequence(int sequence, int switch_state);
     void cancel_flash(int sequence);
     [[nodiscard]] double sequence_master(int sequence) const;
@@ -522,6 +540,7 @@ private:
     // on -- the cue list would claim a cue follows and the desk would sit there.
     std::map<int, double> cue_started_;
     std::map<int, double> cue_finished_;
+    std::set<int> auto_trigger_faults_; // disarmed after failed/repeated automatic action until manual Go
     std::uint64_t frames_computed_ = 0;
     // Set when an edit or a Go changed what should be on the wire. A snap cue
     // finishes its fade immediately, so without this flag nothing would ever be
