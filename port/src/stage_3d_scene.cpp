@@ -68,6 +68,52 @@ double angle(const Value& v,double span) {
     return (v.level-0.5)*span;
 }
 }
+// Shared effective-light decoder for Stage and the horizontal Fixture Sheet. No output is sent.
+Stage3DFixture fixture_light_sample(const PatchTable& patch,const PatchEntry& e,
+                                    const std::vector<std::uint8_t>& frame) {
+    Stage3DFixture f;
+    f.fixture=e.fixture;
+    const auto* profile=find_profile(patch.type_of(e.fixture));
+    bool ambiguous=false;
+    auto get=[&](const std::string& name,const std::string& alias=""){
+        return parameter(patch,e,profile,frame,name,alias,ambiguous);
+    };
+    auto dimmer=resolve_dimmer(patch,e.fixture);
+    // Detect duplicate native DIM/DIMMER keys rather than silently fall
+    // through to additive output for a fixture with ambiguous intensity.
+    (void)get("dim","dimmer");
+    auto r=get("red","colorrgb1");
+    auto g=get("green","colorrgb2");
+    auto b=get("blue","colorrgb3");
+    auto w=get("white","colorrgb5");
+    auto a=get("amber","colorrgb4");
+    const bool colors=r||g||b||w||a;
+    auto level=[](const auto& v){return v?v->level:0.0;};
+    double red=level(r)+level(w)+level(a),green=level(g)+level(w)+0.5*level(a),blue=level(b)+level(w);
+    double peak=std::max({red,green,blue});
+    // Hue uses additive mixing, but intensity uses the greatest emitter.
+    // Summing red + white would saturate intensity at 50% virtual DIM/GM.
+    const double emitter=std::max({level(r),level(g),level(b),level(w),level(a)});
+    if(colors){
+        auto byte=[&](double v){return static_cast<std::uint32_t>(std::lround(peak>0?255*v/peak:0));};
+        f.color=(byte(red)<<16)|(byte(green)<<8)|byte(blue);
+        f.approximate=true;
+    }
+    if(dimmer.kind==DimmerKind::Physical){
+        if(auto dim=read(frame,e,dimmer.offset,dimmer.fine_offset,dimmer.ultra_offset)){
+            f.light_known=true; f.intensity=static_cast<float>(*dim*(colors?emitter:1.0));
+        }
+    }else if(dimmer.kind==DimmerKind::Virtual && colors){
+        // Effective physical color bytes already include virtual DIM and GM.
+        f.light_known=true; f.intensity=static_cast<float>(emitter);
+    }else if(colors){
+        // Explicit mapped additive channels with no intensity mechanism:
+        // their physical bytes are already the light levels.
+        f.light_known=true; f.intensity=static_cast<float>(emitter);
+    }
+    if(ambiguous){f.light_known=false;f.intensity=0;}
+    return f;
+}
 Stage3DScene stage_3d_scene(const Console& console,const std::vector<int>& selected) {
     Stage3DScene scene;
     const auto& patch=console.patch();
@@ -99,39 +145,11 @@ Stage3DScene stage_3d_scene(const Console& console,const std::vector<int>& selec
         auto get=[&](const std::string& name,const std::string& alias=""){
             return parameter(patch,e,profile,frame,name,alias,ambiguous);
         };
-        auto dimmer=resolve_dimmer(patch,e.fixture);
-        // Detect duplicate native DIM/DIMMER keys rather than silently fall
-        // through to additive output for a fixture with ambiguous intensity.
-        (void)get("dim","dimmer");
-        auto r=get("red","colorrgb1");
-        auto g=get("green","colorrgb2");
-        auto b=get("blue","colorrgb3");
-        auto w=get("white","colorrgb5");
-        auto a=get("amber","colorrgb4");
-        const bool colors=r||g||b||w||a;
-        auto level=[](const auto& v){return v?v->level:0.0;};
-        double red=level(r)+level(w)+level(a),green=level(g)+level(w)+0.5*level(a),blue=level(b)+level(w);
-        double peak=std::max({red,green,blue});
-        // Hue uses additive mixing, but intensity uses the greatest emitter.
-        // Summing red + white would saturate intensity at 50% virtual DIM/GM.
-        const double emitter=std::max({level(r),level(g),level(b),level(w),level(a)});
-        if(colors){
-            auto byte=[&](double v){return static_cast<std::uint32_t>(std::lround(peak>0?255*v/peak:0));};
-            f.color=(byte(red)<<16)|(byte(green)<<8)|byte(blue);
-            f.approximate=true;
-        }
-        if(dimmer.kind==DimmerKind::Physical){
-            if(auto dim=read(frame,e,dimmer.offset,dimmer.fine_offset,dimmer.ultra_offset)){
-                f.light_known=true; f.intensity=static_cast<float>(*dim*(colors?emitter:1.0));
-            }
-        }else if(dimmer.kind==DimmerKind::Virtual && colors){
-            // Effective physical color bytes already include virtual DIM and GM.
-            f.light_known=true; f.intensity=static_cast<float>(emitter);
-        }else if(colors){
-            // Explicit mapped additive channels with no intensity mechanism:
-            // their physical bytes are already the light levels.
-            f.light_known=true; f.intensity=static_cast<float>(emitter);
-        }
+        const auto light=fixture_light_sample(patch,e,frame);
+        f.color=light.color;
+        f.intensity=light.intensity;
+        f.light_known=light.light_known;
+        f.approximate=f.approximate||light.approximate;
         if(auto pan=get("pan")){yaw+=angle(*pan,540);f.approximate=true;}
         if(auto tilt=get("tilt")){pitch+=angle(*tilt,270);f.approximate=true;}
         const double az=yaw*std::numbers::pi/180.0, el=pitch*std::numbers::pi/180.0;

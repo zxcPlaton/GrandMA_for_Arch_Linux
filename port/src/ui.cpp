@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cctype>
+#include <cmath>
 #include <string>
 #include <algorithm>
 #include <vector>
@@ -707,20 +708,29 @@ std::vector<std::size_t> channel_visible_rows(const SessionState& session,
   return visible_rows;
 }
 
+// Use the same mapped-or-declared inventory for both the scrollbar geometry and sheet rows.
+static std::vector<std::string> fixture_attribute_inventory(const PatchTable& patch) {
+  std::vector<std::string> inventory;
+  for (const auto& e : patch.entries()) {
+    bool mapped=false;
+    for (int off=0; off<static_cast<int>(e.footprint); ++off) {
+      auto name=patch.channel_attribute_of(e.fixture,off);
+      if (!name.empty()) { inventory.push_back(std::move(name)); mapped=true; }
+    }
+    if (!mapped)
+      if (const auto* profile=find_profile(patch.type_of(e.fixture)))
+        for (const auto& slot : profile->slots) inventory.push_back(slot.name);
+  }
+  return inventory;
+}
+
 FixtureHScrollLayout fixture_hscroll_layout(const SessionState& session, int body_w) {
   FixtureHScrollLayout l;
   std::size_t n = 0;
   const auto* tabs = sheet_tabs(SheetKind::Fixture, n);
   (void)tabs;
   if (session.console != nullptr) {
-    std::vector<std::string> inv;
-    for (const auto& e : session.console->patch().entries())
-      for (int off = 0; off < static_cast<int>(e.footprint); ++off) {
-        const auto name = session.console->patch().channel_attribute_of(e.fixture, off);
-        if (!name.empty())
-          inv.push_back(name);
-      }
-    l.total = build_attribute_columns(inv).size();
+    l.total = build_attribute_columns(fixture_attribute_inventory(session.console->patch())).size();
   }
   // Same layout rule the renderer applies: the Dimmer column narrows to 96 px when the preferred
   // offset would leave less than one 34 px cell. With the horizontal bar on, attribute cells keep
@@ -3329,14 +3339,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // style branch so the Vertical transpose shows the same attribute rows as the Horizontal columns.
     std::vector<gma2port::AttributeColumn> attr_cols;
     if (session.console != nullptr) {
-      std::vector<std::string> inventory;
-      for (const auto& e : session.console->patch().entries())
-        for (int off = 0; off < static_cast<int>(e.footprint); ++off) {
-          const auto name = session.console->patch().channel_attribute_of(e.fixture, off);
-          if (!name.empty())
-            inventory.push_back(name);
-        }
-      attr_cols = gma2port::build_attribute_columns(inventory);
+      attr_cols = gma2port::build_attribute_columns(
+          fixture_attribute_inventory(session.console->patch()));
     }
     // Feature Sort (manual key_of_sheet_options_display): move the current feature's attribute
     // columns next to the name (right after Dimmer) instead of reordering fixture rows.
@@ -3598,6 +3602,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // UNSORTED entry -- when the picture showed only one sorted/filtered fixture.
     const std::vector<std::size_t> order = fixture_visible_rows(session, show);
 
+    std::map<std::uint16_t,std::vector<std::uint8_t>> output_frames;
     for (int i = 0; i < flay.max_rows; ++i) {
       const std::size_t slot = scroll + static_cast<std::size_t>(i);
       if (slot >= order.size())
@@ -3706,6 +3711,29 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         const int cx = x + 6 + flay.attribute_offsets[c];
         if (cx + 20 > x + w)
           break;
+        // A feature absent from a patched fixture's profile is an empty cell. Zero intensity
+        // and unprogrammed supported attributes are not empty fixture rows.
+        if (session.fixture_display.hide_empty && session.console != nullptr && fx > 0) {
+          const auto& patch = session.console->patch();
+          if (const auto* entry = patch.find(fx)) {
+            bool present = false;
+            for (int off = 0; off < static_cast<int>(entry->footprint); ++off)
+              if (gma2port::feature_of_attribute(patch.channel_attribute_of(fx, off)) == attr_cols[c].feature) {
+                present = true;
+                break;
+              }
+            // Unknown mapping must not conceal possible data; explicit mapped/profile-backed
+            // fixtures can safely hide unsupported feature cells.
+            if (const auto* profile = find_profile(patch.type_of(fx))) {
+              for (const auto& slot : profile->slots)
+                if (gma2port::feature_of_attribute(slot.name) == attr_cols[c].feature) {
+                  present = true;
+                  break;
+                }
+              if (!present) continue;
+            }
+          }
+        }
         std::string cell = "-";
         if (session.programmer != nullptr) {
           int fx = 0;
@@ -3782,33 +3810,46 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
           last_pair = pair;
         }
       }
-      if (session.fixture_display.hide_empty) {
-        // §A2 Hide Empty Cells: a fixture with nothing staged is still a patched fixture, so it is
-        // FILTERED OUT of the drawing rather than drawn as an empty row. No gap is left because the
-        // row is skipped before anything is painted at its y.
-        const bool empty = level == "-" || level == gma2port::readout_text(session.readout, 0);
-        if (empty)
-          continue;
-      }
-      // §A2 Symbol Output: "a small square next to the fixture name showing the combined intensity and
-      // color output". This port has intensity and decodes no colour, so the square's ramp is built
-      // from intensity ONLY -- it fills proportionally to the level rather than pretending to know a
-      // colour. None hides it entirely, which is the documented meaning of that choice.
-      if (session.fixture_display.symbol_output != gma2port::FixtureDisplay::SymbolOutput::None) {
-        // The square's fill comes from the REAL 8-bit level. An earlier version of this block wrote
-        // `lvl8 = 128` as a "neutral" value, which was an invented number -- exactly the fabrication
-        // this project refuses. Nothing staged (level_8bit < 0) now draws an empty square, which says
-        // "no output" instead of implying a value.
+      const bool draw_output = session.fixture_display.symbol_output != FixtureDisplay::SymbolOutput::None;
+      const int output_size = std::max(4, th);
+      const int output_x = std::max(name_x, level_x - output_size - 3);
+      const int row_end = draw_output && output_x + output_size < level_x ? output_x - 2 : level_x - 2;
+      if (draw_output && output_x + output_size < level_x)
+        while (!row.empty() && stroke_text_width(row, th) > row_end - (x + 6)) row.pop_back();
+      s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
+      // Auto displays the actual effective output, including playback and master. Reuse the
+      // stage decoder's known RGB/dimmer path instead of inferring color from unrelated values.
+      if (session.fixture_display.symbol_output != FixtureDisplay::SymbolOutput::None) {
         const int sq = std::max(4, th);
-        const int sx = x + w - sq - 6;
-        s.frame_rect(sx, ry + 1, sq, sq, t_.text_dim);
-        if (level_8bit >= 0) {
-          const int fill = static_cast<int>((sq - 2) * (level_8bit / 255.0));
-          if (fill > 0)
-            s.fill_rect(sx + 1, ry + 1 + (sq - 2 - fill), sq - 2, fill, t_.accent);
+        const int sx = std::max(name_x, level_x - sq - 3);
+        if (sx + sq < level_x) {
+          s.frame_rect(sx, ry + 1, sq, sq, t_.text_dim);
+          if (session.fixture_display.symbol_output == FixtureDisplay::SymbolOutput::Auto &&
+              session.console != nullptr) {
+            const auto& patch = session.console->patch();
+            if (const auto* entry = patch.find(fx)) {
+              auto it = output_frames.find(entry->universe);
+              if (it == output_frames.end())
+                it = output_frames.emplace(entry->universe,
+                    session.console->dmx_frame(entry->universe)).first;
+              const auto light = fixture_light_sample(patch, *entry, it->second);
+              if (light.light_known) {
+                auto dim = [&](unsigned shift) {
+                  return static_cast<unsigned>(std::lround(((light.color >> shift) & 255u) *
+                      static_cast<double>(std::clamp(light.intensity, 0.0f, 1.0f))));
+                };
+                s.fill_rect(sx + 1, ry + 2, sq - 2, sq - 2,
+                            (dim(16) << 16) | (dim(8) << 8) | dim(0));
+              }
+            }
+          } else if (level_8bit >= 0) {
+            // Legacy explicit layer readout is still intensity-only.
+            const int fill = static_cast<int>((sq - 2) * (level_8bit / 255.0));
+            if (fill > 0)
+              s.fill_rect(sx + 1, ry + 1 + (sq - 2 - fill), sq - 2, fill, t_.accent);
+          }
         }
       }
-      s.stroke_text_line(x + 6, ry + 1, row, t_.text, th);
       // §A2 Marker: red bar = active programmer value, small yellow = tracked by a sequence
       // (manual key_ws_colors_marker). Drawn only when the provenance is known; no invented marks.
       if (session.fixture_display.markers && fx > 0 && session.programmer != nullptr) {

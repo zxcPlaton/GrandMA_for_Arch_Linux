@@ -7,6 +7,15 @@
 
 namespace gma2port {
 
+// A newly created sheet should inherit its per-type saved defaults automatically.
+// This also initializes the real rendering controls, not just the dialog values.
+inline void initialize_sheet_window(SessionState& session, std::size_t cell, SheetKind kind) {
+    auto& options = session.sheet_options[cell];
+    options.reset(kind);
+    if (options.load_from_default())
+        apply_sheet_options_to_session(session, kind, options);
+}
+
 inline void set_desk_page(SessionState& session, Command::PageTarget target, std::size_t page) {
     using PT = Command::PageTarget;
     if (target == PT::Both || session.link_fader_button_page) {
@@ -129,7 +138,7 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
           {
             SheetKind sk_new;
             if (sheet_kind_of_window(static_cast<int>(type), sk_new))
-              session.sheet_options[cell].reset(sk_new);
+              initialize_sheet_window(session, cell, sk_new);
           }
           if (type == SessionState::WindowType::Pool) {
             std::string s = cmd.window_type;

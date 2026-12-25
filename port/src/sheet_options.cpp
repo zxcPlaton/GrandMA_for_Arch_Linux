@@ -768,6 +768,18 @@ void SheetOptionsState::reset(SheetKind kind) {
         // Link Mode is the FIRST control of tab index 1 (Layer Mask).
         set_value(1, 0, 0); // Link Selected
     }
+    // A name column is visible on the actual default Fixture Sheet. Keep the dialog's
+    // default in sync with the renderer; otherwise saving one unrelated option hides names.
+    if (kind == SheetKind::Fixture) {
+        std::size_t n = 0;
+        const auto* tabs = sheet_tabs(kind, n);
+        for (std::size_t t = 0; t < n; ++t)
+            if (std::string(tabs[t].name) == "Display")
+                for (std::size_t c = 0; c < tabs[t].control_count; ++c)
+                    if (std::string(tabs[t].controls[c].label) == "Namefield" ||
+                        std::string(tabs[t].controls[c].label) == "Marker" ||
+                        std::string(tabs[t].controls[c].label) == "Preset Readout") set_value(t,c,1);
+    }
     // §A2: a fresh Fixture Sheet on the desk shows FIVE title buttons in its header -- measured on
     // the same screenshot, in the same default state, that A/B #12 compared against: Readout Natural,
     // Active Only, Prog Only, Feature Sort, Fixture Sort. The port showed NONE, which is why the

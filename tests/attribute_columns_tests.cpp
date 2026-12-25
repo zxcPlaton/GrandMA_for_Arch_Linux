@@ -33,6 +33,8 @@ void test_attributes_group_into_desk_features() {
     assert(gma2port::feature_of_attribute("GOBO1_POS") == "Gob01");
     assert(gma2port::feature_of_attribute("GOBO2") == "Gob02");
     assert(gma2port::feature_of_attribute("COLORRGB1") == "Color1");
+    assert(gma2port::feature_of_attribute("red") == "MixColor");
+    assert(gma2port::feature_of_attribute("cyan") == "MixColor");
     assert(gma2port::feature_of_attribute("COLORMIXER") == "MixColor");
     assert(gma2port::feature_of_attribute("COLORHSBO") == "MixColor");
     // DIMMER must derive NO column: the sheet already has a level column for it, and a second one could

@@ -285,7 +285,7 @@ struct FixtureDisplay {
     // is the honest half: the attribute columns this port has no attribute data for.
     enum class Style { Horizontal, Vertical };
     Style style = Style::Horizontal;
-    bool hide_empty = false; // hide fixtures whose dimmer level is 0
+    bool hide_empty = false; // hide unsupported feature cells, not zero-output fixtures
     bool namefield = true;    // draw the fixture's name
     // §A2 Display: Fixture ID / Channel ID (manual key_of_sheet_options_display): both are separate
     // identifiers read from the show (PatchEntry::fixture_id / channel_id), distinct from the dense
@@ -327,8 +327,8 @@ struct FixtureDisplay {
     bool symbol_feature = false;
 
     // Symbol Output (the manual: a small square next to the name showing "the combined intensity and
-    // color output"). This port has intensity; colour values are not decoded, so the square is drawn
-    // from intensity ONLY and its colour axis stays flat. "None" hides it.
+    // color output"). Auto uses known effective DMX intensity and approximate declared additive
+    // color via the Stage light decoder. Other legacy layer modes remain intensity-only; None hides it.
     enum class SymbolOutput { None, Auto, ValueLayer, OutputLayer, DmxLayer };
     SymbolOutput symbol_output = SymbolOutput::None;
 

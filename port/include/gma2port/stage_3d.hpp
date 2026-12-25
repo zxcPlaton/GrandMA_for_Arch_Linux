@@ -51,6 +51,11 @@ struct Stage3DRenderStats {
 };
 Stage3DRenderStats render_stage_3d(Surface&, Rect, const StageGeometry&, const Stage3DScene&, const StageCamera&);
 
+class PatchTable;
+struct PatchEntry;
+// Effective DMX-based approximate light sample for exactly one fixture (without scene size cap).
+[[nodiscard]] Stage3DFixture fixture_light_sample(const PatchTable&, const PatchEntry&,
+                                                   const std::vector<std::uint8_t>& frame);
 class Console;
 [[nodiscard]] Stage3DScene stage_3d_scene(const Console&, const std::vector<int>& selected);
 

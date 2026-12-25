@@ -380,7 +380,7 @@ int main(int argc, char** argv) {
   for (std::size_t wc = 0; wc < gma2port::SessionState::kWindowCells; ++wc) {
     gma2port::SheetKind sk_start;
     if (gma2port::sheet_kind_of_window(static_cast<int>(session.windows[wc]), sk_start))
-      session.sheet_options[wc].reset(sk_start);
+      gma2port::initialize_sheet_window(session, wc, sk_start);
   }
   // Per-run window geometry: each working window has a real frame, so it can be moved and resized
   // (§A2). Rebuilt whenever the visible window count changes, because the default layout is a grid.

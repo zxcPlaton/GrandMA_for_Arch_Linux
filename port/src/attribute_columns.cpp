@@ -48,7 +48,9 @@ std::string feature_of_attribute(const std::string& attribute) {
 
     // MixColor is checked BEFORE Color: the desk has both "Color1" (the wheel) and "MixColor" (the CMY
     // mixer), and a prefix test for COLOR would swallow the mixer into the wheel.
-    if (starts_with(a, "COLORHSBO") || starts_with(a, "COLORMIX"))
+    if (starts_with(a, "COLORHSBO") || starts_with(a, "COLORMIX") ||
+        a == "RED" || a == "GREEN" || a == "BLUE" || a == "WHITE" || a == "AMBER" ||
+        a == "CYAN" || a == "MAGENTA" || a == "YELLOW")
         return "MixColor";
     if (starts_with(a, "COLORRGB") || starts_with(a, "COLORWHEEL") || starts_with(a, "COLOR1"))
         return "Color1";

@@ -13,6 +13,7 @@
 #include "gma2port/sheet_scroll.hpp"
 #include "gma2port/surface.hpp"
 #include "gma2port/ui.hpp"
+#include "gma2port/session_dispatch.hpp"
 #include "gma2port/workspace.hpp"
 #include <cassert>
 #include <cstdlib>
@@ -1514,6 +1515,39 @@ int main(int argc, char** argv) {
         std::printf("ok: atomic defaults preserve unrelated files and RAM on failure; exact fresh-process names\n");
     }
 
+    // Chapter 10: Save to Default then create a NEW sheet; the production Window dispatcher
+    // (also used by Create Basic Window) must load BOTH controls and their working renderer state.
+    {
+        Console console;
+        Programmer programmer;
+        SessionState original;
+        auto& options = original.sheet_options[0];
+        options.reset(SheetKind::Fixture);
+        std::size_t n=0;
+        const auto* tabs=sheet_tabs(SheetKind::Fixture,n);
+        const std::map<std::string,int> desired={{"Symbol Output",1},{"Symbol Feature",1},
+            {"Feature Sort",1},{"Hide Empty Cells",1},{"Merge Same Values",0}};
+        for (std::size_t t=0;t<n;++t) if (std::string(tabs[t].name)=="Display") {
+            for (std::size_t c=0;c<tabs[t].control_count;++c) {
+                auto hit=desired.find(tabs[t].controls[c].label);
+                if (hit!=desired.end()) assert(options.set_value(t,c,hit->second));
+            }
+        }
+        assert(options.save_to_default());
+        SessionState recreated;
+        assert(dispatch_command(parse_command("Window 3 Fixture"),recreated,console,programmer).ok);
+        assert(recreated.windows[2]==SessionState::WindowType::FixtureSheet);
+        const auto& d=recreated.fixture_display;
+        assert(d.symbol_output==FixtureDisplay::SymbolOutput::Auto && d.symbol_feature &&
+               d.feature_sort && d.hide_empty && !d.merge_same_values);
+        for (std::size_t t=0;t<n;++t) if (std::string(tabs[t].name)=="Display") {
+            for (std::size_t c=0;c<tabs[t].control_count;++c) {
+                auto hit=desired.find(tabs[t].controls[c].label);
+                if (hit!=desired.end()) assert(recreated.sheet_options[2].value(t,c)==hit->second);
+            }
+        }
+        std::puts("ok: chapter 10 new Fixture Sheet inherits saved Display options and working state");
+    }
     test_every_unsupported_control_has_a_named_reason();
     std::printf("all sheet options tests passed\n");
 
