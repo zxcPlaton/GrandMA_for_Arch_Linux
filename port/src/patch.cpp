@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <charconv>
+#include <limits>
+#include <set>
 #include <utility>
 
 namespace gma2port {
@@ -76,6 +79,98 @@ bool PatchTable::set(const PatchEntry& entry) {
             [](const PatchEntry& a, const PatchEntry& b) { return a.fixture < b.fixture; });
   error_.clear();
   return true;
+}
+
+PatchBatchResult PatchTable::add_batch(const PatchBatchRequest& request) {
+  const auto refuse=[](std::string reason){return PatchBatchResult{false,{},std::move(reason)};};
+  constexpr std::uint32_t max_quantity=4096;
+  constexpr std::uint64_t max_absolute=static_cast<std::uint64_t>(65535)*kMaxAddress;
+  constexpr auto max_id=static_cast<std::uint64_t>(std::numeric_limits<int>::max());
+  if(!request.quantity||request.quantity>max_quantity)
+    return refuse("Patch wizard: quantity must be 1..4096");
+  if(!request.fixture_id&&!request.channel_id)
+    return refuse("Patch wizard: at least one nonzero Fixture ID or Channel ID is required");
+  const auto valid_ids=[&](std::uint32_t first){
+    return first==0 || static_cast<std::uint64_t>(first)+request.quantity-1<=max_id;
+  };
+  if(!valid_ids(request.fixture_id)||!valid_ids(request.channel_id))
+    return refuse("Patch wizard: ID range exceeds supported integer range");
+  const auto* profile=find_profile(request.type);
+  if(!profile)return refuse("Patch wizard: unknown fixture type");
+  const auto minimum=profile->footprint();
+  const auto footprint=request.reserve_footprint.value_or(minimum);
+  if(!minimum||!footprint||footprint>kMaxAddress||footprint<minimum||
+      (!profile->imported&&footprint!=minimum))
+    return refuse("Patch wizard: footprint disagrees with profile");
+  if(!request.absolute_address ||
+     static_cast<std::uint64_t>(request.absolute_address)+static_cast<std::uint64_t>(request.quantity)*footprint-1>max_absolute)
+    return refuse("Patch wizard: absolute DMX address range is invalid");
+  if(!request.fixture_id && (footprint!=1 || request.absolute_address!=request.channel_id ||
+        static_cast<std::uint64_t>(request.absolute_address)+request.quantity-1>512 ||
+        profile->offset_of("dim")!=0 || profile->fine_offset_of("dim")>=0 || profile->virtual_dimmer))
+    return refuse("Patch wizard: Channel-only fixtures currently require a single physical DIM on U1 with matching Channel ID/address");
+  if(request.name.empty()||request.name.size()>128||
+      std::all_of(request.name.begin(),request.name.end(),[](unsigned char c){return std::isspace(c)!=0;}))
+    return refuse("Patch wizard: valid name is required");
+  for(unsigned char c:request.name)if(c<32 || c==127)return refuse("Patch wizard: invalid control character in name");
+  // A space followed by digits is an explicit enumeration seed. Otherwise
+  // append a numbered suffix for batches; keep a single fixture's name exact.
+  std::string prefix=request.name;
+  std::uint32_t start_name=1;
+  std::size_t digits=0;
+  if(const auto sep=request.name.rfind(' ');sep!=std::string::npos && sep+1<request.name.size()) {
+    const auto suffix=request.name.substr(sep+1);
+    if(std::all_of(suffix.begin(),suffix.end(),[](unsigned char c){return c>='0'&&c<='9';})){
+      const auto result=std::from_chars(suffix.data(),suffix.data()+suffix.size(),start_name);
+      if(result.ec!=std::errc{}||static_cast<std::uint64_t>(start_name)+request.quantity-1>std::numeric_limits<std::uint32_t>::max())
+        return refuse("Patch wizard: name enumeration overflows");
+      prefix=request.name.substr(0,sep);digits=suffix.size();
+    }
+  }
+  std::set<std::uint32_t> fixture_ids,channel_ids;
+  std::set<int> internal_ids;
+  for(const auto& entry:entries_){
+    internal_ids.insert(entry.fixture);
+    // Legacy unnamed ID patches used their internal key as public Fixture ID.
+    if(entry.fixture_id)fixture_ids.insert(entry.fixture_id);
+    else if(!entry.channel_id)fixture_ids.insert(static_cast<std::uint32_t>(entry.fixture));
+    if(entry.channel_id)channel_ids.insert(entry.channel_id);
+  }
+  // PatchTable::set is replace-capable; prove every new key is unused before
+  // calling it. All mutations belong to this isolated candidate until success.
+  PatchTable candidate=*this;
+  std::vector<int> added;
+  added.reserve(request.quantity);
+  for(std::uint32_t n=0;n<request.quantity;++n){
+    const auto fid=request.fixture_id?request.fixture_id+n:0;
+    const auto cid=request.channel_id?request.channel_id+n:0;
+    const int internal=static_cast<int>(fid?fid:cid);
+    if((fid&&fixture_ids.count(fid))||(cid&&channel_ids.count(cid))||internal_ids.count(internal))
+      return refuse("Patch wizard: Fixture ID, Channel ID or internal key already exists");
+    const auto absolute=static_cast<std::uint64_t>(request.absolute_address)+static_cast<std::uint64_t>(n)*footprint-1;
+    const auto universe=static_cast<std::uint16_t>(absolute/kMaxAddress+1);
+    const auto address=static_cast<std::uint16_t>(absolute%kMaxAddress+1);
+    if(static_cast<unsigned>(address)+footprint-1>kMaxAddress)
+      return refuse("Patch wizard: fixture would cross a universe boundary");
+    std::string name=request.name;
+    if(request.quantity>1){
+      auto suffix=std::to_string(start_name+n);
+      if(suffix.size()<digits)suffix.insert(0,digits-suffix.size(),'0');
+      name=prefix+" "+suffix;
+    }
+    if(name.size()>128)return refuse("Patch wizard: enumerated name exceeds length limit");
+    PatchEntry entry{internal,universe,address,footprint,std::move(name)};
+    entry.fixture_id=fid;
+    entry.channel_id=cid;
+    if(!candidate.set(entry))return refuse(candidate.error());
+    candidate.set_type(internal,profile->name);
+    added.push_back(internal);
+    internal_ids.insert(internal);
+    if(fid)fixture_ids.insert(fid);
+    if(cid)channel_ids.insert(cid);
+  }
+  *this=std::move(candidate);
+  return {true,std::move(added),"Patch wizard: added "+std::to_string(request.quantity)+" fixture(s)"};
 }
 
 const PatchEntry* PatchTable::find(int fixture) const {

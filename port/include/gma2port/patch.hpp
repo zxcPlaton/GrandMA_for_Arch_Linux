@@ -63,6 +63,19 @@ struct PatchEntry {
         : fixture(fx), universe(uni), address(a), footprint(fp), name(std::move(nm)) {}
 };
 
+// A fixture-wizard transaction. Address is the absolute one-based address
+// across 512-channel universes; IDs increment independently, zero stays absent.
+struct PatchBatchRequest {
+    std::string type, name;
+    std::uint32_t quantity=0, fixture_id=0, channel_id=0, absolute_address=0;
+    std::optional<std::uint16_t> reserve_footprint;
+};
+struct PatchBatchResult {
+    bool ok=false;
+    std::vector<int> fixtures; // stable internal fixture keys
+    std::string message;
+};
+
 // Fixture patch table. Addresses are validated: a fixture whose channels would
 // run past 512 is rejected instead of wrapping into the next universe, because
 // silent wrapping would light the wrong fixtures.
@@ -73,6 +86,7 @@ public:
     // Adds or replaces the entry for `fixture`. Returns false and sets `error`
     // when the address range is impossible or the footprint is zero.
     bool set(const PatchEntry& entry);
+    [[nodiscard]] PatchBatchResult add_batch(const PatchBatchRequest& request);
     bool set_stage_position(int fixture, const StagePlacement&);
     [[nodiscard]] std::string error() const { return error_; }
 
