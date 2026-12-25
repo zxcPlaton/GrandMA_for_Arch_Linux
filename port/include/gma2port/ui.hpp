@@ -515,6 +515,8 @@ struct SessionState {
         // An earlier pass refused this window claiming those coordinates did not exist; they do.
         StageView,
         CommandFeedback,
+        UnsupportedImported, // preserves an unreadable imported widget's frame; never emulates its function
+        ViewPool,
     };
     // How many cells the screen is divided into: two columns by three rows. That is enough to
     // hold the windows an operator uses at once and, at 1280x800, still leaves every cell large

@@ -11,12 +11,14 @@ const WindowFrame& WindowLayout::frame(std::size_t i) const {
 
 void WindowLayout::reset(int area_x, int area_y, int area_w, int area_h, std::size_t count) {
     frames_.clear();
+    exact_.clear();
     if (count == 0 || area_w <= 0 || area_h <= 0)
         return;
     // The even grid this port already drew: equal columns, one title row, bodies to the bottom.
     const int col_w = area_w / static_cast<int>(count);
     const int gap = std::max(1, col_w / 60);
     frames_.reserve(count);
+    exact_.assign(count,false);
     for (std::size_t i = 0; i < count; ++i) {
         WindowFrame f;
         f.x = area_x + static_cast<int>(i) * col_w + gap;
@@ -36,6 +38,7 @@ void WindowLayout::reset(int area_x, int area_y, int area_w, int area_h, std::si
 void WindowLayout::set_frame(std::size_t i, Rect r, Rect area) {
     if (i >= frames_.size())
         return;
+    exact_[i]=false;
     WindowFrame& f = frames_[i];
     f.x = r.x;
     f.y = r.y;
@@ -65,6 +68,13 @@ void WindowLayout::set_frame(std::size_t i, Rect r, Rect area) {
     }
 }
 
+bool WindowLayout::set_frame_exact(std::size_t i, Rect r, Rect area) {
+    if(i>=frames_.size()||r.empty()||area.empty()||r.x<area.x||r.y<area.y||
+       static_cast<long long>(r.x)+r.w>static_cast<long long>(area.x)+area.w||
+       static_cast<long long>(r.y)+r.h>static_cast<long long>(area.y)+area.h)return false;
+    frames_[i]={r.x,r.y,r.w,r.h};exact_[i]=true;return true;
+}
+
 // Scales every frame from `old_area` into `new_area` by FRACTION, then clamps it inside the new area
 // through set_frame(). A degenerate old area (zero width or height) cannot be scaled from, so the
 // frames are laid out fresh -- refusing to divide by zero is not a nicety here.
@@ -87,7 +97,12 @@ void WindowLayout::recontain(Rect old_area, Rect new_area) {
         // set_frame clamps to the minimum size AND inside the new area, so no frame can end up
         // outside the workspace or too small to use. Doing it through set_frame keeps ONE clamping
         // rule rather than a second copy that could disagree with the drag path.
-        set_frame(i, r, new_area);
+        if(exact_[i]){
+            const int right=new_area.x+((rx+src.w)*new_area.w+old_area.w/2)/old_area.w;
+            const int bottom=new_area.y+((ry+src.h)*new_area.h+old_area.h/2)/old_area.h;
+            r.w=right-r.x;r.h=bottom-r.y;
+            if(!set_frame_exact(i,r,new_area))set_frame(i,r,new_area);
+        }else set_frame(i, r, new_area);
     }
 }
 

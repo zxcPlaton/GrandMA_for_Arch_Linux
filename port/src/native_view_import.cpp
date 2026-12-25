@@ -28,12 +28,12 @@ struct Decoder {
  }
  NativeView view(const Rec&r,unsigned slot)const {
   require(r.class_id==127,"unexpected view class");NativeView v;v.slot=slot;v.name=name(r);auto base=28+v.name.size();v.display_mask=u(r,base);
-  require((v.display_mask&~255U)==0,"unsupported display mask");auto w=u(r,base+16,2),h=u(r,base+18,2);require(w<=1024&&h<=1024,"oversized view bitmap");
+  auto w=u(r,base+16,2),h=u(r,base+18,2);require(w<=1024&&h<=1024,"oversized view bitmap");
   for(const auto& ch:children(r,base+30+std::size_t(w)*h*4,1024)){
    if(!ch.class_id)continue;
    require(ch.class_id==128&&u(ch,24)==64,"unknown view widget record");NativeViewWidget x;x.type=u(ch,28);x.display=u(ch,32,2);auto f=u(ch,34,1),sf=u(ch,35,1);require(f<=1&&sf<=1,"invalid widget focus");x.focus=f;x.scroll_focus=sf;
    // Unassigned display (0xffff) is preserved explicitly; UI must not invent its destination.
-   require(x.display<8||x.display==65535,"invalid widget display");
+
    auto bounded=[&](std::size_t off){auto z=u(ch,off);require(z<=4096,"invalid widget grid coordinate");return static_cast<int>(z);};
    x.x=bounded(36);x.y=bounded(40);x.rows=bounded(44);x.cols=bounded(48);require(x.rows>0&&x.cols>0,"empty widget geometry");v.widgets.push_back(x);
   }return v;
@@ -47,8 +47,8 @@ struct Decoder {
  }
  NativeProfile profile(const Rec&r,unsigned slot)const {
   require(r.class_id==117,"unexpected profile class");NativeProfile p;p.slot=slot;p.name=name(r);auto ch=children(r,44+p.name.size(),128);
-  require(ch.size()==27&&ch[4].class_id==126&&ch[5].class_id==126&&ch[9].class_id==135,"unknown profile layout");
-  auto displays=children(ch[4],24,8);require(displays.size()==8,"unknown display collection");
+  require(ch.size()>=10&&ch[4].class_id==126&&ch[5].class_id==126&&ch[9].class_id==135,"unknown profile layout");
+  auto displays=children(ch[4],24,32);
   for(unsigned i=0;i<displays.size();++i){if(!displays[i].class_id)continue;auto v=view(displays[i],i+1);require(v.display_mask==(1U<<i),"mismatched working display");p.displays.emplace(i+1,std::move(v));}
   auto views=children(ch[5],24,10000);for(unsigned i=0;i<views.size();++i) if(views[i].class_id)p.views.emplace(i+1,view(views[i],i+1));
   auto pages=children(ch[9],24,64);for(unsigned i=0;i<pages.size();++i)if(pages[i].class_id)p.pages.emplace(i+1,page(pages[i],i+1,p));return p;
@@ -60,9 +60,9 @@ NativeViewImport decode_native_views(const gma2::Container& c){
  try {
   auto roots=gma2::index_show_roots(c);const Rec* root=nullptr;for(auto&r:roots)if(r.class_id==116){if(root)throw std::runtime_error("duplicate user profile root");root=&r;}
   if(!root){result.diagnostic="No stored user profiles";return result;}
-  if(c.version.major!=3||c.version.minor!=9||c.version.patch!=63){result.status=NativeViewImport::Status::Unsupported;result.diagnostic="User profile encoding not verified for this show version";return result;}
+  if(c.version.major!=3||c.version.minor!=9||c.version.patch!=63){result.status=NativeViewImport::DecodeState::Unsupported;result.diagnostic="User profile encoding not verified for this show version";return result;}
   Decoder d{c.bytes};auto children=d.children(*root,28,1024);for(unsigned i=0;i<children.size();++i)if(children[i].class_id)result.profiles.emplace(i+1,d.profile(children[i],i+1));
-  result.status=NativeViewImport::Status::Ok;result.diagnostic="Stored profile records decoded; active profile and grid geometry require independent selection and mapping";
- }catch(const std::exception&e){result.profiles.clear();result.status=NativeViewImport::Status::Corrupt;result.diagnostic=e.what();}return result;
+  result.status=NativeViewImport::DecodeState::Ok;result.diagnostic="Stored profile records decoded; active profile and grid geometry require independent selection and mapping";
+ }catch(const std::exception&e){result.profiles.clear();result.status=NativeViewImport::DecodeState::Corrupt;result.diagnostic=e.what();}return result;
 }
 }

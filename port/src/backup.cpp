@@ -267,6 +267,7 @@ void BackupWindow::execute(BackupView action, Console& console, Programmer& prog
                  result.ok ? 1 : 0, result.message.c_str());
     message(result.message, result.ok);
     if (result.ok) {
+        if(!load)saved_path_=pending_path_;
         set_current_path(pending_path_);
         view_ = BackupView::Menu;
     } else {

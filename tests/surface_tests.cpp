@@ -765,6 +765,11 @@ void test_screen_is_a_grid_of_independent_windows() {
   // Names round-trip, including the spelled-with-spaces form a user would copy from the title.
   for (std::size_t i = 0; i < gma2port::Ui::window_type_count(); ++i) {
     gma2port::SessionState::WindowType t{};
+    if(i==static_cast<std::size_t>(gma2port::SessionState::WindowType::UnsupportedImported)){
+      // Imported-only inert window preserves an unavailable native rectangle. It must not be
+      // offered as a creatable working window or falsely claim a backend.
+      assert(!gma2port::Ui::window_type_from_name(gma2port::Ui::window_type_name(i),t));continue;
+    }
     assert(gma2port::Ui::window_type_from_name(gma2port::Ui::window_type_name(i), t));
     assert(static_cast<std::size_t>(t) == i);
   }

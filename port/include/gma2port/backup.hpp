@@ -42,7 +42,8 @@ public:
     [[nodiscard]] bool clears_profiles() const { return clear_profiles_; }
     // Set only after the new named show was saved AND loaded.
     std::optional<bool> take_new_profile_policy() { auto r=new_profile_policy_; new_profile_policy_.reset(); return r; }
-    void profile_write_failed() { message("Show created; its view profile could not be saved",false); }
+    void profile_write_failed() { message("Show saved; its view profile could not be saved",false); }
+    std::optional<std::string> take_saved_path() { auto result=std::move(saved_path_);saved_path_.reset();return result; }
     void select_path(); // typing replaces the current string after a field click
     void insert(const std::string& text);
     void backspace();
@@ -63,6 +64,7 @@ private:
     CommandLine path_;
     bool clear_data_ = true, clear_profiles_ = false;
     std::optional<bool> new_profile_policy_;
+    std::optional<std::string> saved_path_;
     std::filesystem::path directory_;
     std::vector<Entry> entries_;
     std::size_t offset_ = 0;

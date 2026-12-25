@@ -12,6 +12,6 @@ struct NativeView { unsigned slot=0; std::string name; std::uint32_t display_mas
 struct NativeViewButton { unsigned slot=0; std::uint32_t object_type=0; std::uint32_t object_pool_index=0; unsigned view_slot=0; std::uint32_t object_index=0; };
 struct NativeViewPage { unsigned slot=0; std::string name; unsigned slot_count=0; std::map<unsigned,NativeViewButton> buttons; };
 struct NativeProfile { unsigned slot=0; std::string name; std::map<unsigned,NativeView> displays,views; std::map<unsigned,NativeViewPage> pages; };
-struct NativeViewImport { enum class Status {Missing,Unsupported,Corrupt,Ok}; Status status=Status::Missing; std::map<unsigned,NativeProfile> profiles; std::string diagnostic; };
+struct NativeViewImport { enum class DecodeState {Missing,Unsupported,Corrupt,Ok}; DecodeState status=DecodeState::Missing; std::map<unsigned,NativeProfile> profiles; std::string diagnostic; };
 NativeViewImport decode_native_views(const gma2::Container& container);
 }

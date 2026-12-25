@@ -395,6 +395,7 @@ void draw_console_layout(Surface& s, Ui& ui,
       // The scroll offset belongs to the WINDOW KIND: a Fixture Sheet scrolls its patch rows, every other
       // kind currently has no scroll of its own and gets 0. Passing a bare literal 0 was why the sheet
       // could not scroll and why a click below the fold named the wrong fixture.
+      if(body.w>=kMinWindowW&&body.h>=kMinWindowH-18)
       ui.render_window(s, body.x, body.y, body.w, body.h, type, summary, browser, session,
                        type == SessionState::WindowType::FixtureSheet
                            ? static_cast<std::size_t>(std::max(0, session.fixture_scroll))

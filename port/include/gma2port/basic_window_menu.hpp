@@ -20,7 +20,7 @@ inline constexpr BasicWindowItem basic_pools[] = {
     {"Camera",nullptr},{"Effects","Effect"},{"Filters",nullptr},{"Forms",nullptr},{"Groups","Group Grid"},
     {"Images",nullptr},{"Layout",nullptr},{"Macros","Macro"},{"Masks",nullptr},{"MAtricks",nullptr},
     {"Pages\nChannel",nullptr},{"Pages\nExecutor",nullptr},{"Sequence","Sequence"},{"Timecode",nullptr},
-    {"Timecode Slots",nullptr},{"Timer","Timer"},{"Views",nullptr},{"Universes",nullptr},{"Worlds",nullptr}};
+    {"Timecode Slots",nullptr},{"Timer","Timer"},{"Views","View Pool"},{"Universes",nullptr},{"Worlds",nullptr}};
 inline constexpr BasicWindowItem basic_presets[] = {
     {"Dynamic","Preset Dynamic"},{"All","Preset All"},{"1 Dimmer","Preset Dimmer"},{"2 Position","Preset Position"},{"3 Gobo","Preset Gobo"},
     {"4 Color","Preset Color"},{"5 Beam","Preset Beam"},{"6 Focus","Preset Focus"},{"7 Control","Preset Control"},{"8 Shapers","Preset Shapers"},{"9 Video","Preset Video"}};

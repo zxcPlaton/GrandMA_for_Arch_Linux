@@ -895,7 +895,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 15; }
+std::size_t Ui::window_type_count() { return 17; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -920,6 +920,8 @@ const char* Ui::window_type_name(std::size_t index) {
   case 12: return "Pool";
   case 13: return "Stage View";
   case 14: return "Command Line Feedback";
+  case 15: return "Unsupported imported window";
+  case 16: return "View Pool";
   default: return nullptr;
   }
 }
@@ -942,6 +944,7 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "setup") { out = SessionState::WindowType::Setup; return true; }
   if (key == "patch") { out = SessionState::WindowType::Patch; return true; }
   if (key == "dmx" || key == "dmxmonitor") { out = SessionState::WindowType::Dmx; return true; }
+  if (key == "viewpool" || key == "views") { out=SessionState::WindowType::ViewPool; return true; }
   if (key == "network") { out = SessionState::WindowType::Network; return true; }
   PoolKind variant;
   if(pool_kind_from_name(key,variant)&&is_grid_pool(variant)){out=SessionState::WindowType::Pool;return true;}
@@ -2388,6 +2391,10 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       row("SEQUENCES  " + std::to_string(show.sequences.size()));
       break;
     }
+    case SessionState::WindowType::ViewPool:
+    case SessionState::WindowType::UnsupportedImported:
+      render_window(s,bx,by,bw,bh,type,show,browser,session,0,i);
+      break;
     case SessionState::WindowType::CommandFeedback:
       render_window(s,bx,by,bw,bh,SessionState::WindowType::CommandFeedback,show,browser,session);
       break;
@@ -3048,6 +3055,21 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
 
   switch (type) {
   case SessionState::WindowType::Empty:
+    break;
+  case SessionState::WindowType::ViewPool: {
+    const auto grid=pool_grid_layout({x,y,w,h});
+    s.stroke_text_line(x+4,y+2,"VIEW POOL",t_.text_dim,9);
+    for(int cell=0;cell<grid.columns*grid.rows;++cell){
+      const int slot=1+session.pool_scroll_for(window_cell)+cell;
+      if(slot>SessionState::UserViews::kMaxViews)break;
+      const auto* v=session.user_views.find(slot);const auto q=pool_grid_rect(grid,cell);
+      s.fill_rect(q.x,q.y,q.w,q.h,v?t_.panel:t_.well);s.frame_rect(q.x,q.y,q.w,q.h,v?t_.accent_dim:t_.frame);
+      s.stroke_text_line(q.x+3,q.y+2,std::to_string(slot),v?t_.text:t_.text_muted,9);
+      if(v){std::string name=v->name;while(!name.empty()&&stroke_text_width(name,10)>q.w-6)name.pop_back();s.stroke_text_line(q.x+3,q.y+16,name,t_.text,10);}
+    }break;
+  }
+  case SessionState::WindowType::UnsupportedImported:
+    if(w>12&&h>12){std::string msg="Unsupported imported window";while(!msg.empty()&&stroke_text_width(msg,9)>w-8)msg.pop_back();s.stroke_text_line(x+4,y+4,msg,t_.warn,9);}
     break;
 
   case SessionState::WindowType::Patch:

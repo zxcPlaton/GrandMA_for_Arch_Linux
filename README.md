@@ -6,20 +6,20 @@ x86-64, независимая реализация поддержанного �
 части формата grandMA2. **Без Wine, Windows, исполняемых файлов MA Lighting и
 исходного шоу.**
 
-> Текущая версия — [v1.38.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.38.0).
+> Версия этой сборки — [v1.39.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.39.0).
 > Это работающая независимая реконструкция, а не оригинальная программа или
 > доказанная полная замена onPC. Совместимость с реальным оборудованием ещё не проверена.
 
 ## Скачать и запустить
 
-**[Скачать v1.38.0 — Linux x86_64](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.38.0/gma2port-v1.38.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
+**[Скачать v1.39.0 — Linux x86_64](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.39.0/gma2port-v1.39.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
 
 В терминале Arch Linux, в каталоге со скачанным архивом:
 
 ```bash
 sudo pacman -S --needed libx11 zlib gcc-libs expat
-tar -xzf gma2port-v1.38.0-linux-x86_64.tar.gz
-cd gma2port-v1.38.0-linux-x86_64
+tar -xzf gma2port-v1.39.0-linux-x86_64.tar.gz
+cd gma2port-v1.39.0-linux-x86_64
 ./bin/gma2-port
 ```
 
@@ -67,6 +67,10 @@ gma2-port --new
 Контрольная сумма находится в `SHA256SUMS.txt` рядом с архивом релиза.
 
 ![Нативное окно gma2-port — синтетическая проверка Playback](evidence/fixture-library-stage2-2026-12-24/playback_page2_go31.png)
+
+## Импорт layout из оригинального шоу (v1.39.0)
+
+Новая возможность после v1.38.0: [импорт User Profile, рабочих окон, Views и View Buttons](docs/native-view-import.md). Это ещё не полный импорт всех типов интерфейса.
 
 ## Встроенный Stage 3D
 

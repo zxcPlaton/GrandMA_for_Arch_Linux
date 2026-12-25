@@ -1,3 +1,6 @@
+#include "gma2port/native_view_import.hpp"
+#include "gma2port/native_view_projection.hpp"
+#include <charconv>
 #include "gma2port/console_view.hpp"
 #include "gma2port/view_store_io.hpp"
 #include <fstream>
@@ -126,6 +129,7 @@ void usage() {
   std::printf("gma2-port -- native grandMA2 onPC port (no Wine)\n\n"
               "  gma2-port --new                   start an empty independent show\n"
               "  gma2-port <show file>              open a show in the window\n"
+              "  gma2-port --user-profile SLOT --view-page N <show>  choose native layout\n"
               "  gma2-port --check <show>           print what would be shown, no window\n"
               "  gma2-port --fixtures <directory>  load XML fixture profiles from this directory\n"
               "  gma2-port --artnet host[:port[:universe]] <show>\n"
@@ -165,6 +169,7 @@ int main(int argc, char** argv) {
   bool new_show = false;
   std::string path;
   std::optional<std::filesystem::path> fixture_directory;
+  unsigned requested_native_profile=0,requested_native_page=0;
   std::string artnet_host = "127.0.0.1";
   std::uint16_t artnet_port = 6454;
   std::uint16_t artnet_universe = 0;
@@ -207,6 +212,11 @@ int main(int argc, char** argv) {
         return 2;
       }
       fixture_directory = argv[++i];
+    } else if(a=="--user-profile"||a=="--view-page") {
+      unsigned& target=a=="--user-profile"?requested_native_profile:requested_native_page;
+      if(target||i+1>=argc){std::fprintf(stderr,"%s needs a positive slot number\n",a.c_str());return 2;}
+      std::string_view value(argv[++i]);const auto cv=std::from_chars(value.data(),value.data()+value.size(),target);
+      if(cv.ec!=std::errc{}||cv.ptr!=value.data()+value.size()||target<1||target>9999){std::fprintf(stderr,"%s invalid slot\n",a.c_str());return 2;}
     } else if (a == "--new") {
       new_show = true;
     } else if (a == "--check") {
@@ -539,6 +549,7 @@ int main(int argc, char** argv) {
   backup.set_current_path(path);
   std::uint64_t summary_revision = console.load_revision();
   std::function<void()> switch_show_profile;
+  std::function<void(const std::string&)> save_view_to_own_path;
   const auto refresh_show_if_loaded = [&]() {
     if (console.load_revision() == summary_revision)
       return;
@@ -605,6 +616,7 @@ int main(int argc, char** argv) {
                                          gma2port::Programmer::Result& applied) {
     if (parsed.kind == gma2port::CommandKind::Clear)
       clear_visual_selection();
+    if(applied.ok&&parsed.kind==gma2port::CommandKind::Save&&save_view_to_own_path)save_view_to_own_path(parsed.path);
     if (applied.ok && console.source_show().empty()) {
       using CK = gma2port::CommandKind;
       const auto kind = parsed.kind;
@@ -663,7 +675,7 @@ int main(int argc, char** argv) {
     if(e)return {};
     return default_view_config.parent_path()/"show-profiles"/p.lexically_normal().relative_path()/"views-v1.txt";
   };
-  auto view_config_path=scoped_profile(own_show?path:std::string{});
+  auto view_config_path=(new_show||own_show)?scoped_profile(own_show?path:std::string{}):std::filesystem::path{};
   const auto read_profile=[&](const std::filesystem::path& filename){
     if(filename.empty())return false;
     std::ifstream in(filename);
@@ -676,11 +688,9 @@ int main(int argc, char** argv) {
     session.user_views.clear();
     std::error_code e;
     if(!view_config_path.empty()&&std::filesystem::exists(view_config_path,e)){(void)read_profile(view_config_path);return;}
-    // Old releases stored a single user profile. Its snapshots can seed an
-    // old show without a scoped profile; writing never changes the fallback.
-    if(view_config_path!=default_view_config&&!e)(void)read_profile(default_view_config);
+    // A named show never inherits the anonymous or another show's profile.
   };
-  load_active_profile();
+  if(new_show||own_show)load_active_profile();
   const auto persist_views=[&]() {
     if(view_config_path.empty())return false;
     std::error_code ec;
@@ -701,32 +711,30 @@ int main(int argc, char** argv) {
     std::fprintf(stderr,"view-profile: save ok=%d\n",ok?1:0);
     return ok;
   };
-  switch_show_profile=[&](){
-    const auto policy=backup.take_new_profile_policy();
-    view_config_path=scoped_profile(console.source_show().empty()?console.loaded_file():std::string{});
-    if(!policy.has_value()){load_active_profile();return;}
-    if(*policy){
-      session.user_views.clear();
-      // Start a truly new working layout as well, without touching saved views
-      // belonging to the previous show or the anonymous default profile.
-      using namespace gma2port;
-      SessionState defaults;
-      session.windows=defaults.windows;session.focus_window=defaults.focus_window;
-      session.window_pool_kind=defaults.window_pool_kind;session.screen_view=defaults.screen_view;
-      session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
-      session.screen_stage_settings={};session.set_stage_settings({});
-      session.sheet_options_window=SessionState::kNoWindow;session.basic_window_menu_open=false;
-      session.edit_window=SessionState::kNoWindow;session.drag_window=-1;
-      for(std::size_t cell=0;cell<SessionState::kWindowCells;++cell){
-        SheetKind kind;
-        if(sheet_kind_of_window(static_cast<int>(session.windows[cell]),kind))initialize_sheet_window(session,cell,kind);
-      }
-      switch_screen_view(session,session.screen_view);
-      screen_frames_ready.fill(false);window_frames={};window_frames_for=0;
-      frame_screen=session.screen_view;frame_cells=session.windows;new_frame_anchor.reset();
-      std::fprintf(stderr,"view-profile: reset working layouts for new show\n");
-    }
+  save_view_to_own_path=[&](const std::string& target){
+    if(!gma2port::is_port_show(target))return; // MA native files are never rewritten as view stores
+    const auto prior=view_config_path;view_config_path=scoped_profile(target);
     if(!persist_views())backup.profile_write_failed();
+    if(!console.source_show().empty())view_config_path=prior; // keep the open native source's separate scope
+  };
+  // Reset only workspace/layout state; the successful show load owns the rig.
+  const auto reset_working_layout=[&](){
+    using namespace gma2port;
+    SessionState defaults;
+    session.windows=defaults.windows;session.focus_window=defaults.focus_window;
+    session.window_pool_kind=defaults.window_pool_kind;session.screen_view=defaults.screen_view;
+    session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
+    session.screen_stage_settings={};session.set_stage_settings({});
+    session.sheet_options_window=SessionState::kNoWindow;session.basic_window_menu_open=false;
+    session.edit_window=SessionState::kNoWindow;session.drag_window=-1;
+    for(std::size_t cell=0;cell<SessionState::kWindowCells;++cell){
+      SheetKind kind;
+      if(sheet_kind_of_window(static_cast<int>(session.windows[cell]),kind))initialize_sheet_window(session,cell,kind);
+    }
+    switch_screen_view(session,session.screen_view);
+    screen_frames_ready.fill(false);window_frames={};window_frames_for=0;
+    frame_screen=session.screen_view;frame_cells=session.windows;new_frame_anchor.reset();
+    session.window_pool_scroll.fill(0);session.window_pool_selected.fill(-1);
   };
   // Seed the numbered screen arrangements before any snapshot can target an inactive screen.
   gma2port::switch_screen_view(session,session.screen_view);
@@ -768,9 +776,11 @@ int main(int argc, char** argv) {
       std::size_t slot=0;
       for(std::size_t i=0;i<a.windows.size();++i)
         if(a.windows[i]!=SessionState::WindowType::Empty){
-          auto q=a.frames[i].project(area);if(!q.empty())restored.set_frame(slot,q,area);++slot;
+          auto q=a.frames[i].project(area);if(!q.empty())restored.set_frame_exact(slot,q,area);++slot;
         }
       session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;
+      // Do not carry sheet-specific settings from an unrelated old window.
+      session.screen_sheet_options[idx]={};
       // A view remembers the display mode, not the current camera or geometry.
       // Fit a fresh 3D camera against the current show; other screens retain their modes and cameras.
       StageScreenSettings stage;
@@ -784,12 +794,93 @@ int main(int argc, char** argv) {
       if(screen==session.screen_view) {
         session.windows=a.windows;session.focus_window=a.focus;session.window_pool_kind=a.pools;
         session.set_stage_settings(stage);
+        session.sheet_options={};
+        for(std::size_t i=0;i<session.windows.size();++i){SheetKind kind;if(sheet_kind_of_window(static_cast<int>(session.windows[i]),kind))initialize_sheet_window(session,i,kind);}
+        session.screen_sheet_options[idx]=session.sheet_options;
         session.sheet_options_window=SessionState::kNoWindow;
-        window_frames=restored;window_frames_for=count;
+        window_frames=restored;window_frames_for=count;frame_screen=screen;frame_cells=session.windows;
       } else {
         screen_frames[idx]=restored;screen_frames_ready[idx]=true;screen_frame_areas[idx]=area;
       }
     }
+  };
+  gma2port::NativeViewImport native_profiles;
+  bool native_profile_pending=false;
+  unsigned native_profile_slot=0,native_page=0;
+  int native_profile_scroll=0;
+  const auto apply_native_profile=[&](){
+    using namespace gma2port;
+    auto chosen=native_profiles.profiles.find(native_profile_slot);
+    if(chosen==native_profiles.profiles.end()||(!chosen->second.pages.empty()&&!chosen->second.pages.count(native_page)))return;
+    reset_working_layout();
+    auto projected=project_native_profile(chosen->second,native_page);
+    session.user_views=std::move(projected.views);
+    SessionState::UserViews::View working;working.screens=std::move(projected.working);
+    for(int n=1;n<=6;++n)if(!working.screens.count(n)){SessionState::UserViews::Arrangement a;a.windows.fill(SessionState::WindowType::Empty);a.pools.fill(PoolKind::Preset);working.screens.emplace(n,a);}
+    restore_view(working);
+    const auto scoped=scoped_profile(console.source_show());
+    view_config_path=scoped.empty()?std::filesystem::path{}:scoped.parent_path()/"native-profiles"/(std::to_string(native_profile_slot)+"-"+std::to_string(native_page))/"views-v1.txt";
+    // The native source remains the authority on every Load. Local modifications
+    // use an isolated sidecar and are not written into the MA show.
+    native_profile_pending=false;
+    for(const auto& d:projected.diagnostics){std::fprintf(stderr,"native-view: %s\n",d.c_str());session.record_feedback("Native layout",d,false);}
+    std::fprintf(stderr,"native-view: imported profile=%u page=%u views=%zu buttons=%zu windows=%zu warnings=%zu\n",native_profile_slot,native_page,session.user_views.views().size(),projected.buttons,projected.windows,projected.diagnostics.size());
+    session.set_response("Imported native layout: "+std::to_string(session.user_views.views().size())+" views, "+std::to_string(projected.diagnostics.size())+" notices",projected.diagnostics.empty());
+  };
+  const auto begin_native_profile=[&](const std::string& source,unsigned preferred,unsigned page){
+    using namespace gma2port;
+    reset_working_layout();session.user_views.clear();view_config_path.clear();native_profile_pending=false;native_profiles={};native_profile_slot=0;native_page=0;native_profile_scroll=0;
+    try{native_profiles=decode_native_views(gma2::read_container(source));}
+    catch(const std::exception&){native_profiles.status=NativeViewImport::DecodeState::Corrupt;native_profiles.diagnostic="cannot read native container";}
+    if(native_profiles.status!=NativeViewImport::DecodeState::Ok||native_profiles.profiles.empty()){
+      const char* status=native_profiles.status==NativeViewImport::DecodeState::Missing?"missing":"unavailable";
+      std::fprintf(stderr,"native-view: profile %s (%s)\n",status,native_profiles.diagnostic.c_str());
+      session.set_response(std::string("Native layout ")+status,false);return;
+    }
+    if(preferred&&native_profiles.profiles.count(preferred))native_profile_slot=preferred;
+    else if(native_profiles.profiles.size()==1)native_profile_slot=native_profiles.profiles.begin()->first;
+    if(native_profile_slot){
+      const auto& pages=native_profiles.profiles.at(native_profile_slot).pages;
+      if(page&&pages.count(page)&&page<=10){native_page=page;}
+      else if(pages.empty())native_page=0;
+      else if(pages.size()==1&&pages.begin()->first<=10)native_page=pages.begin()->first;
+      if((!preferred||preferred==native_profile_slot)&&(!page||page==native_page)&&(native_page||pages.empty())){apply_native_profile();return;}
+    }
+    native_profile_pending=true;
+    std::fprintf(stderr,"native-view: select profile and page (%zu available)\n",native_profiles.profiles.size());
+  };
+  switch_show_profile=[&](){
+    const auto policy=backup.take_new_profile_policy();
+    if(!console.source_show().empty()){begin_native_profile(console.source_show(),0,0);return;}
+    native_profile_pending=false;native_profiles={};
+    view_config_path=scoped_profile(console.loaded_file());
+    if(!policy.has_value()){reset_working_layout();load_active_profile();return;}
+    if(*policy){session.user_views.clear();reset_working_layout();std::fprintf(stderr,"view-profile: reset working layouts for new show\n");}
+    if(!persist_views())backup.profile_write_failed();
+  };
+  if(!own_show&&!new_show)begin_native_profile(path,requested_native_profile,requested_native_page);
+  const auto native_picker_rect=[&](){return gma2port::Rect{std::max(0,(win.width-620)/2),std::max(0,(win.height-420)/2),std::min(620,win.width),std::min(420,win.height)};};
+  const auto picker_profile_rows=[&](){std::vector<unsigned> slots;int i=0;for(const auto& [id,p]:native_profiles.profiles){(void)p;if(i++>=native_profile_scroll&&slots.size()<8)slots.push_back(id);}return slots;};
+  const auto native_picker_draw=[&](){
+    if(!native_profile_pending)return;
+    using namespace gma2port;
+    const auto r=native_picker_rect();const auto& t=ui.theme();surface.fill_rect(r.x,r.y,r.w,r.h,t.panel_dark);surface.frame_rect(r.x,r.y,r.w,r.h,t.accent);
+    surface.stroke_text_line(r.x+12,r.y+12,"Choose imported User Profile and View Button page",t.text,13);
+    const auto slots=picker_profile_rows();for(std::size_t i=0;i<slots.size();++i){const int y=r.y+40+static_cast<int>(i)*29;surface.fill_rect(r.x+12,y,r.w/2-18,25,slots[i]==native_profile_slot?t.accent_dark:t.well);std::string text=std::to_string(slots[i])+"  "+native_profiles.profiles.at(slots[i]).name;while(!text.empty()&&stroke_text_width(text,11)>r.w/2-28)text.pop_back();surface.stroke_text_line(r.x+17,y+6,text,t.text,11);}
+    if(native_profile_slot){const auto& pages=native_profiles.profiles.at(native_profile_slot).pages;surface.stroke_text_line(r.x+r.w/2+10,r.y+40,"View Button page",t.text,11);for(unsigned p=1;p<=10;++p){if(!pages.count(p))continue;int x=r.x+r.w/2+10+static_cast<int>((p-1)%5)*49,y=r.y+66+static_cast<int>((p-1)/5)*33;surface.fill_rect(x,y,44,28,p==native_page?t.accent_dark:t.well);surface.stroke_text_line(x+7,y+8,std::to_string(p),t.text,11);}}
+    surface.stroke_text_line(r.x+15,r.y+r.h-77,"Unsupported windows retain their frame; unknown screen grids are refused.",t.text_dim,10);
+    surface.fill_rect(r.x+12,r.y+r.h-52,105,34,t.well);surface.stroke_text_line(r.x+22,r.y+r.h-41,"Skip layout",t.text,11);
+    surface.fill_rect(r.x+r.w-126,r.y+r.h-52,114,34,t.accent_dark);surface.stroke_text_line(r.x+r.w-107,r.y+r.h-41,"Import",t.text,11);
+  };
+  const auto native_picker_click=[&](unsigned button,int x,int y){
+    using namespace gma2port;const auto r=native_picker_rect();
+    if(button==Button4){native_profile_scroll=std::max(0,native_profile_scroll-1);return;}
+    if(button==Button5){native_profile_scroll=std::min(std::max(0,static_cast<int>(native_profiles.profiles.size())-8),native_profile_scroll+1);return;}
+    if(button!=Button1)return;
+    if(Rect{r.x+12,r.y+r.h-52,105,34}.contains(x,y)){native_profile_pending=false;return;}
+    if(Rect{r.x+r.w-126,r.y+r.h-52,114,34}.contains(x,y)){apply_native_profile();return;}
+    const auto slots=picker_profile_rows();for(std::size_t i=0;i<slots.size();++i)if(Rect{r.x+12,r.y+40+static_cast<int>(i)*29,r.w/2-18,25}.contains(x,y)){native_profile_slot=slots[i];native_page=0;const auto& pages=native_profiles.profiles.at(native_profile_slot).pages;if(pages.size()==1&&pages.begin()->first<=10)native_page=pages.begin()->first;return;}
+    if(native_profile_slot)for(unsigned p=1;p<=10;++p)if(native_profiles.profiles.at(native_profile_slot).pages.count(p)&&Rect{r.x+r.w/2+10+static_cast<int>((p-1)%5)*49,r.y+66+static_cast<int>((p-1)/5)*33,44,28}.contains(x,y)){native_page=p;return;}
   };
   const auto apply_store_view = [&]() {
     using namespace gma2port;
@@ -850,6 +941,7 @@ int main(int argc, char** argv) {
   const auto redraw = [&]() {
     if(line.empty()&&!session.preset_scope_open)session.pending_preset_scope=gma2port::PresetScope::Legacy;
     refresh_show_if_loaded();
+    if(auto saved=backup.take_saved_path();saved&&save_view_to_own_path)save_view_to_own_path(*saved);
     if (console.source_show().empty() && !backup.current_path().empty() &&
         summary.file != backup.current_path()) {
       summary.file = backup.current_path();
@@ -894,7 +986,7 @@ int main(int argc, char** argv) {
         bool viable=window_frames_for>0;
         for(std::size_t i=0;i<SessionState::kWindowCells;++i){
           const bool had=frame_cells[i]!=SessionState::WindowType::Empty,has=session.windows[i]!=SessionState::WindowType::Empty;
-          if(had&&has&&old_slot<window_frames.size())next.set_frame(new_slot,window_frames.frame(old_slot).rect(),area);
+          if(had&&has&&old_slot<window_frames.size()){if(window_frames.frame_exact(old_slot))next.set_frame_exact(new_slot,window_frames.frame(old_slot).rect(),area);else next.set_frame(new_slot,window_frames.frame(old_slot).rect(),area);}
           if(!had&&has){if(new_index!=SessionState::kNoWindow)viable=false;new_index=new_slot;}
           if(had)++old_slot;
           if(has)++new_slot;
@@ -923,6 +1015,7 @@ int main(int argc, char** argv) {
                        session.active_value_layer, &window_frames,
                        session.layer_control && !session.multi_control);
     backup.draw(surface, ui.theme());
+    native_picker_draw();
     present(win, surface);
     // State trace on stderr: navigation and command effects can be checked from
     // outside the process instead of inferred from pixels.
@@ -1710,6 +1803,7 @@ int main(int argc, char** argv) {
                    static_cast<unsigned>(ev.xkey.state), static_cast<unsigned long>(ks), n,
                    n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
 
+      if(native_profile_pending){if(ks==XK_Escape)native_profile_pending=false;else if(ks==XK_Return||ks==XK_KP_Enter)apply_native_profile();redraw();break;}
       if (backup.visible()) {
         // Modal path input belongs only to Backup. The command prompt underneath
         // is preserved, and Enter never confirms a destructive operation.
@@ -2063,6 +2157,7 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonPress: {
+      if(native_profile_pending){native_picker_click(ev.xbutton.button,ev.xbutton.x,ev.xbutton.y);redraw();break;}
       if (backup.visible()) {
         const auto revision = console.load_revision();
         if (ev.xbutton.button == Button4) backup.scroll(-1);
@@ -2533,6 +2628,12 @@ int main(int argc, char** argv) {
             redraw();
             break;
           }
+        }
+        if(session.focus_window<session.windows.size()&&session.windows[session.focus_window]==gma2port::SessionState::WindowType::ViewPool){
+          const int last=session.user_views.views().empty()?1:session.user_views.views().rbegin()->first;
+          const auto f=window_frames.frame(visible_slot_of(session,session.focus_window));
+          const auto grid=gma2port::pool_grid_layout({f.x,f.y+18,f.w,f.h-18});const int step=ev.xbutton.button==Button4?-std::max(1,grid.columns):std::max(1,grid.columns);
+          auto& scroll=session.window_pool_scroll[session.focus_window];scroll=std::clamp(scroll+step,0,std::max(0,last-std::max(1,grid.columns*grid.rows)));redraw();break;
         }
         if (session.focus_window != gma2port::SessionState::kNoWindow &&
             static_cast<std::size_t>(session.focus_window) < session.windows.size() &&
@@ -4463,6 +4564,7 @@ int main(int argc, char** argv) {
           }
           if (cell_idx != SessionState::kNoWindow &&
               (session.windows[cell_idx] == SessionState::WindowType::Pool ||
+               session.windows[cell_idx] == SessionState::WindowType::ViewPool ||
                session.windows[cell_idx] == SessionState::WindowType::ChannelSheet ||
                session.windows[cell_idx] == SessionState::WindowType::Setup ||
                session.windows[cell_idx] == SessionState::WindowType::Playback ||
@@ -4494,6 +4596,11 @@ int main(int argc, char** argv) {
               body = Workspace::window_body_rect(win.width, win.height, th,
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
+              if(session.windows[cell_idx]==SessionState::WindowType::ViewPool){
+                const int idx=pool_grid_at(pool_grid_layout(body),mx,my);
+                if(idx>=0){const int id=1+session.pool_scroll_for(cell_idx)+idx;if(line.empty()){if(const auto* chosen=session.user_views.find(id)){restore_view(*chosen);session.set_response("Recalled "+chosen->name,true);std::fprintf(stderr,"view-pool: recalled view=%d\n",id);}else session.set_response("Empty View pool slot",false);}else session.set_response("View pool recall requires empty command line",false);}
+                redraw();break;
+              }
               if (session.windows[cell_idx] == SessionState::WindowType::Setup) {
                 (void)setup_click(body, mx, my, cell_idx);
                 redraw();

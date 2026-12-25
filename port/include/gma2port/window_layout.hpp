@@ -47,6 +47,9 @@ public:
     // so a window can never be dragged out of reach -- which is the failure mode that makes a
     // floating window unusable.
     void set_frame(std::size_t i, Rect r, Rect area);
+    // Imported grid cells can be smaller than the port's normal drag minimum.
+    bool set_frame_exact(std::size_t i, Rect r, Rect area);
+    [[nodiscard]] bool frame_exact(std::size_t i) const{return i<exact_.size()&&exact_[i];}
 
     // Re-fits every frame from an OLD workspace area into a NEW one, keeping each window's position
     // and size as a FRACTION of the workspace. This is what a window resize has to do.
@@ -77,6 +80,7 @@ public:
 
 private:
     std::vector<WindowFrame> frames_;
+    std::vector<bool> exact_;
     // The frame as it was when the drag started, so dragging is absolute rather than cumulative.
     WindowFrame drag_origin_{};
     bool dragging_ = false;

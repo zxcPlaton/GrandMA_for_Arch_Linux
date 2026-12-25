@@ -54,3 +54,7 @@ pretending its unsaved file was unreadable.
 View pages and complete window-specific option serialization remain separate work.
 Store defaults to the next free View name. Typing in the selected name field replaces
 the suggestion. Double Assign and the same view button rename the existing View.
+
+## Native show profile import
+
+For the guarded grandMA2 `.show.gz` reader, see [native profile import](native-view-import.md). A native load starts from its selected embedded profile and View Button page, not the anonymous desk profile. `Save As` to an own-format `.show` stores the ViewStore in that show's named local scope, permitting recall after reopening. The old six-cell v1/v2/v3 local profile format is retained; the new build also understands explicitly unsupported imported rectangles and the View Pool type. Older executables may decline a file containing these new enum values rather than silently substituting another window.

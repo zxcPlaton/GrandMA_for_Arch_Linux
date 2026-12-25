@@ -56,6 +56,8 @@ fixtures and simulated frames only, never venue data.
 
 The [v1.38.0 build verification](quickstart-v1.38-verification.md) lists the exact archive and binary hashes, native Arch GUI evidence and unsupported conditions.
 
+The subsequent [native User Profile import](native-view-import.md) restores supported windows and View assignments from the selected original-format profile, while reporting unsupported types/grid sizes. Its evidence is separate from the v1.38.0 archive test.
+
 ## Regression gates
 
 1. Reproduce each operator sequence using visible native controls (not just
