@@ -1,4 +1,7 @@
 #pragma once
+#include "gma2port/surface.hpp"
+#include <algorithm>
+#include <array>
 // Pool semantics (§B4): a pool cell responds to the CURRENT HARDWARE COMMAND, not to a fixed action.
 //
 // The spec's example is the Group Pool, and the rule generalises to every pool:
@@ -19,7 +22,21 @@
 namespace gma2port {
 
 // What kind of objects a pool holds. The kind changes what a plain click means.
-enum class PoolKind { Group, Preset, Sequence, Macro, Effect, Fixture, Timer };
+enum class PoolKind { Group, Preset, Sequence, Macro, Effect, Fixture, Timer,
+    GroupGrid, PresetDynamic, PresetAll, PresetDimmer, PresetPosition, PresetGobo, PresetColor,
+    PresetBeam, PresetFocus, PresetControl, PresetShapers, PresetVideo };
+inline bool is_grid_pool(PoolKind k){return k>=PoolKind::GroupGrid&&k<=PoolKind::PresetVideo;}
+inline PoolKind base_pool_kind(PoolKind k){
+    if(k==PoolKind::GroupGrid)return PoolKind::Group;
+    if(k>=PoolKind::PresetDynamic&&k<=PoolKind::PresetVideo)return PoolKind::Preset;
+    return k;
+}
+inline int pool_preset_type(PoolKind k,int active_tab){
+    if(k==PoolKind::PresetDynamic)return std::clamp(active_tab+1,1,8);
+    if(k>=PoolKind::PresetAll&&k<=PoolKind::PresetVideo)return static_cast<int>(k)-static_cast<int>(PoolKind::PresetAll);
+    return -1;
+}
+
 
 const char* pool_kind_name(PoolKind k);
 // The command keyword for the kind, as the parser knows it ("group", "preset", ...).
@@ -31,6 +48,36 @@ const char* pool_kind_keyword(PoolKind k);
 bool pool_kind_from_name(const std::string& word, PoolKind& out);
 
 // The result of clicking a pool cell.
+inline constexpr std::array<std::uint32_t,8> pool_frame_palette{
+    0xb4b4b4,0xb64c38,0xd18c2d,0xcac443,0x4ea154,0x447ed2,0xa35ac4,0x48a8a8};
+struct PoolOptionsLayout {Rect box,close;std::array<Rect,8> colors;};
+inline PoolOptionsLayout pool_options_layout(Rect area){
+    PoolOptionsLayout l;
+    const int w=std::min(400,area.w-16),h=std::min(150,area.h-16);
+    if(w<160||h<110)return l;
+    l.box={area.x+(area.w-w)/2,area.y+(area.h-h)/2,w,h};
+    l.close={l.box.x+w-26,l.box.y,26,24};
+    for(int i=0;i<8;++i){
+        const int pitch=(w-20)/4;
+        l.colors[static_cast<std::size_t>(i)]={l.box.x+10+(i%4)*pitch,l.box.y+48+(i/4)*34,pitch-5,28};
+    }
+    return l;
+}
+struct PoolGridLayout { Rect body;int columns=0,rows=0; };
+inline PoolGridLayout pool_grid_layout(Rect body){
+    if(body.w<20||body.h<34)return {};
+    return {body,std::max(1,body.w/86),std::max(0,(body.h-15)/38)};
+}
+inline Rect pool_grid_rect(PoolGridLayout l,int index){
+    if(index<0||index>=l.columns*l.rows||l.columns<=0)return {};
+    const int left=l.body.x+(index%l.columns)*l.body.w/l.columns;
+    const int right=l.body.x+(index%l.columns+1)*l.body.w/l.columns;
+    return {left+1,l.body.y+14+(index/l.columns)*38,std::max(0,right-left-3),35};
+}
+inline int pool_grid_at(PoolGridLayout l,int x,int y){
+    for(int i=0;i<l.columns*l.rows;++i)if(pool_grid_rect(l,i).contains(x,y))return i;
+    return -1;
+}
 enum class PoolAction {
     None,
     Select,  // make the cell's objects current (selection / recall)

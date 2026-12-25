@@ -6,7 +6,7 @@
 namespace gma2port {
 
 const char* pool_kind_name(PoolKind k) {
-    switch (k) {
+    switch (base_pool_kind(k)) {
     case PoolKind::Group:
         return "Group";
     case PoolKind::Preset:
@@ -21,12 +21,13 @@ const char* pool_kind_name(PoolKind k) {
         return "Fixture";
     case PoolKind::Timer:
         return "Timer";
+    default:break;
     }
     return "";
 }
 
 const char* pool_kind_keyword(PoolKind k) {
-    switch (k) {
+    switch (base_pool_kind(k)) {
     case PoolKind::Group:
         return "group";
     case PoolKind::Preset:
@@ -41,6 +42,7 @@ const char* pool_kind_keyword(PoolKind k) {
         return "fixture";
     case PoolKind::Timer:
         return "timer";
+    default:break;
     }
     return "";
 }
@@ -49,7 +51,7 @@ bool pool_kind_from_name(const std::string& word, PoolKind& out) {
     std::string low;
     low.reserve(word.size());
     for (char c : word)
-        low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        if(!std::isspace(static_cast<unsigned char>(c)))low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     static const std::pair<const char*, PoolKind> kNames[] = {
         {"group", PoolKind::Group},       {"groups", PoolKind::Group},
         {"preset", PoolKind::Preset},     {"presets", PoolKind::Preset},
@@ -59,6 +61,12 @@ bool pool_kind_from_name(const std::string& word, PoolKind& out) {
         {"fixture", PoolKind::Fixture},   {"fixtures", PoolKind::Fixture},
         {"fixturepool", PoolKind::Fixture}, {"fixturepools", PoolKind::Fixture},
         {"timer", PoolKind::Timer},       {"timers", PoolKind::Timer},
+        {"groupgrid",PoolKind::GroupGrid},{"presetdynamic",PoolKind::PresetDynamic},
+        {"presetall",PoolKind::PresetAll},{"presetdimmer",PoolKind::PresetDimmer},
+        {"presetposition",PoolKind::PresetPosition},{"presetgobo",PoolKind::PresetGobo},
+        {"presetcolor",PoolKind::PresetColor},{"presetbeam",PoolKind::PresetBeam},
+        {"presetfocus",PoolKind::PresetFocus},{"presetcontrol",PoolKind::PresetControl},
+        {"presetshapers",PoolKind::PresetShapers},{"presetvideo",PoolKind::PresetVideo},
     };
     for (const auto& [name, kind] : kNames)
         if (low == name) {

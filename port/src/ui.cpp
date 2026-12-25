@@ -933,6 +933,8 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "patch") { out = SessionState::WindowType::Patch; return true; }
   if (key == "dmx" || key == "dmxmonitor") { out = SessionState::WindowType::Dmx; return true; }
   if (key == "network") { out = SessionState::WindowType::Network; return true; }
+  PoolKind variant;
+  if(pool_kind_from_name(key,variant)&&is_grid_pool(variant)){out=SessionState::WindowType::Pool;return true;}
   // §B4: each OBJECT KIND has its own pool window, and the spec forbids implementing them as one
   // common set of Go buttons. `Window 1 Group` must therefore resolve to a Pool window; WHICH pool is
   // the kind, which main.cpp sets from the same word. Keeping these as type names rather than a
@@ -4439,6 +4441,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       pool_title = "TIMER POOL";
       pool_prefix = "T ";
       break;
+    default:break;
     }
     // Session timers (`Assign Timer N`) have no class-297 record, so they are appended to the
     // visible list the renderer walks.
@@ -4462,6 +4465,35 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         }
       }
       pool_items = &timer_merged;
+    }
+    if(is_grid_pool(session.pool_variant_for(window_cell))){
+      const auto variant=session.pool_variant_for(window_cell);
+      const int type=pool_preset_type(variant,static_cast<int>(session.active_attribute_tab));
+      const auto grid=pool_grid_layout({x,y,w,h});
+      const std::string heading=type<0?"GROUP POOL":"PRESET "+std::to_string(type)+(variant==PoolKind::PresetDynamic?" (DYNAMIC)":"");
+      s.stroke_text_line(x+4,y+2,heading,t_.text_dim,9);
+      for(int cell=0;cell<grid.columns*grid.rows;++cell){
+        const int slot=1+session.pool_scroll_for(window_cell)+cell;
+        if(slot>999)break;
+        const std::string number=type<0?std::to_string(slot):std::to_string(type)+"."+std::to_string(slot);
+        const auto it=std::find_if(pool_items->begin(),pool_items->end(),[&](const PoolItem& p){return p.number==number;});
+        const bool present=it!=pool_items->end();
+        const auto q=pool_grid_rect(grid,cell);
+        s.fill_rect(q.x,q.y,q.w,q.h,present?t_.panel:t_.well);
+        const std::uint32_t configured=type>=0?session.preset_frame_colors[static_cast<std::size_t>(type)]:0;
+        s.frame_rect(q.x,q.y,q.w,q.h,configured?configured:(present?t_.accent_dim:t_.frame));
+        s.stroke_text_line(q.x+3,q.y+2,number,present?t_.text:t_.text_muted,9);
+        if(present){
+          std::string name=it->name;
+          if(session.programmer){
+            const auto label=type<0?session.programmer->group_label(slot):session.programmer->preset_label(Programmer::preset_key(type,slot));
+            if(!label.empty())name=label;
+          }
+          while(!name.empty()&&stroke_text_width(name,10)>q.w-6)name.pop_back();
+          s.stroke_text_line(q.x+3,q.y+16,name,t_.text,10);
+        }
+      }
+      break;
     }
     const std::size_t items = pool_items != nullptr ? pool_items->size() : 0;
     // Render-site evidence. A pool whose data source changed can look unchanged in a screenshot, so

@@ -1037,6 +1037,8 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
             const bool on = i == active_layer;
             draw_bar_button(s, layer_rect(width, height, t, i), t, kAttributeBar[i + 1], on, false);
         }
+    } else if(active_tab==3) {
+        draw_bar_button(s, layer_rect(width,height,t,7),t,"Special Dialog",false,false);
     }
 
     // --- encoders ---------------------------------------------------------------------

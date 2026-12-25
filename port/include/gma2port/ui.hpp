@@ -10,6 +10,7 @@
 #include "gma2port/view_ui.hpp"
 #include "gma2port/fixture_wizard_ui.hpp"
 #include "gma2port/attribute_calculator.hpp"
+#include "gma2port/color_picker_ui.hpp"
 #include "gma2port/attribute_calculator_ui.hpp"
 #include "gma2port/channel_sheet.hpp"
 #include "gma2port/dmx_sheet.hpp"
@@ -563,6 +564,10 @@ struct SessionState {
     int fixture_wizard_focus=-1;
     std::array<std::string,7> fixture_wizard_fields{};
     std::string fixture_wizard_notice;
+    bool color_picker_open=false;
+    ColorPickerSelection color_picker_targets;
+    ColorPickerHsb color_picker_hsb{0,0,1};
+    std::string color_picker_notice;
     bool attribute_calculator_open=false;
     NamedAttributeCalculator attribute_calculator;
     std::string attribute_calculator_input,attribute_calculator_notice;
@@ -704,6 +709,8 @@ struct SessionState {
     // way to edit an element's label at all. These two fields make the element editor real: the
     // absolute pool index being relabelled, or -1.
     int pool_edit_row = -1;
+    int pool_options_type=-1;
+    std::array<std::uint32_t,10> preset_frame_colors{};
     std::string pool_edit_buffer;
     // The Preset pool's right-click editor addresses a preset by its typed key (type.slot), not by
     // the flat row index. Enter used to call label_group(row + 1) for EVERY pool kind, so naming a
@@ -749,8 +756,11 @@ struct SessionState {
     // otherwise. One function so renderer, click handler and tests cannot disagree.
     std::array<std::array<PoolKind,kWindowCells>,kScreenViewCount> screen_pool_kinds{};
     std::array<std::array<SheetOptionsState,kWindowCells>,kScreenViewCount> screen_sheet_options{};
-    [[nodiscard]] PoolKind pool_kind_for(std::size_t cell) const {
+    [[nodiscard]] PoolKind pool_variant_for(std::size_t cell) const {
         return cell < kWindowCells ? window_pool_kind[cell] : pool_kind;
+    }
+    [[nodiscard]] PoolKind pool_kind_for(std::size_t cell) const {
+        return base_pool_kind(pool_variant_for(cell));
     }
     [[nodiscard]] int pool_scroll_for(std::size_t cell) const {
         return cell < kWindowCells ? window_pool_scroll[cell] : 0;

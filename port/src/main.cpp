@@ -38,6 +38,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace {
@@ -648,7 +649,7 @@ int main(int argc, char** argv) {
     return {};
   }();
   const auto valid_window=[](int n){return n>=0&&static_cast<std::size_t>(n)<gma2port::Ui::window_type_count();};
-  const auto valid_pool=[](int n){return n>=static_cast<int>(gma2port::PoolKind::Group)&&n<=static_cast<int>(gma2port::PoolKind::Timer);};
+  const auto valid_pool=[](int n){return n>=static_cast<int>(gma2port::PoolKind::Group)&&n<=static_cast<int>(gma2port::PoolKind::PresetVideo);};
   if(!view_config_path.empty()){
     std::ifstream in(view_config_path);
     if(in){
@@ -903,6 +904,21 @@ int main(int argc, char** argv) {
     session.setup_tab=SessionState::SetupTab::Schedule;
     session.fixture_wizard_notice.clear();
     std::fprintf(stderr,"fixture-wizard: Apply -> ok=1 Patched fixture batch count=%zu type=%s\n",result.fixtures.size(),f[0].c_str());
+  };
+  const auto color_picker_apply=[&](gma2port::ColorPickerHsb next){
+    using namespace gma2port;
+    auto rgb=color_picker_from_hsb(next);
+    if(!rgb)return;
+    const auto old=programmer;
+    auto result=apply_color_picker_rgb(programmer,console.patch(),session.color_picker_targets,*rgb);
+    if(result.ok){
+      Command c;c.kind=CommandKind::Select;
+      const auto synced=console.apply(c,programmer);
+      if(!synced.ok){programmer=old;result={false,synced.message};}
+    }
+    if(result.ok)session.color_picker_hsb=next;
+    session.color_picker_notice=result.message;session.set_response(result.message,result.ok);
+    std::fprintf(stderr,"color-picker: ok=%d rgb=%.3f %.3f %.3f\n",result.ok?1:0,rgb->red,rgb->green,rgb->blue);
   };
   const auto calculator_select=[&](std::size_t row){
     using namespace gma2port;
@@ -1612,6 +1628,22 @@ int main(int argc, char** argv) {
         }else if(n>0&&buf[0]>=32&&buf[0]<127)wizard_input(std::string_view(buf,static_cast<std::size_t>(n)));
         redraw();break;
       }
+      if(session.pool_options_type>=0){
+        if(ks==XK_Escape||ks==XK_Return)session.pool_options_type=-1;
+        redraw();break;
+      }
+      if(session.pool_edit_row>=0){
+        if(ks==XK_Escape){session.pool_edit_row=-1;session.pool_edit_buffer.clear();}
+        else if(ks==XK_Return||ks==XK_KP_Enter)enter_action();
+        else if(ks==XK_BackSpace&&!session.pool_edit_buffer.empty())session.pool_edit_buffer.pop_back();
+        else if(n>0&&buf[0]>=32&&buf[0]<127&&session.pool_edit_buffer.size()<128)
+          session.pool_edit_buffer.append(buf,static_cast<std::size_t>(n));
+        redraw();break;
+      }
+      if(session.color_picker_open){
+        if(ks==XK_Escape||ks==XK_Return)session.color_picker_open=false;
+        redraw();break;
+      }
       if(session.attribute_calculator_open) {
         if(ks==XK_Escape)session.attribute_calculator_open=false;
         else if(ks==XK_Return||ks==XK_KP_Enter)calculator_apply_numeric();
@@ -1939,6 +1971,41 @@ int main(int argc, char** argv) {
               session.fixture_wizard_focus=static_cast<int>(i);session.fixture_wizard_replace=true;
             }
             if(hardware.size()==1&&((hardware[0]>='0'&&hardware[0]<='9')||hardware[0]=='.'))wizard_input(hardware);
+          }
+        }
+        redraw();break;
+      }
+      if(session.pool_edit_row>=0){
+        const auto key=gma2port::ConsolePanel::key_at(win.width,win.height,ui.theme(),ev.xbutton.x,ev.xbutton.y);
+        if(key!=gma2port::ConsolePanel::kNoKey && ev.xbutton.button==Button1){
+          const std::string_view hardware=gma2port::ConsolePanel::keys()[key].label;
+          if(hardware=="Please")enter_action();
+          else if(hardware=="Esc"){session.pool_edit_row=-1;session.pool_edit_buffer.clear();}
+        }
+        redraw();break;
+      }
+      if(session.pool_options_type>=0){
+        using namespace gma2port;
+        const auto lay=pool_options_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+        if(ev.xbutton.button==Button1){
+          if(lay.close.contains(ev.xbutton.x,ev.xbutton.y))session.pool_options_type=-1;
+          else for(std::size_t i=0;i<lay.colors.size();++i) if(lay.colors[i].contains(ev.xbutton.x,ev.xbutton.y)){
+            session.preset_frame_colors[static_cast<std::size_t>(session.pool_options_type)]=pool_frame_palette[i];
+            std::fprintf(stderr,"pool-options: type=%d frame=%06x\n",session.pool_options_type,pool_frame_palette[i]);
+          }
+        }
+        redraw();break;
+      }
+      if(session.color_picker_open){
+        using namespace gma2port;
+        const int mx=ev.xbutton.x,my=ev.xbutton.y;
+        const auto lay=color_picker_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+        if(ev.xbutton.button==Button1){
+          if(lay.close.contains(mx,my))session.color_picker_open=false;
+          else if(lay.palette.contains(mx,my))color_picker_apply(picker_palette_value(lay.palette,mx,my,session.color_picker_hsb.brightness));
+          else if(lay.brightness.contains(mx,my)){
+            auto hsb=session.color_picker_hsb;hsb.brightness=1-picker_fraction(my,lay.brightness.y,lay.brightness.h);
+            color_picker_apply(hsb);
           }
         }
         redraw();break;
@@ -2373,7 +2440,10 @@ int main(int argc, char** argv) {
                 win.width, win.height, ui.theme(), slotw, visible_window_count(session));
           const auto playout = gma2port::pool_layout(bodyw.y, bodyw.h);
           const int pool_max_rows = std::max(1, playout.max_rows);
-          const int max_scroll = std::max(0, pool_total - pool_max_rows);
+          const auto grid=gma2port::pool_grid_layout(bodyw);
+          if(gma2port::is_grid_pool(session.pool_variant_for(wcell))) pool_total=999;
+          const int max_scroll = std::max(0, pool_total -
+             (gma2port::is_grid_pool(session.pool_variant_for(wcell))?std::max(1,grid.columns*grid.rows):pool_max_rows));
           const int next =
               std::max(0, std::min(session.pool_scroll_for(wcell) + step, max_scroll));
           if (next != session.pool_scroll_for(wcell)) {
@@ -2795,7 +2865,16 @@ int main(int argc, char** argv) {
         // Value layers.
         const int lyr = (session.layer_control && !session.multi_control)
                             ? Workspace::layer_at(win.width, win.height, th, mx, my)
-                            : -1;
+                            : (session.active_attribute_tab==3&&Workspace::layer_rect(win.width,win.height,th,7).contains(mx,my)?7:-1);
+        if (lyr == 7 && session.active_attribute_tab==3) {
+          session.color_picker_targets=color_picker_selection(console.patch(),programmer);
+          session.color_picker_notice=session.color_picker_targets.diagnostic;
+          if(session.color_picker_targets.applicable)session.color_picker_notice="Click hue/saturation or brightness";
+          session.color_picker_hsb={0,0,1};
+          session.color_picker_open=true;
+          std::fprintf(stderr,"color-picker: opened applicable=%d\n",session.color_picker_targets.applicable?1:0);
+          redraw();break;
+        }
         if (lyr >= 0) {
           session.active_value_layer = static_cast<std::size_t>(lyr);
           std::fprintf(stderr, "workspace: layer %d (%s)\n", lyr,
@@ -3060,6 +3139,12 @@ int main(int argc, char** argv) {
               if (session.windows[i] == SessionState::WindowType::Empty)
                 continue;
               if (slot == static_cast<std::size_t>(ball)) {
+                const int ptype=pool_preset_type(session.pool_variant_for(i),static_cast<int>(session.active_attribute_tab));
+                if(session.windows[i]==SessionState::WindowType::Pool&&ptype>=0){
+                  session.pool_options_type=ptype;
+                  std::fprintf(stderr,"pool-options: opened type=%d\n",ptype);
+                  redraw();break;
+                }
                 const char* t2 = nullptr;
                 switch (session.windows[i]) {
                 case SessionState::WindowType::FixtureSheet: t2 = "FIXTURE SHEET"; break;
@@ -4582,6 +4667,7 @@ int main(int argc, char** argv) {
               case gma2port::PoolKind::Macro: pool_src = &summary.macros; break;
               case gma2port::PoolKind::Effect: pool_src = &summary.effects; break;
               case gma2port::PoolKind::Timer: pool_src = &summary.timers; break;
+              default:break;
               }
               // Session timers (Assign Timer N, console.timers()) are not in the show summary; the
               // Timer pool shows them too, so the click must hit the same merged list the renderer
@@ -4608,7 +4694,9 @@ int main(int argc, char** argv) {
                 pool_src = &timer_click_merged;
               }
               const std::size_t pitems = pool_src != nullptr ? pool_src->size() : 0;
-              const int prow = gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);
+              const bool grid_pool=is_grid_pool(session.pool_variant_for(cell_idx));
+              const int prow = grid_pool?pool_grid_at(pool_grid_layout(body),mx,my):
+                  gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);
               if (prow >= 0) {
                 // pool_item_at_point() answers the VISIBLE row. The list may be scrolled, so the
                 // absolute item is the visible row plus the scroll offset. Skipping this made a
@@ -4617,18 +4705,33 @@ int main(int argc, char** argv) {
                 const std::size_t idx =
                     static_cast<std::size_t>(prow) +
                     static_cast<std::size_t>(session.pool_scroll_for(cell_idx));
-                if (idx >= pitems)
-                  break;
+                PoolItem entry;
+                bool slot_occupied=false;
+                if(grid_pool) {
+                  if(idx>=999)break;
+                  const int type=pool_preset_type(session.pool_variant_for(cell_idx),static_cast<int>(session.active_attribute_tab));
+                  const auto number=(type<0?std::string{}:std::to_string(type)+".")+std::to_string(idx+1);
+                  const auto it=std::find_if(pool_src->begin(),pool_src->end(),[&](const auto& item){return item.number==number;});
+                  slot_occupied=it!=pool_src->end();
+                  if(slot_occupied)entry=*it;
+                  else entry.number=number;
+                }else {
+                  if(idx>=pitems)break;
+                  entry=(*pool_src)[idx];slot_occupied=true;
+                }
                 const bool is_fixture = kind_this == gma2port::PoolKind::Fixture;
-                const auto& entry = (*pool_src)[idx];
                 // §A1: a right click edits the ELEMENT instead of acting on it. The pool had no
                 // button distinction at all, so a right click applied a preset exactly like a left click.
                 // Refused BY NAME for kinds whose label nothing can store: an editor that wrote nowhere
                 // would be a switch that lies.
-                if (ev.xbutton.button == Button3) {
+                std::string label_word=line.text();
+                label_word.erase(std::remove_if(label_word.begin(),label_word.end(),[](unsigned char c){return std::isspace(c);}),label_word.end());
+                std::transform(label_word.begin(),label_word.end(),label_word.begin(),[](unsigned char c){return std::tolower(c);});
+                if (ev.xbutton.button == Button3 || label_word=="assignassign" || label_word=="label") {
+                  if(!slot_occupied) {session.set_response("Empty pool cell",false);redraw();break;}
                   if (kind_this == gma2port::PoolKind::Group) {
                     const int gnum = std::atoi(entry.number.c_str());
-                    session.pool_edit_row = static_cast<int>(idx);
+                    session.pool_edit_row = gnum-1;
                     session.pool_edit_preset_key = -1;
                     session.pool_edit_buffer = session.programmer != nullptr
                                                    ? session.programmer->group_label(gnum)
@@ -4684,6 +4787,7 @@ int main(int argc, char** argv) {
                     std::fprintf(stderr, "pool-edit: refused for kind=%s\n",
                                  gma2port::pool_kind_keyword(kind_this));
                   }
+                  line.set_text("");
                   redraw();
                   break;
                 }
@@ -4699,10 +4803,10 @@ int main(int argc, char** argv) {
                 // §B4/#35: an empty macro slot (class 0 in the macro pool chain, decoded with an
                 // empty name) is NOT a clickable macro. Passing true here presented it as occupied
                 // and a click answered success without running anything.
-                const bool has_objects = kind == gma2port::PoolKind::Macro
-                                             ? !entry.name.empty()
-                                             : true;
-                const auto pc = gma2port::pool_click(kind, verb, has_objects);
+                const bool has_objects = slot_occupied && (kind != gma2port::PoolKind::Macro || !entry.name.empty());
+                auto pc = gma2port::pool_click(kind, verb, has_objects);
+                if(grid_pool && !session.pool_copy_source_number.empty() && (verb==PendingVerb::Copy||verb==PendingVerb::Move))
+                  pc.action=verb==PendingVerb::Copy?PoolAction::Copy:PoolAction::Move;
                 std::fprintf(stderr, "pool-click: row %d (%s %s) verb=%d action=%d\n", prow,
                              gma2port::pool_kind_keyword(kind), entry.number.c_str(),
                              static_cast<int>(verb), static_cast<int>(pc.action));
@@ -4782,6 +4886,11 @@ int main(int argc, char** argv) {
                   // §B4: the show's OWN membership first. `Group N` in the programmer only knows groups
                   // this session stored, so a group that exists in the file would otherwise select
                   // nothing. The pool entry carries the ids decoded from the show.
+                  if(!programmer.group_members(gnum).empty()){
+                    const auto cmd=parse_command("Group "+entry.number,summary.attribute_names);
+                    const auto r=dispatch_command(cmd,session,console,programmer);
+                    session.set_response(r.message,r.ok);redraw();break;
+                  }
                   std::vector<int> fx = programmer.group_fixtures(gnum);
                   if (fx.empty() && !console.source_show().empty()) {
                     const auto gmit = summary.group_members.find(entry.name);
@@ -4849,10 +4958,23 @@ int main(int argc, char** argv) {
                     // reporting success while the output never moved.
                     const auto cmd = gma2port::parse_command("Preset " + entry.number,
                                                             summary.attribute_names);
-                    const auto pr = programmer.apply(cmd, &console.patch());
-                    const auto cr = console.apply(cmd, programmer);
-                    response_text = cr.message.empty() ? pr.message : cr.message;
-                    session.response_ok = cr.message.empty() ? pr.ok : cr.ok;
+                    if(grid_pool&&programmer.selection().empty()&&!cmd.target.preset_addresses.empty()){
+                      const auto [type,slot]=cmd.target.preset_addresses.front();
+                      const auto it=programmer.presets().find(Programmer::preset_key(type,slot));
+                      std::set<int> ids;
+                      if(it!=programmer.presets().end()){
+                        for(const auto& [id,v]:it->second.values)if(console.patch().find(id))ids.insert(id);
+                        for(const auto& [key,v]:it->second.attributes)if(console.patch().find(key.first))ids.insert(key.first);
+                      }
+                      if(ids.empty()){session.set_response("No eligible stored fixtures",false);redraw();break;}
+                      Command select;select.kind=CommandKind::Select;select.target.kind=ObjectKind::Fixture;
+                      for(int id:ids)select.target.ranges.push_back({id,id});
+                      const auto r=dispatch_command(select,session,console,programmer);
+                      response_text=r.message;session.response_ok=r.ok;
+                    }else{
+                      const auto r=dispatch_command(cmd,session,console,programmer);
+                      response_text=r.message;session.response_ok=r.ok;
+                    }
                   } else if (kind == gma2port::PoolKind::Macro) {
                     // §B4/#35: a macro cell RUNS the macro through the SAME `Macro N` command the
                     // command line uses. The old branch printed "Macro N <name>" and answered

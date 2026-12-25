@@ -138,7 +138,7 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
             PoolKind kind;
             if (pool_kind_from_name(s, kind)) {
               session.window_pool_kind[cell] = kind;
-              session.pool_kind = kind;
+              session.pool_kind = base_pool_kind(kind);
               session.window_pool_scroll[cell] = 0;
               session.window_pool_selected[cell] = -1;
             }

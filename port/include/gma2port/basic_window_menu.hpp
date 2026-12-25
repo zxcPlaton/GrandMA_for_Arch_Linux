@@ -17,13 +17,13 @@ inline constexpr BasicWindowItem basic_sheets[] = {
     {"Channel","Channel Sheet"},{"DMX","DMX"},{"Fixture","Fixture Sheet"},
     {"Sequence\nContent",nullptr},{"Sequence\nExecutor","Cue Sheet"},{"Sequence\nTracking",nullptr},{"RDM",nullptr}};
 inline constexpr BasicWindowItem basic_pools[] = {
-    {"Camera",nullptr},{"Effects","Effect"},{"Filters",nullptr},{"Forms",nullptr},{"Groups","Group"},
+    {"Camera",nullptr},{"Effects","Effect"},{"Filters",nullptr},{"Forms",nullptr},{"Groups","Group Grid"},
     {"Images",nullptr},{"Layout",nullptr},{"Macros","Macro"},{"Masks",nullptr},{"MAtricks",nullptr},
     {"Pages\nChannel",nullptr},{"Pages\nExecutor",nullptr},{"Sequence","Sequence"},{"Timecode",nullptr},
     {"Timecode Slots",nullptr},{"Timer","Timer"},{"Views",nullptr},{"Universes",nullptr},{"Worlds",nullptr}};
 inline constexpr BasicWindowItem basic_presets[] = {
-    {"Dynamic",nullptr},{"All","Preset"},{"1 Dimmer",nullptr},{"2 Position",nullptr},{"3 Gobo",nullptr},
-    {"4 Color",nullptr},{"5 Beam",nullptr},{"6 Focus",nullptr},{"7 Control",nullptr},{"8 Shapers",nullptr},{"9 Video",nullptr}};
+    {"Dynamic","Preset Dynamic"},{"All","Preset All"},{"1 Dimmer","Preset Dimmer"},{"2 Position","Preset Position"},{"3 Gobo","Preset Gobo"},
+    {"4 Color","Preset Color"},{"5 Beam","Preset Beam"},{"6 Focus","Preset Focus"},{"7 Control","Preset Control"},{"8 Shapers","Preset Shapers"},{"9 Video","Preset Video"}};
 inline constexpr BasicWindowItem basic_playbacks[] = {
     {"Action\nButtons","Action Buttons"},{"Playback\nBig","Playback Big"},{"Playback\nSmall","Playback Small"},
     {"Running\nEffects",nullptr},{"Running\nPlaybacks",nullptr}};
