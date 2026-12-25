@@ -1564,6 +1564,7 @@ int main(int argc, char** argv) {
   // log records changes and a once-a-second heartbeat instead of 40 lines a second.
   std::map<int, double> last_logged;
   double last_log = 0.0;
+  std::optional<double> clear_hold_started;
   std::optional<Time> store_press_time;
   while (running) {
     // Wait for input, but never longer than one frame interval: a fade has to
@@ -1578,6 +1579,23 @@ int main(int argc, char** argv) {
     tv.tv_sec = 0;
     tv.tv_usec = kFrameMs * 1000;
     const int ready = ::select(fd + 1, &fds, nullptr, nullptr, &tv);
+
+    // The physical Clear key applies one stage immediately. A continuous
+    // hold of about one second completes the remaining stages on the desk,
+    // even if the pointer has not yet been released. No cue or playback is
+    // altered: exactly the same programmer Clear action is repeated.
+    if (clear_hold_started && now_seconds() - *clear_hold_started >= 1.0) {
+      clear_hold_started.reset();
+      const auto clr = gma2port::parse_command("Clear", summary.attribute_names);
+      for (int step=0; step<3 && (!programmer.selection().empty() || programmer.has_clearable_content()); ++step) {
+        (void)console.apply_programmer(clr, programmer);
+        (void)console.apply(clr, programmer);
+      }
+      clear_visual_selection();
+      line.clear();
+      session.set_response("Programmer cleared (hold)", true);
+      std::fprintf(stderr, "console: Clear hold -> programmer cleared\n");
+    }
 
     // Drive the fade and push a frame every pass. Sending only when something is
     // fading was wrong for a light desk: after a snap cue finished, needs_frame()
@@ -2938,9 +2956,14 @@ int main(int argc, char** argv) {
               redraw();
               break;
             }
-            if(!text.empty()&&std::isalpha(static_cast<unsigned char>(text.front()))&&!line.empty()&&
+            // The keypad's +/- are selector/relative operators, not part of
+            // a numeric token. The desk key has to supply the separators a
+            // keyboard typist would insert: 5+7 was otherwise one unknown word.
+            const bool infix_sign=label=="+" || label=="-";
+            if(!text.empty()&&(std::isalpha(static_cast<unsigned char>(text.front()))||infix_sign)&&!line.empty()&&
                !std::isspace(static_cast<unsigned char>(line.text().back())))line.insert(' ');
             line.insert(text);
+            if(infix_sign)line.insert(' ');
             if(label=="At"||label=="."){
               std::string shortcut=line.text();
               std::transform(shortcut.begin(),shortcut.end(),shortcut.begin(),[](unsigned char c){return std::tolower(c);});
@@ -2974,6 +2997,7 @@ int main(int argc, char** argv) {
               // switch, so `break` left the enclosing loop and skipped the shared redraw() at the end
               // of the handler. Measured on B.O.: the log printed the new level, the captured frame
               // was byte-identical, and NO `state:` line followed -- redraw() had not run.
+              if (ev.xbutton.button == Button1) clear_hold_started = now_seconds();
               const auto clr = gma2port::parse_command("Clear", summary.attribute_names);
               const auto r1 = console.apply_programmer(clr,programmer);
               const auto r2 = console.apply(clr, programmer);
@@ -6666,6 +6690,7 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonRelease:
+      if (ev.xbutton.button == Button1) clear_hold_started.reset();
       if(session.color_picker_open&&ev.xbutton.button==Button1){session.color_picker_drag=-1;break;}
       if(store_press_time&&ev.xbutton.button==Button1){
         const auto held=ev.xbutton.time-*store_press_time;store_press_time.reset();
