@@ -1,0 +1,76 @@
+#include "gma2port/view_store_io.hpp"
+#include <cassert>
+#include <iostream>
+using namespace gma2port;
+enum class Kind {Empty,Channel,Pool};
+enum class Pool {Preset,Group,Macro};
+using Store=ViewStore<Kind,Pool,6,6>;
+constexpr auto window=[](int x){return x>=0&&x<=2;};
+constexpr auto pool=[](int x){return x==0||x==1||x==2;};
+int main(){
+    Store store;
+    Store::Arrangement a,b;
+    a.windows[1]=Kind::Channel;
+    a.frames[1]={0.123456789012345,0.2,0.5,0.6};
+    a.focus=1;
+    b.windows[5]=Kind::Pool;
+    b.pools[5]=Pool::Macro;
+    b.frames[5]={0.5,0.5,0.5,0.5};
+    assert(store.store_view(1,"Quoted \"view\" \\ name",{{2,a},{6,b}}));
+    assert(store.store_view(9999,"Unassigned",{{5,b}}));
+    assert(store.assign_button(2,1,1));
+    assert(store.assign_button(6,10,1));
+    std::ostringstream text;
+    assert(write_view_store(text,store,window,pool).ok);
+    Store restored;
+    assert(restored.store_view(88,"Old",{{1,a}}));
+    std::istringstream input(text.str());
+    assert(read_view_store(input,restored,window,pool).ok);
+    assert(restored.views()==store.views());
+    assert(restored.button_id(2,1)==1&&restored.button_id(6,10)==1&&!restored.find(88));
+    std::ostringstream repeat;
+    assert(write_view_store(repeat,restored,window,pool).ok&&repeat.str()==text.str());
+    const auto refuse=[&](std::string invalid){
+        std::istringstream in(invalid);
+        assert(!read_view_store(in,restored,window,pool).ok);
+        assert(restored.views()==store.views()&&restored.button_id(6,10)==1&&restored.button_id(2,1)==1);
+    };
+    const auto change=[&](const std::string& before,const std::string& after){
+        auto invalid=text.str(); auto n=invalid.find(before);assert(n!=std::string::npos);
+        invalid.replace(n,before.size(),after);refuse(invalid);
+    };
+    change("GMA2PORT_VIEWS 1","GMA2PORT_VIEWS 2");
+    change("view 9999","view 1");
+    change("screen 6 ","screen 2 ");
+    change("screen 6 ","screen 7 ");
+    change("screen 2 1","screen 2 6");
+    change("cell 0 0 0 0 0 0 0","cell 1 0 0 0 0 0 0");
+    change("cell 0 0 0 0 0 0 0","cell 0 3 0 0 0 0 0");
+    change("cell 0 0 0 0 0 0 0","cell 0 0 -1 0 0 0 0");
+    change("cell 0 0 0 0 0 0 0","cell 0 0 0 nan 0 0 0");
+    change("cell 0 0 0 0 0 0 0","cell 0 0 0 0.9 0 0.5 0.5");
+    change("cell 0 0 0 0 0 0 0","cell 0 0 0 0 0 0.5 0");
+    change("button 6 10 1","button 2 1 1");
+    change("button 6 10 1","button 6 10 2");
+    change("button 6 10 1","button 6 11 1");
+    change("\"Unassigned\"","Unassigned");
+    change("\"Unassigned\"","\"bad\tlabel\"");
+    change("\"Unassigned\"","\"" + std::string(129,'x') + "\"");
+    change("endview\n","endview\nunknown\n");
+    refuse(text.str()+"extra\n");
+    refuse(text.str().substr(0,text.str().size()-4));
+    refuse(std::string(2048,'x'));
+    auto invalid=store;
+    auto bad=a;bad.windows[2]=static_cast<Kind>(129);
+    assert(invalid.store_view(99,"Bad enum",{{3,bad}}));
+    std::ostringstream protected_output;
+    assert(!write_view_store(protected_output,invalid,window,pool).ok);
+    assert(protected_output.str().empty());
+    Store empty;
+    std::ostringstream clear;
+    assert(write_view_store(clear,empty,window,pool).ok);
+    std::istringstream empty_input(clear.str());
+    assert(read_view_store(empty_input,restored,window,pool).ok&&restored.views().empty());
+    assert(!restored.button_id(2,1)&&!restored.button_id(6,10));
+    std::cout<<"View store I/O tests passed\n";
+}
