@@ -92,7 +92,7 @@ bool parse_effect_child_block(const std::vector<std::byte>& bytes, std::size_t s
   if (count == 0 || count > 4096)
     return false;
   const std::size_t header = wide ? 12U : 8U;
-  if (static_cast<std::size_t>(count) * 8 > end - start)
+  if (static_cast<std::size_t>(count) * 4 > end - start)
     return false;
   std::size_t pos = start + 4;
   std::size_t last_end = 0;
@@ -151,15 +151,12 @@ std::vector<PoolItem> decode_effect_pool(const gma2::Container& container,
       return items;
     // Exactly one class-80 record, the pool itself. A show whose 79 carries another shape is left
     // undecoded rather than approximated: an unknown shape must not invent slot numbers.
-    const EffectChild* pool = nullptr;
-    for (const auto& c : pool_level)
-      if (c.class_id == 80)
-        pool = &c;
-    if (pool == nullptr)
-      return items;
+    if(pool_level.size()!=1||pool_level.front().class_id!=80)return items;
+    const EffectChild* pool=&pool_level.front();
     std::vector<EffectChild> slots;
     if (!decode_effect_children(container.bytes, *pool, wide, slots))
       return items;
+    if(std::any_of(slots.begin(),slots.end(),[](const auto& s){return s.class_id!=0&&s.class_id!=81;}))return items;
     items.reserve(slots.size());
     for (std::size_t i = 0; i < slots.size(); ++i) {
       const auto& slot = slots[i];
@@ -172,6 +169,7 @@ std::vector<PoolItem> decode_effect_pool(const gma2::Container& container,
                                  slot.end_offset};
         if (const auto nm = gma2::read_object_name(container, rr))
           name = *nm;
+        if(name.empty())name="(unreadable effect name)";
       }
       items.push_back(PoolItem{std::to_string(i + 1), name, false});
     }
@@ -1007,7 +1005,7 @@ ShowSummary summarize_port(const std::string& path, const Console& console,
     out.presets.push_back({addr, label.empty() ? "PRESET " + addr : label, false});
   }
   for (const auto& e : console.effects().effects())
-    out.effects.push_back({std::to_string(e.number), e.name, false});
+    out.effects.push_back({std::to_string(e.number), e.name.empty()?"Effect "+std::to_string(e.number):e.name, false});
   for (const auto& [number, commands] : console.macros()) {
     static_cast<void>(commands);
     const auto n = std::to_string(number);

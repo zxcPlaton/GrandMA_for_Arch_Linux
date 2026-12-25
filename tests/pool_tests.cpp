@@ -6,6 +6,8 @@
 //   Copy+source+target -> copy; Move+source+target -> move; Edit+cell -> edit.
 // "Не реализовывай все пулы как одинаковый набор кнопок Go."
 #include "gma2port/pool.hpp"
+#include "gma2port/show_summary.hpp"
+#include "gma2/record.hpp"
 #include "gma2port/programmer.hpp"
 // The pixel test renders a pool window, so it needs the renderer and the session state.
 #include "gma2port/browser.hpp"
@@ -18,7 +20,35 @@
 
 using namespace gma2port;
 
+namespace {
+using Bytes=std::vector<std::byte>;
+void put(Bytes&b,std::uint64_t n,unsigned width=4){for(unsigned i=0;i<width;++i)b.push_back(static_cast<std::byte>((n>>(i*8U))&255U));}
+void finish(Bytes&b,std::size_t p){for(unsigned i=0;i<8;++i)b.at(p+i)=static_cast<std::byte>((b.size()>>(8*i))&255);}
+std::size_t start(Bytes&b,unsigned cls,unsigned padding){put(b,cls);auto p=b.size();put(b,0,8);b.resize(b.size()+padding);return p;}
+gma2::Container effect_fixture(bool malformed=false){
+    Bytes b;for(char c:std::string("MA DATA"))b.push_back(static_cast<std::byte>(c));b.push_back({});put(b,0x03093f0b);
+    auto collect=start(b,79,24);put(b,1);auto pool=start(b,80,24);put(b,131);
+    for(int i=1;i<=131;++i){
+        if(i!=5&&i!=77&&i!=129){put(b,0);continue;}
+        auto item=start(b,malformed&&i==77?82:81,48);
+        std::string name=i==129?"":"Synthetic effect";put(b,name.size());for(char c:name)b.push_back(static_cast<std::byte>(c));finish(b,item);
+    }
+    finish(b,pool);finish(b,collect);return {gma2::parse_header(b),b,false};
+}
+}
 int main() {
+    {
+        auto c=effect_fixture();std::vector<gma2::TreeNode> roots;
+        for(const auto&r:gma2::index_show_roots(c))roots.push_back({r,{}});
+        auto items=decode_effect_pool(c,roots);
+        assert(items.size()==131&&items[0].name.empty()&&items[4].number=="5"&&items[4].name=="Synthetic effect");
+        assert(items[76].number=="77"&&items[76].name==items[4].name); // duplicate name, distinct slot
+        assert(items[128].number=="129"&&!items[128].name.empty()&&items[129].name.empty()); // occupied, unreadable label
+        auto bad=effect_fixture(true);roots.clear();for(const auto&r:gma2::index_show_roots(bad))roots.push_back({r,{}});
+        assert(decode_effect_pool(bad,roots).empty());
+        assert(is_grid_pool(PoolKind::Effect)&&base_pool_kind(PoolKind::Effect)==PoolKind::Effect);
+    }
+
     // --- the pool kinds and their parser keywords -------------------------------------------
     {
         assert(std::string(pool_kind_name(PoolKind::Group)) == "Group");

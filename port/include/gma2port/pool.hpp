@@ -25,7 +25,7 @@ namespace gma2port {
 enum class PoolKind { Group, Preset, Sequence, Macro, Effect, Fixture, Timer,
     GroupGrid, PresetDynamic, PresetAll, PresetDimmer, PresetPosition, PresetGobo, PresetColor,
     PresetBeam, PresetFocus, PresetControl, PresetShapers, PresetVideo };
-inline bool is_grid_pool(PoolKind k){return k>=PoolKind::GroupGrid&&k<=PoolKind::PresetVideo;}
+inline bool is_grid_pool(PoolKind k){return k==PoolKind::Effect||(k>=PoolKind::GroupGrid&&k<=PoolKind::PresetVideo);}
 inline PoolKind base_pool_kind(PoolKind k){
     if(k==PoolKind::GroupGrid)return PoolKind::Group;
     if(k>=PoolKind::PresetDynamic&&k<=PoolKind::PresetVideo)return PoolKind::Preset;

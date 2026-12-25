@@ -4527,14 +4527,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       const auto variant=session.pool_variant_for(window_cell);
       const int type=pool_preset_type(variant,static_cast<int>(session.active_attribute_tab));
       const auto grid=pool_grid_layout({x,y,w,h});
-      const std::string heading=type<0?"GROUP POOL":"PRESET "+std::to_string(type)+(variant==PoolKind::PresetDynamic?" (DYNAMIC)":"");
+      const bool effect_grid=pool_kind==PoolKind::Effect;
+      const std::string heading=effect_grid?"EFFECT POOL":type<0?"GROUP POOL":"PRESET "+std::to_string(type)+(variant==PoolKind::PresetDynamic?" (DYNAMIC)":"");
       s.stroke_text_line(x+4,y+2,heading,t_.text_dim,9);
       for(int cell=0;cell<grid.columns*grid.rows;++cell){
         const int slot=1+session.pool_scroll_for(window_cell)+cell;
         if(slot>999)break;
         const std::string number=type<0?std::to_string(slot):std::to_string(type)+"."+std::to_string(slot);
         const auto it=std::find_if(pool_items->begin(),pool_items->end(),[&](const PoolItem& p){return p.number==number;});
-        const bool present=it!=pool_items->end();
+        const bool present=it!=pool_items->end()&&(!effect_grid||!it->name.empty());
         const auto q=pool_grid_rect(grid,cell);
         s.fill_rect(q.x,q.y,q.w,q.h,present?t_.panel:t_.well);
         const std::uint32_t configured=type>=0?session.preset_frame_colors[static_cast<std::size_t>(type)]:0;
@@ -4542,7 +4543,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         s.stroke_text_line(q.x+3,q.y+2,number,present?t_.text:t_.text_muted,9);
         if(present){
           std::string name=it->name;
-          if(session.programmer){
+          if(effect_grid){
+            const auto* executable=session.console?session.console->effects().find(slot):nullptr;
+            if(!executable)s.stroke_text_line(q.x+q.w-15,q.y+2,"?",t_.warn,10);
+            else if(session.console->selected_effect()==slot)s.frame_rect(q.x,q.y,q.w,q.h,t_.accent);
+          }else if(session.programmer){
             const auto label=type<0?session.programmer->group_label(slot):session.programmer->preset_label(Programmer::preset_key(type,slot));
             if(!label.empty())name=label;
             if(type>=0){
