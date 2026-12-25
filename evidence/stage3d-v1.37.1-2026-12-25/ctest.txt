@@ -1,0 +1,153 @@
+Test project build
+      Start 71: stage-3d-entrypoint
+      Start 69: session-dispatch-entrypoint
+      Start 74: native-patch-entrypoint
+      Start 39: discovery-unit
+      Start 72: storage-safety-entrypoint
+      Start 70: fixture-library-entrypoint
+      Start 73: command-safety-entrypoint
+      Start 67: independent-cli
+ 1/74 Test #67: independent-cli ..................   Passed    0.13 sec
+      Start 41: console-layout
+ 2/74 Test #73: command-safety-entrypoint ........   Passed    0.14 sec
+      Start 44: stage-3d-render
+ 3/74 Test #70: fixture-library-entrypoint .......   Passed    0.15 sec
+      Start 40: surface-unit
+ 4/74 Test #40: surface-unit .....................   Passed    0.03 sec
+      Start 59: imported-profile
+ 5/74 Test #44: stage-3d-render ..................   Passed    0.04 sec
+      Start  5: effect-curve-unit
+ 6/74 Test  #5: effect-curve-unit ................   Passed    0.01 sec
+      Start 64: button-audit
+ 7/74 Test #59: imported-profile .................   Passed    0.02 sec
+      Start 26: screen-switch
+ 8/74 Test #64: button-audit .....................   Passed    0.01 sec
+      Start  6: cue-unit
+ 9/74 Test  #6: cue-unit .........................   Passed    0.01 sec
+      Start 16: browser-unit
+10/74 Test #16: browser-unit .....................   Passed    0.00 sec
+      Start 17: command-line-unit
+11/74 Test #26: screen-switch ....................   Passed    0.02 sec
+12/74 Test #17: command-line-unit ................   Passed    0.01 sec
+      Start 11: group-members-unit
+      Start 62: readout
+13/74 Test #11: group-members-unit ...............   Passed    0.00 sec
+      Start 55: fixture-library
+14/74 Test #62: readout ..........................   Passed    0.00 sec
+      Start 66: independent-show-unit
+15/74 Test #55: fixture-library ..................   Passed    0.01 sec
+      Start 68: executor-functions-unit
+16/74 Test #74: native-patch-entrypoint ..........   Passed    0.26 sec
+      Start 22: console-unit
+17/74 Test #68: executor-functions-unit ..........   Passed    0.01 sec
+      Start 29: sheet-options
+18/74 Test #66: independent-show-unit ............   Passed    0.02 sec
+      Start 61: dmx-sheet
+19/74 Test #72: storage-safety-entrypoint ........   Passed    0.25 sec
+      Start 56: fixture-instance-import
+20/74 Test #22: console-unit .....................   Passed    0.01 sec
+      Start 18: command-unit
+21/74 Test #61: dmx-sheet ........................   Passed    0.01 sec
+      Start  1: container-unit
+22/74 Test #18: command-unit .....................   Passed    0.01 sec
+      Start  2: binary-reader-unit
+23/74 Test #56: fixture-instance-import ..........   Passed    0.01 sec
+      Start  3: record-unit
+24/74 Test  #1: container-unit ...................   Passed    0.01 sec
+25/74 Test #29: sheet-options ....................   Passed    0.01 sec
+      Start 20: fade-unit
+      Start 32: executor-unit
+26/74 Test  #2: binary-reader-unit ...............   Passed    0.01 sec
+27/74 Test  #3: record-unit ......................   Passed    0.00 sec
+28/74 Test #20: fade-unit ........................   Passed    0.00 sec
+      Start  4: root-start-unit
+      Start 54: backup-workflow
+      Start 19: programmer-unit
+29/74 Test #41: console-layout ...................   Passed    0.13 sec
+30/74 Test #32: executor-unit ....................   Passed    0.01 sec
+      Start 65: presets-unit
+      Start 53: playback-window
+31/74 Test  #4: root-start-unit ..................   Passed    0.01 sec
+32/74 Test #54: backup-workflow ..................   Passed    0.01 sec
+      Start  7: tree-unit
+      Start 28: update-goto
+33/74 Test #65: presets-unit .....................   Passed    0.00 sec
+34/74 Test #19: programmer-unit ..................   Passed    0.01 sec
+      Start 14: patch-layers-unit
+      Start 34: show-save-unit
+35/74 Test  #7: tree-unit ........................   Passed    0.00 sec
+36/74 Test #28: update-goto ......................   Passed    0.00 sec
+      Start 45: stage-3d-live-scene
+      Start 48: attribute-columns
+37/74 Test #14: patch-layers-unit ................   Passed    0.00 sec
+      Start 25: encoder-unit
+38/74 Test #53: playback-window ..................   Passed    0.01 sec
+39/74 Test #34: show-save-unit ...................   Passed    0.01 sec
+40/74 Test #45: stage-3d-live-scene ..............   Passed    0.00 sec
+      Start 33: effect-unit
+      Start 10: show-patch-unit
+      Start 58: fixture-profile-registry
+41/74 Test #48: attribute-columns ................   Passed    0.01 sec
+42/74 Test #25: encoder-unit .....................   Passed    0.01 sec
+      Start 50: cell-edit
+      Start 60: session-dispatch
+43/74 Test #10: show-patch-unit ..................   Passed    0.00 sec
+44/74 Test #33: effect-unit ......................   Passed    0.01 sec
+      Start 36: patch-unit
+      Start 52: masters
+45/74 Test #50: cell-edit ........................   Passed    0.00 sec
+      Start 43: stage-view
+46/74 Test #60: session-dispatch .................   Passed    0.00 sec
+      Start 51: pool
+47/74 Test #36: patch-unit .......................   Passed    0.00 sec
+48/74 Test #58: fixture-profile-registry .........   Passed    0.01 sec
+      Start 23: off-executor
+      Start 57: fixture-catalog
+49/74 Test #52: masters ..........................   Passed    0.01 sec
+      Start 35: show-load-unit
+50/74 Test #43: stage-view .......................   Passed    0.01 sec
+      Start  8: show-file-unit
+51/74 Test #51: pool .............................   Passed    0.01 sec
+52/74 Test #23: off-executor .....................   Passed    0.00 sec
+      Start 37: sacn-unit
+      Start  9: cue-levels-unit
+53/74 Test #57: fixture-catalog ..................   Passed    0.01 sec
+      Start 38: input-unit
+54/74 Test #35: show-load-unit ...................   Passed    0.01 sec
+55/74 Test  #8: show-file-unit ...................   Passed    0.00 sec
+      Start 63: channel-sheet
+      Start 12: setup-bar-unit
+56/74 Test #37: sacn-unit ........................   Passed    0.01 sec
+      Start 21: artnet-unit
+57/74 Test  #9: cue-levels-unit ..................   Passed    0.01 sec
+58/74 Test #39: discovery-unit ...................   Passed    0.31 sec
+59/74 Test #38: input-unit .......................   Passed    0.01 sec
+      Start 27: store-method
+      Start 31: command-dialogs
+      Start 30: setup-tree
+60/74 Test #12: setup-bar-unit ...................   Passed    0.01 sec
+61/74 Test #63: channel-sheet ....................   Passed    0.01 sec
+62/74 Test #21: artnet-unit ......................   Passed    0.00 sec
+      Start 49: filters
+      Start 24: executor-zone
+      Start 42: window-layout
+63/74 Test #27: store-method .....................   Passed    0.01 sec
+      Start 15: assign-executor-unit
+64/74 Test #31: command-dialogs ..................   Passed    0.01 sec
+65/74 Test #30: setup-tree .......................   Passed    0.01 sec
+66/74 Test #49: filters ..........................   Passed    0.00 sec
+      Start 13: edit-fixture-unit
+      Start 46: native-stage-positions
+      Start 47: native-channel-attributes
+67/74 Test #24: executor-zone ....................   Passed    0.01 sec
+68/74 Test #42: window-layout ....................   Passed    0.01 sec
+69/74 Test #15: assign-executor-unit .............   Passed    0.01 sec
+70/74 Test #13: edit-fixture-unit ................   Passed    0.00 sec
+71/74 Test #46: native-stage-positions ...........   Passed    0.00 sec
+72/74 Test #47: native-channel-attributes ........   Passed    0.00 sec
+73/74 Test #69: session-dispatch-entrypoint ......   Passed    0.61 sec
+74/74 Test #71: stage-3d-entrypoint ..............   Passed    0.99 sec
+
+100% tests passed out of 74
+
+Total Test time (real) =   0.99 sec

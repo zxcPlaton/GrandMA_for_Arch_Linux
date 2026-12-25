@@ -1,0 +1,13 @@
+ok: folder beside bin -> XML catalog filtered -> real patch -> same type retains reserved footprint -> generic attribute -> Backup Save
+ok: direct Setup click, pending prompt, real Schedule Add/Edit, Types, Close, Setup-to-Backup Save
+ok: actual Backup key preserves pending prompt, Save/New/Load through mouse, own show roundtrip
+actual Please submitted a Window command {}
+Please committed numeric DMX editor {}
+Solo key and fixture mouse selection affect live DMX cells {'baseline_to_solo': [0, 50, 53], 'selection_change': [47, 50, 0], 'back_to_baseline': [0, 0, 0]}
+fixture order and first Clear visible {'changed_pixels': 3530}
+raw-channel mask rendered and hit the intended owner {}
+Channel Sort live cell follows selection order; dialog boundary does not scroll underlying sheet {}
+real Playback Big page 2 button started executor 31/sequence 31 {}
+real Action Buttons page 2 used the same slot {}
+Stage Follow refused visibly rather than pretending to select all scenery {}
+Stage native perspective toggle, camera wheel, orbit/pan drag, fit, scenery toggle and plan return {}

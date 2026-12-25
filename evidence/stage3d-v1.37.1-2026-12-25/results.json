@@ -1,0 +1,58 @@
+{
+  "version": "1.37.1",
+  "tested_code_commit": "d7ff1505b335f8c1319718b0f82ca046dc347235",
+  "build": "Release, Linux x86_64, Debian 13 GCC 14.2, CMake/Ninja",
+  "ctest": {
+    "passed": 74,
+    "total": 74,
+    "vendor_data_required": false
+  },
+  "arch_runtime": {
+    "bootstrap": "2026.12.01",
+    "bootstrap_sha256": "9aae9261f3cbbbec396f73ca0173834f0f451e33679ad753f1a80a0dec7eeb0c",
+    "signed_x11_packages_verified": true,
+    "isolated_xvfb": true,
+    "live_workflow_groups_passed": 13,
+    "live_workflow_groups_total": 13,
+    "reextracted_binary_ldd_all_resolved": true,
+    "reextracted_new_show_check": true,
+    "reextracted_private_fixture_catalog_check": true,
+    "reextracted_private_native_show_check": true,
+    "dependencies": [
+      "libX11",
+      "libz",
+      "libexpat",
+      "libstdc++",
+      "libm",
+      "libgcc_s",
+      "libc"
+    ]
+  },
+  "stage_3d": {
+    "synthetic_scene_and_UI_checks_passed": true,
+    "private_native_show_ingest_and_cue_preview_passed": true,
+    "private_source_unchanged": true,
+    "private_data_published": false,
+    "approximate_optics_and_generic_proxies": true,
+    "preview_disabled_with_real_output_sink": true,
+    "scenery_hidden_by_default": true,
+    "decor_toggle_tested_live": true,
+    "synthetic_mesh_toggle_pixels_reversible": true,
+    "private_native_render_restored_byte_equal": true
+  },
+  "asset": {
+    "name": "gma2port-v1.37.1-linux-x86_64.tar.gz",
+    "bytes": 1493012,
+    "sha256": "f126c93d51eae5fd4452c25f2d2379fe8b699799b21e2b0edfcc037d462e37cb",
+    "both_reextracted_binaries_byte_equal": true,
+    "user_or_vendor_data_included": false
+  },
+  "not_tested": [
+    "physical lighting output",
+    "real control hardware",
+    "complete MA3D visual parity",
+    "complete MA2 feature parity",
+    "Arch desktop VM",
+    "makepkg"
+  ]
+}
