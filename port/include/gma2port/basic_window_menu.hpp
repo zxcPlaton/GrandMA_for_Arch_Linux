@@ -57,10 +57,10 @@ inline BasicWindowMenuLayout basic_window_menu_layout(Rect host) {
     const int w=std::min(600,host.w-8),h=std::min(325,host.h-8);
     const int x=host.x+(host.w-w)/2,y=host.y+(host.h-h)/2;
     auto r=[&](int a,int b,int c,int d){return Rect{x+a*w/600,y+b*h/325,c*w/600,d*h/325};};
-    l.box={x,y,w,h};l.title=r(0,0,440,29);l.clear=r(440,0,96,29);l.close=r(536,0,64,29);
-    for(int i=0;i<6;++i)l.tabs[static_cast<std::size_t>(i)]=r(i*100,30,99,31);
-    for(int i=0;i<20;++i)l.items[static_cast<std::size_t>(i)]=r(10+(i%5)*117,70+(i/5)*56,105,48);
-    l.notice=r(8,299,584,23);
+    l.box={x,y,w,h};l.title=r(0,0,440,31);l.clear=r(441,0,97,31);l.close=r(539,0,61,31);
+    for(int i=0;i<6;++i)l.tabs[static_cast<std::size_t>(i)]=r(i*100,32,99,36);
+    for(int i=0;i<20;++i)l.items[static_cast<std::size_t>(i)]=r(20+(i%5)*114,86+(i/5)*57,105,49);
+    l.notice=r(8,309,584,15);
     return l;
 }
 inline int basic_window_tab_at(const BasicWindowMenuLayout& l,int x,int y) {

@@ -896,7 +896,8 @@ int main(int argc, char** argv) {
           const bool had=frame_cells[i]!=SessionState::WindowType::Empty,has=session.windows[i]!=SessionState::WindowType::Empty;
           if(had&&has&&old_slot<window_frames.size())next.set_frame(new_slot,window_frames.frame(old_slot).rect(),area);
           if(!had&&has){if(new_index!=SessionState::kNoWindow)viable=false;new_index=new_slot;}
-          if(had)++old_slot;if(has)++new_slot;
+          if(had)++old_slot;
+          if(has)++new_slot;
         }
         if(new_index!=SessionState::kNoWindow){
           if(!new_frame_anchor)viable=false;

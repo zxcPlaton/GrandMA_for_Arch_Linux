@@ -824,12 +824,12 @@ void draw_console_layout(Surface& s, Ui& ui,
   if (session.basic_window_menu_open && session.has_workspace()) {
     const auto layout=basic_window_menu_layout(ConsolePanel::workspace_rect(w,h,t));
     if(!layout.box.empty()) {
-      s.fill_rect(layout.box.x,layout.box.y,layout.box.w,layout.box.h,t.panel_dark);
-      s.frame_rect(layout.box.x,layout.box.y,layout.box.w,layout.box.h,t.frame);
+      s.fill_rect(layout.box.x,layout.box.y,layout.box.w,layout.box.h,0x1b1b1b);
+      s.rounded_frame(layout.box.x,layout.box.y,layout.box.w,layout.box.h,3,0xe6a900);
       auto box=[&](Rect q,std::string_view label,std::uint32_t bg,std::uint32_t fg,std::uint32_t border,int height){
         if(q.empty())return;
-        s.fill_rect(q.x,q.y,q.w,q.h,bg);
-        s.frame_rect(q.x,q.y,q.w,q.h,border);
+        s.rounded_rect(q.x,q.y,q.w,q.h,3,bg);
+        s.rounded_frame(q.x,q.y,q.w,q.h,3,border);
         const auto split=label.find('\n');
         const auto first=label.substr(0,split),second=split==std::string_view::npos?std::string_view{}:label.substr(split+1);
         auto line=[&](std::string_view txt,int yy) {
@@ -842,14 +842,28 @@ void draw_console_layout(Surface& s, Ui& ui,
         line(first,yy);
         if(n==2)line(second,yy+height);
       };
-      box(layout.title,"Create Basic Window",0x000075,t.text,t.frame,14);
-      box(layout.clear,"Clear Screen",t.well,0xe03030,0xe03030,11);
-      box(layout.close,"X",t.well,t.accent,t.accent_dim,14);
-      for(std::size_t i=0;i<basic_window_tabs.size();++i)
-        box(layout.tabs[i],basic_window_tabs[i],t.panel,static_cast<std::size_t>(session.basic_window_tab)==i?t.accent:t.text,t.frame,11);
+      constexpr auto amber=0xe7ab00u,blue=0x3046f0u;
+      box(layout.title,"Create Basic Window",0x000076,t.text,blue,11);
+      box(layout.clear,"Clear\nScreen",t.well,0xf13323,0xee2b15,10);
+      box(layout.close,"",t.well,t.accent,blue,12);
+      const auto cx=layout.close.x+layout.close.w/2,cy=layout.close.y+layout.close.h/2;
+      s.thick_line(cx-6,cy-6,cx+6,cy+6,3.f,amber);s.thick_line(cx+6,cy-6,cx-6,cy+6,3.f,amber);
+      for(std::size_t i=0;i<basic_window_tabs.size();++i) {
+        const auto active=static_cast<std::size_t>(session.basic_window_tab)==i;
+        const auto q=layout.tabs[i];box(q,basic_window_tabs[i],0x1b1b1b,active?t.accent:t.text,amber,11);
+        if(active)s.fill_rect(q.x+2,q.y+q.h-1,q.w-4,2,0x1b1b1b);
+      }
       const auto items=basic_window_items(session.basic_window_tab);
-      for(std::size_t i=0;i<items.size();++i)
-        box(layout.items[i],items[i].label,t.well,items[i].type?t.text:t.text_muted,items[i].type?t.accent_dim:t.frame,11);
+      for(std::size_t i=0;i<items.size();++i) {
+        const auto q=layout.items[i];auto label=items[i].label;
+        const bool numbered=(session.basic_window_tab==BasicWindowTab::Presets && i>=2 && label.size()>2 && label[1]==' ');
+        const char number=numbered?label[0]:' ';
+        if(numbered)label.remove_prefix(2);
+        // Original active tiles have an amber rounded border on black.
+        // Our documented limitation: genuinely unsupported entries are grey.
+        box(q,label,t.well,items[i].type?t.text:t.text_muted,items[i].type?amber:t.frame,11);
+        if(numbered)s.stroke_text_line(q.x+5,q.y+3,std::string(1,number),t.text,9);
+      }
       std::string notice=session.basic_window_notice.empty()?"Grey items: not yet implemented":session.basic_window_notice;
       while(!notice.empty() && stroke_text_width(notice,10)>layout.notice.w-4)notice.pop_back();
       s.stroke_text_line(layout.notice.x+2,layout.notice.y+3,notice,t.text_dim,10);

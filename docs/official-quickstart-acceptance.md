@@ -16,7 +16,9 @@ images. Real hardware output remains outside these tests.
 
 The observed popup is 600×325 with a blue title bar, a red Clear Screen
 button and X, six equal tabs (Sheets, Pools, Presets, Playbacks, Other,
-System), and up to 20 tiles in a 5-column grid. Native supported entries
+System), and up to 20 tiles in a 5-column grid. The independently drawn buttons use the
+observed amber-on-black borders, a red outlined two-line Clear Screen, large
+cross, and separate upper-left numerals on typed preset tiles. Native supported entries
 open actual windows with mouse clicks. Unimplemented menu entries are
 grey and explicitly reported as unavailable. Exact placement of every
 tile beyond the directly observed Sheets/Presets reference is not claimed.
