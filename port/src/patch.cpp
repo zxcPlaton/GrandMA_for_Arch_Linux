@@ -8,7 +8,23 @@
 
 namespace gma2port {
 
+bool valid_stage_placement(const StagePlacement& p) {
+  return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
+         std::isfinite(p.yaw) && std::isfinite(p.pitch) &&
+         std::abs(p.x)<=10000 && std::abs(p.y)<=10000 && std::abs(p.z)<=10000 &&
+         std::abs(p.yaw)<=360 && std::abs(p.pitch)<=180;
+}
+
+bool PatchTable::set_stage_position(int fixture,const StagePlacement& position) {
+  const auto* old = find(fixture);
+  if (!old) { error_ = "StagePosition: fixture is not patched"; return false; }
+  if (!valid_stage_placement(position)) { error_ = "StagePosition: invalid placement"; return false; }
+  auto entry = *old;
+  entry.stage_position = position;
+  return set(entry);
+}
 bool PatchTable::set(const PatchEntry& entry) {
+  if (entry.stage_position && !valid_stage_placement(*entry.stage_position)) { error_ = "patch: invalid stage placement"; return false; }
   if (entry.fixture <= 0 || entry.universe == 0) {
     error_ = "patch: fixture and universe must be positive";
     return false;

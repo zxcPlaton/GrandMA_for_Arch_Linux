@@ -116,6 +116,10 @@ std::string fold_profile_id(std::string name) {
 }
 
 bool validate_saved_profiles(const SavedShow& show, std::string& error) {
+  for (const auto& entry : show.patches)
+    if (entry.stage_position && !valid_stage_placement(*entry.stage_position)) {
+      error = "invalid stage placement"; return false;
+    }
   if (const auto verdict = validate_fixture_profiles(show.fixture_profiles); !verdict.ok) {
     error = verdict.message;
     return false;
@@ -333,6 +337,12 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       write_metadata(slot.name,slot.semantics);
     }
   }
+  for (const auto& entry : show.patches)
+    if (entry.stage_position) {
+      const auto& pos = *entry.stage_position;
+      f << "stageposition " << entry.fixture << ' ' << pos.x << ' ' << pos.y << ' ' << pos.z
+        << ' ' << pos.yaw << ' ' << pos.pitch << "\n";
+    }
   // Patch, one line per fixture. Writing nothing when there is no patch is correct:
   // an absent patch means the identity mapping, and a reader can tell that apart
   // from a truncated file because the header and version are checked first.
@@ -453,6 +463,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   int line_no = 1;
   std::set<std::pair<int, int>> cue_ids;
   std::set<int> effect_ids, executor_ids, patch_ids;
+  std::map<int,StagePlacement> stage_positions;
   std::set<std::pair<std::string,std::string>> explicit_channel_metadata;
   std::size_t semantic_records = 0;
   const auto find_metadata = [&](const std::string& id, const std::string& name) -> FixtureChannelSemantics* {
@@ -693,6 +704,13 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       result.executors.push_back(x);
       cur_cue = nullptr;
       cur_effect = nullptr;
+    } else if (kind == "stageposition") {
+      int id=0; StagePlacement pos;
+      if (!(is >> id >> pos.x >> pos.y >> pos.z >> pos.yaw >> pos.pitch) ||
+          id<=0 || !valid_stage_placement(pos) || !stage_positions.emplace(id,pos).second)
+        return (error = "invalid or duplicate stage placement"), false;
+      is >> std::ws;
+      if (!is.eof()) return (error = "trailing stage placement data"), false;
     } else if (kind == "patch") {
       PatchEntry p;
       std::string tok;
@@ -1141,6 +1159,11 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     }
   }
 
+  for (auto& entry : result.patches)
+    if (const auto it = stage_positions.find(entry.fixture); it != stage_positions.end()) {
+      entry.stage_position = it->second; stage_positions.erase(it);
+    }
+  if (!stage_positions.empty()) return (error = "stage placement references unpatched fixture"), false;
   // Names are applied here, after every record is in, so `fxname` may appear before or after its patch
   // line and still land on the right entry.
   for (auto& p : result.patches) {

@@ -1,0 +1,119 @@
+#include "gma2port/stage_3d.hpp"
+#include "gma2port/console.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cctype>
+#include <map>
+#include <numbers>
+#include <set>
+
+namespace gma2port {
+namespace {
+struct Value { double level; const AttributeSlot* slot=nullptr; };
+std::optional<double> read(const std::vector<std::uint8_t>& frame,const PatchEntry& e,int coarse,int fine=-1,int ultra=-1) {
+    auto valid=[&](int n){return n>=0 && n<e.footprint && static_cast<std::size_t>(e.address-1+n)<frame.size();};
+    if (!valid(coarse) || (fine>=0 && !valid(fine)) || (ultra>=0 && (fine<0 || !valid(ultra)))) return {};
+    std::uint32_t raw=frame[static_cast<std::size_t>(e.address-1+coarse)], max=255;
+    if(fine>=0){raw=raw*256+frame[static_cast<std::size_t>(e.address-1+fine)];max=65535;}
+    if(ultra>=0){raw=raw*256+frame[static_cast<std::size_t>(e.address-1+ultra)];max=16777215;}
+    return static_cast<double>(raw)/max;
+}
+std::optional<Value> parameter(const PatchTable& patch,const PatchEntry& e,const FixtureProfile* profile,
+                               const std::vector<std::uint8_t>& frame,const std::string& name) {
+    int off=-1; bool native_map=false;
+    // Explicit native mappings win, but ambiguous duplicates are unresolved.
+    for(const auto& [key,attr]:patch.channel_attributes()){
+        if(key.first!=e.fixture) continue;
+        native_map=true;
+        std::string low=attr;
+        std::transform(low.begin(),low.end(),low.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+        if(low!=name) continue;
+        if(off>=0) return {};
+        off=key.second;
+    }
+    if(off>=0) {if(auto v=read(frame,e,off)) return Value{*v}; return {};}
+    if(native_map || !profile || (profile->imported && !imported_mapping_valid(patch,e.fixture))) return {};
+    auto canonical=profile->canonical_attribute(name);
+    for(const auto& slot:profile->slots) if(slot.name==canonical){
+        int fine=profile->fine_offset_of(name);
+        if(auto v=read(frame,e,slot.offset,fine,slot.ultra_offset)) return Value{*v,&slot};
+    }
+    return {};
+}
+double angle(const Value& v,double span) {
+    // Declared natural ranges in degrees are usable for pan/tilt; otherwise
+    // use a clearly approximate conventional centered preview span.
+    if(v.slot && v.slot->semantics.functions.size()==1){
+        const auto& f=v.slot->semantics.functions.front();
+        if(f.has_natural && f.natural_from<f.natural_to &&
+            f.natural_from>=-720 && f.natural_to<=720 &&
+            (!f.has_dmx || (f.min_dmx_24==0 && f.max_dmx_24==16777215)))
+            return f.natural_from+(f.natural_to-f.natural_from)*v.level;
+    }
+    return (v.level-0.5)*span;
+}
+}
+Stage3DScene stage_3d_scene(const Console& console,const std::vector<int>& selected) {
+    Stage3DScene scene;
+    const auto& patch=console.patch();
+    std::map<std::uint16_t,std::vector<std::uint8_t>> frames;
+    const std::set<int> selection(selected.begin(),selected.end());
+    constexpr std::size_t limit=256;
+    for(const auto& e:patch.entries()){
+        if(scene.fixtures.size()>=limit){++scene.omitted_count;continue;}
+        Stage3DFixture f;
+        f.fixture=e.fixture; f.selected=selection.count(e.fixture)!=0;
+        f.label=e.name.empty() ? std::to_string(e.fixture_id?e.fixture_id:static_cast<unsigned>(e.fixture)):e.name;
+        double yaw=0,pitch=0;
+        if(e.stage_position){
+            const auto& pos=*e.stage_position;
+            f.position={static_cast<float>(pos.x),static_cast<float>(pos.y),static_cast<float>(pos.z)};
+            yaw=pos.yaw; pitch=pos.pitch; f.placed=true;
+        }else{
+            const auto n=scene.automatic_count++;
+            f.position={static_cast<float>(static_cast<int>(n%16)-7)*1.5f,
+                        static_cast<float>(n/16)*1.5f,5};
+        }
+        auto it=frames.find(e.universe);
+        if(it==frames.end()) it=frames.emplace(e.universe,console.dmx_frame(e.universe)).first;
+        const auto& frame=it->second;
+        const auto* profile=find_profile(patch.type_of(e.fixture));
+        auto get=[&](const std::string& name){return parameter(patch,e,profile,frame,name);};
+        auto dimmer=resolve_dimmer(patch,e.fixture);
+        auto r=get("red"); if(!r)r=get("colorrgb1");
+        auto g=get("green"); if(!g)g=get("colorrgb2");
+        auto b=get("blue"); if(!b)b=get("colorrgb3");
+        auto w=get("white"); if(!w)w=get("colorrgb5");
+        auto a=get("amber"); if(!a)a=get("colorrgb4");
+        const bool colors=r||g||b||w||a;
+        auto level=[](const auto& v){return v?v->level:0.0;};
+        double red=level(r)+level(w)+level(a),green=level(g)+level(w)+0.5*level(a),blue=level(b)+level(w);
+        double peak=std::max({red,green,blue});
+        if(colors){
+            auto byte=[&](double v){return static_cast<std::uint32_t>(std::lround(peak>0?255*v/peak:0));};
+            f.color=(byte(red)<<16)|(byte(green)<<8)|byte(blue);
+            f.approximate=true;
+        }
+        if(dimmer.kind==DimmerKind::Physical){
+            if(auto dim=read(frame,e,dimmer.offset,dimmer.fine_offset,dimmer.ultra_offset)){
+                f.light_known=true; f.intensity=static_cast<float>(*dim*(colors?std::min(peak,1.0):1.0));
+            }
+        }else if(dimmer.kind==DimmerKind::Virtual && colors){
+            // Effective physical color bytes already include virtual DIM and GM.
+            f.light_known=true; f.intensity=static_cast<float>(std::min(peak,1.0));
+        }else if(colors && (r||g||b)){
+            // Explicit mapped additive channels with no intensity mechanism:
+            // their physical bytes are already the light levels.
+            f.light_known=true; f.intensity=static_cast<float>(std::min(peak,1.0));
+        }
+        if(auto pan=get("pan")){yaw+=angle(*pan,540);f.approximate=true;}
+        if(auto tilt=get("tilt")){pitch+=angle(*tilt,270);f.approximate=true;}
+        const double az=yaw*std::numbers::pi/180.0, el=pitch*std::numbers::pi/180.0;
+        f.direction={static_cast<float>(std::sin(az)*std::sin(el)),
+                     static_cast<float>(std::cos(az)*std::sin(el)),static_cast<float>(-std::cos(el))};
+        if(!f.light_known)++scene.unresolved_count;
+        scene.fixtures.push_back(std::move(f));
+    }
+    return scene;
+}
+}

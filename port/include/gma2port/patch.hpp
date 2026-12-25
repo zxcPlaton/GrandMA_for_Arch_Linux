@@ -14,6 +14,12 @@ namespace gma2port {
 // never be confused with the dimmer map.
 using AttributeLevels = std::map<std::pair<int, std::string>, double>;
 
+struct StagePlacement {
+    double x=0, y=0, z=0, yaw=0, pitch=0;
+    bool operator==(const StagePlacement&) const = default;
+};
+[[nodiscard]] bool valid_stage_placement(const StagePlacement&);
+
 // One patch entry: where a fixture's channels actually live on the wire.
 //
 // The console patches a fixture to a universe and a start address; a fixture
@@ -36,6 +42,7 @@ struct PatchEntry {
     // every fixture in three shows -- 83/83, 174/174, 74/74 -- so it is a fixed field, not a guess fitted
     // to one file.
     std::string name;
+    std::optional<StagePlacement> stage_position;
 
     // The show's own Fixture ID and Channel ID, stored in class 45 immediately after the name:
     // [u32 0x30][u32 fixture_id][u32 channel_id]. Measured on the real shows: mean girls 170/170
@@ -65,6 +72,7 @@ public:
     // Adds or replaces the entry for `fixture`. Returns false and sets `error`
     // when the address range is impossible or the footprint is zero.
     bool set(const PatchEntry& entry);
+    bool set_stage_position(int fixture, const StagePlacement&);
     [[nodiscard]] std::string error() const { return error_; }
 
     [[nodiscard]] const PatchEntry* find(int fixture) const;

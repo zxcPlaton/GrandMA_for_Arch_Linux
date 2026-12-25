@@ -1021,6 +1021,7 @@ Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch
   case CommandKind::Move:
     r = {false, "Copy/Move need the console: run it through Console"};
     break;
+  case CommandKind::StagePosition:
   case CommandKind::Patch:
     r = {false, "Patch needs the console: run it through Console"};
     break;

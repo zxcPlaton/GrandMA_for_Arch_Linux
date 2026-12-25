@@ -1595,6 +1595,21 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       last_message_ += " (replaced the existing cue " + std::to_string(to) + ")";
     return {true, last_message_};
   }
+  case CommandKind::StagePosition: {
+    const PatchEntry* found = nullptr;
+    for (const auto& entry : patch_.entries()) {
+      if ((entry.fixture_id ? entry.fixture_id : static_cast<unsigned>(entry.fixture)) !=
+          static_cast<unsigned>(cmd.stage_fixture)) continue;
+      if(found) return {false,"StagePosition: ambiguous fixture ID"};
+      found=&entry;
+    }
+    if(!found || cmd.stage_fixture<=0) return {false,"StagePosition: fixture is not patched"};
+    auto entry=*found;
+    if(cmd.stage_auto) entry.stage_position.reset();
+    else entry.stage_position=StagePlacement{cmd.stage_x,cmd.stage_y,cmd.stage_z,cmd.stage_yaw,cmd.stage_pitch};
+    if(!patch_.set(entry)) return {false,patch_.error()};
+    return {true,cmd.stage_auto?"StagePosition: automatic preview layout":"StagePosition: preview placement saved"};
+  }
   case CommandKind::Patch: {
     if (!cmd.error.empty())
       return {false, cmd.error};
@@ -2489,7 +2504,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
               const auto& b = native_patch_entries_[i];
               if (a.fixture != b.fixture || a.universe != b.universe || a.address != b.address ||
                   a.footprint != b.footprint || a.name != b.name || a.fixture_id != b.fixture_id ||
-                  a.channel_id != b.channel_id) {
+                  a.channel_id != b.channel_id || a.stage_position != b.stage_position) {
                 patch_same = false;
                 break;
               }
