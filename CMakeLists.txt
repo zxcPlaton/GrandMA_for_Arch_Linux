@@ -438,6 +438,8 @@ if(Python3_Interpreter_FOUND)
 
     add_test(NAME fixture-library-entrypoint COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixture_library_entrypoint.py $<TARGET_FILE:gma2-port-offscreen>)
+    add_test(NAME stage-3d-entrypoint COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/stage_3d_entrypoint.py $<TARGET_FILE:gma2-port-offscreen>)
 
     add_test(NAME storage-safety-entrypoint COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_safety_entrypoint.py $<TARGET_FILE:gma2-port-offscreen>)
