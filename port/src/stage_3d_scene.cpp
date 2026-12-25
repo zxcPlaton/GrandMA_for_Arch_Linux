@@ -19,24 +19,39 @@ std::optional<double> read(const std::vector<std::uint8_t>& frame,const PatchEnt
     return static_cast<double>(raw)/max;
 }
 std::optional<Value> parameter(const PatchTable& patch,const PatchEntry& e,const FixtureProfile* profile,
-                               const std::vector<std::uint8_t>& frame,const std::string& name) {
-    int off=-1; bool native_map=false;
-    // Explicit native mappings win, but ambiguous duplicates are unresolved.
-    for(const auto& [key,attr]:patch.channel_attributes()){
-        if(key.first!=e.fixture) continue;
-        native_map=true;
+                               const std::vector<std::uint8_t>& frame,const std::string& name,
+                               const std::string& alias,bool& ambiguous) {
+    if(profile && profile->imported && !imported_mapping_valid(patch,e.fixture)){
+        ambiguous=true;return {};
+    }
+    int off=-1;
+    // Inspect only this fixture's contiguous ordered map range.
+    const auto& attrs=patch.channel_attributes();
+    const auto first=attrs.lower_bound({e.fixture,0});
+    const bool native_map=first!=attrs.end() && first->first.first==e.fixture;
+    for(auto it=first;it!=attrs.end() && it->first.first==e.fixture;++it){
+        const auto& [key,attr]=*it;
         std::string low=attr;
         std::transform(low.begin(),low.end(),low.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
-        if(low!=name) continue;
-        if(off>=0) return {};
+        if(low!=name && (alias.empty() || low!=alias)) continue;
+        if(off>=0){ambiguous=true;return {};}
         off=key.second;
     }
-    if(off>=0) {if(auto v=read(frame,e,off)) return Value{*v}; return {};}
-    if(native_map || !profile || (profile->imported && !imported_mapping_valid(patch,e.fixture))) return {};
+    if(off>=0) {
+        if(auto v=read(frame,e,off)) return Value{*v};
+        ambiguous=true;return {};
+    }
+    if(native_map || !profile) return {};
     auto canonical=profile->canonical_attribute(name);
+    if(!alias.empty()){
+        auto alternate=profile->canonical_attribute(alias);
+        if(canonical.empty())canonical=alternate;
+        else if(!alternate.empty() && alternate!=canonical){ambiguous=true;return {};}
+    }
     for(const auto& slot:profile->slots) if(slot.name==canonical){
-        int fine=profile->fine_offset_of(name);
+        int fine=profile->fine_offset_of(canonical);
         if(auto v=read(frame,e,slot.offset,fine,slot.ultra_offset)) return Value{*v,&slot};
+        ambiguous=true;return {};
     }
     return {};
 }
@@ -78,17 +93,26 @@ Stage3DScene stage_3d_scene(const Console& console,const std::vector<int>& selec
         if(it==frames.end()) it=frames.emplace(e.universe,console.dmx_frame(e.universe)).first;
         const auto& frame=it->second;
         const auto* profile=find_profile(patch.type_of(e.fixture));
-        auto get=[&](const std::string& name){return parameter(patch,e,profile,frame,name);};
+        bool ambiguous=false;
+        auto get=[&](const std::string& name,const std::string& alias=""){
+            return parameter(patch,e,profile,frame,name,alias,ambiguous);
+        };
         auto dimmer=resolve_dimmer(patch,e.fixture);
-        auto r=get("red"); if(!r)r=get("colorrgb1");
-        auto g=get("green"); if(!g)g=get("colorrgb2");
-        auto b=get("blue"); if(!b)b=get("colorrgb3");
-        auto w=get("white"); if(!w)w=get("colorrgb5");
-        auto a=get("amber"); if(!a)a=get("colorrgb4");
+        // Detect duplicate native DIM/DIMMER keys rather than silently fall
+        // through to additive output for a fixture with ambiguous intensity.
+        (void)get("dim","dimmer");
+        auto r=get("red","colorrgb1");
+        auto g=get("green","colorrgb2");
+        auto b=get("blue","colorrgb3");
+        auto w=get("white","colorrgb5");
+        auto a=get("amber","colorrgb4");
         const bool colors=r||g||b||w||a;
         auto level=[](const auto& v){return v?v->level:0.0;};
         double red=level(r)+level(w)+level(a),green=level(g)+level(w)+0.5*level(a),blue=level(b)+level(w);
         double peak=std::max({red,green,blue});
+        // Hue uses additive mixing, but intensity uses the greatest emitter.
+        // Summing red + white would saturate intensity at 50% virtual DIM/GM.
+        const double emitter=std::max({level(r),level(g),level(b),level(w),level(a)});
         if(colors){
             auto byte=[&](double v){return static_cast<std::uint32_t>(std::lround(peak>0?255*v/peak:0));};
             f.color=(byte(red)<<16)|(byte(green)<<8)|byte(blue);
@@ -96,21 +120,22 @@ Stage3DScene stage_3d_scene(const Console& console,const std::vector<int>& selec
         }
         if(dimmer.kind==DimmerKind::Physical){
             if(auto dim=read(frame,e,dimmer.offset,dimmer.fine_offset,dimmer.ultra_offset)){
-                f.light_known=true; f.intensity=static_cast<float>(*dim*(colors?std::min(peak,1.0):1.0));
+                f.light_known=true; f.intensity=static_cast<float>(*dim*(colors?emitter:1.0));
             }
         }else if(dimmer.kind==DimmerKind::Virtual && colors){
             // Effective physical color bytes already include virtual DIM and GM.
-            f.light_known=true; f.intensity=static_cast<float>(std::min(peak,1.0));
-        }else if(colors && (r||g||b)){
+            f.light_known=true; f.intensity=static_cast<float>(emitter);
+        }else if(colors){
             // Explicit mapped additive channels with no intensity mechanism:
             // their physical bytes are already the light levels.
-            f.light_known=true; f.intensity=static_cast<float>(std::min(peak,1.0));
+            f.light_known=true; f.intensity=static_cast<float>(emitter);
         }
         if(auto pan=get("pan")){yaw+=angle(*pan,540);f.approximate=true;}
         if(auto tilt=get("tilt")){pitch+=angle(*tilt,270);f.approximate=true;}
         const double az=yaw*std::numbers::pi/180.0, el=pitch*std::numbers::pi/180.0;
         f.direction={static_cast<float>(std::sin(az)*std::sin(el)),
                      static_cast<float>(std::cos(az)*std::sin(el)),static_cast<float>(-std::cos(el))};
+        if(ambiguous){f.light_known=false;f.intensity=0;}
         if(!f.light_known)++scene.unresolved_count;
         scene.fixtures.push_back(std::move(f));
     }

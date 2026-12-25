@@ -12,7 +12,7 @@ programmer values or guessed fixture state. Known physical slots use their
 actual coarse/fine/ultra positions; named native channel mappings read only
 their known bytes. Unmapped fixtures remain proxies without a known beam.
 Additive RGB hue and effective intensity are approximate visual proxies, not
-photometry. Physical intensity and physical colors multiply once, whereas
+photometry. Hue mixes additive channels; brightness is the maximum emitter level to preserve virtual DIM and GM scaling even when RGB and white overlap. Ambiguous aliases or DIM mappings are unresolved. Physical intensity and physical colors multiply once, whereas
 virtual DIM is already applied to physical RGB bytes and is not multiplied
 again. Approximate moving-head directions use declared full-range natural
 pan/tilt angles when available, otherwise a generic 540/270 degree span.
