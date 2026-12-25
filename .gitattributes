@@ -16,3 +16,7 @@ PKGBUILD text eol=lf
 *.txt  text
 *.png  binary
 *.gz   binary
+
+# Source release archives are for building. Historical reference captures, raw
+# research logs, and non-shipping evidence stay in the repository history.
+/evidence export-ignore
