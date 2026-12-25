@@ -181,7 +181,7 @@ Stage3DRenderStats render_stage_native(Surface& surface,Rect rect,const StageGeo
     struct Light{const Stage3DFixture* fi; float depth;};std::vector<Light> lights;lights.reserve(std::min(scene.fixtures.size(),max_fixtures));
     stats.fixtures_omitted=scene.fixtures.size()>max_fixtures?scene.fixtures.size()-max_fixtures:0;
     std::size_t n=0;for(auto& f:scene.fixtures){if(++n>max_fixtures)break;if(valid(f.position)&&f.fixture>0)lights.push_back({&f,r.p.view(f.position).z});}
-    for(auto& l:lights){const auto& f=*l.fi;box(r,f.position,.40f,.32f,f.selected?0xc1aa58:0x626a78);auto dir=unit(f.direction);if(valid(dir)&&dot(dir,dir)>.5f){V tip=add(f.position,mul(dir,.25f));r.line(f.position,tip,f.selected?0xffdb70:0x888e99);}}
+    for(auto& l:lights){const auto& f=*l.fi;box(r,f.position,.40f,.32f,f.selected?0xc1aa58:(f.placed?0x626a78:0x417588));auto dir=unit(f.direction);if(valid(dir)&&dot(dir,dir)>.5f){V tip=add(f.position,mul(dir,.25f));r.line(f.position,tip,f.selected?0xffdb70:0x888e99);}}
     std::stable_sort(lights.begin(),lights.end(),[](auto a,auto b){return a.depth>b.depth;});
     std::size_t active=0;for(auto& l:lights){const auto& f=*l.fi;if(!f.light_known||!std::isfinite(f.intensity)||f.intensity<=.001f||!valid(f.direction))continue;if(++active>max_beams||!r.work){++stats.beams_omitted;continue;}
         V dir=unit(f.direction);if(dot(dir,dir)<.5f)continue;float power=std::clamp(f.intensity,0.f,1.f),angle=std::clamp(sane(f.beam_angle,22),1.f,100.f)*pi/360.f;

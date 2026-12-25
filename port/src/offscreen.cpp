@@ -664,10 +664,25 @@ int main(int argc, char** argv) {
   session.preview_on = console.preview_edit();
   session.highlight_on = console.highlight_on();
   session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
-  gma2port::draw_console_layout(surface, ui, summary, browser, session, line.text(),
-                                session.focus_window, session.active_attribute_tab,
-                                session.active_value_layer, &window_frames,
-                                session.layer_control && !session.multi_control);
+  // Deterministic high-resolution export of the exact software preview for
+  // regression/inspection, without drawing a different lighting model.
+  const char* stage_only=std::getenv("GMA2_OFFSCREEN_STAGE_RENDER_ONLY");
+  if (stage_only && std::strcmp(stage_only,"1")==0 && session.stage_preview.enabled) {
+    const auto& geo=session.stage_preview.cached_geometry(summary.file,console.load_revision());
+    const auto scene=gma2port::stage_3d_scene(console,
+      programmer.selection_kind()==gma2port::ObjectKind::Fixture?programmer.selection():std::vector<int>{});
+    const auto stats=gma2port::render_stage_3d(surface,{0,0,surface.width(),surface.height()},geo,scene,session.stage_preview.camera);
+    surface.fill_rect(8,8,388,30,0x15191e);
+    surface.text(14,12,"Native Stage 3D - approximate light and optics",0xc8d4e0,1);
+    surface.text(14,24,"Native XYZ: "+std::to_string(scene.native_count)+"  Auto: "+
+      std::to_string(scene.automatic_count)+"  Unknown: "+std::to_string(scene.unresolved_count)+
+      (stats.reduced_resolution?"  adaptive":""),0xaebfce,1);
+  } else {
+    gma2port::draw_console_layout(surface, ui, summary, browser, session, line.text(),
+                                  session.focus_window, session.active_attribute_tab,
+                                  session.active_value_layer, &window_frames,
+                                  session.layer_control && !session.multi_control);
+  }
   std::printf("executors=%zu fader0=%.2f\n", bank.size(),
               bank.size() > 0 ? bank.fader(0) : 0.0);
   // The patch panel is drawn from the console's table, so printing that table is

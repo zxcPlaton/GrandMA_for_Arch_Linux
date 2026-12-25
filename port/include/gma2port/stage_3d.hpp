@@ -10,8 +10,8 @@
 namespace gma2port {
 
 // Native preview convention: metres, X across stage, Y depth, Z up. These
-// positions are explicit operator-authored placements or distinctly labelled
-// preview-only automatic layout, not guessed native fixture coordinates.
+// positions are guarded native XYZ, explicit operator-authored placements or
+// distinctly labelled preview-only automatic layout, never guessed show XYZ.
 struct StageVec3 { float x=0, y=0, z=0; bool operator==(const StageVec3&) const = default; };
 struct StageCamera {
     StageVec3 target{0,0,2};

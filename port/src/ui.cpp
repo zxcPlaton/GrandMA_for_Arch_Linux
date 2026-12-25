@@ -82,10 +82,16 @@ bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
     while (!label.empty() && Surface::text_width(label,1)>layout.caption.w-4) label.pop_back();
     s.text(layout.caption.x+2,layout.caption.y+row*10,label,t.text_dim,1);
   };
-  caption(0,geo.limited ? "3D preview (generic) - scenery limited" : "3D preview (generic, not MA3D)");
-  caption(1,"Placed "+std::to_string(placed)+" Auto "+std::to_string(scene.automatic_count)+
-      " Unknown "+std::to_string(scene.unresolved_count)+" Omit "+std::to_string(scene.omitted_count));
-  if (!layout.viewport.empty()) render_stage_3d(s,layout.viewport,geo,scene,state.camera);
+  Stage3DRenderStats stats;
+  if (!layout.viewport.empty()) stats=render_stage_3d(s,layout.viewport,geo,scene,state.camera);
+  std::string mode="3D preview (approximate)";
+  if (geo.limited || stats.geometry_limited || stats.budget_limited) mode+=" - limits";
+  if (stats.reduced_resolution) mode+=" - reduced quality";
+  caption(0,mode);
+  const auto manual=placed>=scene.native_count ? placed-scene.native_count : 0;
+  caption(1,"Native "+std::to_string(scene.native_count)+" Manual "+std::to_string(manual)+
+      " Auto "+std::to_string(scene.automatic_count)+" Unk "+std::to_string(scene.unresolved_count)+
+      " Omit "+std::to_string(scene.omitted_count+stats.fixtures_omitted)+" Beam "+std::to_string(stats.beams_omitted));
   return true;
 }
 
