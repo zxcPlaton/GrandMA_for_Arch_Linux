@@ -945,6 +945,8 @@ ShowSummary summarize_port(const std::string& path, const Console& console,
     entry.timing.recovered = true;
     entry.timing.in_fade = cue.timing.fade;
     entry.timing.in_delay = cue.timing.delay;
+    entry.timing.out_fade = cue.timing.out_fade;
+    entry.timing.out_delay = cue.timing.out_delay;
     seq.cues.push_back(std::move(entry));
   }
   for (const auto& executor : bank.executors())

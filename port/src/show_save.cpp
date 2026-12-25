@@ -260,6 +260,8 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   for (const auto& c : show.cues) {
     f << "cue " << c.sequence << " " << c.number << " fade=" << fmt_opt(c.timing.fade)
       << " delay=" << fmt_opt(c.timing.delay);
+    if (c.timing.out_fade) f << " outfade=" << fmt_opt(c.timing.out_fade);
+    if (c.timing.out_delay) f << " outdelay=" << fmt_opt(c.timing.out_delay);
     // Trigger, written only when it is not the default Go. A show that uses no
     // triggers keeps exactly the file it had before this existed.
     if (c.timing.trigger == CueTrigger::Time)
@@ -531,7 +533,13 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       // silently ignored -- a trigger typo must not load as a plain Go cue.
       std::string rest;
       while (is >> rest) {
-        if (rest == "block=1") {
+        if (rest.starts_with("outfade=") || rest.starts_with("outdelay=")) {
+          const bool fade=rest.starts_with("outfade=");
+          auto& target=fade?c.timing.out_fade:c.timing.out_delay;
+          if (target || !parse_opt(rest.substr(fade?8:9),target) || !target || *target<0) {
+            error="line "+std::to_string(line_no)+": bad or duplicate out timing"; return false;
+          }
+        } else if (rest == "block=1") {
           c.block = true;
         } else if (rest == "trigger=time") {
           c.timing.trigger = CueTrigger::Time;

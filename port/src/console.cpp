@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <set>
 
 namespace gma2port {
@@ -106,6 +107,7 @@ void Console::reset_show_playback(Programmer& programmer) {
   playheads_.clear();
   playhead_sequence_ = 1;
   selected_sequence_ = 0;
+  selected_executor_slot_.reset();
   selected_timer_ = 0;
   last_go_executor_ = -1;
   effect_speed_ = 1.0;
@@ -282,6 +284,7 @@ bool Console::label_cue(int sequence, int number, const std::string& label) {
 }
 
 bool Console::set_cue_timing(int sequence, int number, const std::string& field, double seconds) {
+  if (!std::isfinite(seconds) || seconds<0.0) return false;
   const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
     return c.sequence == sequence && c.number == number;
   });
@@ -291,6 +294,10 @@ bool Console::set_cue_timing(int sequence, int number, const std::string& field,
     it->timing.fade = seconds;
   else if (field == "delay")
     it->timing.delay = seconds;
+  else if (field == "outfade" || field == "out_fade")
+    it->timing.out_fade=seconds;
+  else if (field == "outdelay" || field == "out_delay")
+    it->timing.out_delay=seconds;
   else if (field == "trigger_time")
     it->timing.trigger_time = seconds;
   else
@@ -346,6 +353,13 @@ std::vector<Console::UpdatableCue> Console::updatable_cues(const Programmer& pro
   return result;
 }
 
+bool Console::select_executor_slot(std::size_t index) {
+  if (!executors_ || index>=executors_->size()) return false;
+  selected_executor_slot_=index;
+  selected_sequence_=executors_->sequence_of(index);
+  return true;
+}
+
 Console::Result Console::store(const Command& cmd, const Programmer& programmer) {
   if (const auto error = validate_imported_levels(patch_, programmer.raw_values(), programmer.attributes());
       !error.empty())
@@ -355,7 +369,27 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   // the sequence; the inner one is the cue.
   ObjectKind cue_kind = cmd.container.kind;
   std::vector<NumberRange> cue_ranges = cmd.container.ranges;
-  int sequence = 1;
+  int sequence = selected_sequence_>0 ? selected_sequence_ : 1;
+  std::optional<std::size_t> assign_slot;
+  if (cmd.target.empty() && selected_executor_slot_ && executors_) {
+    const auto slot=*selected_executor_slot_;
+    if (slot>=executors_->size()) return {false,"Store: selected executor no longer exists"};
+    const int assigned=executors_->sequence_of(slot);
+    if (assigned>0) sequence=assigned;
+    else {
+      // A selected empty executor gets a new unoccupied sequence only after
+      // Store succeeds; an empty programmer must not allocate anything.
+      if (cmd.store_method==Command::StoreMethod::Remove || cmd.store_method==Command::StoreMethod::Release)
+        return {false,"Store: empty executor has no cue to edit"};
+      std::set<int> used;
+      for (const auto& c:cues_) used.insert(c.sequence);
+      for (std::size_t n=0;n<executors_->size();++n) used.insert(executors_->sequence_of(n));
+      sequence=1;
+      while (used.count(sequence) && sequence<std::numeric_limits<int>::max()) ++sequence;
+      if (used.count(sequence)) return {false,"Store: no available sequence number"};
+      assign_slot=slot;
+    }
+  }
 
   if (!cmd.target.empty()) {
     if (cmd.target.kind != ObjectKind::Cue)
@@ -369,6 +403,12 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   if (cue_kind != ObjectKind::Cue)
     return {false, "Store: only cues can be stored"};
 
+  if (cmd.store_next) {
+    int highest=0;
+    for (const auto& cue:cues_) if (cue.sequence==sequence) highest=std::max(highest,cue.number);
+    if (highest==std::numeric_limits<int>::max()) return {false,"Store: no next integer cue number"};
+    cue_ranges={{highest+1,highest+1}};
+  }
   const auto numbers = cue_ranges.empty() ? std::vector<int>{}
                                           : [&] {
                                               Selector s;
@@ -469,6 +509,10 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
                              existing != cues_.end();
     if (!keep_timing)
       cue.timing = pending_timing_;
+    if (cmd.store_timing.fade) cue.timing.fade=cmd.store_timing.fade;
+    if (cmd.store_timing.delay) cue.timing.delay=cmd.store_timing.delay;
+    if (cmd.store_timing.out_fade) cue.timing.out_fade=cmd.store_timing.out_fade;
+    if (cmd.store_timing.out_delay) cue.timing.out_delay=cmd.store_timing.out_delay;
     if (existing != cues_.end())
       *existing = cue;
     else
@@ -476,6 +520,11 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
     ++stored;
   }
 
+  if (assign_slot && stored>0) {
+    // Slot validity and sequence availability were checked before changes.
+    static_cast<void>(executors_->assign_sequence(*assign_slot,sequence));
+    selected_sequence_=sequence;
+  }
   const char* verb = cmd.store_method == Command::StoreMethod::Merge          ? "Merged"
                      : cmd.store_method == Command::StoreMethod::StatusMerge  ? "Status-merged"
                      : cmd.store_method == Command::StoreMethod::Remove       ? "Removed"
@@ -701,9 +750,8 @@ Console::Result Console::go(int sequence, int cue_number, double now, const char
   // other would make a Follow chain drift by exactly its fade time.
   cue_started_[sequence] = now;
   {
-    const double fade = timing.fade.value_or(0.0);
-    const double delay = timing.delay.value_or(0.0);
-    cue_finished_[sequence] = now + delay + fade;
+    cue_finished_[sequence] = now + std::max({seats_[sequence].duration(),
+        channel_seats_[sequence].duration(),attr_seats_[sequence].duration()});
   }
   // A snap cue finishes its fade immediately, so the UI's "fade is running" test
   // would never emit a frame for it. Marking the state dirty is what makes a snap
@@ -725,7 +773,8 @@ Console::Result Console::go(int sequence, int cue_number, double now, const char
     last_message_ += " - nothing to output (tracked state is empty)";
     return {true, last_message_};
   }
-  if (timing.fade.value_or(0.0) <= 0.0 && timing.delay.value_or(0.0) <= 0.0) {
+  if (seats_[sequence].duration()<=0 && channel_seats_[sequence].duration()<=0 &&
+      attr_seats_[sequence].duration()<=0) {
     // A snap cue legitimately finishes at once; naming it avoids looking broken.
     last_message_ += " - snap (no fade time)";
   }
@@ -1007,6 +1056,38 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     view_selection_kind_ = programmer.selection_kind();
     dirty_ = true;
   }
+  if (cmd.kind==CommandKind::Select && cmd.select_if_output) {
+    std::vector<int> fixtures,channels;
+    for (const auto& [id,level]:last_output_) {
+      if (level>0 && (patch_.size()==0 ||
+          (patch_.find(id) && resolve_dimmer(patch_,id).kind!=DimmerKind::Unavailable)))
+        fixtures.push_back(id);
+    }
+    for (const auto& [id,level]:last_raw_) if (level>0 && id>=1 && id<=512) channels.push_back(id);
+    // One selection in the present model has exactly one namespace. Never
+    // conflate a raw address with a fixture ID or discard half a mixed look.
+    if (!fixtures.empty() && !channels.empty())
+      return {false,"IfOutput: mixed fixture/raw-channel selection is not supported"};
+    Command selection;
+    selection.kind=CommandKind::Select;
+    selection.target.kind=channels.empty()?ObjectKind::Fixture:ObjectKind::Channel;
+    for (int id:channels.empty()?fixtures:channels) selection.target.ranges.push_back({id,id});
+    const auto result=programmer.apply(selection,&patch_);
+    if (highlight_on_ || solo_on_) {
+      view_selection_=programmer.selection();
+      view_selection_kind_=programmer.selection_kind();
+      dirty_=true;
+    }
+    return {result.ok,"IfOutput: "+std::to_string(programmer.selection().size())+" selected"};
+  }
+  if (cmd.kind==CommandKind::Select && cmd.target.kind==ObjectKind::Executor) {
+    const auto nums=cmd.target.numbers();
+    if (nums.size()!=1) return {false,"Select Executor: name one slot"};
+    const int n=nums.front();
+    const auto index=static_cast<std::size_t>(n>=201?n-201:n-1);
+    if (!select_executor_slot(index)) return {false,"Select Executor: no such slot"};
+    return {true,"Selected Executor "+std::to_string(n)};
+  }
   switch (cmd.kind) {
   case CommandKind::Timing: {
     // The command carries which timing it is in `label`.
@@ -1027,7 +1108,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       int changed = 0;
       for (const int n : numbers) {
         const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
-          return c.number == n && c.sequence == 1;
+          return c.number == n && c.sequence == (selected_sequence_>0?selected_sequence_:1);
         });
         if (it == cues_.end())
           continue;
@@ -1035,6 +1116,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           it->timing.fade = cmd.timing_seconds;
         else if (cmd.label == "delay")
           it->timing.delay = cmd.timing_seconds;
+        else if (cmd.label=="outfade") it->timing.out_fade=cmd.timing_seconds;
+        else if (cmd.label=="outdelay") it->timing.out_delay=cmd.timing_seconds;
         else
           return {false, "Timing: unknown kind"};
         ++changed;
@@ -1053,6 +1136,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       pending_timing_.fade = cmd.timing_seconds;
     else if (cmd.label == "delay")
       pending_timing_.delay = cmd.timing_seconds;
+    else if (cmd.label=="outfade") pending_timing_.out_fade=cmd.timing_seconds;
+    else if (cmd.label=="outdelay") pending_timing_.out_delay=cmd.timing_seconds;
     else
       return {false, "Timing: unknown kind"};
     last_message_ = cmd.label + " " + std::to_string(cmd.timing_seconds) + "s set for next Store";
@@ -1073,7 +1158,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     int changed = 0;
     for (const int n : numbers) {
       const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
-        return c.number == n;
+        return c.number == n && c.sequence==(selected_sequence_>0?selected_sequence_:1);
       });
       if (it == cues_.end())
         continue;
@@ -1234,7 +1319,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {false, "Go: only cues can be triggered"};
     // Name the verb the operator typed, so a failed Goto does not report itself as a Go.
     const auto result = go(seq, cmd.target.ranges.front().from, last_now_,
-                           cmd.kind == CommandKind::Goto ? "Goto" : "Go");
+                           cmd.kind == CommandKind::Goto ? "Goto" : "Go",cmd.goto_snap);
     if (result.ok && addressed_executor) {
       set_sequence_master(seq, executors_->authored_fader(*addressed_executor));
       last_go_executor_ = static_cast<int>(*addressed_executor);

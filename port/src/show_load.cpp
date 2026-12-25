@@ -31,6 +31,8 @@ FadeTiming timing_of(const gma2::CueEntry& cue) {
     if (cue.timing.recovered) {
         if (cue.timing.in_fade)
             t.fade = cue.timing.in_fade;
+        t.out_fade=cue.timing.out_fade;
+        t.out_delay=cue.timing.out_delay;
         if (cue.timing.in_delay)
             t.delay = cue.timing.in_delay;
     }

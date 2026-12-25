@@ -199,12 +199,15 @@ bool save_show_native(const std::string& source_path, const std::string& target_
         const gma2::CueTiming file_t = ft == file_timing.end() ? gma2::CueTiming{} : ft->second;
         if (file_t.recovered) {
             if (!same_optional(cue.timing.fade, file_t.in_fade) ||
-                !same_optional(cue.timing.delay, file_t.in_delay)) {
+                !same_optional(cue.timing.delay, file_t.in_delay) ||
+                !same_optional(cue.timing.out_fade,file_t.out_fade) ||
+                !same_optional(cue.timing.out_delay,file_t.out_delay)) {
                 error = "cue " + id +
                         " timing differs from the show; writing native cue timing is not supported";
                 return false;
             }
         } else if (cue.timing.fade.has_value() || cue.timing.delay.has_value() ||
+                   cue.timing.out_fade.has_value() || cue.timing.out_delay.has_value() ||
                    cue.timing.trigger_time.has_value() || cue.timing.trigger != CueTrigger::Go) {
             error = "cue " + id +
                     " carries timing the source show does not expose; writing native cue timing "

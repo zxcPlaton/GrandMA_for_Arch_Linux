@@ -142,6 +142,30 @@ void test_progress_matches_values() {
   std::cout << "ok: progress and values agree\n";
 }
 
+void test_down_timing_only_for_intensity() {
+    using namespace gma2port;
+    FadeEngine e;
+    e.set_values({{1,100},{2,0}});
+    FadeTarget t;
+    t.timing.fade=2; t.timing.delay=1; t.timing.out_fade=4; t.timing.out_delay=2;
+    t.target={{1,0},{2,100}};
+    e.start(t,0);
+    assert(e.duration()==6);
+    auto v=e.tick(2);
+    assert(v.at(1)==100 && v.at(2)==50);
+    v=e.tick(3); assert(v.at(1)==75 && v.at(2)==100);
+    v=e.tick(6); assert(v.at(1)==0 && v.at(2)==100 && e.finished());
+    AttributeFadeEngine attr;
+    attr.set_values({{{1,"pan"},100}});
+    AttributeFadeTarget a;
+    a.timing=t.timing;
+    a.target={{{1,"pan"},0}};
+    attr.start(a,0);
+    assert(attr.duration()==3);
+    assert(attr.tick(2).at({1,"pan"})==50);
+    std::cout << "ok: distinct up/down intensity times and attributes use In time\n";
+}
+
 } // namespace
 
 int main() {
@@ -153,6 +177,7 @@ int main() {
   test_time_does_not_rewind();
   test_restart_uses_current_values();
   test_progress_matches_values();
+  test_down_timing_only_for_intensity();
   std::cout << "all fade tests passed\n";
   return 0;
 }

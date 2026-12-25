@@ -101,7 +101,8 @@ public:
     // исполнителю." The click stored `selected_executor` on the SESSION, and the console never heard of
     // it -- so selecting an executor changed a green rectangle and retargeted nothing. The console owns
     // the command target, so the selection has to reach it.
-    void select_executor_sequence(int sequence) { selected_sequence_ = sequence; }
+    void select_executor_sequence(int sequence) { selected_sequence_ = sequence; selected_executor_slot_.reset(); }
+    [[nodiscard]] bool select_executor_slot(std::size_t index);
     [[nodiscard]] int selected_sequence() const {
         // Falling back to the playhead keeps every existing caller working: with nothing selected,
         // commands about "the current sequence" still mean the one that is playing.
@@ -294,10 +295,7 @@ public:
     [[nodiscard]] std::size_t delete_cue(int sequence, int number);
     [[nodiscard]] std::size_t copy_cue(int sequence, int from, int to, bool move);
     [[nodiscard]] bool label_cue(int sequence, int number, const std::string& label);
-    // Sets one timing value on a cue. `field` is "fade", "delay" or "trigger_time" -- the three the
-    // FadeTiming model actually has. Out Fade and Out Delay are NOT modelled in this port (the show
-    // file carries them, but the fade engine does not use them), so asking for one returns false
-    // rather than writing a value nothing reads.
+    // Edits one stored general timing value, including downward intensity times.
     [[nodiscard]] bool set_cue_timing(int sequence, int number, const std::string& field,
                                       double seconds);
 
@@ -483,6 +481,7 @@ private:
     // §F2: the sequence the SELECTED executor is assigned to. 0 means "nothing selected", and then
     // selected_sequence() falls back to the playhead so existing callers keep their meaning.
     int selected_sequence_ = 0;
+    std::optional<std::size_t> selected_executor_slot_;
     // One playhead per sequence. A single shared playhead meant `Go Sequence 2` looked for a cue
     // AFTER sequence 1's cue number, so a show whose sequences both start at cue 1 could only ever
     // play the first one: the second Go answered "no cue after 1 in sequence 2". A console runs

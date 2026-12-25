@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
+#include <limits>
 
 namespace gma2port {
 namespace {
@@ -54,6 +56,25 @@ template <typename Key> void FadeEngineT<Key>::start(const FadeTargetT<Key>& tar
     delay_ = 0.0;
   if (fade_ < 0.0)
     fade_ = 0.0;
+  key_timing_.clear();
+  // Only intensity engines (fixture/raw dimmer keys) use downward timing.
+  // Position/color attributes use the ordinary In timing in either direction.
+  if constexpr (std::is_same_v<Key,int>) {
+    if ((target.timing.out_fade || target.timing.out_delay) && !target_values_.empty()) {
+      double first=std::numeric_limits<double>::infinity(), last=0.0;
+      for (const auto& [key,to] : target_values_) {
+        const double from=value_or_zero(start_values_,key);
+        const bool down=to<from;
+        const double delay=std::max(0.0,down?target.timing.out_delay.value_or(delay_):delay_);
+        const double fade=std::max(0.0,down?target.timing.out_fade.value_or(fade_):fade_);
+        key_timing_[key]={delay,fade};
+        first=std::min(first,delay);
+        last=std::max(last,delay+fade);
+      }
+      delay_=first;
+      fade_=std::max(0.0,last-first);
+    }
+  }
   running_ = true;
   started_ = true;
 
@@ -108,7 +129,14 @@ template <typename Key> std::map<Key, double> FadeEngineT<Key>::tick(double now)
   for (const auto& kv : target_values_) {
     const double from = value_or_zero(start_values_, kv.first);
     const double to = kv.second;
-    current_[kv.first] = clamp_percent(from + (to - from) * eased);
+    const auto custom=key_timing_.find(kv.first);
+    double fraction=eased;
+    if (custom!=key_timing_.end()) {
+      const auto [delay,fade]=custom->second;
+      const double e=elapsed-delay;
+      fraction=e<0.0 ? 0.0 : fade<=0.0 ? 1.0 : std::clamp(e/fade,0.0,1.0);
+    }
+    current_[kv.first] = clamp_percent(from + (to - from) * fraction);
   }
 
   if (eased >= 1.0) {

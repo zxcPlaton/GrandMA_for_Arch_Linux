@@ -31,6 +31,9 @@ struct FadeTiming {
     // which behaves like zero but is kept unset so a saved show never claims a time
     // nobody entered.
     std::optional<double> trigger_time;
+    // Down/intensity-only overrides: absent inherits the corresponding in time.
+    std::optional<double> out_fade;
+    std::optional<double> out_delay;
 };
 
 // A cue transition: where values are going, and how long it should take.
@@ -79,12 +82,14 @@ public:
 
     // Fraction of the fade completed, 0..1, for progress display.
     [[nodiscard]] double progress(double now) const;
+    [[nodiscard]] double duration() const { return delay_ + fade_; }
 
 private:
     std::map<Key, double> current_;
     std::map<Key, double> start_values_;
     std::map<Key, double> target_values_;
     std::set<Key> release_fallback_;
+    std::map<Key,std::pair<double,double>> key_timing_; // delay, fade
     double start_time_ = 0.0;
     double delay_ = 0.0;
     double fade_ = 0.0;

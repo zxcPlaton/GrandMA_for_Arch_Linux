@@ -183,6 +183,10 @@ struct Command {
     // Set by a Timing command (Fade / Delay), in seconds. Negative input is
     // rejected at parse time rather than clamped silently.
     double timing_seconds = 0.0;
+    FadeTiming store_timing; // optional inline cue timing fields
+    bool store_next = false;
+    bool goto_snap = false;
+    bool select_if_output = false;
 
     std::string label;  // for Label
     // Attribute name for `<selector> At <v> Colour ...` style programming, plus

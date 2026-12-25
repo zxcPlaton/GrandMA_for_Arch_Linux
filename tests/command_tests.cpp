@@ -134,7 +134,6 @@ void test_negative_cases_are_explicit() {
       {"fixture 1 2"},           // two numbers without + / Thru
       {"fixture thru 5"},        // Thru without a left number
       {"fixture 1 thru 0"},      // backwards range
-      {"store cue"},             // Store without number
       {"go sequence"},           // Go without number
       {"off flurb 1"},           // unknown object type
       {"fixture 1 at 50 extra"}, // trailing junk
@@ -162,7 +161,7 @@ void test_waiting_verbs_are_incomplete_not_invalid() {
   // This test used to pin `fixture` into the INVALID list above. That pinned the old behaviour, so the
   // entry was MOVED here rather than deleted: the change is deliberate and this is where it is
   // asserted, alongside cases that must STILL be errors.
-  for (const char* line : {"store", "delete", "copy", "move", "update", "label", "assign",
+  for (const char* line : {"delete", "copy", "move", "update", "label", "assign",
                            "select", "fixture", "channel", "group", "sequence", "executor",
                            "preset", "cue"}) {
     const auto c = gma2port::parse_command(line);
@@ -191,7 +190,7 @@ void test_slash_question_asks_for_that_verbs_options() {
   CHECK(gma2port::parse_command("Store /?  ").kind == gma2port::CommandKind::Help);
   // A verb with no object after it is still Incomplete, not Help: the two must not be confused
   // just because both leave a message.
-  CHECK(gma2port::parse_command("Store").kind == gma2port::CommandKind::Incomplete);
+  CHECK(gma2port::parse_command("Store").kind == gma2port::CommandKind::Store);
   // "/?" on a command that already has an object is NOT a documented form, so it must not be
   // guessed into one; it stays invalid rather than pretending to be help.
   CHECK(gma2port::parse_command("Store Cue 1 /?").kind == gma2port::CommandKind::Invalid);
@@ -455,6 +454,32 @@ int main() {
     for (const auto* cmd:{"0","1 - 1 At 50","1 -","1 - 0","1.2 At 50",
                           "At + -30","Store Cue 1 - 1","Preset 1.."})
       CHECK(parse_command(cmd).kind==CommandKind::Invalid);
+  }
+
+  {
+    using namespace gma2port;
+    CHECK(parse_command("Store Please").store_next);
+    CHECK(parse_command("Store Cue").store_next);
+    const auto c=parse_command("Store Cue 2 Time 15");
+    CHECK(c.kind==CommandKind::Store && c.store_timing.fade==15 && !c.store_next);
+    const auto more=parse_command("Store Time 20 Time 25");
+    CHECK(more.kind==CommandKind::Store && more.store_next && more.store_timing.fade==20 &&
+          more.store_timing.out_fade==25);
+    const auto skip=parse_command("Store Time 15 Time Time 5");
+    CHECK(skip.kind==CommandKind::Store && skip.store_timing.fade==15 &&
+          !skip.store_timing.out_fade && skip.store_timing.delay==5);
+    const auto four=parse_command("Store Time 20 Time 15 Time 10 Time 5");
+    CHECK(four.kind==CommandKind::Store && four.store_timing.fade==20 &&
+          four.store_timing.out_fade==15 && four.store_timing.delay==10 && four.store_timing.out_delay==5);
+    CHECK(parse_command("If Please").select_if_output);
+    CHECK(parse_command("IfOutput").select_if_output);
+    CHECK(parse_command("Goto 3 Time 0 Please").goto_snap);
+    CHECK(parse_command("Goto Cue 3 Time 0").goto_snap);
+    CHECK(!parse_command("Goto 3").goto_snap);
+    CHECK(parse_command("g 3 t 5 At 60").target.ordered_numbers()==std::vector<int>({3,4,5}));
+    for(const auto* line:{"Store Time","Store Time -1","Store Time 1 Time 2 Time 3 Time 4 Time 5",
+                          "Store Group 1 Time 5","Goto 3 Time 5"})
+      CHECK(parse_command(line).kind==CommandKind::Invalid);
   }
 
   if (failures == 0)

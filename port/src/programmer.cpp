@@ -770,6 +770,7 @@ Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch
     r = {true, ""};
     break;
   case CommandKind::Select:
+    if (cmd.select_if_output) { r={true,""}; break; } // Console owns effective output.
     // `Preset 1` recalls a stored look. It is a selection-style command because it
     // acts on the current selection rather than naming fixtures itself.
     if (cmd.target.kind == ObjectKind::Preset) {

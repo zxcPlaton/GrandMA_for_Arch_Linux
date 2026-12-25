@@ -3383,8 +3383,65 @@ void test_quickstart_clear_output_and_store() {
     std::cout << "ok: quick-start selectors, inactive output, reactivation and active-only Store\n";
 }
 
+void test_quickstart_cue_workflow() {
+    using namespace gma2port;
+    Console c;
+    Programmer p;
+    ExecutorBank bank;
+    bank.new_show();
+    assert(bank.clear_assignment(0)); // official quick-start begins with empty executors
+    c.set_executors(&bank);
+    double time=0;
+    const auto run=[&](const std::string& line) {
+        const auto cmd=parse_command(line);
+        const auto pr=p.apply(cmd,&c.patch());
+        const auto cr=c.apply(cmd,p);
+        static_cast<void>(c.tick(time,false));
+        return cr.message.empty()?pr.ok:cr.ok;
+    };
+    assert(run("Select Executor 3"));
+    assert(bank.sequence_of(2)==0);
+    assert(!run("Store Please") && bank.sequence_of(2)==0);
+    assert(run("Patch Fixture 1 At Universe 1 Address 1 Type Dimmer"));
+    assert(run("Patch Fixture 2 At Universe 1 Address 2 Type Dimmer"));
+    assert(run("Fixture 1 At 100"));
+    assert(run("Store Please"));
+    assert(bank.sequence_of(2)==1 && c.selected_sequence()==1);
+    assert(c.find_cue(1,1)->values.at(1)==100);
+    assert(run("Clear") && run("Clear") && run("Clear"));
+    assert(run("Fixture 1 At 0") && run("Fixture 2 At 100"));
+    assert(run("Store Time 2 Time 4 Time 1 Time 2"));
+    const auto t=c.find_cue(1,2)->timing;
+    assert(t.fade==2 && t.out_fade==4 && t.delay==1 && t.out_delay==2);
+    assert(run("Clear") && run("Clear") && run("Clear"));
+    assert(run("Goto 1 Time 0"));
+    assert(c.dmx_frame(1)[0]==255 && c.dmx_frame(1)[1]==0);
+    assert(run("Go Cue 2"));
+    time=2; static_cast<void>(c.tick(time,false));
+    assert(c.dmx_frame(1)[0]==255 && c.dmx_frame(1)[1]==128);
+    time=3; static_cast<void>(c.tick(time,false));
+    assert(c.dmx_frame(1)[0]==191 && c.dmx_frame(1)[1]==255);
+    assert(run("Goto 2 Time 0"));
+    assert(c.dmx_frame(1)[0]==0 && c.dmx_frame(1)[1]==255);
+    assert(c.find_cue(1,2)->timing==t);
+    assert(run("Select Executor 4") && run("Fixture 2 At 50") && run("Store"));
+    assert(bank.sequence_of(3)==2 && c.find_cue(2,1)->values.at(2)==50);
+    assert(run("Cue 1 OutFade 3") && c.find_cue(2,1)->timing.out_fade==3);
+    assert(run("IfOutput"));
+    assert(p.selection_kind()==ObjectKind::Fixture && p.selection()==std::vector<int>({2}));
+    char path[]="/tmp/gma2-quickstart-XXXXXX";
+    const auto fd=::mkstemp(path); assert(fd>=0); ::close(fd);
+    assert(run(std::string("Save ")+path));
+    assert(run(std::string("Load ")+path));
+    assert(c.find_cue(1,2)->timing==t);
+    assert(c.find_cue(2,1)->timing.out_fade==3);
+    ::unlink(path);
+    std::cout << "ok: selected empty executor, next cue, directional Time fields, Goto Time 0\n";
+}
+
 int main(int argc, char** argv) {
   test_quickstart_clear_output_and_store();
+  test_quickstart_cue_workflow();
   if (argc==2 && std::string(argv[1])=="--quickstart-only") return 0;
   if (argc == 2 && std::string(argv[1]) == "--playback-only") {
     test_highlight_follows_current_selection();

@@ -2,6 +2,7 @@
 #include "gma2port/fixture_profile.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -99,7 +100,7 @@ ObjectKind kind_from_word(const std::string& w) {
     return ObjectKind::Sequence;
   if (w == "executor" || w == "executors" || w == "exec")
     return ObjectKind::Executor;
-  if (w == "group" || w == "groups")
+  if (w == "group" || w == "groups" || w == "g")
     return ObjectKind::Group;
   if (w == "preset" || w == "presets")
     return ObjectKind::Preset;
@@ -163,7 +164,7 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
         }
       }
       // Look ahead for `Thru <n>`.
-      if (i + 2 < toks.size() && lower(toks[i + 1].text) == "thru" &&
+      if (i + 2 < toks.size() && (lower(toks[i + 1].text) == "thru" || lower(toks[i + 1].text) == "t") &&
           toks[i + 2].is_number) {
         if (t.text.find('.') != std::string::npos || toks[i + 2].text.find('.') != std::string::npos) {
           error = "typed/decimal Thru ranges are not implemented; name each exact address";
@@ -231,6 +232,36 @@ bool parse_number_list(const std::vector<Token>& toks, std::size_t& i,
     error = "mixed typed and flat object addresses are not supported";
     return false;
   }
+  return true;
+}
+
+// Quick-start's positional Time keys denote In Fade, Out Fade, In Delay,
+// Out Delay; a repeated key with no value skips that position.
+bool parse_store_times(const std::vector<Token>& toks,std::size_t i, FadeTiming& timing,std::string& error) {
+  std::array<std::optional<double>*,4> fields{&timing.fade,&timing.out_fade,&timing.delay,&timing.out_delay};
+  std::array<bool,4> seen{};
+  int positional=0;
+  bool any=false;
+  while (i<toks.size()) {
+    const std::string w=lower(toks[i++].text);
+    int slot=-1;
+    if (w=="time") slot=positional++;
+    else if (w=="fade") slot=0;
+    else if (w=="outfade" || w=="downfade") slot=1;
+    else if (w=="delay") slot=2;
+    else if (w=="outdelay" || w=="downdelay") slot=3;
+    if (slot<0 || slot>3 || seen[static_cast<std::size_t>(slot)]) {
+      error="Store: invalid or repeated timing field "+w; return false;
+    }
+    seen[static_cast<std::size_t>(slot)]=true;
+    if (i<toks.size() && toks[i].is_number && !toks[i].is_quoted) {
+      *fields[static_cast<std::size_t>(slot)]=toks[i++].real;
+      any=true;
+    } else if (w!="time" || i==toks.size() || lower(toks[i].text)!="time") {
+      error="Store: timing needs a nonnegative number"; return false;
+    }
+  }
+  if (!any) { error="Store: no timing value"; return false; }
   return true;
 }
 
@@ -602,6 +633,11 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
     cmd.at={AtMode::Zero,0.0};
     return cmd;
   }
+  if ((head=="ifoutput" || head=="if") && toks.size()==1 && !toks[0].is_quoted) {
+    cmd.kind=CommandKind::Select;
+    cmd.select_if_output=true;
+    return cmd;
+  }
   if (head == "clear" || head == "clr") {
     cmd.kind = CommandKind::Clear;
     return cmd;
@@ -644,7 +680,7 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
   // console also accepts these with a selector (`Cue 3 Fade 2`), but acting on
   // an existing cue's timing is not implemented, so only the bare form is
   // accepted here rather than accepting and ignoring the selector.
-  if (head == "fade" || head == "delay") {
+  if (head == "fade" || head == "delay" || head=="outfade" || head=="outdelay") {
     ++i;
     if (i >= toks.size() || !toks[i].is_number) {
       cmd.error = toks[0].text + " needs a number of seconds";
@@ -1349,6 +1385,12 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
   }
   if (head == "go" || head == "goto") {
     const bool is_goto = head == "goto";
+    const auto consume_snap = [&] {
+      if (is_goto && i+2==toks.size() && lower(toks[i].text)=="time" &&
+          toks[i+1].is_number && toks[i+1].real==0.0) {
+        i+=2; cmd.goto_snap=true;
+      }
+    };
     cmd.kind = is_goto ? CommandKind::Goto : CommandKind::Go;
     ++i;
     // `Go` with nothing after it acts on the current executor.
@@ -1380,6 +1422,7 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
         cmd.target.kind = ObjectKind::Cue;
         if (!parse_number_list(toks, i, cmd.target.ranges, cmd.error, &cmd.target.preset_addresses))
           return cmd;
+        consume_snap();
         if (i < toks.size()) cmd.error = "Goto: unexpected trailing " + toks[i].text;
         return cmd;
       }
@@ -1418,6 +1461,7 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
         return cmd;
       }
     }
+    consume_snap();
     if (i < toks.size()) {
       // `Goto Cue 5 Executor 201` names the cue AND the executor playing it. Executor is an
       // OPTIONAL tail here, not a second object type for the verb, so it is parsed into the
@@ -1438,6 +1482,7 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
           return cmd;
         }
         cmd.executor = exec_sel;
+        consume_snap();
         if (i < toks.size()) {
           cmd.error = std::string(is_goto ? "Goto" : "Go") + ": unexpected trailing " +
                       toks[i].text;
@@ -1991,6 +2036,21 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
     cmd.kind = head == "store" ? CommandKind::Store : CommandKind::Update;
     const std::string verb = head == "store" ? "Store" : "Update";
     ++i;
+    if (head=="store") {
+      for (std::size_t t=i;t<toks.size();++t) {
+        const auto w=lower(toks[t].text);
+        if (!toks[t].is_quoted && (w=="time" || w=="fade" || w=="outfade" ||
+            w=="downfade" || w=="delay" || w=="outdelay" || w=="downdelay")) {
+          if (!parse_store_times(toks,t,cmd.store_timing,cmd.error)) return cmd;
+          toks.resize(t); break;
+        }
+      }
+      if (i==toks.size() || (i+1==toks.size() && kind_from_word(lower(toks[i].text))==ObjectKind::Cue)) {
+        cmd.container.kind=ObjectKind::Cue;
+        cmd.store_next=true;
+        return cmd;
+      }
+    }
     if (i >= toks.size()) {
       // Hyper-literal reading of the console: Store/Update with nothing named has no destination
       // to act on yet, so the command WAITS rather than reporting an invalid command.
@@ -2011,6 +2071,11 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
       return cmd;
     }
     cmd.container.kind = k0;
+    if (k0!=ObjectKind::Cue && k0!=ObjectKind::Sequence &&
+        (cmd.store_timing.fade || cmd.store_timing.delay || cmd.store_timing.out_fade || cmd.store_timing.out_delay)) {
+      cmd.error="Store: inline cue timing requires a cue destination";
+      return cmd;
+    }
     // Optional `Block` may appear right after the destination number, before any
     // nested object. It is checked first because `Block` is not an object kind, and
     // the nested-object branch would reject it as one.
@@ -2192,7 +2257,7 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
         return cmd;
       }
       // `<selector> Fade 2.5` / `<selector> Delay 1` set the timing a cue stores.
-      if (w == "fade" || w == "delay") {
+      if (w == "fade" || w == "delay" || w=="outfade" || w=="outdelay") {
         ++i;
         if (i >= toks.size() || !toks[i].is_number) {
           cmd.error = toks[i - 1].text + " needs a number of seconds";
