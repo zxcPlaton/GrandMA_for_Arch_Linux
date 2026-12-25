@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace gma2port {
 
@@ -70,6 +71,12 @@ inline const char* stage_preview_label(StagePreviewButton b, bool enabled) {
     case StagePreviewButton::Fit: return "Fit";
     default: return "";
     }
+}
+
+// Preview is synchronous software rendering. Keep it simulation-only until
+// rendering and real output cadence have been independently measured together.
+inline bool stage_preview_output_safe(const char* protocol) {
+    return protocol==nullptr || std::string_view(protocol).empty() || std::string_view(protocol)=="none";
 }
 
 inline bool stage_preview_action(StagePreviewState& state, StagePreviewButton b,

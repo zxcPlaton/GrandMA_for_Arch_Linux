@@ -65,6 +65,7 @@ bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
     s.text(r.x+2,r.y+3,label,
            button == StagePreviewButton::Mode || state.enabled ? t.text : t.text_muted,1);
   }
+  if (!stage_preview_output_safe(session.protocol)) return false;
   if (!state.enabled) return false;
   const auto rev = session.console ? session.console->load_revision() : 0;
   const auto& geo = state.cached_geometry(show.file,rev);

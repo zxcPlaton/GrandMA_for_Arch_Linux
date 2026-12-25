@@ -157,6 +157,8 @@ void test_native_preview_controls_and_cache() {
     }
     assert(stage_preview_button_at(layout,layout.viewport.x+5,layout.viewport.y+5)==StagePreviewButton::Count);
     assert(layout.viewport.y>body.y+stage_bar_height());
+    assert(stage_preview_output_safe(nullptr) && stage_preview_output_safe("none"));
+    assert(!stage_preview_output_safe("Art-Net") && !stage_preview_output_safe("sACN"));
     StagePreviewState state;
     StageGeometry geo;
     Stage3DScene scene;

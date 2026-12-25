@@ -4852,6 +4852,13 @@ int main(int argc, char** argv) {
               const auto layout = stage_preview_layout(body);
               const auto control = stage_preview_button_at(layout,mx,my);
               if (control != StagePreviewButton::Count && ev.xbutton.button == Button1) {
+                if (!stage_preview_output_safe(session.protocol)) {
+                  session.stage_preview.enabled = false;
+                  session.set_response("3D preview is simulation-only while a DMX output sink is active",false);
+                  std::fprintf(stderr,"stage-3d: refused active output sink\n");
+                  redraw();
+                  break;
+                }
                 const auto& geo = session.stage_preview.cached_geometry(summary.file,console.load_revision());
                 const auto scene = stage_3d_scene(console, programmer.selection_kind()==ObjectKind::Fixture
                                                     ? programmer.selection() : std::vector<int>{});
