@@ -3,7 +3,8 @@
 No CLI commands, --new, fixtures, show inputs, output flags or vendor assets.
 Only the name of the view is typed, into its modal name editor. The optional
 Arch bootstrap mode runs the actual extracted executable in an isolated Arch
-userland (the X server and test harness remain on the host).
+userland. --arch-native-server additionally runs stock Arch Xvfb/XKB in that
+root; only XTest/image capture remain on the host.
 """
 import argparse
 import hashlib
@@ -11,6 +12,7 @@ import json
 import re
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 
 from PIL import ImageChops
@@ -36,32 +38,62 @@ def preview_pixels(img, rect):
     return result
 
 
+def arch_prefix(root):
+    return [
+        "bwrap", "--die-with-parent", "--unshare-user", "--uid", "0", "--gid", "0",
+        "--ro-bind", str(root.resolve()), "/", "--dev", "/dev", "--proc", "/proc",
+        "--tmpfs", "/tmp", "--unsetenv", "LD_PRELOAD", "--unsetenv", "LD_LIBRARY_PATH",
+    ]
+
+
 def launch_command(package, session, args):
     binary = package / "bin/gma2-port"
-    if args.arch_root:
-        if not args.arch_x11 or not args.tcp_loopback:
-            raise ValueError("Arch bootstrap isolation needs --arch-x11 and authenticated --tcp-loopback")
-        return [
-            "bwrap", "--die-with-parent", "--unshare-user", "--uid", "0", "--gid", "0",
-            "--ro-bind", str(args.arch_root.resolve()), "/", "--dev", "/dev", "--proc", "/proc",
-            "--tmpfs", "/tmp", "--ro-bind", str(args.arch_x11.resolve()), "/mnt",
-            "--ro-bind", str(package), "/opt", "--bind", str(session), "/root",
-            "--chdir", "/opt", "--setenv", "HOME", "/root", "--setenv", "XAUTHORITY", "/root/auth",
-            "--setenv", "XDG_CONFIG_HOME", "/root/config", "--setenv", "XDG_DATA_HOME", "/root/data",
-            "--setenv", "LD_LIBRARY_PATH", "/mnt/usr/lib", "--", "/opt/bin/gma2-port",
-        ]
-    return [str(binary)]
+    if not args.arch_root:
+        if args.arch_native_server or args.arch_x11:
+            raise ValueError("An Arch runtime option requires --arch-root")
+        return [str(binary)]
+    if not args.tcp_loopback:
+        raise ValueError("Arch bootstrap isolation needs authenticated --tcp-loopback")
+    prefix = arch_prefix(args.arch_root)
+    if args.arch_native_server:
+        if args.arch_x11:
+            raise ValueError("Native Arch server mode uses installed Arch libraries, not --arch-x11 overlay")
+    else:
+        if not args.arch_x11:
+            raise ValueError("Arch app with host Xvfb needs --arch-x11 runtime overlay")
+        prefix += ["--ro-bind", str(args.arch_x11.resolve()), "/mnt",
+                   "--setenv", "LD_LIBRARY_PATH", "/mnt/usr/lib"]
+    return [*prefix,
+        "--ro-bind", str(package), "/opt", "--bind", str(session), "/root",
+        "--chdir", "/opt", "--setenv", "HOME", "/root", "--setenv", "XAUTHORITY", "/root/auth",
+        "--setenv", "XDG_CONFIG_HOME", "/root/config", "--setenv", "XDG_DATA_HOME", "/root/data",
+        "--", "/opt/bin/gma2-port",
+    ]
+
+
+def arch_server_command(session, args):
+    """Native X server in an isolated Arch root, connected via cookie-gated TCP."""
+    if not args.arch_native_server:
+        return None
+    assert (args.arch_root/"usr/bin/Xvfb").is_file(), "Arch root needs stock Xvfb and XKB dependencies"
+    # Xvfb writes only to disposable /tmp. The authentication file is in the
+    # private test session mount. Keep the network namespace for the localhost
+    # client; all other effects stay on the private root/session.
+    return [*arch_prefix(args.arch_root), "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+            "--ro-bind", str(session), "/root", "--setenv", "HOME", "/root",
+            "--setenv", "XAUTHORITY", "/root/auth", "--chdir", "/", "--", "/usr/bin/Xvfb"]
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("archive", type=Path, help="Release tar.gz (or empty-data package directory for development)")
-    p.add_argument("xvfb", type=Path)
+    p.add_argument("xvfb", type=Path, help="Host Xvfb path (ignored with --arch-native-server)")
     p.add_argument("output", type=Path, help="Fresh private evidence directory")
     p.add_argument("--tcp-loopback", action="store_true")
     p.add_argument("--display-number", type=int, default=199)
     p.add_argument("--arch-root", type=Path)
     p.add_argument("--arch-x11", type=Path)
+    p.add_argument("--arch-native-server", action="store_true", help="Use stock Xvfb and installed libraries from --arch-root")
     args = p.parse_args()
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -91,8 +123,10 @@ def main():
     session = root / "session"
     cmd = launch_command(package, session, args)
     env = {"HOME": str(session), "XDG_DATA_HOME": str(session/"data")}
+    server_cmd = arch_server_command(session, args)
     s = Desk(binary, args.xvfb, session, number=args.display_number, tcp_loopback=args.tcp_loopback,
-             launch_argv=cmd, launch_cwd=package, env_overrides=env)
+             launch_argv=cmd, launch_cwd=package, env_overrides=env,
+             xvfb_argv=server_cmd, xvfb_auth="/root/auth" if server_cmd else None)
     # Exclude mutable command response, focus indicator and encoders. Compare
     # all panel pixels, not a single UI/icon pixel or stdout alone.
     panel = (15, 45, 635, 410)
@@ -100,6 +134,8 @@ def main():
     profile = session / "config/gma2port/views-v1.txt"
     try:
         s.wait_log("default holds 0 fixture(s)")
+        if shutil.which("xdpyinfo"):
+            (root/"display-info.txt").write_text(subprocess.check_output(["xdpyinfo"], env=s.env, text=True))
         initial = s.grab("01-ordinary-start")
         # Real uncovered workspace in the ordinary command screen; no Window command.
         s.click_wait(360, 500, "basic-window: opened screen=0")
@@ -206,6 +242,9 @@ def main():
             "archive_sha256": archive_sha,
             "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
             "arch_bootstrap_userland": bool(args.arch_root),
+            "arch_native_xvfb": args.arch_native_server,
+            "arch_native_xvfb_sha256": hashlib.sha256((args.arch_root/"usr/bin/Xvfb").read_bytes()).hexdigest()
+                if args.arch_native_server else None,
             "ordinary_no_argument_launch": True,
             "mouse_other_stage": True,
             "mouse_screen2_store_clear_recall": True,

@@ -9,15 +9,17 @@ from PIL import ImageGrab
 
 class Desk:
     def __init__(self, binary, xvfb, root, number=159, show=None, tcp_loopback=False,
-                 launch_argv=None, launch_cwd=None, env_overrides=None):
+                 launch_argv=None, launch_cwd=None, env_overrides=None,
+                 xvfb_argv=None, xvfb_auth=None):
         try:
             self.start(binary, xvfb, root, number, show, tcp_loopback,
-                       launch_argv, launch_cwd, env_overrides)
+                       launch_argv, launch_cwd, env_overrides, xvfb_argv, xvfb_auth)
         except BaseException:
             self.close()
             raise
     def start(self, binary, xvfb, root, number, show, tcp_loopback,
-              launch_argv=None, launch_cwd=None, env_overrides=None):
+              launch_argv=None, launch_cwd=None, env_overrides=None,
+              xvfb_argv=None, xvfb_auth=None):
         self.root=pathlib.Path(root).resolve()
         self.root.mkdir(parents=True,exist_ok=False)
         self.bin=pathlib.Path(binary).resolve();self.xvfb=pathlib.Path(xvfb).resolve()
@@ -34,7 +36,8 @@ class Desk:
         os.environ.update(DISPLAY=self.display,XAUTHORITY=str(auth))
         self.xlog=(self.root/'xvfb.log').open('wb')
         transports=['-nolisten','unix','-nolisten','local','-listen','tcp'] if tcp_loopback else ['-nolisten','tcp']
-        self.xproc=subprocess.Popen([str(self.xvfb),f':{number}','-screen','0','1280x800x24',*transports,'-auth',str(auth)],env=self.env,stdout=self.xlog,stderr=subprocess.STDOUT)
+        server=[str(self.xvfb)] if xvfb_argv is None else list(xvfb_argv)
+        self.xproc=subprocess.Popen([*server,f':{number}','-screen','0','1280x800x24',*transports,'-auth',xvfb_auth or str(auth)],env=self.env,stdout=self.xlog,stderr=subprocess.STDOUT)
         for _ in range(50):
             r=subprocess.run(['xwininfo','-root'],env=self.env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             if r.returncode==0:break
