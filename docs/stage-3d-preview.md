@@ -11,9 +11,12 @@ not asserted photometric or visual parity with MA3D.
 
 - Load a copy of a show, or start with `gma2-port --new`.
 - Open Stage View from the window picker, or type `Window 1 Stage` and Please.
-- Click the second toolbar's **Plan / 3D** button. **Orbit**, **Pan**, mouse
+- Click the second toolbar's **3D** button (**Plan** returns to plan view). **Orbit**, **Pan**, mouse
   drag, wheel/+/−, and **Fit** manipulate the actual perspective camera.
   Click a fixture proxy to select its real patch owner in the programmer.
+  **Decor** toggles imported static scenery (hidden by default); the stage grid,
+  fixture placement, light and original show are preserved. **Fit** uses only
+  the currently visible geometry and fixtures.
 - Plan mode remains available and retains the original measured Stage bar.
   For a wider Stage View, close other windows (e.g. `Window 2 Empty` through
   `Window 6 Empty`) then select Stage. The native preview is disabled while

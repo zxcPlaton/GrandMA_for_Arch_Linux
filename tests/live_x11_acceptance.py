@@ -124,7 +124,7 @@ try:
     s.wait_log('stage-3d: orbit drag',start=start)
     orbited=s.grab('stage_native_orbit')
     assert difference(zoomed,orbited,viewport)>0
-    s.click_wait(599,286,'stage-3d: control=2 enabled=1 ok=1')
+    s.click_wait(586,286,'stage-3d: control=2 enabled=1 ok=1')
     start=len(s.logs())
     s.xt.XTestFakeMotionEvent(s.d,0,615,409,0)
     s.xt.XTestFakeButtonEvent(s.d,1,1,0);s.x.XFlush(s.d);time.sleep(.12)
@@ -132,10 +132,12 @@ try:
     s.x.XFlush(s.d);time.sleep(.12)
     s.xt.XTestFakeButtonEvent(s.d,1,0,0);s.x.XFlush(s.d)
     s.wait_log('stage-3d: pan drag',start=start)
-    s.click_wait(721,286,'stage-3d: control=5 enabled=1 ok=1')
+    s.click_wait(689,286,'stage-3d: control=5 enabled=1 ok=1')
     s.grab('stage_native_fit')
+    s.click_wait(723,286,'stage-3d: scenery visible=1')
+    s.click_wait(723,286,'stage-3d: scenery visible=0')
     s.click_wait(517,286,'stage-3d: control=0 enabled=0 ok=1')
-    note('Stage native perspective toggle, camera wheel, orbit/pan drag, fit and plan return')
+    note('Stage native perspective toggle, camera wheel, orbit/pan drag, fit, scenery toggle and plan return')
 finally:
     (root/'live-results.json').write_text(json.dumps(report,indent=2))
     s.close()

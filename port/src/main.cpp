@@ -4865,6 +4865,10 @@ int main(int argc, char** argv) {
                 const bool ok = stage_preview_action(session.stage_preview, control, geo, scene);
                 response_text = ok ? std::string("Native stage preview: ")+stage_preview_label(control,session.stage_preview.enabled)
                                    : "Enable 3D preview first";
+                if (ok && control == StagePreviewButton::Scenery) {
+                  response_text = session.stage_preview.scenery_visible ? "3D scenery shown" : "3D scenery hidden";
+                  std::fprintf(stderr,"stage-3d: scenery visible=%d\n",session.stage_preview.scenery_visible?1:0);
+                }
                 session.set_response(response_text,ok);
                 std::fprintf(stderr,"stage-3d: control=%d enabled=%d ok=%d\n",
                   static_cast<int>(control),session.stage_preview.enabled?1:0,ok?1:0);

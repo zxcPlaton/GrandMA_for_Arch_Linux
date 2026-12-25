@@ -58,7 +58,8 @@ bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
     const bool active = state.enabled &&
         (button == StagePreviewButton::Mode ||
          (button == StagePreviewButton::Orbit && !state.pan) ||
-         (button == StagePreviewButton::Pan && state.pan));
+         (button == StagePreviewButton::Pan && state.pan) ||
+         (button == StagePreviewButton::Scenery && state.scenery_visible));
     s.fill_rect(r.x,r.y,r.w,r.h,active ? t.tab_selected : t.well);
     auto label = std::string(stage_preview_label(button,state.enabled));
     while (!label.empty() && Surface::text_width(label,1) > r.w-4) label.pop_back();
@@ -68,7 +69,7 @@ bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
   if (!stage_preview_output_safe(session.protocol)) return false;
   if (!state.enabled) return false;
   const auto rev = session.console ? session.console->load_revision() : 0;
-  const auto& geo = state.cached_geometry(show.file,rev);
+  const auto& geo = state.visible_geometry(state.cached_geometry(show.file,rev));
   Stage3DScene scene;
   if (session.console) {
     const auto selection = session.programmer && session.programmer->selection_kind()==ObjectKind::Fixture

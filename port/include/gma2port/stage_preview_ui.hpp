@@ -9,7 +9,7 @@
 namespace gma2port {
 
 // Native preview controls, separate from the documented original Stage bar.
-enum class StagePreviewButton { Mode, Orbit, Pan, ZoomOut, ZoomIn, Fit, Count };
+enum class StagePreviewButton { Mode, Orbit, Pan, ZoomOut, ZoomIn, Fit, Scenery, Count };
 struct StagePreviewLayout {
     std::array<Rect, static_cast<std::size_t>(StagePreviewButton::Count)> buttons{};
     Rect content, viewport, caption;
@@ -43,12 +43,20 @@ inline StagePreviewButton stage_preview_button_at(const StagePreviewLayout& l, i
 struct StagePreviewState {
     bool enabled = false;
     bool pan = false;
+    // Visibility only: keep the original scenery in the cached geometry and
+    // never mutate the loaded show when clearing the lighting view.
+    bool scenery_visible = false;
     StageCamera camera;
     // Geometry belongs to the loaded show, not each redraw or camera gesture.
     mutable std::string geometry_path;
     mutable std::uint64_t geometry_revision = 0;
     mutable bool geometry_cached = false;
     mutable StageGeometry geometry;
+
+    const StageGeometry& visible_geometry(const StageGeometry& source) const {
+        static const StageGeometry empty;
+        return scenery_visible ? source : empty;
+    }
 
     const StageGeometry& cached_geometry(const std::string& path, std::uint64_t revision) const {
         if (!geometry_cached || path != geometry_path || revision != geometry_revision) {
@@ -63,12 +71,13 @@ struct StagePreviewState {
 
 inline const char* stage_preview_label(StagePreviewButton b, bool enabled) {
     switch (b) {
-    case StagePreviewButton::Mode: return enabled ? "3D / Plan" : "Plan / 3D";
+    case StagePreviewButton::Mode: return enabled ? "Plan" : "3D";
     case StagePreviewButton::Orbit: return "Orbit";
     case StagePreviewButton::Pan: return "Pan";
     case StagePreviewButton::ZoomOut: return "-";
     case StagePreviewButton::ZoomIn: return "+";
     case StagePreviewButton::Fit: return "Fit";
+    case StagePreviewButton::Scenery: return "Decor";
     default: return "";
     }
 }
@@ -83,16 +92,17 @@ inline bool stage_preview_action(StagePreviewState& state, StagePreviewButton b,
                                  const StageGeometry& geometry, const Stage3DScene& scene) {
     if (b == StagePreviewButton::Mode) {
         state.enabled = !state.enabled;
-        if (state.enabled) stage_3d_fit(state.camera, geometry, scene);
+        if (state.enabled) stage_3d_fit(state.camera, state.visible_geometry(geometry), scene);
         return true;
     }
     if (!state.enabled) return false;
     switch (b) {
+    case StagePreviewButton::Scenery: state.scenery_visible = !state.scenery_visible; return true;
     case StagePreviewButton::Orbit: state.pan = false; return true;
     case StagePreviewButton::Pan: state.pan = true; return true;
     case StagePreviewButton::ZoomOut: stage_3d_zoom(state.camera,-1); return true;
     case StagePreviewButton::ZoomIn: stage_3d_zoom(state.camera,1); return true;
-    case StagePreviewButton::Fit: stage_3d_fit(state.camera, geometry, scene); return true;
+    case StagePreviewButton::Fit: stage_3d_fit(state.camera, state.visible_geometry(geometry), scene); return true;
     default: return false;
     }
 }

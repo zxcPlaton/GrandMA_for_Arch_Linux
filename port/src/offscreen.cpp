@@ -638,6 +638,8 @@ int main(int argc, char** argv) {
     const auto scene=gma2port::stage_3d_scene(console,
         programmer.selection_kind()==gma2port::ObjectKind::Fixture
             ? programmer.selection() : std::vector<int>{});
+    if (const char* decor=std::getenv("GMA2_OFFSCREEN_STAGE_SCENERY"); decor && std::strcmp(decor,"1")==0)
+      session.stage_preview.scenery_visible=true;
     gma2port::stage_preview_action(session.stage_preview,gma2port::StagePreviewButton::Mode,geo,scene);
   }
   // FIX-12: draw the SAME console the live window draws, not a sibling dashboard.
@@ -671,7 +673,7 @@ int main(int argc, char** argv) {
     const auto& geo=session.stage_preview.cached_geometry(summary.file,console.load_revision());
     const auto scene=gma2port::stage_3d_scene(console,
       programmer.selection_kind()==gma2port::ObjectKind::Fixture?programmer.selection():std::vector<int>{});
-    const auto stats=gma2port::render_stage_3d(surface,{0,0,surface.width(),surface.height()},geo,scene,session.stage_preview.camera);
+    const auto stats=gma2port::render_stage_3d(surface,{0,0,surface.width(),surface.height()},session.stage_preview.visible_geometry(geo),scene,session.stage_preview.camera);
     surface.fill_rect(8,8,388,30,0x15191e);
     surface.text(14,12,"Native Stage 3D - approximate light and optics",0xc8d4e0,1);
     surface.text(14,24,"Native XYZ: "+std::to_string(scene.native_count)+"  Auto: "+
