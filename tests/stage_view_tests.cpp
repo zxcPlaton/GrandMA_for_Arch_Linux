@@ -183,6 +183,27 @@ void test_native_preview_controls_and_cache() {
     assert(stage_preview_action(state,StagePreviewButton::Pan,geo,scene) && state.pan);
     assert(stage_preview_action(state,StagePreviewButton::Orbit,geo,scene) && !state.pan);
     assert(stage_preview_action(state,StagePreviewButton::Mode,geo,scene) && !state.enabled);
+    // The visibility selection drives the same renderer as the live pane.
+    // Use the same camera/light state for both pictures; a real synthetic
+    // mesh must disappear and return without touching the imported geometry.
+    StageGeometry mesh_geo;
+    StageItem wall; wall.mesh.vertices={-2,0,0,2,0,0,0,0,4}; wall.mesh.indices={0,1,2};
+    mesh_geo.items.push_back(wall);
+    Surface hidden(320,240),shown(320,240),hidden_again(320,240);
+    const Rect pane{0,0,320,240};
+    state.scenery_visible=false;
+    render_stage_3d(hidden,pane,state.visible_geometry(mesh_geo),scene,fitted);
+    state.scenery_visible=true;
+    render_stage_3d(shown,pane,state.visible_geometry(mesh_geo),scene,fitted);
+    state.scenery_visible=false;
+    render_stage_3d(hidden_again,pane,state.visible_geometry(mesh_geo),scene,fitted);
+    int changed=0;
+    for(int y=0;y<240;++y) for(int x=0;x<320;++x) {
+      changed += hidden.at(x,y)!=shown.at(x,y);
+      assert(hidden.at(x,y)==hidden_again.at(x,y));
+    }
+    assert(changed>100 && mesh_geo.items.front().mesh.indices.size()==3);
+    std::printf("ok: real scenery mesh toggles pixels reversibly with unchanged model\n");
     assert(!state.cached_geometry("",1).walked);
     state.geometry.walked=true; // simulate loaded geometry; same key must not reread
     assert(state.cached_geometry("",1).walked);
