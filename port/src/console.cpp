@@ -3257,4 +3257,73 @@ std::map<int, double> Console::tick(double now, bool emit) {
   return scaled;
 }
 
+PatchBatchResult Console::add_patch_batch(const PatchBatchRequest& request,const Programmer& programmer) {
+  const auto refuse=[](std::string reason){return PatchBatchResult{false,{},std::move(reason)};};
+  if(!source_show_.empty())
+    return refuse("Patch wizard: native source patch cannot be rewritten; reopen a saved port-format copy first");
+  PatchTable candidate=patch_;
+  auto result=candidate.add_batch(request);
+  if(!result.ok)return result;
+  // Empty-table identity previously routed every Fixture level to U1.
+  // Switching to an explicit map changes all of them, including numbers
+  // outside the proposed batch. Existing nonempty maps also cannot activate
+  // previously unpatched authored keys merely by allocating a new fixture.
+  const bool first=patch_.size()==0;
+  const std::set<int> new_ids(result.fixtures.begin(),result.fixtures.end());
+  const auto affected=[&](int fixture){return first||new_ids.count(fixture)!=0;};
+  const auto values=[&](const auto& map){
+    return std::any_of(map.begin(),map.end(),[&](const auto& kv){return affected(kv.first);});
+  };
+  const auto attrs=[&](const auto& map){
+    return std::any_of(map.begin(),map.end(),[&](const auto& kv){return affected(kv.first.first);});
+  };
+  const auto selected=[&](const auto& ids){return std::any_of(ids.begin(),ids.end(),affected);};
+  const auto raw_span=[&](const auto& levels){
+    for(const int id:result.fixtures){
+      const auto* entry=candidate.find(id);
+      if(!entry||entry->universe!=1)continue;
+      const auto it=levels.lower_bound(entry->address);
+      if(it!=levels.end()&&it->first<static_cast<int>(entry->address)+entry->footprint)return true;
+    }
+    return false;
+  };
+  for(const auto& cue:cues_)
+    if(values(cue.values)||attrs(cue.attributes)||raw_span(cue.channels))
+      return refuse("Patch wizard: affected fixture or raw span is referenced by stored cue "+std::to_string(cue.sequence)+"."+std::to_string(cue.number));
+  for(const auto& [number,preset]:programmer.presets())
+    if(values(preset.values)||attrs(preset.attributes))
+      return refuse("Patch wizard: affected fixture is referenced by stored preset "+Programmer::preset_address_text(number));
+  for(const auto& [number,fixtures]:programmer.groups())
+    if(selected(fixtures))
+      return refuse("Patch wizard: affected fixture is referenced by stored group "+std::to_string(number));
+  for(const auto& effect:effects_.effects())
+    if(selected(effect.fixtures))
+      return refuse("Patch wizard: affected fixture is referenced by an effect");
+  if(values(programmer.raw_values())||values(programmer.released_values())||
+     values(programmer_values_)||attrs(programmer.attributes())||
+     attrs(programmer.released_attributes())||attrs(attributes_)||
+     raw_span(programmer.raw_channels())||raw_span(programmer.released_channels())||
+     raw_span(channels_)||raw_span(tester_))
+    return refuse("Patch wizard: affected fixture or raw span has programmer/tester values");
+  if(values(preview_values_)||attrs(preview_attributes_)||raw_span(preview_channels_))
+    return refuse("Patch wizard: affected fixture or raw span has preview levels");
+  if((highlight_on_||solo_on_)&&(first||
+      (view_selection_kind_==ObjectKind::Fixture&&selected(view_selection_))))
+    return refuse("Patch wizard: switch off Highlight/Solo before changing affected fixtures");
+  auto authored=last_output_;
+  for(int id:last_default_intensities_)authored.erase(id);
+  if(values(authored)||attrs(last_attrs_)||raw_span(last_raw_))
+    return refuse("Patch wizard: affected fixture or raw span has live output");
+  for(const auto& [seq,map]:tracked_)if(values(map))return refuse("Patch wizard: affected fixture has tracked sequence levels");
+  for(const auto& [seq,map]:tracked_attrs_)if(attrs(map))return refuse("Patch wizard: affected fixture has tracked attributes");
+  for(const auto& [seq,map]:tracked_channels_)if(raw_span(map))return refuse("Patch wizard: affected span has tracked raw channel levels");
+  for(const auto& [seq,seat]:seats_)if(values(seat.values()))return refuse("Patch wizard: affected fixture has active fade levels");
+  for(const auto& [seq,seat]:attr_seats_)if(attrs(seat.values()))return refuse("Patch wizard: affected fixture has active attribute fades");
+  for(const auto& [seq,seat]:channel_seats_)if(raw_span(seat.values()))return refuse("Patch wizard: affected span has active raw fades");
+  patch_=std::move(candidate);
+  dirty_=true;
+  last_message_=result.message;
+  return result;
+}
+
 } // namespace gma2port

@@ -37,3 +37,17 @@ model does not own those values, the programmer, cue references, network
 output, or a Setup cancel/confirm dialog. Existing native read semantics
 and patch format are untouched; fixture metadata uses existing PatchEntry
 fields and own-format Save/Load machinery.
+
+## Console commit boundary
+
+Call `Console::add_patch_batch(request, programmer)` when the staged wizard
+is confirmed, not the lower-level patch method on the active desk. It checks
+the whole candidate against current authored and released programmer levels,
+saved cues and presets, groups, effects, preview, output cache, tracking/fade
+layers, raw U1 channel addresses and tester. The first explicit patch refuses
+any pre-existing fixture references (identity fallback would change meaning);
+subsequent additions refuse references to the new internal keys. Native-source
+shows refuse the operation until saved to a port-format copy and reopened,
+because the native writer cannot append fixtures. On success the active patch
+is swapped and Console marks the next frame dirty; on refusal neither patch
+nor output is mutated. Macro text is not interpreted as structured references.
