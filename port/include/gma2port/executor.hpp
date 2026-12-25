@@ -14,6 +14,11 @@ constexpr std::size_t kButtonFunctionCount = 6;
 [[nodiscard]] const char* button_function_name(ButtonFunction f);
 [[nodiscard]] std::optional<ButtonFunction> parse_button_function(std::string_view word);
 
+// LegacyMax preserves the old port's behavior and is not MA HTP.
+enum class ExecutorPriority { LegacyMax, Ltp, High };
+[[nodiscard]] const char* executor_priority_name(ExecutorPriority p);
+[[nodiscard]] std::optional<ExecutorPriority> parse_executor_priority(std::string_view word);
+
 // One executor: a fader and a button, as on the console's right-hand column.
 //
 // The fader scales whatever the executor is playing (its master level). The
@@ -26,6 +31,7 @@ struct Executor {
     double fader = 1.0; // 0..1 master applied to this sequence's output
     bool button_on = false;
     ButtonFunction button_function = ButtonFunction::Go;
+    ExecutorPriority priority=ExecutorPriority::LegacyMax;
 };
 
 // A bank of executors, one per sequence.
@@ -67,6 +73,7 @@ public:
     // Sequence executor `index` drives, or 0 when the index does not exist.
     [[nodiscard]] int sequence_of(std::size_t index) const;
     [[nodiscard]] bool assign_button(std::size_t index, ButtonFunction function);
+    [[nodiscard]] bool assign_priority(std::size_t index,ExecutorPriority priority);
     [[nodiscard]] bool flashing(std::size_t index) const {
         return index < flashing_.size() && flashing_[index];
     }

@@ -68,6 +68,7 @@ struct SavedExecutor {
     double fader = 1.0;
     bool button_on = false;
     ButtonFunction button_function = ButtonFunction::Go;
+    ExecutorPriority priority=ExecutorPriority::LegacyMax;
 };
 
 struct SavedEffect {

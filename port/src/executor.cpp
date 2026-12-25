@@ -31,6 +31,29 @@ std::optional<ButtonFunction> parse_button_function(std::string_view word) {
   return std::nullopt;
 }
 
+const char* executor_priority_name(ExecutorPriority p) {
+  switch(p) {
+    case ExecutorPriority::LegacyMax:return "LegacyMax";
+    case ExecutorPriority::Ltp:return "LTP";
+    case ExecutorPriority::High:return "High";
+  }
+  return "";
+}
+
+std::optional<ExecutorPriority> parse_executor_priority(std::string_view word) {
+  std::string name;
+  for(unsigned char c:word) name.push_back(static_cast<char>(std::tolower(c)));
+  if(name=="legacymax")return ExecutorPriority::LegacyMax;
+  if(name=="ltp"||name=="5")return ExecutorPriority::Ltp;
+  if(name=="high"||name=="4")return ExecutorPriority::High;
+  return {};
+}
+bool ExecutorBank::assign_priority(std::size_t index,ExecutorPriority priority) {
+  if(index>=executors_.size() || !*executor_priority_name(priority))return false;
+  executors_[index].priority=priority;
+  return true;
+}
+
 bool ExecutorBank::assign_button(std::size_t index, ButtonFunction function) {
   if (index >= executors_.size())
     return false;
@@ -112,6 +135,7 @@ bool ExecutorBank::clear_assignment(std::size_t index) {
   // 0 is the bank's own "drives nothing" value (sequence_of() returns 0 for it), so clearing needs no
   // second sentinel. Out of range is refused rather than silently ignored.
   executors_[index].sequence = 0;
+  executors_[index].priority=ExecutorPriority::LegacyMax;
   return true;
 }
 

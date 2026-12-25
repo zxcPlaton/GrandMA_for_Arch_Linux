@@ -327,6 +327,15 @@ std::vector<DialogRow> dialog_rows(DialogKind kind, const Console* console,
                 row.value = row.selected ? "Assigned" : "";
                 rows.push_back(row);
             }
+            rows.push_back(DialogRow{"Options / Priority",{},true});
+            for(auto priority:{ExecutorPriority::LegacyMax,ExecutorPriority::Ltp,ExecutorPriority::High}){
+                DialogRow row;
+                row.label=std::string("Priority ")+executor_priority_name(priority);
+                row.priority_choice=priority;
+                row.selected=executor.priority==priority;
+                row.value=row.selected?"Assigned":"";
+                rows.push_back(row);
+            }
         }
         DialogRow sep;
         sep.heading = true;

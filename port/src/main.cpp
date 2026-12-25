@@ -2753,7 +2753,10 @@ int main(int argc, char** argv) {
                     static_cast<std::size_t>(row) < drs.size()) {
                   const auto& picked = drs[static_cast<std::size_t>(row)];
                   std::string text;
-                  if (picked.button_function)
+                  if(picked.priority_choice)
+                    text="Assign Executor "+std::to_string(session.assign_executor+201)+
+                         " /Priority = "+executor_priority_name(*picked.priority_choice);
+                  else if (picked.button_function)
                     text = std::string("Assign ") + button_function_name(*picked.button_function) +
                            " Executor " + std::to_string(session.assign_executor + 201);
                   else if (picked.assign_object_number > 0 && session.assign_type == AssignType::Sequence)
@@ -2761,6 +2764,7 @@ int main(int argc, char** argv) {
                            " Sequence " + std::to_string(picked.assign_object_number);
                   if (!text.empty()) {
                     const auto result = console.apply(parse_command(text), programmer);
+                    std::fprintf(stderr,"assign-dialog: %s ok=%d %s\n",text.c_str(),result.ok,result.message.c_str());
                     response_text = result.message;
                     session.set_response(response_text, result.ok);
                     redraw();
@@ -6141,6 +6145,7 @@ int main(int argc, char** argv) {
               }
               // The title band is the Assign Menu (§C2): it says what the executor IS. It does not
               // start anything, and it does not select.
+              if(line.text()=="Assign "||line.text()=="Assign") line.set_text("");
               session.assign_executor = absolute;
               session.editor_executor = gma2port::SessionState::kNoExecutor;
               // Open the ACTUAL Assign dialog. Until now this branch only set the state that colours

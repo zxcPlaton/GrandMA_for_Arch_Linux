@@ -252,6 +252,7 @@ struct Command {
     // sequence a cue lives in", and overloading it would make a typo silent.
     int assign_sequence = 0;
     std::optional<ButtonFunction> assign_button_function;
+    std::optional<ExecutorPriority> assign_priority;
     bool assign_empty = false;
     ButtonFunction playback_function = ButtonFunction::Go;
     // -1 toggles, 0 releases/turns off, 1 holds/turns on.

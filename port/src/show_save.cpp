@@ -302,7 +302,7 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
       empty.sequence = 0;
       slots.push_back(std::move(empty));
     }
-    slots[i] = Executor{saved.number, saved.sequence, saved.label, saved.fader, false, saved.button_function};
+    slots[i] = Executor{saved.number, saved.sequence, saved.label, saved.fader, false, saved.button_function,saved.priority};
   }
   ExecutorBank bank;
   bank.restore_slots(std::move(slots));
@@ -369,8 +369,9 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   for (const auto& x : show.executors) {
     f << "executor " << x.number << " " << std::quoted(x.label)
       << " seq=" << x.sequence << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0)
-      << " button=" << button_function_name(x.button_function)
-      << "\n";
+      << " button=" << button_function_name(x.button_function);
+    if(x.priority!=ExecutorPriority::LegacyMax) f << " priority=" << executor_priority_name(x.priority);
+    f << "\n";
   }
   // Persist the precise imported layout rather than relying on a fixture XML
   // being present when the show is reopened on another installation.
@@ -801,6 +802,10 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           if (!fn)
             return (error = "line " + std::to_string(line_no) + ": unknown executor button function"), false;
           x.button_function = *fn;
+        } else if(key=="priority") {
+          const auto priority=parse_executor_priority(val);
+          if(!priority)return (error="line "+std::to_string(line_no)+": unknown executor priority"),false;
+          x.priority=*priority;
         } else if (key == "on") {
           if (val != "0" && val != "1")
             return (error = "line " + std::to_string(line_no) + ": bad executor on"), false;
@@ -1375,6 +1380,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sx.fader = bank.authored_fader(static_cast<std::size_t>(x.number - 1));
     sx.button_on = x.button_on;
     sx.button_function = x.button_function;
+    sx.priority=x.priority;
     s.executors.push_back(sx);
   }
   // Channel -> attribute links travel with the patch.

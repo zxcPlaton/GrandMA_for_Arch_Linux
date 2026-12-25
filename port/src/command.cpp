@@ -1985,6 +1985,18 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
       return cmd;
     }
     cmd.target.kind = ObjectKind::Executor;
+    if(i<toks.size() && lower(toks[i].text).starts_with("/priority")) {
+      std::string param=lower(toks[i++].text),value;
+      if(param.starts_with("/priority=")) value=param.substr(10);
+      else if(param=="/priority") {
+        if(i<toks.size()&&toks[i].text=="=")++i;
+        if(i<toks.size())value=toks[i++].text;
+      }
+      cmd.assign_priority=parse_executor_priority(value);
+      if(!cmd.assign_priority || i!=toks.size())
+        cmd.error="Assign Executor: implemented priorities are LTP and High (LegacyMax compatibility)";
+      return cmd;
+    }
     const ObjectKind k2 = (i < toks.size()) ? kind_from_word(lower(toks[i].text))
                                             : ObjectKind::None;
     if (k2 != ObjectKind::Sequence) {

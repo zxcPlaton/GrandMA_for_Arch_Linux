@@ -142,6 +142,7 @@ struct DialogRow {
     bool selected = false;
     std::optional<ButtonFunction> button_function = std::nullopt;
     int assign_object_number = 0;
+    std::optional<ExecutorPriority> priority_choice=std::nullopt;
     int update_sequence = 0;
     int update_cue = 0;
 };

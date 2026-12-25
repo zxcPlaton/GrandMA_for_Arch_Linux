@@ -412,6 +412,21 @@ private:
     Result pause_sequence(int sequence, int switch_state);
     void cancel_flash(int sequence);
     [[nodiscard]] double sequence_master(int sequence) const;
+    [[nodiscard]] ExecutorPriority sequence_priority(int sequence) const;
+    struct PlaybackLevels {
+        ProgrammerPlaybackBase values;
+        std::set<int> explicit_fixtures,explicit_channels;
+        std::set<AttributeKey> explicit_attributes;
+    };
+    [[nodiscard]] PlaybackLevels playback_levels() const;
+    struct ParameterStamps {
+        std::map<int,std::uint64_t> fixtures,channels;
+        std::map<AttributeKey,std::uint64_t> attributes;
+    };
+    std::map<int,ParameterStamps> parameter_stamps_;
+    std::uint64_t playback_stamp_=0;
+    std::map<int,std::size_t> playback_executor_;
+
 
     std::vector<StoredCue> cues_;
     PatchTable patch_;

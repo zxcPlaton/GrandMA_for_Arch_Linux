@@ -105,6 +105,7 @@ void Console::reset_show_playback(Programmer& programmer) {
   cue_started_.clear();
   cue_finished_.clear();
   auto_trigger_faults_.clear();
+  parameter_stamps_.clear();playback_executor_.clear();playback_stamp_=0;
   pending_timing_ = {};
   selected_effect_ = 0;
   playhead_ = 0;
@@ -186,6 +187,7 @@ std::size_t Console::release_sequence(int sequence) {
   cancel_flash(sequence);
   paused_sequences_.erase(sequence);
   auto_trigger_faults_.erase(sequence);
+  parameter_stamps_.erase(sequence);playback_executor_.erase(sequence);
   std::size_t released = 0;
   released += seats_.erase(sequence);
   released += attr_seats_.erase(sequence);
@@ -901,6 +903,7 @@ Console::Result Console::go(int sequence,int cue_number,double now,const char* v
     if(!triggered.ok) return triggered;
     if(step.executor) {
       set_sequence_master(step.sequence,executors_->authored_fader(*step.executor));
+      playback_executor_[step.sequence]=*step.executor;
       last_go_executor_=static_cast<int>(*step.executor);
     }
   }
@@ -922,6 +925,19 @@ Console::Result Console::go_single(int sequence, int cue_number, double now, con
   auto& tracked = tracked_[sequence];
   auto& tracked_ch = tracked_channels_[sequence];
   auto& tracked_attr = tracked_attrs_[sequence];
+  // Track recency per authored/changed parameter. A later cue that merely
+  // tracks an earlier value does not steal it from another LTP playback.
+  auto& stamps=parameter_stamps_[sequence];
+  const auto serial=++playback_stamp_;
+  const auto mark=[&](const auto& next,const auto& prior,const auto& authored,auto& keys) {
+    for(const auto& [key,level]:next) {
+      const auto old=prior.find(key);
+      if(old==prior.end()||old->second!=level||authored.count(key)||!keys.count(key))keys[key]=serial;
+    }
+  };
+  mark(picture.values,tracked,cue->values,stamps.fixtures);
+  mark(picture.channels,tracked_ch,cue->channels,stamps.channels);
+  mark(picture.attributes,tracked_attr,cue->attributes,stamps.attributes);
   tracked = picture.values;
   tracked_ch = picture.channels;
   tracked_attr = picture.attributes;
@@ -1104,6 +1120,7 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
       const auto result = go(seq, first, last_now_, "Flash", true);
       if (!result.ok)
         return result;
+      playback_executor_[seq]=index;
     }
     FlashHold hold;
     hold.index = index;
@@ -1134,8 +1151,10 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
     if (!first)
       return {false, "On: empty sequence"};
     const auto result = go(seq, first, last_now_, "On");
-    if (result.ok)
-      set_sequence_master(seq, executors_->authored_fader(index));
+    if (result.ok) {
+      set_sequence_master(seq,executors_->authored_fader(index));
+      playback_executor_[seq]=index;
+    }
     return result;
   }
   case ButtonFunction::Go:
@@ -1148,6 +1167,7 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
     const auto result = go(seq, next, last_now_, button_function_name(function));
     if (result.ok) {
       set_sequence_master(seq, executors_->authored_fader(index));
+      playback_executor_[seq]=index;
       last_go_executor_ = static_cast<int>(index);
     }
     return result;
@@ -1255,26 +1275,65 @@ Console::Result Console::unpatch_selected(const Programmer& programmer) {
   return {true, last_message_};
 }
 
+ExecutorPriority Console::sequence_priority(int sequence) const {
+  if(!executors_)return ExecutorPriority::LegacyMax;
+  const auto active=playback_executor_.find(sequence);
+  if(active!=playback_executor_.end()&&executors_->sequence_of(active->second)==sequence)
+    return executors_->executors()[active->second].priority;
+  // Direct sequence playback with a sole assigned executor can use that
+  // assignment. Ambiguous shared slots have no inferred priority.
+  std::optional<ExecutorPriority> only;
+  for(const auto& e:executors_->executors())if(e.sequence==sequence) {
+    if(only)return ExecutorPriority::LegacyMax;
+    only=e.priority;
+  }
+  return only.value_or(ExecutorPriority::LegacyMax);
+}
+
+Console::PlaybackLevels Console::playback_levels() const {
+  PlaybackLevels out;
+  struct Value {double percent;ExecutorPriority priority;std::uint64_t stamp;};
+  const auto merge=[&](const auto& seats,auto member,auto& values,auto& explicit_keys) {
+    using Key=typename std::decay_t<decltype(values)>::key_type;
+    std::map<Key,Value> winners;
+    for(const auto& [sequence,seat]:seats) {
+      const auto priority=sequence_priority(sequence);
+      for(const auto& [key,level]:seat.values()) {
+        double factor=sequence_master(sequence);
+        if constexpr(std::is_same_v<Key,AttributeKey>)
+          if(priority!=ExecutorPriority::LegacyMax&&!is_dimmer_attribute(key.second)) factor=1;
+        const double percent=std::clamp(level*factor,0.0,100.0);
+        std::uint64_t stamp=0;
+        const auto seq_stamps=parameter_stamps_.find(sequence);
+        if(seq_stamps!=parameter_stamps_.end()) {
+          const auto& keys=seq_stamps->second.*member;
+          const auto found=keys.find(key);
+          if(found!=keys.end())stamp=found->second;
+        }
+        auto it=winners.find(key);
+        if(it==winners.end() || priority>it->second.priority ||
+           (priority==it->second.priority &&
+            (priority==ExecutorPriority::LegacyMax?percent>it->second.percent:stamp>it->second.stamp)))
+          winners.insert_or_assign(key,Value{percent,priority,stamp});
+      }
+    }
+    for(const auto& [key,value]:winners) {
+      values[key]=value.percent;
+      if(value.priority!=ExecutorPriority::LegacyMax)explicit_keys.insert(key);
+    }
+  };
+  merge(seats_,&ParameterStamps::fixtures,out.values.fixtures,out.explicit_fixtures);
+  merge(channel_seats_,&ParameterStamps::channels,out.values.channels,out.explicit_channels);
+  merge(attr_seats_,&ParameterStamps::attributes,out.values.attributes,out.explicit_attributes);
+  return out;
+}
+
 Programmer::Result Console::apply_programmer(const Command& cmd, Programmer& programmer) const {
   if(cmd.kind!=CommandKind::SetAt ||
      (cmd.at.mode!=AtMode::RelativeAdd && cmd.at.mode!=AtMode::RelativeSub))
     return programmer.apply(cmd,&patch_);
-  ProgrammerPlaybackBase base;
-  // Read settled/current fade engine samples without advancing clocks or sending
-  // a frame. Relative entry starts from the same merged playback layer the desk
-  // uses, not the scaled final wire byte or a fabricated zero.
-  const auto merge=[&](const auto& layer,auto& values) {
-    for(const auto& [sequence,seat]:layer)
-      for(const auto& [key,level]:seat.values()) {
-        const double scaled=std::clamp(level*sequence_master(sequence),0.0,100.0);
-        const auto prior=values.find(key);
-        if(prior==values.end() || scaled>prior->second) values[key]=scaled;
-      }
-  };
-  merge(seats_,base.fixtures);
-  merge(channel_seats_,base.channels);
-  merge(attr_seats_,base.attributes);
-  return programmer.apply(cmd,&patch_,&base);
+  const auto base=playback_levels();
+  return programmer.apply(cmd,&patch_,&base.values);
 }
 
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
@@ -1579,6 +1638,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                            cmd.kind == CommandKind::Goto ? "Goto" : "Go",cmd.goto_snap);
     if (result.ok && addressed_executor) {
       set_sequence_master(seq, executors_->authored_fader(*addressed_executor));
+      playback_executor_[seq]=*addressed_executor;
       last_go_executor_ = static_cast<int>(*addressed_executor);
     }
     return result;
@@ -1800,6 +1860,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (!executors_->assign_sequence(dst, seq))
         return {false, std::string(verb) + " Executor: assignment refused"};
       static_cast<void>(executors_->assign_button(dst, executors_->executors()[src].button_function));
+      static_cast<void>(executors_->assign_priority(dst,executors_->executors()[src].priority));
       executors_->set_fader(dst, executors_->authored_fader(src));
       // A MOVE clears the source; a COPY leaves it, which is legal on the desk (several executors may
       // drive one sequence).
@@ -2342,8 +2403,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (seq <= 0 || first <= 0)
         return {false, "Top: no assigned cue"};
       auto result = go(seq, first, last_now_, "Top");
-      if (result.ok)
-        set_sequence_master(seq, executors_->authored_fader(index));
+      if(result.ok) {
+        set_sequence_master(seq,executors_->authored_fader(index));
+        playback_executor_[seq]=index;
+      }
       return result;
     }
     if (cmd.target.kind != ObjectKind::Timer || cmd.target.ranges.empty())
@@ -2622,6 +2685,18 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {false, "Assign: needs an executor"};
     if (executors_ == nullptr)
       return {false, "Assign: no executor bank in this view"};
+    if(cmd.assign_priority) {
+      std::set<std::size_t> slots;
+      for(const int n:numbers) {
+        const auto idx=n<=0?executors_->size():static_cast<std::size_t>(n>=201?n-201:n-1);
+        if(idx>=executors_->size()||executors_->sequence_of(idx)<=0||executors_->flashing(idx))
+          return {false,"Assign Priority: needs a valid assigned non-flashing executor"};
+        slots.insert(idx);
+      }
+      for(auto idx:slots)(void)executors_->assign_priority(idx,*cmd.assign_priority);
+      dirty_=true;
+      return {true,std::string("Priority ")+executor_priority_name(*cmd.assign_priority)};
+    }
     if (cmd.assign_button_function || cmd.assign_empty) {
       std::vector<std::size_t> indices;
       for (const auto n : numbers) {
@@ -2752,6 +2827,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           sx.fader = executors_->authored_fader(i);
           sx.button_on = false; // running executor latches are not authored show data
           sx.button_function = executors_->executors()[i].button_function;
+          sx.priority=executors_->executors()[i].priority;
           saved.executors.push_back(sx);
         }
       }
@@ -2916,6 +2992,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                                ": channel attributes changed since Load. The native writer cannot "
                                "write them; save to a port show instead"};
           if (executors_) {
+            if(std::any_of(executors_->executors().begin(),executors_->executors().end(),[](const auto& e){
+              return e.priority!=ExecutorPriority::LegacyMax;}))
+              return {false,"Save: native format cannot encode executor priority"};
             std::map<int, std::tuple<int, std::string, ButtonFunction>> assignments;
             for (const auto& executor : executors_->executors())
               assignments[executor.number] = {executor.sequence, executor.label,
@@ -3445,29 +3524,17 @@ std::map<int, double> Console::tick(double now, bool emit) {
     }
   }
 
-  // Every sequence runs its own fade engine. A single shared engine meant only one
-  // sequence could play at a time, which made the executor buttons look like they
-  // worked while a second Go silently replaced the first sequence's fade. Each
-  // sequence is ticked and its output scaled by that executor's fader, then the
-  // per-fixture maximum (HTP) is taken, which is what a console does.
-  std::map<int, double> values;
-  for (auto& [seq, fade] : seats_) {
-    const auto seq_values = fade.tick(now);
-    const auto level = sequence_master(seq);
-    for (const auto& [fixture, percent] : seq_values) {
-      const double scaled_seq = std::clamp(percent * level, 0.0, 100.0);
-      auto out_it = values.find(fixture);
-      if (out_it == values.end() || scaled_seq > out_it->second)
-        values[fixture] = scaled_seq;
-    }
-  }
-  // The programmer is its own layer, merged HTP with every running sequence: programming a
-  // fixture must not overwrite what a sequence is playing (audit R3 §3.3).
-  for (const auto& [fixture, percent] : programmer_values_) {
-    const double p = std::clamp(percent, 0.0, 100.0);
-    auto out_it = values.find(fixture);
-    if (out_it == values.end() || p > out_it->second)
-      values[fixture] = p;
+  // Advance each independent fade before evaluating the same parameter
+  // arbitration used by relative programmer entry.
+  for(auto& [seq,fade]:seats_) (void)fade.tick(now);
+  for(auto& [seq,fade]:channel_seats_) (void)fade.tick(now);
+  for(auto& [seq,fade]:attr_seats_) (void)fade.tick(now);
+  const auto playback=playback_levels();
+  auto values=playback.values.fixtures;
+  for(const auto& [key,level]:programmer_values_) {
+    const auto old=values.find(key);
+    if(old==values.end()||playback.explicit_fixtures.count(key)||level>old->second)
+      values[key]=std::clamp(level,0.0,100.0);
   }
   // Effects are layered on the combined cue output before it leaves the console,
   // so a running effect reaches the rig on the same frames as the fades.
@@ -3524,19 +3591,11 @@ std::map<int, double> Console::tick(double now, bool emit) {
       if (!selected_fixture(fixture))
         level = 0.0;
 
-  // Attribute fades combine by the same HTP rule as the dimmer: the highest level
-  // staged by any live sequence wins per (fixture, attribute). The sequence master
-  // is applied once, here, and not again in the sink.
-  AttributeLevels attrs = attributes_;
-  for (auto& [seq, fade] : attr_seats_) {
-    const auto seq_attrs = fade.tick(now);
-    const auto level = sequence_master(seq);
-    for (const auto& [key, percent] : seq_attrs) {
-      const double v = std::clamp(percent * level, 0.0, 100.0);
-      auto out_it = attrs.find(key);
-      if (out_it == attrs.end() || v > out_it->second)
-        attrs[key] = v;
-    }
+  AttributeLevels attrs=playback.values.attributes;
+  for(const auto& [key,level]:attributes_) {
+    const auto old=attrs.find(key);
+    if(old==attrs.end()||playback.explicit_attributes.count(key)||level>old->second)
+      attrs[key]=level;
   }
   if (solo_on_) {
     for (auto& [key, level] : attrs) {
@@ -3571,27 +3630,14 @@ std::map<int, double> Console::tick(double now, bool emit) {
     }
   }
 
-  // Raw DMX channels from the loaded show, tracked per sequence and merged HTP, the
-  // same rule the fixture side uses. These are addresses, so they bypass the patch
-  // and go straight to the sink. The programmer's own raw channels are the base, so
-  // a typed channel still wins over anything the show stored.
-  //
-  // The grand master scales this layer too. Leaving `channels_` uncopied through the
-  // master made a manual channel ignore Black (measured: Channel 1 At 50, Black ->
-  // dmx[1] stayed 128 with master at 0).
-  std::map<int, double> raw;
-  for (const auto& [address, percent] : channels_)
-    raw[address] = std::clamp(percent * master_, 0.0, 100.0);
-  for (auto& [seq, ch_fade] : channel_seats_) {
-    const auto seq_ch = ch_fade.tick(now);
-    const auto level = sequence_master(seq);
-    for (const auto& [address, percent] : seq_ch) {
-      const double v = std::clamp(percent * level * master_, 0.0, 100.0);
-      auto out_it = raw.find(address);
-      if (out_it == raw.end() || v > out_it->second)
-        raw[address] = v;
-    }
+  // Raw addresses are their own supported parameter namespace; apply the
+  // global intensity master once to the winning value.
+  auto raw=playback.values.channels;
+  for(const auto& [key,level]:channels_) {
+    const auto old=raw.find(key);
+    if(old==raw.end()||playback.explicit_channels.count(key)||level>old->second)raw[key]=level;
   }
+  for(auto& [key,level]:raw)level=std::clamp(level*master_,0.0,100.0);
   // Raw channels remain distinct. A fixture selection can address a raw
   // contributor only where the patch maps that fixture's physical dimmer.
   if (highlight_on_) {

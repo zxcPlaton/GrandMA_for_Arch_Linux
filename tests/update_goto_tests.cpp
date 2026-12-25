@@ -256,6 +256,65 @@ int main() {
         assert(!c.trigger_pending() && c.last_message().find("repeated automatic")!=std::string::npos);
     }
 
+    // High priority can override a brighter, more recently played normal
+    // cue. Equal normal LTP compares parameter-specific recency, not sequence
+    // order, and a tracked-only cue does not steal previous parameters.
+    {
+        Console c; Programmer p; ExecutorBank bank;
+        bank.assign_sequences({"High candidate","Normal"});
+        c.set_executors(&bank);
+        auto clear=[&](){run(p,c,"Clear");run(p,c,"Clear");run(p,c,"Clear");};
+        run(p,c,"Patch Fixture 1 At Universe 1 Address 1 Type Dimmer");
+        run(p,c,"Patch Fixture 2 At Universe 1 Address 11 Type RGBW");
+        run(p,c,"Fixture 1 At 30");run(p,c,"Fixture 2 At Full");
+        run(p,c,"Fixture 2 At Red 20");run(p,c,"Store Sequence 1 Cue 1");
+        clear();
+        run(p,c,"Fixture 1 At 80");run(p,c,"Fixture 2 At Full");
+        run(p,c,"Fixture 2 At Red 85");run(p,c,"Store Sequence 2 Cue 1");
+        clear();
+        run(p,c,"Fixture 3 At 20");run(p,c,"Store Sequence 2 Cue 2");
+        clear();
+        assert(apply(p,c,"Assign Executor 1 /Priority = LTP").ok);
+        assert(apply(p,c,"Assign Executor 2 /Priority=LTP").ok);
+        auto start=[&](int cue,int exec,double now) {
+          assert(apply(p,c,"Goto Cue "+std::to_string(cue)+" Executor "+std::to_string(exec)+" Time 0").ok);
+          c.tick(now,false);
+        };
+        start(1,2,0);start(1,1,1); // most recent explicit normal cue wins
+        assert(c.output_values().at(1)==30 && c.dmx_frame(1)[10]==51);
+        start(2,2,2); // unrelated new value in cue 2, prior red/intensity remain tracked
+        assert(c.output_values().at(1)==30 && c.dmx_frame(1)[10]==51);
+        start(1,2,3);
+        assert(c.output_values().at(1)==80 && c.dmx_frame(1)[10]==217);
+        assert(apply(p,c,"Assign Executor 1 /Priority = High").ok);
+        c.tick(4,false);
+        assert(c.output_values().at(1)==30 && c.dmx_frame(1)[10]==51);
+        start(1,2,5);
+        assert(c.output_values().at(1)==30 && c.dmx_frame(1)[10]==51);
+        assert(apply(p,c,"Off Executor 1").ok);
+        c.tick(6,false);
+        assert(c.output_values().at(1)==80 && c.dmx_frame(1)[10]==217);
+        assert(!apply(p,c,"Assign Executor 1 /Priority = Super").ok);
+        assert(bank.executors()[0].priority==ExecutorPriority::High);
+        char directory[]="/tmp/gma2-priority-test-XXXXXX";
+        assert(::mkdtemp(directory));
+        const auto path=std::filesystem::path(directory)/"priority.show";
+        assert(apply(p,c,"Save "+path.string()).ok);
+        Console loaded; Programmer empty; ExecutorBank loaded_bank;
+        loaded.set_executors(&loaded_bank);
+        assert(apply(empty,loaded,"Load "+path.string()).ok);
+        assert(loaded_bank.executors()[0].priority==ExecutorPriority::High);
+        assert(loaded_bank.executors()[1].priority==ExecutorPriority::Ltp);
+        assert(apply(empty,loaded,"Goto Cue 1 Executor 1 Time 0").ok);
+        assert(apply(empty,loaded,"Goto Cue 1 Executor 2 Time 0").ok);
+        loaded.tick(0,false);
+        assert(loaded.output_values().at(1)==30 && loaded.dmx_frame(1)[10]==51);
+        assert(apply(empty,loaded,"Off Executor 1").ok);loaded.tick(1,false);
+        assert(loaded.output_values().at(1)==80 && loaded.dmx_frame(1)[10]==217);
+        std::filesystem::remove_all(directory);
+        std::printf("ok: actual LTP per-parameter recency, High wins, release restores normal, Save/Load\n");
+    }
+
     std::printf("all update/goto tests passed\n");
     return 0;
 }
