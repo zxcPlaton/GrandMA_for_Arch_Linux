@@ -45,7 +45,11 @@ void stage_3d_fit(StageCamera&, const StageGeometry&, const Stage3DScene&);
 // Dependency-free perspective preview, clipped to rect and the Surface viewport.
 // Scenery uses decoded geometry; fixtures use generic proxy meshes and the
 // effective native DMX result. No network or physical output, no vendor assets.
-void render_stage_3d(Surface&, Rect, const StageGeometry&, const Stage3DScene&, const StageCamera&);
+struct Stage3DRenderStats {
+    bool reduced_resolution=false, geometry_limited=false, budget_limited=false;
+    std::size_t fixtures_omitted=0, beams_omitted=0;
+};
+Stage3DRenderStats render_stage_3d(Surface&, Rect, const StageGeometry&, const Stage3DScene&, const StageCamera&);
 
 class Console;
 [[nodiscard]] Stage3DScene stage_3d_scene(const Console&, const std::vector<int>& selected);

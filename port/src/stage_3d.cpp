@@ -11,6 +11,7 @@ namespace {
 constexpr float pi = std::numbers::pi_v<float>, near_z = 0.15f;
 constexpr std::size_t max_fixtures = 1024, max_triangles = 6000;
 constexpr std::size_t max_pixels = 4000000, max_work = 14000000;
+constexpr std::size_t max_beams = 256;
 using V = StageVec3;
 V add(V a,V b){ return {a.x+b.x,a.y+b.y,a.z+b.z}; }
 V sub(V a,V b){ return {a.x-b.x,a.y-b.y,a.z-b.z}; }
@@ -55,12 +56,14 @@ Bounds bounds(const StageGeometry& g,const Stage3DScene& scene){Bounds b;std::si
 std::uint32_t lit(std::uint32_t c,float t){t=std::clamp(t,0.f,1.f);return (static_cast<std::uint32_t>(static_cast<float>((c>>16)&255)*t)<<16)|(static_cast<std::uint32_t>(static_cast<float>((c>>8)&255)*t)<<8)|static_cast<std::uint32_t>(static_cast<float>(c&255)*t);}
 float edge(Stage3DPoint a,Stage3DPoint b,float x,float y){return (b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);}
 struct Raster {
-    Surface& s; Projection p; int x0,y0,x1,y1,w; std::vector<float> z; std::size_t work=max_work;
+    Surface& s; Projection p; int x0=0,y0=0,x1=0,y1=0,w=0; std::vector<float> z; std::size_t work=max_work;
     Raster(Surface& sf,Rect r,const StageCamera& c):s(sf),p(c,r){
-        auto clamp=[&](long long v,long long lo,long long hi){return static_cast<int>(std::clamp(v,lo,hi));};
-        long long vx=s.viewport_x(),vy=s.viewport_y();
-        long long lx=std::max(0LL,-vx),ly=std::max(0LL,-vy),hx=std::max(lx,static_cast<long long>(s.width())-vx),hy=std::max(ly,static_cast<long long>(s.height())-vy);
-        x0=clamp(r.x,lx,hx);y0=clamp(r.y,ly,hy);x1=clamp(static_cast<long long>(r.x)+r.w,lx,hx);y1=clamp(static_cast<long long>(r.y)+r.h,ly,hy);
+        const long long vx=s.viewport_x(),vy=s.viewport_y();
+        const long long lx=std::max(0LL,-vx),ly=std::max(0LL,-vy);
+        const long long hx=static_cast<long long>(s.width())-vx,hy=static_cast<long long>(s.height())-vy;
+        if(hx<=lx||hy<=ly||lx>std::numeric_limits<int>::max()||ly>std::numeric_limits<int>::max())return;
+        auto clipped=[](long long v,long long lo,long long hi){return static_cast<int>(std::clamp(v,lo,std::min(hi,static_cast<long long>(std::numeric_limits<int>::max()))));};
+        x0=clipped(r.x,lx,hx);y0=clipped(r.y,ly,hy);x1=clipped(static_cast<long long>(r.x)+r.w,lx,hx);y1=clipped(static_cast<long long>(r.y)+r.h,ly,hy);
         w=std::max(0,x1-x0);auto n=static_cast<std::size_t>(w)*static_cast<std::size_t>(std::max(0,y1-y0));
         if(n&&n<=max_pixels)z.assign(n,0.f);else w=0;
     }
@@ -115,14 +118,20 @@ struct Raster {
         // keep the cone translucent and behind solid meshes where appropriate.
         Stage3DPoint q,r;if(!segment(a,b,q,r)||!work)return;
         float dx=r.x-q.x,dy=r.y-q.y,len2=dx*dx+dy*dy;if(!std::isfinite(len2)||len2<1)return;
-        float width=std::clamp(radius*p.f/r.depth,1.5f,static_cast<float>(std::max(x1-x0,y1-y0)));
+        const float len=std::sqrt(len2), invlen=1.f/len;
+        const float ax=dx*invlen,ay=dy*invlen,iz0=1/q.depth,iz1=1/r.depth;
+        float width=std::clamp(radius*p.f/r.depth,1.5f,std::max(1.5f,static_cast<float>(std::max(x1-x0,y1-y0))));
         auto bx=[&](float v){return static_cast<int>(std::clamp(v,static_cast<float>(x0),static_cast<float>(x1)));};
         auto by=[&](float v){return static_cast<int>(std::clamp(v,static_cast<float>(y0),static_cast<float>(y1)));};
-        int l=bx(std::floor(std::min(q.x,r.x)-width)),rr=bx(std::ceil(std::max(q.x,r.x)+width)),t=by(std::floor(std::min(q.y,r.y)-width)),bt=by(std::ceil(std::max(q.y,r.y)+width));
+        // Exact projected tapered strip bounds; avoid scanning empty space
+        // around both endpoints of long/wide beams.
+        const float wx=std::abs(ay)*(width+1.5f),wy=std::abs(ax)*(width+1.5f);
+        int l=bx(std::floor(std::min(q.x-1.5f,r.x-wx))),rr=bx(std::ceil(std::max(q.x+1.5f,r.x+wx))),
+            t=by(std::floor(std::min(q.y-1.5f,r.y-wy))),bt=by(std::ceil(std::max(q.y+1.5f,r.y+wy)));
         for(int y=t;y<bt&&work;++y)for(int x=l;x<rr&&work;++x,--work){float px=static_cast<float>(x)+.5f-q.x,py=static_cast<float>(y)+.5f-q.y;
-            float f=(px*dx+py*dy)/len2;if(f<0||f>1)continue;float rad=1.5f+width*f;
-            float side=std::abs(px*dy-py*dx)/std::sqrt(len2);if(side>=rad)continue;float fade=1-side/rad;
-            pixel(x,y,(1-f)/q.depth+f/r.depth,color,false,intensity*fade*fade*(.22f+.12f*(1-f)));
+            float f=(px*ax+py*ay)*invlen;if(f<0||f>1)continue;float rad=1.5f+width*f;
+            float side=std::abs(px*ay-py*ax);if(side>=rad)continue;float fade=1-side/rad;
+            pixel(x,y,(1-f)*iz0+f*iz1,color,false,intensity*fade*fade*(.22f+.12f*(1-f)));
         }
     }
 };
@@ -147,9 +156,11 @@ int stage_3d_pick_fixture(const StageCamera& c,Rect r,const Stage3DScene& scene,
     return id;
 }
 
-void render_stage_3d(Surface& surface,Rect rect,const StageGeometry& geometry,const Stage3DScene& scene,const StageCamera& camera){
-    if(rect.empty())return;
-    Raster r(surface,rect,camera);if(!r.w)return;
+namespace {
+Stage3DRenderStats render_stage_native(Surface& surface,Rect rect,const StageGeometry& geometry,const Stage3DScene& scene,const StageCamera& camera,bool reduced){
+    Stage3DRenderStats stats; stats.reduced_resolution=reduced; stats.geometry_limited=geometry.limited;
+    if(rect.empty())return stats;
+    Raster r(surface,rect,camera);if(!r.w){stats.budget_limited=true;return stats;}
     // Only the local clipped rectangle is touched, even inside a viewport.
     for(int y=r.y0;y<r.y1;++y){float t=static_cast<float>(y-r.y0)/static_cast<float>(std::max(1,r.y1-r.y0));surface.fill_rect(r.x0,y,r.w,1,lit(0x121923,.55f+.45f*t));}
     auto b=bounds(geometry,scene);float cx=(b.lo.x+b.hi.x)*.5f,cy=(b.lo.y+b.hi.y)*.5f;
@@ -162,16 +173,17 @@ void render_stage_3d(Surface& surface,Rect rect,const StageGeometry& geometry,co
     // Decoded static mesh data, with finite coordinates/index/raster bounds.
     // Unknown fixture models are represented by generic proxies, not invented meshes.
     std::size_t tris=0,items=0;
-    for(auto& item:geometry.items){if(++items>2048||tris>=max_triangles||!r.work)break;V origin{item.x,item.y,item.z};if(!valid(origin)||!std::isfinite(item.scale)||std::abs(item.scale)>10000.f)continue;
-        auto& m=item.mesh;auto count=m.indices.size()/3;auto stride=std::max<std::size_t>(1,(count+1499)/1500);
+    for(auto& item:geometry.items){if(++items>2048||tris>=max_triangles||!r.work){stats.geometry_limited=true;break;}V origin{item.x,item.y,item.z};if(!valid(origin)||!std::isfinite(item.scale)||std::abs(item.scale)>10000.f)continue;
+        auto& m=item.mesh;auto count=m.indices.size()/3;auto stride=std::max<std::size_t>(1,(count+1499)/1500);if(stride>1)stats.geometry_limited=true;
         for(std::size_t i=0;i<count&&tris<max_triangles&&r.work;i+=stride,++tris){V v[3];bool ok=true;for(std::size_t j=0;j<3;++j){auto k=static_cast<std::size_t>(m.indices[3*i+j])*3;if(k+2>=m.vertices.size()){ok=false;break;}v[j]=add(origin,mul({m.vertices[k],m.vertices[k+1],m.vertices[k+2]},item.scale));ok=ok&&valid(v[j]);}if(!ok)continue;
             auto norm=unit(cross(sub(v[1],v[0]),sub(v[2],v[0])));float shade=.55f+.40f*std::abs(dot(norm,unit({-.4f,-.5f,1.f})));r.tri(v[0],v[1],v[2],lit(0x50565d,shade));if(count<100){r.line(v[0],v[1],0x66707a);r.line(v[1],v[2],0x66707a);r.line(v[2],v[0],0x66707a);}}
     }
     struct Light{const Stage3DFixture* fi; float depth;};std::vector<Light> lights;lights.reserve(std::min(scene.fixtures.size(),max_fixtures));
+    stats.fixtures_omitted=scene.fixtures.size()>max_fixtures?scene.fixtures.size()-max_fixtures:0;
     std::size_t n=0;for(auto& f:scene.fixtures){if(++n>max_fixtures)break;if(valid(f.position)&&f.fixture>0)lights.push_back({&f,r.p.view(f.position).z});}
     for(auto& l:lights){const auto& f=*l.fi;box(r,f.position,.40f,.32f,f.selected?0xc1aa58:0x626a78);auto dir=unit(f.direction);if(valid(dir)&&dot(dir,dir)>.5f){V tip=add(f.position,mul(dir,.25f));r.line(f.position,tip,f.selected?0xffdb70:0x888e99);}}
     std::stable_sort(lights.begin(),lights.end(),[](auto a,auto b){return a.depth>b.depth;});
-    std::size_t active=0;for(auto& l:lights){const auto& f=*l.fi;if(!f.light_known||!std::isfinite(f.intensity)||f.intensity<=.001f||!valid(f.direction))continue;if(++active>192||!r.work)break;
+    std::size_t active=0;for(auto& l:lights){const auto& f=*l.fi;if(!f.light_known||!std::isfinite(f.intensity)||f.intensity<=.001f||!valid(f.direction))continue;if(++active>max_beams||!r.work){++stats.beams_omitted;continue;}
         V dir=unit(f.direction);if(dot(dir,dir)<.5f)continue;float power=std::clamp(f.intensity,0.f,1.f),angle=std::clamp(sane(f.beam_angle,22),1.f,100.f)*pi/360.f;
         V start=add(f.position,mul(dir,.24f));float dist=std::clamp(half*2.f,8.f,45.f);bool floor=dir.z<-.02f&&start.z>0;
         if(floor){float hit=start.z/-dir.z;if(hit>dist)floor=false;else dist=hit;}
@@ -179,7 +191,7 @@ void render_stage_3d(Surface& surface,Rect rect,const StageGeometry& geometry,co
         V end=add(start,mul(dir,dist));float radius=std::min(20.f,std::tan(angle)*dist);
         if(floor){V center{end.x,end.y,.018f};V planar=unit({dir.x,dir.y,0});if(dot(planar,planar)<.5f)planar={1,0,0};V lateral{-planar.y,planar.x,0};float long_r=std::min(2.5f*radius,radius/std::max(.30f,-dir.z));
             // concentric projected elliptical pools: soft outer halo and stronger centre
-            for(int ring=0;ring<3;++ring){float scale=1.f-static_cast<float>(ring)*.28f;for(int i=0;i<24;++i){auto pt=[&](int j){float theta=static_cast<float>(j)*2*pi/24;return add(center,add(mul(planar,std::cos(theta)*long_r*scale),mul(lateral,std::sin(theta)*radius*scale)));};r.tri(center,pt(i),pt(i+1),f.color,false,power*(ring==0?.10f:.20f));}}
+            for(int ring=0;ring<3;++ring){float scale=1.f-static_cast<float>(ring)*.28f;const int segments=reduced?12:24;for(int i=0;i<segments;++i){auto pt=[&](int j){float theta=static_cast<float>(j)*2*pi/static_cast<float>(segments);return add(center,add(mul(planar,std::cos(theta)*long_r*scale),mul(lateral,std::sin(theta)*radius*scale)));};r.tri(center,pt(i),pt(i+1),f.color,false,power*(ring==0?.10f:.20f));}}
         }
         r.beam(start,end,radius,f.color,power);
     }
@@ -190,5 +202,34 @@ void render_stage_3d(Surface& surface,Rect rect,const StageGeometry& geometry,co
         for(int yy=-2;yy<=2;++yy)for(int xx=-2;xx<=2;++xx)if(xx*xx+yy*yy<=5&&r.inside(x+xx,y+yy))r.pixel(x+xx,y+yy,1/q->depth*1.04f,color,true);
         if(f.selected){auto label=f.label.substr(0,24);if(label.empty())label=std::to_string(f.fixture);int tx=x+6,ty=y-5;if(tx>=r.x0&&ty>=r.y0&&tx+surface.text_width(label,1)<r.x1&&ty+10<r.y1)surface.text(tx,ty,label,0xffdd70,1);}
     }
+    if(tris>=max_triangles)stats.geometry_limited=true;
+    stats.budget_limited=!r.work;
+    if(stats.budget_limited)stats.geometry_limited=true;
+    return stats;
+}
+} // namespace
+
+Stage3DRenderStats render_stage_3d(Surface& surface,Rect rect,const StageGeometry& geometry,const Stage3DScene& scene,const StageCamera& camera){
+    // Large, busy previews render to a small software buffer. Keep the full
+    // projection/pick geometry: 2× nearest scaling only affects sample quality,
+    // not the stage's aspect ratio or fixture coordinates. Small scenes remain
+    // at native resolution. The final blit uses normal Surface viewport clips.
+    std::size_t lit_count=0;
+    for(std::size_t i=0;i<std::min(scene.fixtures.size(),max_fixtures);++i){const auto& f=scene.fixtures[i];if(f.light_known&&std::isfinite(f.intensity)&&f.intensity>.001f)++lit_count;}
+    const auto area=rect.empty()?0LL:static_cast<long long>(rect.w)*rect.h;
+    if(lit_count<64||area<250000||area>static_cast<long long>(max_pixels)*4||rect.w<2||rect.h<2)
+        return render_stage_native(surface,rect,geometry,scene,camera,false);
+    const int lw=static_cast<int>((static_cast<long long>(rect.w)+1)/2),lh=static_cast<int>((static_cast<long long>(rect.h)+1)/2);
+    if(static_cast<std::size_t>(lw)*static_cast<std::size_t>(lh)>max_pixels)return render_stage_native(surface,rect,geometry,scene,camera,false);
+    Surface reduced(lw,lh);
+    auto stats=render_stage_native(reduced,{0,0,lw,lh},geometry,scene,camera,true);
+    // Intersect in 64-bit before iterating; even a partly offscreen rectangle
+    // never converts a coordinate beyond the destination's representable range.
+    const long long x0=std::max({static_cast<long long>(rect.x),0LL,-static_cast<long long>(surface.viewport_x())});
+    const long long y0=std::max({static_cast<long long>(rect.y),0LL,-static_cast<long long>(surface.viewport_y())});
+    const long long x1=std::min({static_cast<long long>(rect.x)+rect.w,static_cast<long long>(surface.width())-surface.viewport_x(),static_cast<long long>(std::numeric_limits<int>::max())});
+    const long long y1=std::min({static_cast<long long>(rect.y)+rect.h,static_cast<long long>(surface.height())-surface.viewport_y(),static_cast<long long>(std::numeric_limits<int>::max())});
+    for(long long y=y0;y<y1;++y){const auto sy=static_cast<int>((y-rect.y)/2);for(long long x=x0;x<x1;++x){const auto sx=static_cast<int>((x-rect.x)/2);surface.put(static_cast<int>(x),static_cast<int>(y),reduced.at(sx,sy));}}
+    return stats;
 }
 } // namespace gma2port
