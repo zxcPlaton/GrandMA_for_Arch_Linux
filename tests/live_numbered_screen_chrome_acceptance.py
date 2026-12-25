@@ -34,7 +34,7 @@ try:
     # Deliberately click empty chrome: the covered Stage must not see the
     # press/wheel, and the same working framebuffer must return after close.
     mark=len(s.logs());s.click(742,100);s.click(742,100,button=4)
-    assert 'stage-3d:' not in s.logs()[mark:]
+    assert not any(k in s.logs()[mark:] for k in ('stage-3d:','workspace: focus window','window-drag:','basic-window: opened')), 'Covered window received a Wing chrome click'
     s.wing(False);assert same(stage,s.grab('05-wing-dismissed'),panel)
     s.wing(True);s.click_wait(778,384,"console: Store -> line='Store ");s.wing(False)
     s.numbered_view(1,'view-button: store dialog screen=2 slot=1')
