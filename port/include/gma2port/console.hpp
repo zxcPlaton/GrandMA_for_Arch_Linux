@@ -298,6 +298,7 @@ public:
     // Edits one stored general timing value, including downward intensity times.
     [[nodiscard]] bool set_cue_timing(int sequence, int number, const std::string& field,
                                       double seconds);
+    [[nodiscard]] bool set_cue_trigger(int sequence,int number,CueTrigger trigger);
 
     // Releases one sequence's influence on the output, which is what `Off Executor N`
     // does. The sequence stops contributing; its cues, its fader and its assignment

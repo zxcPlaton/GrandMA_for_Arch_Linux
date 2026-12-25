@@ -1049,11 +1049,17 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
     }
 
     // --- working windows --------------------------------------------------------------
+    if(t.expanded_workspace) {
+        const auto area=window_area_rect(width,height,t);
+        const int pitch=std::max(15,area.w/12);
+        for(int y=area.y+pitch;y<area.y+area.h;y+=pitch)
+          for(int x=area.x+pitch;x<area.x+area.w;x+=pitch)s.fill_rect(x,y,1,1,0x555555);
+    }
     for (std::size_t i = 0; i < window_count; ++i) {
         const Rect f = frame_of(i);
         if (f.empty())
             continue;
-        const int th = std::max(12, std::min(24, f.h / 12));
+        const int th = window_frames?std::min(18,f.h):std::max(12,std::min(24,f.h/12));
         draw_window_title(s, Rect{f.x, f.y, f.w, th}, t,
                           window_titles != nullptr ? window_titles[i] : "", i == focused_window);
         // The body is filled dark here; render_window() paints the contents over it.

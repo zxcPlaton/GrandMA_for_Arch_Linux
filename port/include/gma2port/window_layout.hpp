@@ -87,5 +87,9 @@ private:
 // Create Basic Window. Kept as a free function so the "empty space" rule is testable without a
 // window system, and so the renderer and the click handler cannot disagree about what is empty.
 bool is_empty_workspace(const WindowLayout& layout, Rect area, int px, int py);
+// Largest axis-aligned free region containing the click. Returns empty when a
+// full usable window cannot fit; never overlaps or mutates existing frames.
+Rect empty_window_region(const WindowLayout& layout,Rect area,int px,int py,int min_w,int min_h);
+
 
 } // namespace gma2port

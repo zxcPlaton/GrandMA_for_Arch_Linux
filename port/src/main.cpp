@@ -1,4 +1,6 @@
 #include "gma2port/console_view.hpp"
+#include "gma2port/view_store_io.hpp"
+#include <fstream>
 #include "gma2port/backup.hpp"
 #include "gma2port/session_dispatch.hpp"
 #include "gma2port/output.hpp"
@@ -383,6 +385,9 @@ int main(int argc, char** argv) {
   gma2port::WindowLayout window_frames;
   std::size_t window_frames_for = 0;
   auto frame_screen=session.screen_view;
+  auto frame_cells=session.windows;
+  std::optional<std::pair<int,int>> new_frame_anchor;
+  int basic_menu_x=0,basic_menu_y=0;
   std::array<gma2port::WindowLayout,gma2port::SessionState::kScreenViewCount> screen_frames{};
   std::array<gma2port::Rect,gma2port::SessionState::kScreenViewCount> screen_frame_areas{};
   std::array<bool,gma2port::SessionState::kScreenViewCount> screen_frames_ready{};
@@ -635,6 +640,42 @@ int main(int argc, char** argv) {
     }
   };
 
+  const auto view_config_path=[]() -> std::filesystem::path {
+    if(const char* x=std::getenv("XDG_CONFIG_HOME");x&&*x&&std::filesystem::path(x).is_absolute())
+      return std::filesystem::path(x)/"gma2port"/"views-v1.txt";
+    if(const char* h=std::getenv("HOME");h&&*h)
+      return std::filesystem::path(h)/".config"/"gma2port"/"views-v1.txt";
+    return {};
+  }();
+  const auto valid_window=[](int n){return n>=0&&static_cast<std::size_t>(n)<gma2port::Ui::window_type_count();};
+  const auto valid_pool=[](int n){return n>=static_cast<int>(gma2port::PoolKind::Group)&&n<=static_cast<int>(gma2port::PoolKind::Timer);};
+  if(!view_config_path.empty()){
+    std::ifstream in(view_config_path);
+    if(in){
+      const auto r=gma2port::read_view_store(in,session.user_views,valid_window,valid_pool);
+      std::fprintf(stderr,"view-profile: load ok=%d %s\n",r.ok?1:0,r.message.c_str());
+    }
+  }
+  const auto persist_views=[&]() {
+    if(view_config_path.empty())return false;
+    std::error_code ec;
+    std::filesystem::create_directories(view_config_path.parent_path(),ec);
+    if(ec)return false;
+    std::string pattern=(view_config_path.parent_path()/".views-v1-XXXXXX").string();
+    const int fd=mkstemp(pattern.data());if(fd<0)return false;::close(fd);
+    bool ok=false;
+    {
+      std::ofstream out(pattern,std::ios::trunc);
+      if(out){
+        const auto result=gma2port::write_view_store(out,session.user_views,valid_window,valid_pool);
+        out.flush();ok=result.ok&&out.good();
+      }
+    }
+    if(ok){std::filesystem::rename(pattern,view_config_path,ec);ok=!ec;}
+    if(!ok){std::error_code ignored;std::filesystem::remove(pattern,ignored);}
+    std::fprintf(stderr,"view-profile: save ok=%d\n",ok?1:0);
+    return ok;
+  };
   const auto capture_view_screen = [&](int n) {
     using namespace gma2port;
     SessionState::UserViews::Arrangement a;
@@ -700,6 +741,7 @@ int main(int argc, char** argv) {
       session.set_response("Stored view "+std::to_string(*id),true);
       std::fprintf(stderr,"view-button: stored screen=%d slot=%d id=%d\n",session.store_view_screen,session.store_view_slot,*id);
     }
+    if(!persist_views())session.set_response("View changed in memory; could not save user profile",false);
     session.store_view_dialog=false;session.rename_view_id=0;session.store_view_notice.clear();line.clear();
   };
 
@@ -767,14 +809,35 @@ int main(int argc, char** argv) {
           window_frames.reset(area.x,area.y,area.w,area.h,shown_now);
         }
         window_frames_for=window_frames.size();
+        frame_cells=session.windows;
+        new_frame_anchor.reset();
       }
       if(shown_now!=window_frames_for) {
-        // Retile when the set changes: preserving old overlapping columns
-        // made the newly created fourth window unclickable. Ordinary drag
-        // and screen switching preserve unchanged window arrangements.
-        window_frames.reset(area.x,area.y,area.w,area.h,shown_now);
+        using namespace gma2port;
+        WindowLayout next;next.reset(area.x,area.y,area.w,area.h,shown_now);
+        std::size_t old_slot=0,new_slot=0,new_index=SessionState::kNoWindow;
+        bool viable=window_frames_for>0;
+        for(std::size_t i=0;i<SessionState::kWindowCells;++i){
+          const bool had=frame_cells[i]!=SessionState::WindowType::Empty,has=session.windows[i]!=SessionState::WindowType::Empty;
+          if(had&&has&&old_slot<window_frames.size())next.set_frame(new_slot,window_frames.frame(old_slot).rect(),area);
+          if(!had&&has){if(new_index!=SessionState::kNoWindow)viable=false;new_index=new_slot;}
+          if(had)++old_slot;if(has)++new_slot;
+        }
+        if(new_index!=SessionState::kNoWindow){
+          if(!new_frame_anchor)viable=false;
+          else if(viable){
+            const auto [px,py]=*new_frame_anchor;
+            const auto q=empty_window_region(window_frames,area,px,py,120,105);
+            if(q.empty())viable=false;else next.set_frame(new_index,q,area);
+          }
+        }
+        // Existing geometry survives removals and creation in a real free
+        // rectangle. Tiny gaps retile instead of creating clipped dead panes.
+        if(!viable)next.reset(area.x,area.y,area.w,area.h,shown_now);
+        window_frames=next;
         window_frames_for=shown_now;
       }
+      frame_cells=session.windows;new_frame_anchor.reset();
     }
     draw_console_layout(surface, ui, summary, browser, session, line.text(),
                         session.focus_window, session.active_attribute_tab,
@@ -800,6 +863,80 @@ int main(int argc, char** argv) {
                  programmer.last_message().c_str(),
                  session.response != nullptr ? session.response : "",
                  session.response_ok ? 1 : 0);
+  };
+
+  const auto wizard_number=[](std::string_view input)->std::optional<std::uint32_t>{
+    if(input.empty())return {};
+    std::uint64_t n=0;
+    for(char c:input){if(c<'0'||c>'9')return {};n=n*10+static_cast<unsigned>(c-'0');if(n>UINT32_MAX)return {};}
+    return static_cast<std::uint32_t>(n);
+  };
+  const auto wizard_input=[&](std::string_view text) {
+    if(session.fixture_wizard_focus<1 || session.fixture_wizard_focus>=7)return;
+    auto& field=session.fixture_wizard_fields[static_cast<std::size_t>(session.fixture_wizard_focus)];
+    if(session.fixture_wizard_replace){field.clear();session.fixture_wizard_replace=false;}
+    if(field.size()+text.size()<=128)field.append(text);
+  };
+  const auto apply_fixture_wizard=[&]() {
+    using namespace gma2port;
+    const auto& f=session.fixture_wizard_fields;
+    const auto qty=wizard_number(f[2]),fid=wizard_number(f[3]),cid=wizard_number(f[4]),footprint=wizard_number(f[6]);
+    const auto dot=f[5].find('.');
+    const auto u=dot==std::string::npos?std::optional<std::uint32_t>{}:wizard_number(std::string_view(f[5]).substr(0,dot));
+    const auto addr=dot==std::string::npos?std::optional<std::uint32_t>{}:wizard_number(std::string_view(f[5]).substr(dot+1));
+    if(!qty||!fid||!cid||!footprint||!u||!addr||!*u||*u>65535||!*addr||*addr>512||!*footprint||*footprint>512){
+      session.fixture_wizard_notice="Enter valid IDs, Quantity, U.Address and Footprint";return;
+    }
+    PatchBatchRequest request{f[0],f[1],*qty,*fid,*cid,(*u-1)*512+*addr,static_cast<std::uint16_t>(*footprint)};
+    const auto result=console.add_patch_batch(request,programmer);
+    session.set_response(result.message,result.ok);
+    if(!result.ok){
+      session.fixture_wizard_notice=result.message;
+      std::fprintf(stderr,"fixture-wizard: Apply -> ok=0 %s\n",result.message.c_str());return;
+    }
+    gma2port::sync_patch_layers(session,console.patch());
+    if(console.source_show().empty()){
+      summary=gma2port::summarize_port(summary.file,console,programmer,bank);
+      browser.load(summary.hierarchy);
+    }
+    session.fixture_wizard_open=false;
+    session.setup_tab=SessionState::SetupTab::Schedule;
+    session.fixture_wizard_notice.clear();
+    std::fprintf(stderr,"fixture-wizard: Apply -> ok=1 Patched fixture batch count=%zu type=%s\n",result.fixtures.size(),f[0].c_str());
+  };
+  const auto calculator_select=[&](std::size_t row){
+    using namespace gma2port;
+    auto old=programmer;
+    auto result=apply_named_attribute_choice(programmer,console.patch(),session.attribute_calculator,row);
+    if(result.ok){
+      Command c;c.kind=CommandKind::Select;
+      const auto synced=console.apply(c,programmer);
+      if(!synced.ok){programmer=std::move(old);result={false,synced.message};}
+    }
+    session.set_response(result.message,result.ok);
+    session.attribute_calculator_notice=result.message;
+    std::fprintf(stderr,"attribute-calculator: named set row=%zu ok=%d %s\n",row,result.ok?1:0,result.message.c_str());
+    if(result.ok)session.attribute_calculator_open=false;
+  };
+  const auto calculator_apply_numeric=[&]() {
+    using namespace gma2port;
+    const std::string input=session.attribute_calculator_input;
+    double value=0;
+    try{std::size_t n=0;value=std::stod(input,&n);if(n!=input.size()||!std::isfinite(value)||value<0||value>100)throw std::runtime_error("invalid");}
+    catch(...){session.attribute_calculator_notice="Enter a level from 0 to 100";return;}
+    if(programmer.selection()!=session.attribute_calculator.fixtures||programmer.selection_kind()!=ObjectKind::Fixture){
+      session.attribute_calculator_notice="Selection changed; reopen calculator";return;
+    }
+    auto old=programmer;
+    Command c;c.kind=CommandKind::SetAt;c.target.kind=ObjectKind::Fixture;c.attribute=session.attribute_calculator.attribute;
+    for(int f:programmer.selection())c.target.ranges.push_back({f,f});
+    c.at={AtMode::Absolute,value};
+    auto result=programmer.apply(c,&console.patch());
+    if(result.ok){const auto r=console.apply(c,programmer);if(!r.ok){programmer=std::move(old);result={false,r.message};}}
+    session.set_response(result.message,result.ok);
+    session.attribute_calculator_notice=result.message;
+    std::fprintf(stderr,"attribute-calculator: numeric ok=%d %s\n",result.ok?1:0,result.message.c_str());
+    if(result.ok)session.attribute_calculator_open=false;
   };
 
   // One hit path for the real Setup workspace overlay and a Setup window.
@@ -945,6 +1082,16 @@ int main(int argc, char** argv) {
       const auto plan = fixture_catalog_patch_plan(console.patch(), fixture, session.universe, profile);
       if (!plan.address)
         return reply("No valid span for the intended footprint in this universe; patch unchanged", false);
+      if(session.setup_type_target_fixture==0 && console.source_show().empty()){
+        session.fixture_wizard_open=true;
+        session.fixture_wizard_focus=-1;
+        session.fixture_wizard_replace=false;
+        session.fixture_wizard_fields={profile.name,profile.display_name.empty()?profile.name:profile.display_name,
+            "1",std::to_string(fixture),"0",std::to_string(plan.universe)+"."+std::to_string(plan.address),std::to_string(plan.footprint)};
+        session.fixture_wizard_notice=profile.imported?"XML known slots only: verify physical Footprint":"Review fixture number and address";
+        std::fprintf(stderr,"fixture-wizard: profile=%s\n",profile.name.c_str());
+        return reply(session.fixture_wizard_notice+"; edit fields, Apply/Please",true);
+      }
       const auto command = fixture_catalog_patch_command(fixture, plan.universe, plan.address,
                                                          profile, plan.footprint, plan.same_type);
       if (command.empty())
@@ -1234,11 +1381,9 @@ int main(int argc, char** argv) {
           const char* timing_field = col == gma2port::CueColumn::Fade         ? "fade"
                                      : col == gma2port::CueColumn::Delay      ? "delay"
                                      : col == gma2port::CueColumn::TrigTime   ? "trigger_time"
+                                     : col == gma2port::CueColumn::OutFade ? "out_fade"
+                                     : col == gma2port::CueColumn::OutDelay ? "out_delay"
                                                                               : nullptr;
-          // Out Fade / Out Delay are DRAWN (the show carries them) but not writable: the fade engine
-          // has no such member, so accepting a value would store it where nothing reads it.
-          const bool out_col = col == gma2port::CueColumn::OutFade ||
-                               col == gma2port::CueColumn::OutDelay;
           bool wrote_back = false;
           if (accepted && col == gma2port::CueColumn::Name) {
             wrote_back = console.label_cue(seq_no, cue_no, value);
@@ -1259,9 +1404,11 @@ int main(int argc, char** argv) {
                 accepted = false;
               msg += wrote_back ? " (written)" : " (no such cue)";
             }
-          } else if (accepted && out_col) {
-            accepted = false;
-            msg += " (Out Fade/Delay are not modelled in this port)";
+          } else if(accepted && col==gma2port::CueColumn::Trig){
+            const int choice=gma2port::trigger_choice_from_name(value);
+            wrote_back=choice>=0&&console.set_cue_trigger(seq_no,cue_no,static_cast<gma2port::CueTrigger>(choice));
+            if(!wrote_back)accepted=false;
+            msg+=wrote_back?" (written)":" (trigger not supported)";
           } else if (accepted) {
             accepted = false;
             msg += " (not written back yet)";
@@ -1275,6 +1422,16 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "cell-edit: %s commit=%d %s\n", heading, accepted ? 1 : 0,
                        msg.c_str());
           if (accepted) {
+            if(console.source_show().empty()){
+              summary=gma2port::summarize_port(summary.file,console,programmer,bank);
+              browser.load(summary.hierarchy);
+            } else if(wrote_back && static_cast<std::size_t>(session.edit_row)<summary.cue_timings.size()) {
+              if(const auto* sc=console.find_cue(seq_no,cue_no)){
+                auto& tm=summary.cue_timings[static_cast<std::size_t>(session.edit_row)];
+                tm.in_fade=sc->timing.fade;tm.in_delay=sc->timing.delay;
+                tm.out_fade=sc->timing.out_fade;tm.out_delay=sc->timing.out_delay;
+              }
+            }
             session.edit_row = -1;
             session.edit_column = -1;
             session.edit_window = gma2port::SessionState::kNoWindow;
@@ -1445,6 +1602,24 @@ int main(int argc, char** argv) {
         break;
       }
 
+      if(session.fixture_wizard_open) {
+        if(ks==XK_Escape){session.fixture_wizard_open=false;session.fixture_wizard_focus=-1;session.setup_tab=gma2port::SessionState::SetupTab::Schedule;}
+        else if(ks==XK_Return||ks==XK_KP_Enter)apply_fixture_wizard();
+        else if(ks==XK_Tab){session.fixture_wizard_focus=std::max(1,(session.fixture_wizard_focus+1)%7);session.fixture_wizard_replace=true;}
+        else if(ks==XK_BackSpace&&session.fixture_wizard_focus>0){
+          auto& f=session.fixture_wizard_fields[static_cast<std::size_t>(session.fixture_wizard_focus)];
+          if(session.fixture_wizard_replace){f.clear();session.fixture_wizard_replace=false;}else if(!f.empty())f.pop_back();
+        }else if(n>0&&buf[0]>=32&&buf[0]<127)wizard_input(std::string_view(buf,static_cast<std::size_t>(n)));
+        redraw();break;
+      }
+      if(session.attribute_calculator_open) {
+        if(ks==XK_Escape)session.attribute_calculator_open=false;
+        else if(ks==XK_Return||ks==XK_KP_Enter)calculator_apply_numeric();
+        else if(ks==XK_BackSpace&&!session.attribute_calculator_input.empty())session.attribute_calculator_input.pop_back();
+        else if(n>0&&((buf[0]>='0'&&buf[0]<='9')||buf[0]=='.')&&session.attribute_calculator_input.size()<12)
+          session.attribute_calculator_input.append(buf,static_cast<std::size_t>(n));
+        redraw();break;
+      }
       if(session.store_view_dialog) {
         if(ks==XK_Escape){session.store_view_dialog=false;session.rename_view_id=0;}
         else if(ks==XK_Return||ks==XK_KP_Enter)apply_store_view();
@@ -1749,6 +1924,49 @@ int main(int argc, char** argv) {
         break; // a click on or outside the modal must never hit underlying controls
       }
 
+      if(session.fixture_wizard_open) {
+        using namespace gma2port;
+        if(ev.xbutton.button==Button1){
+          const int mx=ev.xbutton.x,my=ev.xbutton.y;
+          const auto lay=fixture_wizard_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+          const auto key=ConsolePanel::key_at(win.width,win.height,ui.theme(),mx,my);
+          std::string_view hardware=key==ConsolePanel::kNoKey?"":ConsolePanel::keys()[key].label;
+          if(lay.cancel.contains(mx,my)||hardware=="Esc"){session.fixture_wizard_open=false;session.fixture_wizard_focus=-1;session.setup_tab=SessionState::SetupTab::Schedule;}
+          else if(lay.apply.contains(mx,my)||hardware=="Please")apply_fixture_wizard();
+          else if(lay.fields[0].contains(mx,my)){session.fixture_wizard_open=false;session.fixture_wizard_focus=-1;}
+          else {
+            for(std::size_t i=1;i<lay.fields.size();++i)if(lay.fields[i].contains(mx,my)){
+              session.fixture_wizard_focus=static_cast<int>(i);session.fixture_wizard_replace=true;
+            }
+            if(hardware.size()==1&&((hardware[0]>='0'&&hardware[0]<='9')||hardware[0]=='.'))wizard_input(hardware);
+          }
+        }
+        redraw();break;
+      }
+      if(session.attribute_calculator_open) {
+        using namespace gma2port;
+        const int mx=ev.xbutton.x,my=ev.xbutton.y;
+        const auto lay=attribute_calculator_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+        const int max_scroll=std::max(0,static_cast<int>(session.attribute_calculator.choices.size())-12);
+        if(ev.xbutton.button==Button4||ev.xbutton.button==Button5)
+          session.attribute_calculator_scroll=std::clamp(session.attribute_calculator_scroll+(ev.xbutton.button==Button4?-1:1),0,max_scroll);
+        else if(ev.xbutton.button==Button1){
+          const auto key=ConsolePanel::key_at(win.width,win.height,ui.theme(),mx,my);
+          std::string_view hardware=key==ConsolePanel::kNoKey?"":ConsolePanel::keys()[key].label;
+          if(lay.close.contains(mx,my)||hardware=="Esc")session.attribute_calculator_open=false;
+          else if(lay.please.contains(mx,my)||hardware=="Please")calculator_apply_numeric();
+          else if(lay.previous.contains(mx,my)||lay.next.contains(mx,my))session.attribute_calculator_scroll=std::clamp(session.attribute_calculator_scroll+(lay.previous.contains(mx,my)?-12:12),0,max_scroll);
+          else {
+            for(std::size_t i=0;i<lay.keys.size();++i)if(lay.keys[i].contains(mx,my))hardware=attribute_calc_keys[i];
+            if(hardware=="<"){if(!session.attribute_calculator_input.empty())session.attribute_calculator_input.pop_back();}
+            else if(hardware.size()==1&&((hardware[0]>='0'&&hardware[0]<='9')||hardware[0]=='.')&&session.attribute_calculator_input.size()<12)
+              session.attribute_calculator_input.append(hardware);
+            else for(std::size_t i=0;i<lay.choices.size();++i)if(lay.choices[i].contains(mx,my))
+              calculator_select(static_cast<std::size_t>(session.attribute_calculator_scroll)+i);
+          }
+        }
+        redraw();break;
+      }
       if(session.store_view_dialog) {
         using namespace gma2port;
         if(ev.xbutton.button==Button1){
@@ -1802,6 +2020,7 @@ int main(int argc, char** argv) {
                 if(result.ok) {
                   session.basic_window_menu_open=false;
                   session.basic_window_notice.clear();
+                  new_frame_anchor=std::pair<int,int>{basic_menu_x,basic_menu_y};
                   if(session.windows[cell]==SessionState::WindowType::StageView &&
                      stage_preview_output_safe(session.protocol)) {
                     const auto& geo=session.stage_preview.cached_geometry(summary.file,console.load_revision());
@@ -1819,6 +2038,21 @@ int main(int argc, char** argv) {
         break; // even clicks outside or scrolls cannot hit any underlying desk controls
       }
 
+      if(session.edit_row>=0 && session.edit_column>=0 && session.edit_window<gma2port::SessionState::kWindowCells
+         && gma2port::cue_column_editor(gma2port::cue_column_at(static_cast<std::size_t>(session.edit_column)))==gma2port::CellEditor::Choice){
+        using namespace gma2port;
+        if(ev.xbutton.button==Button1){
+          const auto slot=visible_slot_of(session,session.edit_window);
+          const auto body=Workspace::window_body_rect(win.width,win.height,ui.theme(),slot,visible_window_count(session));
+          const int ew=std::min(body.w-8,260),eh=26+static_cast<int>(kTriggerChoiceCount)*17;
+          const int ex=body.x+4,ey=std::min(body.y+30,body.y+body.h-eh-2),mx=ev.xbutton.x,my=ev.xbutton.y;
+          if(mx>=ex&&mx<ex+ew&&my>=ey+20&&my<ey+20+static_cast<int>(kTriggerChoiceCount)*17){
+            const auto idx=static_cast<std::size_t>((my-ey-20)/17);
+            session.edit_buffer=trigger_choice_name(idx);session.edit_fresh=false;enter_action();
+          }
+        }
+        break;
+      }
       if (session.view == gma2port::SessionState::View::Setup) {
         const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
         if (ev.xbutton.x >= area.x && ev.xbutton.x < area.x + area.w &&
@@ -2596,6 +2830,17 @@ int main(int argc, char** argv) {
           const int enc_i = Workspace::encoder_at(win.width, win.height, th, mx, my);
           const int grp = static_cast<int>(session.active_attribute_tab) % 8;
           const char* attr = enc_i >= 0 ? attr_names[grp][enc_i] : "Dimmer";
+          if(enc_i>=0&&programmer.selection_kind()==ObjectKind::Fixture&&!programmer.selection().empty()&&
+              !session.dmx_link_encoders&&!session.cue_link_encoders&&ev.xbutton.button==Button1){
+            const auto knob=Workspace::encoder_rect(win.width,win.height,th,static_cast<std::size_t>(enc_i));
+            if(std::abs(mx-knob.x-knob.w/2)<=knob.w/5&&std::abs(my-knob.y-knob.h/2)<=knob.h/5){
+              session.attribute_calculator=named_attribute_calculator(console.patch(),programmer,attr);
+              session.attribute_calculator_open=true;
+              session.attribute_calculator_input.clear();session.attribute_calculator_notice.clear();session.attribute_calculator_scroll=0;
+              std::fprintf(stderr,"attribute-calculator: opened %s named=%zu\n",attr,session.attribute_calculator.choices.size());
+              redraw();break;
+            }
+          }
           // Precision multiplies the step: Fine is a quarter turn, Ultra a tenth.
           const int step = session.encoder_precision == 0 ? 5
                            : session.encoder_precision == 1 ? 1
@@ -2780,7 +3025,7 @@ int main(int argc, char** argv) {
               session.store_view_notice="Edit name and press Please";
             } else if(pending==PendingVerb::Delete){
               const bool ok=session.user_views.unassign_button(screen,view_slot);
-              session.set_response(ok?"View button unassigned":"View button already empty",ok);line.clear();
+              session.set_response(ok?"View button unassigned":"View button already empty",ok);if(ok&&!persist_views())session.set_response("View unassigned in memory; profile save failed",false);line.clear();
             } else if(line.empty()){
               if(const auto* view=session.user_views.recall_button(screen,view_slot)){
                 restore_view(*view);session.set_response("Recalled "+view->name,true);
@@ -4131,6 +4376,13 @@ int main(int argc, char** argv) {
                   break;
                 }
                 const std::size_t bank_hit = first_exec + static_cast<std::size_t>(idx_hit);
+                if(pending_verb_from_word(line.text())==PendingVerb::Select){
+                  const bool ok=console.select_executor_slot(bank_hit);
+                  if(ok){session.selected_executor=static_cast<int>(bank_hit);line.clear();}
+                  session.set_response("Select Executor "+std::to_string(bank_hit+1),ok);
+                  std::fprintf(stderr,"playback-window: selected slot=%zu ok=%d\n",bank_hit+1,ok?1:0);
+                  redraw();break;
+                }
                 const int run_seq = session.executors != nullptr
                                         ? session.executors->sequence_of(bank_hit)
                                         : 0;
@@ -5461,6 +5713,7 @@ int main(int argc, char** argv) {
           const auto area=Workspace::window_area_rect(win.width,win.height,th);
           if(is_empty_workspace(window_frames,area,mx,my)) {
             session.basic_window_menu_open=true;
+            basic_menu_x=mx;basic_menu_y=my;
             session.basic_window_tab=BasicWindowTab::Sheets;
             session.basic_window_notice.clear();
             std::fprintf(stderr,"basic-window: opened screen=%d\n",static_cast<int>(session.screen_view));
@@ -5515,7 +5768,7 @@ int main(int argc, char** argv) {
                     const int sel_seq = session.executors->sequence_of(sidx);
                     // §F2 needs a MUTATION, and `session.console` is a `const Console*` by design --
                     // renderers must not mutate. The mutable object in this function is `console`.
-                    console.select_executor_sequence(sel_seq);
+                    (void)console.select_executor_slot(sidx);
                     std::fprintf(stderr, "workspace: console selected sequence %d\n", sel_seq);
                   }
                 }

@@ -54,6 +54,8 @@ try:
     s.type("Stage view")
     s.key("Return",wait=.30)
     s.wait_log("view-button: stored screen=2 slot=1 id=1")
+    s.wait_log("view-profile: save ok=1")
+    assert (s.root/"config/gma2port/views-v1.txt").is_file()
     s.grab("view_saved")
     # Screen 3 is independent; coming back restores the full-size window.
     s.click_wait(1230,555,"console: Screen 3 -> view 5")

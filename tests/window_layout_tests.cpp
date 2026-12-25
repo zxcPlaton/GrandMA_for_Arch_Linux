@@ -144,6 +144,18 @@ int main() {
         std::printf("ok: a click on uncovered workspace is recognised as empty\n");
     }
 
+    // A window can be added in the real free region of a resized workspace.
+    {
+        WindowLayout l;
+        const Rect region{0,0,600,400};
+        l.reset(0,0,600,400,1);
+        l.set_frame(0,{0,0,600,220},region);
+        const auto free=empty_window_region(l,region,100,300,120,105);
+        assert(free.x==0&&free.y==220&&free.w==600&&free.h==180);
+        assert(empty_window_region(l,region,100,150,120,105).empty());
+        assert(empty_window_region(l,region,100,300,120,200).empty());
+    }
+
     // --- a reset with zero windows is harmless ---------------------------------------------
     {
         WindowLayout l;

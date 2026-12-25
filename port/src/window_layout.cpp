@@ -173,4 +173,30 @@ bool is_empty_workspace(const WindowLayout& layout, Rect area, int px, int py) {
     return layout.body_at(px, py) < 0;
 }
 
+Rect empty_window_region(const WindowLayout& layout,Rect area,int px,int py,int min_w,int min_h){
+    if(area.empty()||!area.contains(px,py)||min_w<=0||min_h<=0)return {};
+    std::vector<int> xs{area.x,area.x+area.w},ys{area.y,area.y+area.h};
+    for(std::size_t n=0;n<layout.size();++n){
+      const auto f=layout.frame(n);if(f.empty())continue;
+      xs.push_back(std::clamp(f.x,area.x,area.x+area.w));
+      xs.push_back(std::clamp(f.x+f.w,area.x,area.x+area.w));
+      ys.push_back(std::clamp(f.y,area.y,area.y+area.h));
+      ys.push_back(std::clamp(f.y+f.h,area.y,area.y+area.h));
+    }
+    Rect best{};long long size=0;
+    for(int left:xs)for(int right:xs){
+      if(left>px||right<=px||right-left<min_w)continue;
+      for(int top:ys)for(int bottom:ys){
+        if(top>py||bottom<=py||bottom-top<min_h)continue;
+        bool overlap=false;
+        for(std::size_t n=0;n<layout.size();++n){
+          const auto f=layout.frame(n);if(f.empty())continue;
+          overlap|=left<f.x+f.w&&right>f.x&&top<f.y+f.h&&bottom>f.y;
+        }
+        const long long candidate=static_cast<long long>(right-left)*(bottom-top);
+        if(!overlap&&candidate>size){best={left,top,right-left,bottom-top};size=candidate;}
+      }
+    }
+    return best;
+}
 } // namespace gma2port

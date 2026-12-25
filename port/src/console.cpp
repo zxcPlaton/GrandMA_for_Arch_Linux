@@ -302,6 +302,17 @@ bool Console::set_cue_timing(int sequence, int number, const std::string& field,
     it->timing.trigger_time = seconds;
   else
     return false; // an unknown field is refused, not written to the wrong one
+  dirty_=true;
+  return true;
+}
+
+bool Console::set_cue_trigger(int sequence,int number,CueTrigger trigger){
+  if(trigger!=CueTrigger::Go&&trigger!=CueTrigger::Time&&trigger!=CueTrigger::Follow)return false;
+  auto it=std::find_if(cues_.begin(),cues_.end(),[&](const StoredCue& c){return c.sequence==sequence&&c.number==number;});
+  if(it==cues_.end())return false;
+  it->timing.trigger=trigger;
+  if(trigger==CueTrigger::Go)it->timing.trigger_time.reset();
+  dirty_=true;
   return true;
 }
 

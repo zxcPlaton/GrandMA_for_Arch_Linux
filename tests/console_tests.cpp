@@ -415,17 +415,20 @@ void test_set_cue_timing() {
   assert(h.console.set_cue_timing(1, 1, "delay", 1.25));
   assert(*h.console.cues()[0].timing.delay == 1.25);
 
-  // Out Fade / Out Delay are drawn in the sheet but NOT modelled here, so they must be refused. A
-  // successful-looking write to a field the fade engine never reads is exactly what this refuses.
-  assert(!h.console.set_cue_timing(1, 1, "out_fade", 9.0));
-  assert(!h.console.set_cue_timing(1, 1, "out_delay", 9.0));
+  // Separate falling fade and delay fields now feed the directional fade engine.
+  assert(h.console.set_cue_timing(1, 1, "out_fade", 9.0));
+  assert(h.console.set_cue_timing(1, 1, "out_delay", 9.0));
+  assert(h.console.find_cue(1,1)->timing.out_fade==9.0);
+  assert(h.console.find_cue(1,1)->timing.out_delay==9.0);
+  assert(h.console.set_cue_trigger(1,1,gma2port::CueTrigger::Follow));
+  assert(h.console.find_cue(1,1)->timing.trigger==gma2port::CueTrigger::Follow);
   assert(!h.console.set_cue_timing(1, 1, "nonsense", 9.0));
   // The refusals must not have touched the values that do exist.
   assert(*h.console.cues()[0].timing.fade == 2.5);
 
   // A cue that does not exist is refused, so the sheet cannot claim a change to nothing.
   assert(!h.console.set_cue_timing(9, 9, "fade", 1.0));
-  std::cout << "ok: set_cue_timing writes fade/delay and refuses unmodelled fields\n";
+  std::cout << "ok: set_cue_timing writes four directional timing fields and refuses unknown fields\n";
 }
 
 // `Patch Fixture 1 At Universe 1 Address 10` must reach the console's table.

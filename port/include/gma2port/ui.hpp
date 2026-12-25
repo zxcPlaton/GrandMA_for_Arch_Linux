@@ -8,6 +8,9 @@
 #include "gma2port/basic_window_menu.hpp"
 #include "gma2port/view_store.hpp"
 #include "gma2port/view_ui.hpp"
+#include "gma2port/fixture_wizard_ui.hpp"
+#include "gma2port/attribute_calculator.hpp"
+#include "gma2port/attribute_calculator_ui.hpp"
 #include "gma2port/channel_sheet.hpp"
 #include "gma2port/dmx_sheet.hpp"
 #include "gma2port/command_line.hpp"
@@ -556,6 +559,15 @@ struct SessionState {
     UserViews user_views;
     int store_view_slot=0,store_view_screen=0,rename_view_id=0;
     bool store_view_dialog=false,store_view_replace=false;
+    bool fixture_wizard_open=false,fixture_wizard_replace=false;
+    int fixture_wizard_focus=-1;
+    std::array<std::string,7> fixture_wizard_fields{};
+    std::string fixture_wizard_notice;
+    bool attribute_calculator_open=false;
+    NamedAttributeCalculator attribute_calculator;
+    std::string attribute_calculator_input,attribute_calculator_notice;
+    int attribute_calculator_scroll=0;
+
     std::string store_view_name,store_view_notice;
     std::array<bool,6> store_view_screens{};
 

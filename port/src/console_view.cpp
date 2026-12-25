@@ -407,10 +407,16 @@ void draw_console_layout(Surface& s, Ui& ui,
                            : 0,
                        i);
     }
+    // Actual resize grip corresponding to WindowLayout::corner_at(12).
+    if(frames_ptr!=nullptr&&!frame_buf[slot].empty()){
+      const auto fr=frame_buf[slot];
+      for(int dy=2;dy<=8;dy+=3)for(int dx=2;dx<=dy;dx+=3)
+        s.fill_rect(fr.x+fr.w-dx-1,fr.y+fr.h-dy-1,2,2,t.accent_dim);
+    }
     ++slot;
   }
 
-  } // end: window bodies are the Command screen's content
+  } // end: editable user-defined workspace content
 
   if(t.expanded_workspace) {
     const int screen=session.public_screen_number();
@@ -874,6 +880,55 @@ void draw_console_layout(Surface& s, Ui& ui,
     s.stroke_text_line(lay.box.x+4,lay.all.y-23,msg,t.text_dim,10);
   }
 
+  // Fixture Wizard: independent fields and explicit Apply/Cancel.
+  if(session.fixture_wizard_open) {
+    const auto lay=fixture_wizard_layout(ConsolePanel::workspace_rect(w,h,t));
+    auto tile=[&](Rect q,std::string text,std::uint32_t bg,std::uint32_t color,std::uint32_t border){
+      if(q.empty())return;
+      s.fill_rect(q.x,q.y,q.w,q.h,bg);s.frame_rect(q.x,q.y,q.w,q.h,border);
+      while(!text.empty()&&stroke_text_width(text,12)>q.w-8)text.pop_back();
+      s.stroke_text_line(q.x+4,q.y+std::max(1,(q.h-12)/2),text,color,12);
+    };
+    s.fill_rect(lay.box.x,lay.box.y,lay.box.w,lay.box.h,t.panel_dark);
+    tile(lay.title,"Fixture Wizard",0x000075,t.text,t.frame);
+    for(std::size_t i=0;i<wizard_labels.size();++i){
+      tile(lay.labels[i],std::string(wizard_labels[i]),t.well,t.text,t.accent_dim);
+      const bool editing=session.fixture_wizard_focus==static_cast<int>(i);
+      tile(lay.fields[i],session.fixture_wizard_fields[i]+(editing?"_":""),i?0x174d28:t.well,t.text,editing?t.accent:t.frame);
+    }
+    tile(lay.cancel,"Cancel",t.well,t.text,t.accent_dim);
+    tile(lay.apply,"Apply",t.well,t.accent,t.accent_dim);
+    std::string msg=session.fixture_wizard_notice;
+    while(!msg.empty()&&stroke_text_width(msg,10)>lay.notice.w-4)msg.pop_back();
+    s.stroke_text_line(lay.notice.x+3,lay.notice.y+3,msg,t.text_dim,10);
+  }
+  if(session.attribute_calculator_open) {
+    const auto lay=attribute_calculator_layout(ConsolePanel::workspace_rect(w,h,t));
+    auto tile=[&](Rect q,std::string text,std::uint32_t bg,std::uint32_t color,std::uint32_t border){
+      if(q.empty())return;
+      s.fill_rect(q.x,q.y,q.w,q.h,bg);s.frame_rect(q.x,q.y,q.w,q.h,border);
+      while(!text.empty()&&stroke_text_width(text,12)>q.w-4)text.pop_back();
+      s.stroke_text_line(q.x+std::max(2,(q.w-stroke_text_width(text,12))/2),q.y+std::max(1,(q.h-12)/2),text,color,12);
+    };
+    s.fill_rect(lay.box.x,lay.box.y,lay.box.w,lay.box.h,t.panel_dark);
+    tile(lay.title,session.attribute_calculator.attribute+" Calculator",0x000075,t.text,t.frame);
+    tile(lay.close,"X",t.well,t.accent,t.accent_dim);
+    tile(lay.value,session.attribute_calculator_input+"_",0x174d28,t.text,t.accent_dim);
+    for(std::size_t i=0;i<attribute_calc_keys.size();++i)
+      tile(lay.keys[i],std::string(attribute_calc_keys[i]),t.well,t.text,t.accent_dim);
+    for(std::size_t i=0;i<lay.choices.size();++i){
+      const auto n=static_cast<std::size_t>(session.attribute_calculator_scroll)+i;
+      if(n>=session.attribute_calculator.choices.size())break;
+      const auto& c=session.attribute_calculator.choices[n];
+      tile(lay.choices[i],c.key.set_name,t.well,c.applicable?t.text:t.text_muted,c.applicable?t.accent_dim:t.frame);
+    }
+    tile(lay.previous,"<",t.well,t.text,t.frame);tile(lay.next,">",t.well,t.text,t.frame);
+    tile(lay.please,"Please",t.well,t.accent,t.accent_dim);
+    std::string msg=session.attribute_calculator_notice.empty()?session.attribute_calculator.diagnostic:session.attribute_calculator_notice;
+    while(!msg.empty()&&stroke_text_width(msg,10)>lay.notice.w-4)msg.pop_back();
+    s.stroke_text_line(lay.notice.x+3,lay.notice.y+3,msg,t.text_dim,10);
+  }
+
   if (t.status_bar > 0) {
     const int sy = h - t.status_bar;
     s.fill_rect(0, sy, w, t.status_bar, t.panel_dark);
@@ -881,7 +936,7 @@ void draw_console_layout(Surface& s, Ui& ui,
     std::string status = std::string("PROTOCOL ") +
                          (session.protocol != nullptr ? session.protocol : "none") +
                          "   UNIVERSE " + std::to_string(session.universe) + "   PATCHED " +
-                         std::to_string(ConsolePanel::key_count()) + " KEYS";
+                         std::to_string(session.console?session.console->patch().size():0) + " FIXTURES";
     if (session.input != nullptr)
       status += "   DMX IN " + std::to_string(session.input->frames_received());
     s.stroke_text_line(8, sy + 5, status, t.text_dim, 11);

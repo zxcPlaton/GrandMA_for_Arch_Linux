@@ -112,6 +112,12 @@ try:
     click(727, 257, "Setup closed")
     desk.cmd("fixture 1 at 50", please=(1031, 564))
     desk.cmd("fixture 1 at custom1 25", please=(1031, 564))
+    # Actual imported ChannelSet Home is selected through the visible Pan encoder
+    # calculator, not an invented gobo name nor a typed numeric command.
+    desk.click(174,45)
+    click(91,188,"attribute-calculator: opened Pan named=41")
+    desk.grab("named_attribute_calculator")
+    click(318,328,"Set Home on 1 fixture(s)")
     desk.cmd("store cue 1", please=(1031, 564))
     click(1045, 57, "backup: opened")
     desk.click(921, 307)
@@ -121,7 +127,10 @@ try:
     assert 'fprofile "XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE"' in saved
     assert 'fslot "XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE" "pan" 6 1 1' in saved
     assert 'a 1 custom1 25' in saved
+    import re
+    match=re.search(r'^a 1 pan ([-+0-9.eE]+)$',saved,re.M)
+    assert match and abs(float(match.group(1))-32768*100/65535)<1e-8, saved
     desk.grab("backup_saved_imported_type")
-    print("ok: folder beside bin -> XML catalog filtered -> real patch -> same type retains reserved footprint -> generic attribute -> Backup Save", flush=True)
+    print("ok: folder beside bin -> XML catalog filtered -> real patch -> same type retains reserved footprint -> generic attribute -> actual named ChannelSet -> Backup Save", flush=True)
 finally:
     desk.close()
