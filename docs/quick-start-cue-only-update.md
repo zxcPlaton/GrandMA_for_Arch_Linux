@@ -35,3 +35,11 @@ options are not claimed as complete.
   that sequence 1 cue 1 remains 25%, sequence 2 cue 1 becomes 80%, and sequence 2
   cue 2 restores fixture 1 to 25% while retaining fixture 2 at 30%. It uses a
   disposable own-format show, no vendor assets, and no lighting output flags.
+
+Relative At entry through the real desk now uses the current playback sample
+before Grand Master, highlight, solo and effects when there is no active or
+released programmer value. Fixture, raw-address and attribute maps are distinct,
+and each sequence's master is applied once at this baseline. The regression
+starts a 40% cue, sets Grand Master to 50%, then verifies a new At +5 stages
+45%, not 25% or 5%; repeated edits use the staged level. This remains the
+port's current HTP playback model, not verified original playback arbitration.

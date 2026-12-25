@@ -23,6 +23,14 @@ struct ProgrammerValue {
     std::string attribute;
 };
 
+// A snapshot of the current playback layer before Grand Master, highlight,
+// solo, and effects. The three key spaces are intentionally distinct.
+struct ProgrammerPlaybackBase {
+    std::map<int,double> fixtures;
+    std::map<int,double> channels;
+    AttributeLevels attributes;
+};
+
 // The programmer: values staged for output.
 //
 // Scope is stated plainly because it matters: this is an **in-memory** model
@@ -38,7 +46,8 @@ public:
         bool ok = false;
         std::string message;
     };
-    [[nodiscard]] Result apply(const Command& cmd, const PatchTable* patch = nullptr);
+    [[nodiscard]] Result apply(const Command& cmd, const PatchTable* patch = nullptr,
+                               const ProgrammerPlaybackBase* playback = nullptr);
 
     // Current selection, as the console shows it above the command line.
     [[nodiscard]] const std::vector<int>& selection() const { return selection_; }
@@ -233,7 +242,7 @@ public:
 
 private:
     Result select(const Command& cmd);
-    Result set_at(const Command& cmd, const PatchTable* patch);
+    Result set_at(const Command& cmd, const PatchTable* patch, const ProgrammerPlaybackBase* playback);
     Result off(const Command& cmd);
     // The map an edit targets: fixtures or raw channels.
     [[nodiscard]] std::map<int, double>& edit_map(ObjectKind kind);

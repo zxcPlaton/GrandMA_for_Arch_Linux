@@ -783,7 +783,7 @@ Console::Result Console::run_macro(int number, Programmer& programmer) {
   const auto revision = load_revision_;
   for (const auto& line : commands) {
     const auto parsed = parse_command(line);
-    const auto prog_r = programmer.apply(parsed, &patch_);
+    const auto prog_r = apply_programmer(parsed, programmer);
     const auto con_r = apply(parsed, programmer);
     // Whichever layer spoke owns the verdict: the console takes precedence because it
     // is the one that can actually store and play. Falling back to the programmer is
@@ -1158,6 +1158,28 @@ Console::Result Console::unpatch_selected(const Programmer& programmer) {
   dirty_ = true;
   last_message_ = "Unpatched " + std::to_string(removing.size()) + " fixture(s)";
   return {true, last_message_};
+}
+
+Programmer::Result Console::apply_programmer(const Command& cmd, Programmer& programmer) const {
+  if(cmd.kind!=CommandKind::SetAt ||
+     (cmd.at.mode!=AtMode::RelativeAdd && cmd.at.mode!=AtMode::RelativeSub))
+    return programmer.apply(cmd,&patch_);
+  ProgrammerPlaybackBase base;
+  // Read settled/current fade engine samples without advancing clocks or sending
+  // a frame. Relative entry starts from the same merged playback layer the desk
+  // uses, not the scaled final wire byte or a fabricated zero.
+  const auto merge=[&](const auto& layer,auto& values) {
+    for(const auto& [sequence,seat]:layer)
+      for(const auto& [key,level]:seat.values()) {
+        const double scaled=std::clamp(level*sequence_master(sequence),0.0,100.0);
+        const auto prior=values.find(key);
+        if(prior==values.end() || scaled>prior->second) values[key]=scaled;
+      }
+  };
+  merge(seats_,base.fixtures);
+  merge(channel_seats_,base.channels);
+  merge(attr_seats_,base.attributes);
+  return programmer.apply(cmd,&patch_,&base);
 }
 
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {

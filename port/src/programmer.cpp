@@ -513,7 +513,7 @@ Programmer::Result Programmer::select(const Command& cmd) {
                     join_numbers(selection_, 8)};
 }
 
-Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patch) {
+Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patch, const ProgrammerPlaybackBase* playback) {
   // Group At addresses the members in their original namespace.
   Command resolved = cmd;
   if(cmd.target.kind==ObjectKind::Group){
@@ -599,7 +599,11 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       case AtMode::RelativeAdd:
       case AtMode::RelativeSub: {
         const auto it = attributes_.find({n, name});
-        const double fallback = patch ? imported_default_percent(*patch, n, name).value_or(0.0) : 0.0;
+        double fallback = patch ? imported_default_percent(*patch, n, name).value_or(0.0) : 0.0;
+        if(playback) {
+          const auto prior=playback->attributes.find({n,name});
+          if(prior!=playback->attributes.end()) fallback=prior->second;
+        }
         const auto inactive=released_attributes_.find({n,name});
         const double base = it != attributes_.end() ? it->second
             : inactive != released_attributes_.end() ? inactive->second : fallback;
@@ -664,8 +668,13 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       // Relative values use staged levels first; only an explicitly declared
       // default is a fallback for an absent imported fixture intensity.
       const auto it = dst.find(n);
-      const double fallback = patch && resolved.target.kind == ObjectKind::Fixture
+      double fallback = patch && resolved.target.kind == ObjectKind::Fixture
           ? imported_default_percent(*patch, n, "dim").value_or(0.0) : 0.0;
+      if(playback) {
+        const auto& base=resolved.target.kind==ObjectKind::Fixture ? playback->fixtures : playback->channels;
+        const auto current=base.find(n);
+        if(current!=base.end()) fallback=current->second;
+      }
       const auto prior=inactive.find(n);
       const double base = it != dst.end() ? it->second : prior != inactive.end() ? prior->second : fallback;
       v = cmd.at.mode == AtMode::RelativeAdd ? base + cmd.at.percent
@@ -749,7 +758,7 @@ Programmer::Result Programmer::off(const Command& cmd) {
   return {true, "Off: " + std::to_string(removed) + " removed"};
 }
 
-Programmer::Result Programmer::apply(const Command& original, const PatchTable* patch) {
+Programmer::Result Programmer::apply(const Command& original, const PatchTable* patch, const ProgrammerPlaybackBase* playback) {
   Command cmd = original;
   // New logical Channels are aliases for one patched device, not a U1 byte.
   // Canonicalize to the stable internal fixture identity before *any* edit,
@@ -892,7 +901,7 @@ Programmer::Result Programmer::apply(const Command& original, const PatchTable* 
     r = select(cmd);
     break;
   case CommandKind::SetAt:
-    r = set_at(cmd, patch);
+    r = set_at(cmd, patch, playback);
     break;
   case CommandKind::Timing:
     // Fade/Delay set the timing the next Store records. That is the console's

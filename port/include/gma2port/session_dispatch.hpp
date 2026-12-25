@@ -161,7 +161,7 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
             session.set_response(applied.message, applied.ok);
             return applied;
         }
-        applied = programmer.apply(cmd, &console.patch());
+        applied = console.apply_programmer(cmd,programmer);
         const auto cr = console.apply(cmd, programmer);
         if (!cr.message.empty()) {
             if (cr.ok && !applied.ok)

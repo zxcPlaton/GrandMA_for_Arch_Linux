@@ -78,6 +78,7 @@ public:
     // live in the programmer because it owns the selection. A const parameter forced
     // them to be silently dropped from the show file.
     [[nodiscard]] Result apply(const Command& cmd, Programmer& programmer);
+    [[nodiscard]] Programmer::Result apply_programmer(const Command& cmd, Programmer& programmer) const;
 
     // Advances the fade to `now` and emits one frame. Call this from the UI loop.
     // Returns the values currently on output.

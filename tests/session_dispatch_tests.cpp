@@ -17,6 +17,24 @@ int main() {
         assert(session.response_text == result.message);
         return result.ok;
     };
+    {
+        Console c; Programmer p; SessionState state;
+        auto execute=[&](const std::string& text){
+            return dispatch_command(parse_command(text),state,c,p);
+        };
+        assert(execute("Fixture 1 At 40").ok);
+        assert(execute("Store Cue 1").ok);
+        assert(execute("Clear").ok && execute("Clear").ok && execute("Clear").ok);
+        assert(execute("Goto Cue 1 Time 0").ok);
+        c.tick(0,false);
+        c.set_master(.5);
+        assert(execute("Fixture 1 At +5").ok); // 40 before master, not 20 or zero
+        assert(p.raw_values().at(1)==45);
+        assert(execute("At +5").ok && p.raw_values().at(1)==50);
+        assert(execute("Fixture 2 At +5").ok && p.raw_values().at(2)==5);
+        assert(execute("Update Cue 1 /CueOnly").ok);
+        assert(c.cues().front().values.at(1)==50);
+    }
     assert(run("Window 1 DMX"));
     assert(session.windows[0] == SessionState::WindowType::Dmx);
     assert(!run("Window 1 bogus"));
