@@ -88,10 +88,9 @@ struct ShowSummary {
     // A class whose names are not readable in a given show yields an empty list, and that pool then says
     // so instead of drawing invented cells.
     std::vector<PoolItem> groups;  // class 75
-    // §B4: fixture numbers per GROUP, keyed by the group's NAME (the identity the pool itself uses,
-    // because collect_names deduplicates names and an index-matched list could pair one group's
-    // fixtures with another group's label). A group absent from this map has no decoded membership.
-    std::map<std::string, std::vector<int>> group_members;
+    // Native class-75 references identify class-46 Subfixtures, not port fixture numbers.
+    // Pool position is the identity even if several groups have identical labels.
+    std::map<int, std::vector<std::uint32_t>> group_subfixture_ids;
     std::vector<PoolItem> effects; // class 78
     std::vector<PoolItem> macros;  // class 93
     // §B4: the Timer pool. `DB_TIMER` is class 297 (the pool container itself is 296), taken from
@@ -518,10 +517,11 @@ struct SessionState {
         UnsupportedImported, // preserves an unreadable imported widget's frame; never emulates its function
         ViewPool,
     };
-    // How many cells the screen is divided into: two columns by three rows. That is enough to
-    // hold the windows an operator uses at once and, at 1280x800, still leaves every cell large
-    // enough to read a table in.
-    static constexpr std::size_t kWindowCells = 6;
+    // An internal 16×8 original grid can hold at most 128 nonoverlapping
+    // one-cell widgets. Do not lose a valid imported view merely because the
+    // old independent app displayed a six-cell convenience arrangement.
+    static constexpr std::size_t kWindowCells = 16*8;
+    static constexpr std::size_t kLegacyWindowCells = 6;
     std::array<WindowType, kWindowCells> windows = {
         WindowType::FixtureSheet, WindowType::ChannelSheet, WindowType::CueSheet,
         WindowType::Empty,        WindowType::Empty,        WindowType::Empty};
@@ -586,6 +586,7 @@ struct SessionState {
     std::string basic_window_notice;
     // Masters and Command Overlay are specialised panels; all numbered and
     // external screens have their own editable user-defined workspace.
+    bool command_wing_open=false;
     bool has_workspace() const {
         return screen_view != ScreenView::Masters && screen_view != ScreenView::Overlay;
     }
@@ -720,7 +721,7 @@ struct SessionState {
     // highlight together (audit R3 §4.4 "общий scroll/выбор"). These arrays are the live state; the
     // accessors below are the one way renderer, click handler and tests read it.
     std::array<int, kWindowCells> window_pool_scroll{};
-    std::array<int, kWindowCells> window_pool_selected{-1, -1, -1, -1, -1, -1};
+    std::array<int, kWindowCells> window_pool_selected=[](){std::array<int,kWindowCells> a{};a.fill(-1);return a;}();
     // §A1: "Правая кнопка мыши используется, в частности, для редактирования отдельных элементов и
     // ячеек." The Cue Sheet's right-click already opened a cell editor; the POOL did not distinguish
     // buttons at all, so right-clicking a preset applied it exactly like a left click and there was no
@@ -769,9 +770,10 @@ struct SessionState {
     // per-cell kind is what the renderer and the click handler both read; `pool_kind` above stays
     // as the fallback for a render call with no cell context (tests, legacy path) and is kept in
     // sync with the window the operator last configured.
-    std::array<PoolKind, kWindowCells> window_pool_kind = {
-        PoolKind::Preset, PoolKind::Preset, PoolKind::Preset,
-        PoolKind::Preset, PoolKind::Preset, PoolKind::Preset};
+    std::array<PoolKind,kWindowCells> window_pool_kind=[](){std::array<PoolKind,kWindowCells>a{};a.fill(PoolKind::Preset);return a;}();
+    std::array<PoolGridShape,kWindowCells> window_pool_grids{};
+    std::array<std::array<PoolGridShape,kWindowCells>,kScreenViewCount> screen_pool_grids{};
+    [[nodiscard]] PoolGridShape pool_grid_for(std::size_t cell)const{return cell<kWindowCells?window_pool_grids[cell]:PoolGridShape{};}
     // The pool kind a window cell shows: per-cell when the cell is known, the session fallback
     // otherwise. One function so renderer, click handler and tests cannot disagree.
     std::array<std::array<PoolKind,kWindowCells>,kScreenViewCount> screen_pool_kinds{};
@@ -829,6 +831,7 @@ public:
     // instead of keeping its own copy that drifts.
     [[nodiscard]] const Theme& theme() const { return t_; }
     void set_expanded_workspace(bool b) { t_.expanded_workspace=b; }
+    void set_command_wing_open(bool b) { t_.command_wing_open=b; }
 
     // Sets which view the geometry describes. The window calls this before both rendering and
     // hit-testing, so a click always lands on the pixels that were drawn for that view. Default

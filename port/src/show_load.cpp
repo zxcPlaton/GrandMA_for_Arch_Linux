@@ -116,6 +116,64 @@ std::size_t load_cues_into(Console& console, const ShowSummary& summary) {
     return installed;
 }
 
+// Map actual DB_GROUP.Subfixtures references through verified class-46 owners
+// and the same valid contiguous patch block used for native cue playback.
+// Never interpret an internal ID as a user Fixture ID, positional number or DMX address.
+std::size_t install_native_groups(Programmer& programmer,const ShowSummary& summary,
+    const PatchTable& patch,const gma2::Container& c,const std::vector<gma2::TreeNode>& tree) {
+    struct Owner {std::size_t fixture, record; int number;};
+    std::map<std::uint32_t,std::vector<Owner>> owners;
+    std::map<std::size_t,std::set<std::uint32_t>> fixture_links;
+    std::set<std::size_t> bad;
+    const auto u=[&](std::size_t p){std::uint32_t v=0;for(unsigned i=0;i<4;++i)v|=std::to_integer<std::uint32_t>(c.bytes[p+i])<<(i*8);return v;};
+    const auto range=[&](std::size_t p,std::size_t e,std::size_t size){return p<=e&&e<=c.bytes.size()&&size<=e-p;};
+    for(const auto& block:gma2::resolve_native_patch(c,tree)){
+        const auto& parent=*block.fixture; const auto f=parent.record.payload_offset,e=parent.record.end_offset;
+        int number=0;
+        if(block.status==gma2::NativePatchStatus::Valid){
+            for(const auto& p:patch.entries())if(p.universe==1&&p.address==block.base&&p.footprint==block.channels.size()){
+                if(number){number=0;break;}number=p.fixture;
+            }
+        }
+        const auto own=[&](std::size_t start,std::size_t end){
+            if(!range(start,end,40)||u(start+28)!=0x90||!u(start+32)||u(start+32)!=u(start+36)){bad.insert(f);return;}
+            const auto id=u(start+32);auto& list=owners[id];
+            if(std::none_of(list.begin(),list.end(),[&](const Owner& o){return o.fixture==f&&o.record==start;}))list.push_back({f,start,number});
+            fixture_links[f].insert(id);
+        };
+        // Same proven class-46 inline framing as native_stage_positions. For
+        // recognized explicit children, use actual child endpoints instead.
+        if(range(f,e,28)){
+            auto len=u(f+24);if(len<=e-f-28){auto tail=f+28+len;
+                if(range(tail,e,76)&&u(tail+64)==46){
+                    if(u(tail+68)==e&&u(tail+72)==0)own(tail+76,e);else bad.insert(f);
+                }
+            }
+        }
+        for(const auto& ch:parent.children)if(ch.record.class_id==46)own(ch.record.payload_offset,ch.record.end_offset);
+    }
+    std::map<int,std::vector<int>> groups;std::map<int,std::string> labels;
+    std::size_t refused=0;
+    for(const auto& [slot,refs]:summary.group_subfixture_ids){
+        std::vector<int> members;std::set<int> seen;bool valid=!refs.empty();
+        for(auto id:refs){
+            auto it=owners.find(id);
+            if(it==owners.end()||it->second.size()!=1){valid=false;break;}
+            const auto& owner=it->second.front();
+            // Subfixture-specific selection is not represented by the native
+            // programmer. A multipart fixture must not be silently selected whole.
+            if(!owner.number||bad.count(owner.fixture)||fixture_links[owner.fixture].size()!=1||!seen.insert(owner.number).second){valid=false;break;}
+            members.push_back(owner.number);
+        }
+        if(!valid){if(!refs.empty())++refused;continue;}
+        groups.emplace(slot,std::move(members));
+    }
+    for(const auto& card:summary.groups){try{auto k=std::stoi(card.number);if(groups.count(k))labels.emplace(k,card.name);}catch(const std::exception&){} }
+    const auto count=groups.size();programmer.set_groups(std::move(groups));programmer.set_group_labels(std::move(labels));
+    if(count||refused)std::fprintf(stderr,"native groups: installed %zu, refused %zu unresolved/ambiguous memberships\n",count,refused);
+    return count;
+}
+
 std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary,
                               const PatchTable& patch) {
     if (summary.file.empty() || summary.file == "demo show")
@@ -124,6 +182,7 @@ std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary
     if (container.bytes.empty())
         return 0;
     const auto tree = gma2::build_tree(container);
+    (void)install_native_groups(programmer,summary,patch,container,tree);
     const auto definitions=native_channel_definitions(container,tree,summary.attribute_names,summary.attribute_indices);
 
     // Channel id -> (fixture number, attribute name). Same DFS ordering as the cue level decoder:

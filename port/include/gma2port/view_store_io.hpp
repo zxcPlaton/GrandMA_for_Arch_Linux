@@ -86,7 +86,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data << std::setprecision(std::numeric_limits<double>::max_digits10);
-    data << "GMA2PORT_VIEWS 3 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
+    data << "GMA2PORT_VIEWS 4 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
     for (const auto& [id,view]:store.views()) {
         if(id<=0||id>Store::kMaxViews||id!=view.id||!valid_label(view.name)||
            view.screens.empty()||view.screens.size()>S)return {false,"Invalid stored view"};
@@ -96,14 +96,16 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
                 return {false,"Invalid view arrangement"};
             data << "screen " << screen << ' ';
             if(arr.focus==Store::kNoFocus)data << -1; else data << arr.focus;
-            data << ' ' << (arr.stage_3d ? 1 : 0) << '\n';
+            data << ' ' << (arr.stage_3d ? 1 : 0) << ' ' << (arr.stage_scenery_visible?1:0) << ' ' << (arr.stage_wireframe?1:0) << ' ' << (arr.stage_camera?1:0);
+            if(arr.stage_camera){const auto& c=*arr.stage_camera;data<<' '<<c.target.x<<' '<<c.target.y<<' '<<c.target.z<<' '<<c.yaw<<' '<<c.pitch<<' '<<c.distance<<' '<<c.roll<<' '<<c.fov_radians<<' '<<(c.wireframe?1:0);}
+            data << '\n';
             for(std::size_t cell=0;cell<C;++cell) {
                 int window=0,pool=0;
                 if(!enum_number(arr.windows[cell],valid_window,window)||
                    !enum_number(arr.pools[cell],valid_pool,pool))return {false,"Unknown view cell enum"};
                 const auto& f=arr.frames[cell];
                 data << "cell " << cell << ' ' << window << ' ' << pool << ' '
-                     << f.x << ' ' << f.y << ' ' << f.w << ' ' << f.h << '\n';
+                     << f.x << ' ' << f.y << ' ' << f.w << ' ' << f.h << ' ' << arr.pool_grids[cell].columns << ' ' << arr.pool_grids[cell].rows << '\n';
             }
         }
         if(view.thumbnail){
@@ -147,7 +149,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
         int version=0,buttons=0;
         std::size_t cells=0,screens=0;
         if(!(header>>tag>>version>>cells>>screens>>buttons)||!finished(header)||
-           tag!="GMA2PORT_VIEWS"||(version<1||version>3)||cells!=C||screens!=S||buttons!=Store::kButtons)
+           tag!="GMA2PORT_VIEWS"||(version<1||version>4)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
             return reader.error("unsupported format or layout dimensions");
         std::set<std::pair<int,int>> assignments;
         bool seen_button=false;
@@ -183,23 +185,27 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                 auto record=fields(reader.text);
                 int screen=0;
                 long long focus=-2;
-                int stage_3d=0;
+                int stage_3d=0,decor=0,wireframe=0,has_camera=0;
                 if(!(record>>tag>>screen>>focus)||(version>=2&&!(record>>stage_3d))||
-                   (stage_3d!=0&&stage_3d!=1)||!finished(record)||tag!="screen"||
+                   (version>=4&&!(record>>decor>>wireframe>>has_camera))||
+                   (stage_3d!=0&&stage_3d!=1)||(decor!=0&&decor!=1)||(wireframe!=0&&wireframe!=1)||(has_camera!=0&&has_camera!=1)||tag!="screen"||
                    screen<=0||static_cast<std::size_t>(screen)>S||set.count(screen)||
-                   focus< -1||(focus>=0&&static_cast<unsigned long long>(focus)>=C))
+                   focus< -1||(focus>=0&&static_cast<unsigned long long>(focus)>=cells))
                     return reader.error("invalid or duplicate screen");
                 typename Store::Arrangement arr;
                 arr.focus=focus<0?Store::kNoFocus:static_cast<std::size_t>(focus);
-                // Version 1 had no Stage mode and recalled the default Plan.
-                arr.stage_3d=stage_3d==1;
-                for(std::size_t cell=0;cell<C;++cell) {
+                arr.stage_3d=stage_3d==1;arr.stage_scenery_visible=decor==1;arr.stage_wireframe=wireframe==1;
+                if(has_camera){StageCamera c;int wire=0;if(!(record>>c.target.x>>c.target.y>>c.target.z>>c.yaw>>c.pitch>>c.distance>>c.roll>>c.fov_radians>>wire)||(wire!=0&&wire!=1))return reader.error("invalid camera");c.wireframe=wire==1;if(!valid_stage_camera(c))return reader.error("invalid camera");arr.stage_camera=c;}
+                if(!finished(record))return reader.error("trailing screen data");
+                // Older local snapshots kept only their declared six cells (or
+                // another smaller capacity). Unused expanded cells remain empty.
+                for(std::size_t cell=0;cell<cells;++cell) {
                     if(!reader.read())return reader.error("truncated cell");
                     auto row=fields(reader.text);
                     std::size_t index=0;
                     int window=0,pool=0;
                     auto& f=arr.frames[cell];
-                    if(!(row>>tag>>index>>window>>pool>>f.x>>f.y>>f.w>>f.h)||!finished(row)||
+                    if(!(row>>tag>>index>>window>>pool>>f.x>>f.y>>f.w>>f.h)||(version>=4&&!(row>>arr.pool_grids[cell].columns>>arr.pool_grids[cell].rows))||!arr.pool_grids[cell].valid()||!finished(row)||
                        tag!="cell"||index!=cell||!f.valid()||
                        !valid_enum<W>(window,valid_window)||!valid_enum<P>(pool,valid_pool))
                         return reader.error("invalid cell, geometry or enum");

@@ -73,6 +73,10 @@ std::size_t load_channel_attributes(const ShowSummary& summary, const PatchTable
 [[nodiscard]] std::vector<PoolItem> decode_macro_pool(const gma2::Container& container,
                                                       const std::vector<gma2::TreeNode>& roots);
 
+// Exact modern 73 -> 74 -> sparse 75 pool. Returns false when framing is not verified;
+// malformed individual records are omitted with a diagnostic; valid slots never compact.
+[[nodiscard]] bool decode_native_group_pool(const gma2::Container& container,
+                                            ShowSummary& out);
 // §B4: decodes a GROUP record's fixture list from its raw payload.
 //
 // Measured, not guessed: the name text sits inside the payload and immediately after it (no padding)

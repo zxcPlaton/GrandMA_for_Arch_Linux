@@ -6,26 +6,26 @@ x86-64, независимая реализация поддержанного �
 части формата grandMA2. **Без Wine, Windows, исполняемых файлов MA Lighting и
 исходного шоу.**
 
-> Версия этой сборки — [v1.39.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.39.0).
+> Версия этой сборки — [v1.40.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.40.0).
 > Это работающая независимая реконструкция, а не оригинальная программа или
 > доказанная полная замена onPC. Совместимость с реальным оборудованием ещё не проверена.
 
 ## Скачать и запустить
 
-**[Скачать v1.39.0 — Linux x86_64](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.39.0/gma2port-v1.39.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
+**[Скачать v1.40.0 — Linux x86_64](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.40.0/gma2port-v1.40.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
 
 В терминале Arch Linux, в каталоге со скачанным архивом:
 
 ```bash
 sudo pacman -S --needed libx11 zlib gcc-libs expat
-tar -xzf gma2port-v1.39.0-linux-x86_64.tar.gz
-cd gma2port-v1.39.0-linux-x86_64
+tar -xzf gma2port-v1.40.0-linux-x86_64.tar.gz
+cd gma2port-v1.40.0-linux-x86_64
 ./bin/gma2-port
 ```
 
 Откроется пустое шоу. Физический пульт не нужен. **Stage открывается мышью**:
 щелчок по свободному рабочему полю → **Other → Stage**. Чтобы сохранить вид
-отдельно: **Screen 2 → Other → Stage → Store → V1 → Please**.
+отдельно: **Screen 2 → Other → Stage → Command Overlay → Store → Command Overlay → V1 → Please**. Панель Command Overlay временная; CMD возвращает полный командный экран.
 После очистки вызови **V1**. [Сквозная проверка и границы по всем 14 главам](docs/official-quickstart-acceptance.md). [Отчёт, 17 GUI-сценариев и два снимка v1.38.0](docs/quickstart-v1.38-verification.md).
 
 ### Fixtures и shows
@@ -68,19 +68,30 @@ gma2-port --new
 
 ![Нативное окно gma2-port — синтетическая проверка Playback](evidence/fixture-library-stage2-2026-12-24/playback_page2_go31.png)
 
-## Импорт layout из оригинального шоу (v1.39.0)
+## Импорт layout из оригинального шоу (v1.40.0)
 
-Новая возможность после v1.38.0: [импорт User Profile, рабочих окон, Views и View Buttons](docs/native-view-import.md). Это ещё не полный импорт всех типов интерфейса. [Проверка v1.39.0, контрольные суммы и кадры](docs/native-view-v1.39-verification.md).
+[Импорт User Profile, рабочих окон, Views и View Buttons](docs/native-view-import.md)
+теперь восстанавливает плотные раскладки, размеры сеток пулов, разреженные
+сохранённые группы, реальные позиции Effect Pool и сохранённую камеру Stage
+из подтверждённой структуры профиля. Screen 2–4 получают широкое рабочее поле
+и временную командную панель; превью Views строятся самим портом из загруженных
+окон. Это не полный импорт всех функций: в частности, тело нативных эффектов,
+часть назначений executors и неизвестные типы окон не додумываются.
+
+[Проверка v1.40.0 и оставшиеся ограничения](docs/native-ui-v1.40-verification.md) ·
+[Историческая проверка v1.39.0](docs/native-view-v1.39-verification.md).
 
 ## Встроенный Stage 3D
 
 Откройте **Stage** на вкладке **Other** в окне **Create Basic Window**. В режиме
 симуляции сразу появляется объёмная сцена. Переключатель **3D/Plan** меняет режим. Orbit/Pan с перетаскиванием,
 колесо, +/− и Fit управляют перспективной камерой. Клик по прибору
-выбирает его в программаторе. Кулисы и прочие статические декорации
+выбирает его в программаторе. Для собственного шоу кулисы и прочие статические декорации
 скрыты по умолчанию: кнопка **Decor** временно возвращает их, повторное
 нажатие скрывает. Fit учитывает только видимые объекты; исходное шоу
-не меняется. Для собственного шоу:
+не меняется. При подтверждённой сохранённой камере импортированный View Stage
+открывается перспективной белой сеткой реальной геометрии, с декорациями.
+Для собственного шоу:
 
 ```text
 StagePosition Fixture 1 X -2.5 Y 1 Z 5 Yaw 30 Pitch 14

@@ -13,6 +13,10 @@ namespace gma2port {
 // Returns the number of cues installed. Never invents levels.
 std::size_t load_cues_into(Console& console, const ShowSummary& summary);
 
+// Installs native Group slots using verified subfixture owner IDs, not user labels.
+std::size_t install_native_groups(Programmer& programmer,const ShowSummary& summary,
+    const PatchTable& patch,const gma2::Container& container,const std::vector<gma2::TreeNode>& tree);
+
 // Copies the show's stored preset values into the programmer so a pool click or `Preset t.s`
 // recalls real levels. Uses `read_preset_values` (simple 52-byte tails, targeted simple presets and
 // 16-byte multi-entry records) and maps preset target channel ids to (fixture, attribute) through

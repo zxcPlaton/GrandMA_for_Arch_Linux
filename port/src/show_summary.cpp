@@ -255,6 +255,54 @@ std::vector<int> decode_group_members(const std::vector<std::byte>& bytes,
   return ids;
 }
 
+// A distinct decoder: the effect-pool heuristic is not suitable for a mostly-null
+// group pool. The measured 3.9.60/3.9.63 framing is positional and exact at each endpoint.
+bool decode_native_group_pool(const gma2::Container& c, ShowSummary& out) {
+  out.groups.clear(); out.group_subfixture_ids.clear();
+  if(c.version.major!=3||c.version.minor!=9||(c.version.patch!=60&&c.version.patch!=63)) return false;
+  const auto& b=c.bytes;
+  const auto children=[&](const gma2::RootRecord& p,std::size_t offset,std::uint32_t max,
+                          std::uint32_t expected,std::vector<gma2::RootRecord>& result){
+    if(p.payload_offset>p.end_offset||p.end_offset>b.size()||offset+4>p.end_offset-p.payload_offset)return false;
+    auto pos=p.payload_offset+offset;const auto count=word_at(b,pos);pos+=4;
+    if(count>max||count>(p.end_offset-pos)/4)return false;
+    for(std::uint32_t i=0;i<count;++i){
+      if(p.end_offset-pos<4)return false;
+      const auto hdr=pos;const auto kind=word_at(b,pos);pos+=4;
+      if(kind==0){result.push_back({0,hdr,pos,pos});continue;}
+      if(kind!=expected||p.end_offset-pos<8||word_at(b,pos+4)!=0)return false;
+      const auto end=static_cast<std::size_t>(word_at(b,pos));pos+=8;
+      if(end<pos||end>p.end_offset)return false;
+      result.push_back({kind,hdr,pos,end});pos=end;
+    }return pos==p.end_offset;
+  };
+  const auto roots=gma2::index_show_roots(c);const gma2::RootRecord* collect=nullptr;
+  for(const auto& r:roots)if(r.class_id==73){if(collect)return false;collect=&r;}
+  if(!collect)return true; // absent group pool, not an error
+  std::vector<gma2::RootRecord> pools,slots;
+  if(!children(*collect,24,1,74,pools)||pools.size()!=1||pools.front().class_id!=74||
+     !children(pools.front(),32,9999,75,slots))return false;
+  std::size_t malformed=0;
+  for(std::size_t index=0;index<slots.size();++index){
+    const auto& g=slots[index];if(g.class_id==0)continue;
+    const auto beg=g.payload_offset,end=g.end_offset;
+    // LP32 name at +48, member count immediately thereafter, then exact 12-byte tail.
+    if(end-beg<68){++malformed;continue;}
+    const auto n=word_at(b,beg+48);if(n>512||n>end-beg-68){++malformed;continue;}
+    std::string name;name.reserve(n);bool valid=true;
+    for(std::size_t k=0;k<n;++k){const auto ch=std::to_integer<unsigned char>(b[beg+52+k]);if(ch<32||ch==127){valid=false;break;}name.push_back(static_cast<char>(ch));}
+    const auto m=beg+52+n;const auto count=word_at(b,m);
+    if(!valid||count>99999||end-m-16!=static_cast<std::size_t>(count)*4){++malformed;continue;}
+    std::vector<std::uint32_t> members;members.reserve(count);
+    for(std::size_t k=0;k<count;++k){const auto id=word_at(b,m+4+k*4);if(!id){valid=false;break;}members.push_back(id);}
+    if(!valid){++malformed;continue;}
+    const int slot=static_cast<int>(index+1);out.groups.push_back({std::to_string(slot),name,false});
+    out.group_subfixture_ids.emplace(slot,std::move(members));
+  }
+  if(malformed)std::fprintf(stderr,"native groups: refused %zu malformed group record(s)\n",malformed);
+  return true;
+}
+
 ShowSummary load_summary(const std::string& path) {
   const auto show = gma2::open_show(path);
   ShowSummary out;
@@ -459,7 +507,8 @@ ShowSummary load_summary(const std::string& path) {
   // §B4: the other pool kinds. The class ids were measured on two real shows by walking the decoded
   // tree and reading the names each class carries (see ui.hpp); a class whose names are not readable
   // yields an empty list, so the pool says it is empty instead of drawing invented cells.
-  out.groups = collect_names(75);
+  if(!decode_native_group_pool(container,out))
+    std::fprintf(stderr,"native groups: unsupported group pool framing/version\n");
   // CORRECTED TWICE, and the second correction is the one that fixed the pool.
   //
   // First correction: DB_EFFECT is class 81, not 78. Class 78 is the effect FORM library (Sin, Cos,
@@ -486,51 +535,6 @@ ShowSummary load_summary(const std::string& path) {
   // dropdown and any future mask work see the SAME list, and so a show with no filters says so instead
   // of showing an empty list that could mean "not decoded".
   out.filters = read_filters(container).filters;
-
-  // §B4: group MEMBERSHIP. A group cell on the desk selects fixtures, so a group without its members
-  // is a name that cannot do the one thing a group does. The layout was MEASURED on two real shows, not
-  // guessed: inside a class-75 record the name text sits in the payload, and immediately after the name
-  // (no padding) comes a 32-bit count then that many 32-bit fixture ids. 37/37 groups in `mean girls`
-  // and the one in `theatre_demo_show` satisfy it, and the ids land on real patched fixture numbers
-  // (group "All" -> 14, 15, 16..., which are patched fixtures 14 and up).
-  //
-  // A record that does not fit the layout keeps an EMPTY member list, so the click path says the
-  // membership is unknown instead of selecting a plausible-looking wrong set.
-  {
-    std::vector<const gma2::TreeNode*> stack;
-    for (const auto& r : roots)
-      stack.push_back(&r);
-    // Keyed by NAME, not by position: collect_names() deduplicates names, so an index-matched list
-    // could pair one group's fixtures with another group's label. A name is the identity the pool
-    // itself uses.
-    std::map<std::string, std::vector<int>> by_name;
-    std::set<std::string> seen_names;
-    std::set<std::string> ambiguous_names;
-    while (!stack.empty()) {
-      const auto* n = stack.back();
-      stack.pop_back();
-      if (n->record.class_id == 75) {
-        const auto nm = gma2::read_object_name(container, n->record);
-        if (nm && !nm->empty()) {
-          auto ids = decode_group_members(container.bytes, n->record.payload_offset,
-                                          n->record.end_offset, *nm);
-          if (!seen_names.insert(*nm).second) {
-            ambiguous_names.insert(*nm);
-            by_name.erase(*nm);
-          } else if (!ids.empty()) {
-            by_name.emplace(*nm, std::move(ids));
-          }
-        }
-      }
-      for (const auto& ch : n->children)
-        stack.push_back(&ch);
-    }
-    for (auto& g : out.groups) {
-      const auto it = by_name.find(g.name);
-      if (it != by_name.end() && ambiguous_names.count(g.name) == 0)
-        out.group_members.emplace(g.name, it->second);
-    }
-  }
 
   // Fixture types the show defines (class 35). Each record carries three consecutive u32-length
   // strings: the display name at payload +28, the short name right after it, then the
@@ -996,7 +1000,7 @@ ShowSummary summarize_port(const std::string& path, const Console& console,
     if (label.empty())
       label = "GROUP " + n;
     out.groups.push_back({n, label, false});
-    out.group_members[label] = fixtures;
+    static_cast<void>(fixtures);
   }
   for (const auto& [key, preset] : programmer.presets()) {
     static_cast<void>(preset);

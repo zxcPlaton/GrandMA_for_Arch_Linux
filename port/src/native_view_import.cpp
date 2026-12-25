@@ -51,7 +51,14 @@ struct Decoder {
   auto displays=children(ch[4],24,32);
   for(unsigned i=0;i<displays.size();++i){if(!displays[i].class_id)continue;auto v=view(displays[i],i+1);require(v.display_mask==(1U<<i),"mismatched working display");p.displays.emplace(i+1,std::move(v));}
   auto views=children(ch[5],24,10000);for(unsigned i=0;i<views.size();++i) if(views[i].class_id)p.views.emplace(i+1,view(views[i],i+1));
-  auto pages=children(ch[9],24,64);for(unsigned i=0;i<pages.size();++i)if(pages[i].class_id)p.pages.emplace(i+1,page(pages[i],i+1,p));return p;
+  auto pages=children(ch[9],24,64);for(unsigned i=0;i<pages.size();++i)if(pages[i].class_id)p.pages.emplace(i+1,page(pages[i],i+1,p));
+  // Class117 slot16 is the profile's camera collection, not a per-window override.
+  // When its independent child grammar fails, keep the already decoded views and
+  // explicitly fit the real scene instead of inventing a stored camera.
+  if(ch.size()>15&&ch[15].class_id==60){p.camera_collection_present=true;
+    try{const auto n=u(ch[15],24);const auto cameras=children(ch[15],28,4096);if(n<cameras.size()&&cameras[n].class_id==61){const auto& c=cameras[n];p.default_camera=decode_native_stage_camera(std::span<const std::byte>(b).subspan(c.payload_offset,c.end_offset-c.payload_offset));}if(!p.default_camera)p.camera_diagnostic="Default camera unavailable; Stage fitted to decoded geometry";}
+    catch(const std::exception&){p.camera_diagnostic="Invalid camera collection; Stage fitted to decoded geometry";}
+  }return p;
  }
 };
 }
@@ -60,7 +67,7 @@ NativeViewImport decode_native_views(const gma2::Container& c){
  try {
   auto roots=gma2::index_show_roots(c);const Rec* root=nullptr;for(auto&r:roots)if(r.class_id==116){if(root)throw std::runtime_error("duplicate user profile root");root=&r;}
   if(!root){result.diagnostic="No stored user profiles";return result;}
-  if(c.version.major!=3||c.version.minor!=9||c.version.patch!=63){result.status=NativeViewImport::DecodeState::Unsupported;result.diagnostic="User profile encoding not verified for this show version";return result;}
+  if(c.version.major!=3||c.version.minor!=9||(c.version.patch!=63&&c.version.patch!=60)){result.status=NativeViewImport::DecodeState::Unsupported;result.diagnostic="User profile encoding not verified for this show version";return result;}
   Decoder d{c.bytes};auto children=d.children(*root,28,1024);for(unsigned i=0;i<children.size();++i)if(children[i].class_id)result.profiles.emplace(i+1,d.profile(children[i],i+1));
   result.status=NativeViewImport::DecodeState::Ok;result.diagnostic="Stored profile records decoded; active profile and grid geometry require independent selection and mapping";
  }catch(const std::exception&e){result.profiles.clear();result.status=NativeViewImport::DecodeState::Corrupt;result.diagnostic=e.what();}return result;

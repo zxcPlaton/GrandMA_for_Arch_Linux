@@ -834,7 +834,7 @@ Ui::Rect Ui::screen_rect(int width, int height) const {
 }
 
 Ui::Rect Ui::window_cell_rect(int width, int height, std::size_t index) const {
-  if (index >= SessionState::kWindowCells)
+  if (index >= SessionState::kLegacyWindowCells)
     return {};
   const auto screen = screen_rect(width, height);
   // No room means no cell. Returning a zeroed rect here is what stops a click from landing on a
@@ -846,7 +846,7 @@ Ui::Rect Ui::window_cell_rect(int width, int height, std::size_t index) const {
   // and forcing it produced cells 30 pixels tall -- a title and nothing else, or an empty rect
   // with a position. One row of one column is a truthful layout for that much room.
   int cols = 2;
-  int rows = static_cast<int>((SessionState::kWindowCells + cols - 1) / cols);
+  int rows = static_cast<int>((SessionState::kLegacyWindowCells + cols - 1) / cols);
   // Each cell needs a title plus one row of content to be a window rather than a line.
   // Title plus room for at least two text rows. One row is a label, not a window: a cell that can
   // only show its own title is worse than not drawing it, because it looks like a broken window.
@@ -856,13 +856,13 @@ Ui::Rect Ui::window_cell_rect(int width, int height, std::size_t index) const {
     rows = screen.h / kMinCellH;
     if (rows < 1)
       return {};
-    cols = static_cast<int>((SessionState::kWindowCells + rows - 1) / rows);
+    cols = static_cast<int>((SessionState::kLegacyWindowCells + rows - 1) / rows);
   }
   if (screen.w / cols < kMinCellW) {
     cols = screen.w / kMinCellW;
     if (cols < 1)
       return {};
-    rows = static_cast<int>((SessionState::kWindowCells + cols - 1) / cols);
+    rows = static_cast<int>((SessionState::kLegacyWindowCells + cols - 1) / cols);
     if (rows < 1)
       return {};
   }
@@ -888,7 +888,7 @@ Ui::Rect Ui::window_title_rect(int width, int height, std::size_t index) const {
 
 std::size_t Ui::window_at(int width, int height, int px, int py) const {
   // Reverse order so a later cell drawn over an earlier one wins the hit, matching paint order.
-  for (std::size_t i = SessionState::kWindowCells; i-- > 0;) {
+  for (std::size_t i = SessionState::kLegacyWindowCells; i-- > 0;) {
     if (window_cell_rect(width, height, i).contains(px, py))
       return i;
   }
@@ -3057,9 +3057,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   case SessionState::WindowType::Empty:
     break;
   case SessionState::WindowType::ViewPool: {
-    const auto grid=pool_grid_layout({x,y,w,h});
-    s.stroke_text_line(x+4,y+2,"VIEW POOL",t_.text_dim,9);
-    for(int cell=0;cell<grid.columns*grid.rows;++cell){
+    const auto grid=pool_grid_layout({x,y,w,h},session.pool_grid_for(window_cell));
+    const auto header=pool_grid_header(grid);s.stroke_text_line(header.x+3,header.y+2,"VIEW POOL",t_.text_dim,9);
+    for(int cell=0;cell<grid.slot_count();++cell){
       const int slot=1+session.pool_scroll_for(window_cell)+cell;
       if(slot>SessionState::UserViews::kMaxViews)break;
       const auto* v=session.user_views.find(slot);const auto q=pool_grid_rect(grid,cell);
@@ -3254,6 +3254,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   case SessionState::WindowType::PlaybackBig:
   case SessionState::WindowType::PlaybackSmall:
   case SessionState::WindowType::ActionButtons: {
+    if(session.console&&!session.console->source_show().empty()&&type!=SessionState::WindowType::ActionButtons){s.stroke_text_line(x+4,y+4,"Native fader namespace not imported",t_.warn,10);break;}
     const auto kind = type == SessionState::WindowType::PlaybackBig
                           ? gma2port::PlaybackWindowKind::PlaybackBig
                       : (type == SessionState::WindowType::PlaybackSmall || type == SessionState::WindowType::Playback)
@@ -4526,13 +4527,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     if(is_grid_pool(session.pool_variant_for(window_cell))){
       const auto variant=session.pool_variant_for(window_cell);
       const int type=pool_preset_type(variant,static_cast<int>(session.active_attribute_tab));
-      const auto grid=pool_grid_layout({x,y,w,h});
+      const auto grid=pool_grid_layout({x,y,w,h},session.pool_grid_for(window_cell));
       const bool effect_grid=pool_kind==PoolKind::Effect;
       const std::string heading=effect_grid?"EFFECT POOL":type<0?"GROUP POOL":"PRESET "+std::to_string(type)+(variant==PoolKind::PresetDynamic?" (DYNAMIC)":"");
-      s.stroke_text_line(x+4,y+2,heading,t_.text_dim,9);
-      for(int cell=0;cell<grid.columns*grid.rows;++cell){
+      const auto header=pool_grid_header(grid);std::string caption=heading;while(!caption.empty()&&stroke_text_width(caption,9)>header.w-4)caption.pop_back();s.stroke_text_line(header.x+3,header.y+2,caption,t_.text_dim,9);
+      for(int cell=0;cell<grid.slot_count();++cell){
         const int slot=1+session.pool_scroll_for(window_cell)+cell;
-        if(slot>999)break;
+        if(slot>(type<0?9999:999))break;
         const std::string number=type<0?std::to_string(slot):std::to_string(type)+"."+std::to_string(slot);
         const auto it=std::find_if(pool_items->begin(),pool_items->end(),[&](const PoolItem& p){return p.number==number;});
         const bool present=it!=pool_items->end()&&(!effect_grid||!it->name.empty());

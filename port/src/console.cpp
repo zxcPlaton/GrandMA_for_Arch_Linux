@@ -1,6 +1,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/artnet.hpp"
 #include "gma2port/native_save.hpp"
+#include "gma2port/native_executor_import.hpp"
 #include "gma2port/show_save.hpp"
 #include "gma2port/effect.hpp"
 #include "gma2port/show_load.hpp"
@@ -3144,10 +3145,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         timers_[1] = t;
       }
       if (executors_ != nullptr) {
-        std::vector<std::string> labels;
-        for (const auto& it : summary.sequences)
-          labels.push_back(it.name);
-        executors_->assign_sequences(labels);
+        const auto imported=install_native_executors(*executors_,cmd.path,summary.hierarchy);
+        std::fprintf(stderr,"native-executors: state=%d imported=%zu unresolved=%zu (201..220 only; port Go defaults)\n",
+          static_cast<int>(imported.state),imported.imported,imported.unresolved);
       }
       record_native_pool_baseline(programmer);
       loaded_file_ = cmd.path;

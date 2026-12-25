@@ -48,15 +48,15 @@ Rect content_of(int width, int height, const Theme& t) {
     return ConsolePanel::workspace_rect(width, height, t);
 }
 Rect attr_band(int width, int height, const Theme& t) {
-    if(t.expanded_workspace)return band_rect(content_of(width,height,t),0.70,0.30);
+    if(t.expanded_workspace)return band_rect(content_of(width,height,t),0.78,0.22);
     return band_rect(content_of(width, height, t), 0.0, Theme::kAttrBand);
 }
 Rect window_band(int width, int height, const Theme& t) {
-    if(t.expanded_workspace){auto q=band_rect(content_of(width,height,t),0.0,0.66);q.w-=std::min(80,std::max(40,q.w/7));return q;}
+    if(t.expanded_workspace){auto q=band_rect(content_of(width,height,t),0.0,0.74);q.w-=std::min(q.w/4,std::max(54,width*2/25));return q;}
     return band_rect(content_of(width, height, t), Theme::kAttrBand, Theme::kWindowBand);
 }
 Rect command_band(int width, int height, const Theme& t) {
-    if(t.expanded_workspace)return band_rect(content_of(width,height,t),0.66,0.04);
+    if(t.expanded_workspace)return band_rect(content_of(width,height,t),0.74,0.04);
     return band_rect(content_of(width, height, t), Theme::kAttrBand + Theme::kWindowBand,
                      Theme::kCommandBand);
 }
@@ -841,7 +841,7 @@ void draw_executor(Surface& s, const Rect& r, const Theme& t, const Workspace::E
     const int bar_h = std::max(4, r.h / 12);
     const int bar_y = r.y + r.h - bar_h - 2;
     s.fill_rect(r.x + 2, bar_y, r.w - 4, bar_h, 0x000000);
-    const int lit = (r.w - 4) * std::max(0, std::min(100, e.level)) / 100;
+    const int lit = e.native_button_only?0:(r.w - 4) * std::max(0, std::min(100, e.level)) / 100;
     s.fill_rect(r.x + 2, bar_y, lit, bar_h, t.accent_dark);
 }
 
@@ -1251,10 +1251,12 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_windows[v].fill(SessionState::WindowType::Empty);
       session.view_focus[v] = SessionState::kNoWindow;
       session.screen_pool_kinds[v].fill(PoolKind::Preset);
+      session.screen_pool_grids[v]={};
     }
     session.view_windows[idx(session.screen_view)] = session.windows;
     session.view_focus[idx(session.screen_view)] = session.focus_window;
     session.screen_pool_kinds[idx(session.screen_view)]=session.window_pool_kind;
+    session.screen_pool_grids[idx(session.screen_view)]=session.window_pool_grids;
     session.screen_sheet_options[idx(session.screen_view)]=session.sheet_options;
     session.screen_stage_settings[idx(session.screen_view)]=session.stage_settings();
     session.view_windows_ready = true;
@@ -1267,6 +1269,7 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_windows[from] = session.windows;
       session.view_focus[from] = session.focus_window;
       session.screen_pool_kinds[from]=session.window_pool_kind;
+      session.screen_pool_grids[from]=session.window_pool_grids;
       session.screen_sheet_options[from]=session.sheet_options;
       session.screen_stage_settings[from]=session.stage_settings();
     }
@@ -1278,6 +1281,7 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
   session.windows = session.view_windows[idx(to)];
   session.focus_window = session.view_focus[idx(to)];
   session.window_pool_kind=session.screen_pool_kinds[idx(to)];
+  session.window_pool_grids=session.screen_pool_grids[idx(to)];
   session.sheet_options=session.screen_sheet_options[idx(to)];
   session.set_stage_settings(session.screen_stage_settings[idx(to)]);
   session.window_pool_scroll.fill(0);

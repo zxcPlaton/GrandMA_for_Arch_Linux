@@ -78,3 +78,16 @@ semantics is claimed. Physical lighting output remains separately unverified.
 See [scene integration details](stage-3d-scene.md) and the regression tests
 `stage-3d-render`, `stage-3d-live-scene`, `native-stage-positions`,
 `stage-3d-entrypoint`, plus the live X11 camera workflow.
+
+## Native saved Stage views (v1.40.0)
+
+A validated default camera in the selected native User Profile now restores a
+white perspective wireframe using actual linked scene meshes and native
+fixture positions. This mode does not draw guessed fixture positions, floor
+pools or beam cones. If an imported camera collection lacks a valid default,
+the UI explicitly indicates a fitted camera. When no camera is supplied,
+the legacy native Plan path remains. Independent profile-camera structure
+was checked in two native versions; exact vendor projection, FOV axis,
+per-window overrides and photometric parity still need controlled comparison.
+The port's own 3D preview remains available. See
+[native camera evidence and limits](native-stage-camera-evidence.md).

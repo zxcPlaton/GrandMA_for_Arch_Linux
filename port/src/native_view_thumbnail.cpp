@@ -1,0 +1,41 @@
+#include "gma2port/native_view_thumbnail.hpp"
+#include "gma2port/session_dispatch.hpp"
+#include "gma2port/console.hpp"
+#include "gma2port/font.hpp"
+#include "gma2port/window_layout.hpp"
+#include <map>
+#include <memory>
+namespace gma2port {
+std::size_t rebuild_native_view_thumbnails(SessionState& session,const Ui& ui,const ShowSummary& summary,const Browser& browser){
+    using Store=SessionState::UserViews;
+    std::map<int,int> targets;
+    for(int screen=1;screen<=6;++screen)for(int button=1;button<=Store::kButtons;++button){
+        int id=session.user_views.button_id(screen,button);if(!id)continue;
+        if(const auto* v=session.user_views.find(id)){int target=v->screens.count(screen)?screen:v->screens.begin()->first;targets.try_emplace(id,target);}
+    }
+    auto scratch=std::make_unique<SessionState>();
+    scratch->console=session.console;scratch->programmer=session.programmer;scratch->executors=session.executors;
+    scratch->channel_rows=session.channel_rows;scratch->universe=session.universe;scratch->user_views=session.user_views;
+    // Renderer takes const state; previews do not dispatch commands or change live windows.
+    std::size_t made=0;
+    for(const auto& [id,screen]:targets){const auto* view=session.user_views.find(id);if(!view)continue;const auto& a=view->screens.at(screen);
+        Surface canvas(960,screen==1?384:480);canvas.clear(ui.theme().background);
+        scratch->windows=a.windows;scratch->focus_window=a.focus;scratch->window_pool_kind=a.pools;scratch->window_pool_grids=a.pool_grids;
+        scratch->screen_view=SessionState::view_for_public_screen(screen);scratch->sheet_options={};scratch->window_pool_scroll.fill(0);
+        StageScreenSettings stage;stage.enabled=a.stage_3d;stage.scenery_visible=a.stage_scenery_visible;stage.camera.wireframe=a.stage_wireframe;
+        if(a.stage_camera)stage.camera=*a.stage_camera;
+        else if(stage.enabled&&scratch->console){const auto& geo=scratch->stage_preview.cached_geometry(summary.file,scratch->console->load_revision());const auto scene=stage_3d_scene(*scratch->console,{});if(stage.scenery_visible)stage_3d_fit(stage.camera,geo,scene);else stage_3d_fit(stage.camera,StageGeometry{},scene);}
+        scratch->set_stage_settings(stage);
+        for(std::size_t i=0;i<a.windows.size();++i){auto kind=a.windows[i];if(kind==SessionState::WindowType::Empty)continue;
+            const auto q=a.frames[i].project({0,0,canvas.width(),canvas.height()});if(q.empty())continue;
+            canvas.push_viewport(q.x,q.y,q.w,q.h);canvas.fill_rect(0,0,q.w,q.h,ui.theme().well);canvas.frame_rect(0,0,q.w,q.h,ui.theme().frame);
+            const int title=std::min(18,q.h);canvas.fill_rect(1,1,std::max(0,q.w-2),std::max(0,title-1),ui.theme().panel_dark);
+            auto label=std::string(Ui::window_type_name(static_cast<std::size_t>(kind)));while(!label.empty()&&stroke_text_width(label,10)>q.w-6)label.pop_back();if(title>11)canvas.stroke_text_line(3,3,label,ui.theme().text,10);
+            if(q.w>=kMinWindowW&&q.h>=kMinWindowH){SheetKind sheet;if(sheet_kind_of_window(static_cast<int>(kind),sheet))initialize_sheet_window(*scratch,i,sheet);ui.render_window(canvas,0,title,q.w,q.h-title,kind,summary,browser,*scratch,0,i);}
+            canvas.pop_viewport(q.x,q.y,canvas.width(),canvas.height());
+        }
+        if(auto thumb=ViewThumbnail::capture(canvas,{0,0,canvas.width(),canvas.height()})){if(session.user_views.set_thumbnail(id,*thumb))++made;}
+    }
+    return made;
+}
+}

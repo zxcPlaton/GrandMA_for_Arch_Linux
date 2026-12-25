@@ -5,6 +5,7 @@
 // selects the wrong fixtures. Every case below therefore asserts either the exact fixture list or an
 // empty one, never "some numbers came back".
 #include "gma2port/show_summary.hpp"
+#include "gma2port/show_load.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -45,9 +46,36 @@ std::vector<std::byte> record_with(const std::string& name, const std::vector<st
   return bytes;
 }
 
+// Generated absolute-endpoint records with independent sparse slot/name choices.
+using Bytes=std::vector<std::byte>;
+struct Node {unsigned cls=0;Bytes body;std::vector<Node> children;bool has_children=true;};
+void put(Bytes&b,std::uint64_t n,unsigned width=4){for(unsigned i=0;i<width;++i)b.emplace_back(static_cast<std::byte>(n>>(i*8)));}
+void patch_word(Bytes&b,std::size_t p,std::uint64_t n,unsigned width=4){for(unsigned i=0;i<width;++i)b.at(p+i)=static_cast<std::byte>(n>>(i*8));}
+void emit(Bytes&b,const Node&n){put(b,n.cls);if(!n.cls)return;auto ep=b.size();put(b,0,8);b.insert(b.end(),n.body.begin(),n.body.end());if(n.has_children){put(b,n.children.size());for(auto&c:n.children)emit(b,c);}patch_word(b,ep,b.size(),8);}
+Node grp(std::string name,std::vector<unsigned> refs){Node n{75,Bytes(48),{},false};put(n.body,name.size());for(char c:name)n.body.emplace_back(static_cast<std::byte>(c));put(n.body,refs.size());for(auto r:refs)put(n.body,r);n.body.resize(n.body.size()+12);return n;}
+Node fixture(unsigned identity,unsigned addr){Node ch{47,Bytes(32),{},false};patch_word(ch.body,28,addr-1);Node sub{46,Bytes(40),{ch}};patch_word(sub.body,28,0x90);patch_word(sub.body,32,identity);patch_word(sub.body,36,identity);return {45,Bytes(28),{sub}};}
+gma2::Container sparse_case(bool invalid=false,bool ambiguous=false){Bytes b;for(char c:std::string("MA DATA"))b.emplace_back(static_cast<std::byte>(c));b.emplace_back(std::byte{});put(b,0x03093f0b);std::vector<Node> slots(16);slots[2]=grp("Same",{700,103});slots[7]=grp("Same",{103});slots[10]=grp("Missing",{700,204});slots[14]=grp("Broken",{999});if(invalid)slots[14].body.pop_back();emit(b,{73,Bytes(24),{{74,Bytes(32),slots}}});emit(b,fixture(700,20));emit(b,fixture(103,5));if(ambiguous)emit(b,fixture(700,40));return {gma2::parse_header(b),std::move(b),false};}
+void sparse_native(){
+ auto c=sparse_case(true);gma2port::ShowSummary out;
+ auto old=c;patch_word(old.bytes,8,0x03093c26);old.version=gma2::parse_header(old.bytes);
+ check(gma2port::decode_native_group_pool(old,out)&&out.groups.size()==3,"second measured version 3.9.60 sparse group shape");
+ check(gma2port::decode_native_group_pool(c,out),"valid pool framing with malformed individual slot");
+ check(out.groups.size()==3&&out.groups[0].number=="3"&&out.groups[1].number=="8"&&out.groups[0].name==out.groups[1].name&&out.groups[2].number=="11","hole and duplicate-label identities");
+ check(out.group_subfixture_ids.at(3)==std::vector<std::uint32_t>({700,103}),"ordered group raw refs");
+ gma2port::PatchTable patch;check(patch.set({81,1,20,1})&&patch.set({19,1,5,1}),"test patch");
+ gma2port::Programmer programmer;auto tree=gma2::build_tree(c);
+ check(gma2port::install_native_groups(programmer,out,patch,c,tree)==2,"two safe groups installed");
+ check(programmer.group_members(3)==std::vector<int>({81,19})&&programmer.group_members(8)==std::vector<int>({19})&&programmer.group_members(11).empty(),"resolve internal refs to explicit patched fixture numbers or refuse whole group");
+ check(programmer.group_label(3)=="Same"&&programmer.group_label(8)=="Same","group labels independent");
+ c=sparse_case(true,true);tree=gma2::build_tree(c);check(gma2port::decode_native_group_pool(c,out),"duplicate-owner pool still structurally valid");
+ check(gma2port::install_native_groups(programmer,out,patch,c,tree)==1&&programmer.group_members(3).empty(),"ambiguous repeated internal ID never selects wrong fixture; prior groups cleared");
+ c=sparse_case();patch_word(c.bytes,16,0,8);bool rejected=false;try{rejected=!gma2port::decode_native_group_pool(c,out);}catch(const std::exception&){rejected=true;}check(rejected&&out.groups.empty(),"bad record endpoint refuses whole pool");
+}
+
 } // namespace
 
 int main() {
+  sparse_native();
   // The exact case a real show produces: group "RGB row 4" with four fixtures. The header size is
   // deliberately NOT 52 here, so a decoder that hardcoded the measured offset fails this test.
   {

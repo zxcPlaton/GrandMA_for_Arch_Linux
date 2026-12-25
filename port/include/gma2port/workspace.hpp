@@ -178,6 +178,7 @@ public:
         bool running = false;
         ExecutorState state = ExecutorState::Normal;
         const char* button_label = "";
+        bool native_button_only=false; // original fader namespace not imported
     };
     // The title band colours for a state, extracted from the renderer so all five documented colours
     // can be TESTED rather than only looked at. They are the whole point of the state field, and a

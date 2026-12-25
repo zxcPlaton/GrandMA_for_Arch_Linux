@@ -1,4 +1,6 @@
+#include "gma2port/native_view_thumbnail.hpp"
 #include "gma2port/native_view_import.hpp"
+#include "gma2port/native_executor_import.hpp"
 #include "gma2port/native_view_projection.hpp"
 #include <charconv>
 #include "gma2port/console_view.hpp"
@@ -377,7 +379,8 @@ int main(int argc, char** argv) {
         .count();
   };
 
-  gma2port::SessionState session;
+  auto session_owner=std::make_unique<gma2port::SessionState>();
+  auto& session=*session_owner;
   session.fixture_library_diagnostics = fixture_library.sources;
   session.fixture_library_diagnostics.insert(session.fixture_library_diagnostics.end(),
       fixture_library.diagnostics.begin(), fixture_library.diagnostics.end());
@@ -410,15 +413,12 @@ int main(int argc, char** argv) {
     gma2port::Rect viewport{};
   } stage_drag;
 
-  // One executor per sequence, as the console assigns by default, so a loaded
-  // show is immediately playable from the right-hand column.
+  // Native MA page records determine assignments; never synthesise a bank by sequence order.
   gma2port::ExecutorBank bank;
-  {
-    std::vector<std::string> labels;
-    labels.reserve(summary.sequences.size());
-    for (const auto& it : summary.sequences)
-      labels.push_back(it.name);
-    bank.assign_sequences(labels);
+  if(!own_show&&!new_show){
+    const auto imported=gma2port::install_native_executors(bank,path,summary.hierarchy);
+    std::fprintf(stderr,"native-executors: state=%d imported=%zu unresolved=%zu (201..220 only; port Go defaults)\n",
+       static_cast<int>(imported.state),imported.imported,imported.unresolved);
   }
   if (new_show)
     bank.new_show();
@@ -555,7 +555,6 @@ int main(int argc, char** argv) {
       return;
     summary_revision = console.load_revision();
     backup.set_current_path(console.loaded_file());
-    if(switch_show_profile)switch_show_profile();
     flashing_executor = -1;
     session.pool_copy_source_number.clear();
     session.window_pool_scroll.fill(0);
@@ -572,6 +571,7 @@ int main(int argc, char** argv) {
       session.patch_layers = gma2port::patch_layers_from(fixtures);
       session.fader_page = session.button_page = session.executor_page = 0;
       session.selected_executor = -1;
+      if(switch_show_profile)switch_show_profile();
       return;
     }
     try {
@@ -596,6 +596,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "load-refresh: attributes failed: %s\n", e.what());
     }
     gma2port::refresh_channel_rows(session, summary, true);
+    if(switch_show_profile)switch_show_profile();
     std::fprintf(stderr, "load-refresh: summary re-read from %s (%zu fixtures, %zu presets)\n",
                  now_source.c_str(), summary.fixtures.size(), summary.presets.size());
   };
@@ -720,9 +721,10 @@ int main(int argc, char** argv) {
   // Reset only workspace/layout state; the successful show load owns the rig.
   const auto reset_working_layout=[&](){
     using namespace gma2port;
-    SessionState defaults;
-    session.windows=defaults.windows;session.focus_window=defaults.focus_window;
-    session.window_pool_kind=defaults.window_pool_kind;session.screen_view=defaults.screen_view;
+    const auto defaults=std::make_unique<SessionState>();
+    session.windows=defaults->windows;session.focus_window=defaults->focus_window;
+    session.window_pool_kind=defaults->window_pool_kind;session.screen_view=defaults->screen_view;
+    session.window_pool_grids={};session.screen_pool_grids={};
     session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
     session.screen_stage_settings={};session.set_stage_settings({});
     session.sheet_options_window=SessionState::kNoWindow;session.basic_window_menu_open=false;
@@ -746,9 +748,12 @@ int main(int argc, char** argv) {
     const bool current=screen==session.screen_view;
     a.windows=current?session.windows:session.view_windows[idx];
     a.pools=current?session.window_pool_kind:session.screen_pool_kinds[idx];
+    a.pool_grids=current?session.window_pool_grids:session.screen_pool_grids[idx];
     a.focus=current?session.focus_window:session.view_focus[idx];
     const bool stage_present=std::find(a.windows.begin(),a.windows.end(),SessionState::WindowType::StageView)!=a.windows.end();
-    a.stage_3d=stage_present&&(current?session.stage_preview.enabled:session.screen_stage_settings[idx].enabled);
+    const auto stage=current?session.stage_settings():session.screen_stage_settings[idx];
+    a.stage_3d=stage_present&&stage.enabled;a.stage_scenery_visible=stage_present&&stage.scenery_visible;
+    a.stage_wireframe=stage_present&&stage.camera.wireframe;if(stage_present&&valid_stage_camera(stage.camera))a.stage_camera=stage.camera;
     Theme th=ui.theme();th.expanded_workspace=n!=1;
     auto area=Workspace::window_area_rect(win.width,win.height,th);
     WindowLayout layout;
@@ -778,7 +783,7 @@ int main(int argc, char** argv) {
         if(a.windows[i]!=SessionState::WindowType::Empty){
           auto q=a.frames[i].project(area);if(!q.empty())restored.set_frame_exact(slot,q,area);++slot;
         }
-      session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;
+      session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;session.screen_pool_grids[idx]=a.pool_grids;
       // Do not carry sheet-specific settings from an unrelated old window.
       session.screen_sheet_options[idx]={};
       // A view remembers the display mode, not the current camera or geometry.
@@ -786,13 +791,16 @@ int main(int argc, char** argv) {
       StageScreenSettings stage;
       stage.enabled=a.stage_3d&&stage_preview_output_safe(session.protocol)&&
           std::find(a.windows.begin(),a.windows.end(),SessionState::WindowType::StageView)!=a.windows.end();
-      if(stage.enabled){
+      stage.scenery_visible=a.stage_scenery_visible;stage.camera.wireframe=a.stage_wireframe;
+      if(a.stage_camera)stage.camera=*a.stage_camera;
+      else if(stage.enabled){
         const auto scene=stage_3d_scene(console,programmer.selection_kind()==ObjectKind::Fixture?programmer.selection():std::vector<int>{});
-        stage_3d_fit(stage.camera,StageGeometry{},scene); // default preview hides scenery
+        const auto& geo=session.stage_preview.cached_geometry(summary.file,console.load_revision());
+        if(stage.scenery_visible)stage_3d_fit(stage.camera,geo,scene);else stage_3d_fit(stage.camera,StageGeometry{},scene);
       }
       session.screen_stage_settings[idx]=stage;
       if(screen==session.screen_view) {
-        session.windows=a.windows;session.focus_window=a.focus;session.window_pool_kind=a.pools;
+        session.windows=a.windows;session.focus_window=a.focus;session.window_pool_kind=a.pools;session.window_pool_grids=a.pool_grids;
         session.set_stage_settings(stage);
         session.sheet_options={};
         for(std::size_t i=0;i<session.windows.size();++i){SheetKind kind;if(sheet_kind_of_window(static_cast<int>(session.windows[i]),kind))initialize_sheet_window(session,i,kind);}
@@ -818,6 +826,8 @@ int main(int argc, char** argv) {
     SessionState::UserViews::View working;working.screens=std::move(projected.working);
     for(int n=1;n<=6;++n)if(!working.screens.count(n)){SessionState::UserViews::Arrangement a;a.windows.fill(SessionState::WindowType::Empty);a.pools.fill(PoolKind::Preset);working.screens.emplace(n,a);}
     restore_view(working);
+    const auto previews=rebuild_native_view_thumbnails(session,ui,summary,browser);
+    std::fprintf(stderr,"native-view: generated %zu independent thumbnails\n",previews);
     const auto scoped=scoped_profile(console.source_show());
     view_config_path=scoped.empty()?std::filesystem::path{}:scoped.parent_path()/"native-profiles"/(std::to_string(native_profile_slot)+"-"+std::to_string(native_page))/"views-v1.txt";
     // The native source remains the authority on every Load. Local modifications
@@ -959,9 +969,12 @@ int main(int argc, char** argv) {
     // deleted one changes the count, and the default layout is a grid over that count.
     {
       const auto previous_area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
+      if(frame_screen!=session.screen_view)session.command_wing_open=false;
       ui.set_expanded_workspace(session.has_workspace() && session.screen_view!=gma2port::SessionState::ScreenView::Command);
+      ui.set_command_wing_open(session.command_wing_open);
       const std::size_t shown_now = visible_window_count(session);
       const auto area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
+      if(frame_screen==session.screen_view)for(std::size_t i=0;i<session.windows.size();++i)if(frame_cells[i]!=session.windows[i])session.window_pool_grids[i]={};
       if(frame_screen!=session.screen_view) {
         const auto old=static_cast<std::size_t>(frame_screen);
         screen_frames[old]=window_frames;
@@ -2218,6 +2231,7 @@ int main(int argc, char** argv) {
         if(key!=gma2port::ConsolePanel::kNoKey && ev.xbutton.button==Button1){
           const std::string_view hardware=gma2port::ConsolePanel::keys()[key].label;
           if(hardware=="Please")enter_action();
+          else if(hardware=="Command Overlay"&&ui.theme().expanded_workspace){session.command_wing_open=!session.command_wing_open;std::fprintf(stderr,"command-wing: open=%d\n",session.command_wing_open?1:0);}
           else if(hardware=="Esc"){session.pool_edit_row=-1;session.pool_edit_buffer.clear();}
         }
         redraw();break;
@@ -2383,7 +2397,10 @@ int main(int argc, char** argv) {
         }
         break;
       }
-      if (session.view == gma2port::SessionState::View::Setup) {
+      const bool wing_hit=ui.theme().expanded_workspace&&ui.theme().command_wing_open&&
+        gma2port::ConsolePanel::console_rect(win.width,win.height,ui.theme()).contains(ev.xbutton.x,ev.xbutton.y);
+      if(wing_hit&&ev.xbutton.button!=Button1)break;
+      if (!wing_hit&&session.view == gma2port::SessionState::View::Setup) {
         const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
         if (ev.xbutton.x >= area.x && ev.xbutton.x < area.x + area.w &&
             ev.xbutton.y >= area.y && ev.xbutton.y < area.y + area.h) {
@@ -2632,8 +2649,8 @@ int main(int argc, char** argv) {
         if(session.focus_window<session.windows.size()&&session.windows[session.focus_window]==gma2port::SessionState::WindowType::ViewPool){
           const int last=session.user_views.views().empty()?1:session.user_views.views().rbegin()->first;
           const auto f=window_frames.frame(visible_slot_of(session,session.focus_window));
-          const auto grid=gma2port::pool_grid_layout({f.x,f.y+18,f.w,f.h-18});const int step=ev.xbutton.button==Button4?-std::max(1,grid.columns):std::max(1,grid.columns);
-          auto& scroll=session.window_pool_scroll[session.focus_window];scroll=std::clamp(scroll+step,0,std::max(0,last-std::max(1,grid.columns*grid.rows)));redraw();break;
+          const auto grid=gma2port::pool_grid_layout({f.x,f.y+18,f.w,f.h-18},session.pool_grid_for(session.focus_window));const int step=ev.xbutton.button==Button4?-std::max(1,grid.columns):std::max(1,grid.columns);
+          auto& scroll=session.window_pool_scroll[session.focus_window];scroll=std::clamp(scroll+step,0,std::max(0,last-std::max(1,grid.slot_count())));redraw();break;
         }
         if (session.focus_window != gma2port::SessionState::kNoWindow &&
             static_cast<std::size_t>(session.focus_window) < session.windows.size() &&
@@ -2709,10 +2726,10 @@ int main(int argc, char** argv) {
                 win.width, win.height, ui.theme(), slotw, visible_window_count(session));
           const auto playout = gma2port::pool_layout(bodyw.y, bodyw.h);
           const int pool_max_rows = std::max(1, playout.max_rows);
-          const auto grid=gma2port::pool_grid_layout(bodyw);
-          if(gma2port::is_grid_pool(session.pool_variant_for(wcell))) pool_total=999;
+          const auto grid=gma2port::pool_grid_layout(bodyw,session.pool_grid_for(wcell));
+          if(gma2port::is_grid_pool(session.pool_variant_for(wcell))&&session.pool_kind_for(wcell)!=gma2port::PoolKind::Effect) pool_total=session.pool_kind_for(wcell)==gma2port::PoolKind::Group?9999:999;
           const int max_scroll = std::max(0, pool_total -
-             (gma2port::is_grid_pool(session.pool_variant_for(wcell))?std::max(1,grid.columns*grid.rows):pool_max_rows));
+             (gma2port::is_grid_pool(session.pool_variant_for(wcell))?std::max(1,grid.slot_count()):pool_max_rows));
           const int next =
               std::max(0, std::min(session.pool_scroll_for(wcell) + step, max_scroll));
           if (next != session.pool_scroll_for(wcell)) {
@@ -2995,6 +3012,7 @@ int main(int argc, char** argv) {
             using SV = gma2port::SessionState::ScreenView;
             if (label == "Backup") {
               session.view = gma2port::SessionState::View::Cues;
+              session.command_wing_open=false; // modal supersedes the Wing
               backup.open();
               redraw();
               break;
@@ -3034,8 +3052,14 @@ int main(int argc, char** argv) {
               break;
             }
             else if (label == "Command Overlay") {
-              // Opening remembers where to go back to; closing returns there rather than to a
-              // fixed view, because the overlay is a temporary look at the command section.
+              // On a numbered screen, show the Command Wing over the
+              // same workspace. Closing it retains focus and pending verbs.
+              if(th.expanded_workspace){
+                session.command_wing_open=!session.command_wing_open;
+                std::fprintf(stderr,"command-wing: open=%d\n",session.command_wing_open?1:0);
+                redraw();break;
+              }
+              // Preserve the dedicated Command screen overlay behaviour.
               if (session.screen_view == SV::Overlay) {
                 // Closing restores the view the overlay was opened from, THROUGH the same switch,
                 // so that screen's arrangement comes back rather than its default.
@@ -3156,6 +3180,7 @@ int main(int argc, char** argv) {
           break;
 
         // Attribute tabs.
+        if(wing_hit)break; // inactive Wing chrome must not change covered windows
         const int tab = Workspace::tab_at(win.width, win.height, th, mx, my);
         if (tab >= 0) {
           session.active_attribute_tab = static_cast<std::size_t>(tab);
@@ -4597,7 +4622,7 @@ int main(int argc, char** argv) {
                                                  static_cast<std::size_t>(win_hit), shown);
             if (!body.empty()) {
               if(session.windows[cell_idx]==SessionState::WindowType::ViewPool){
-                const int idx=pool_grid_at(pool_grid_layout(body),mx,my);
+                const int idx=pool_grid_at(pool_grid_layout(body,session.pool_grid_for(cell_idx)),mx,my);
                 if(idx>=0){const int id=1+session.pool_scroll_for(cell_idx)+idx;if(line.empty()){if(const auto* chosen=session.user_views.find(id)){restore_view(*chosen);session.set_response("Recalled "+chosen->name,true);std::fprintf(stderr,"view-pool: recalled view=%d\n",id);}else session.set_response("Empty View pool slot",false);}else session.set_response("View pool recall requires empty command line",false);}
                 redraw();break;
               }
@@ -4619,6 +4644,7 @@ int main(int argc, char** argv) {
                   session.windows[cell_idx] == SessionState::WindowType::PlaybackSmall ||
                   session.windows[cell_idx] == SessionState::WindowType::ActionButtons) {
                 const auto wtype = session.windows[cell_idx];
+                if(!console.source_show().empty()&&wtype!=SessionState::WindowType::ActionButtons){session.set_response("Native fader namespace not imported",false);redraw();break;}
                 const auto kind = wtype == SessionState::WindowType::PlaybackBig
                                       ? gma2port::PlaybackWindowKind::PlaybackBig
                                   : (wtype == SessionState::WindowType::PlaybackSmall || wtype == SessionState::WindowType::Playback)
@@ -5037,7 +5063,7 @@ int main(int argc, char** argv) {
               }
               const std::size_t pitems = pool_src != nullptr ? pool_src->size() : 0;
               const bool grid_pool=is_grid_pool(session.pool_variant_for(cell_idx));
-              const int prow = grid_pool?pool_grid_at(pool_grid_layout(body),mx,my):
+              const int prow = grid_pool?pool_grid_at(pool_grid_layout(body,session.pool_grid_for(cell_idx)),mx,my):
                   gma2port::pool_item_at_point(playout, body.y, pitems, mx, my);
               if (prow >= 0) {
                 // pool_item_at_point() answers the VISIBLE row. The list may be scrolled, so the
@@ -5050,11 +5076,11 @@ int main(int argc, char** argv) {
                 PoolItem entry;
                 bool slot_occupied=false;
                 if(grid_pool) {
-                  if(idx>=999)break;
+                  if(idx>=static_cast<std::size_t>(kind_this==PoolKind::Preset?999:9999))break;
                   const int type=pool_preset_type(session.pool_variant_for(cell_idx),static_cast<int>(session.active_attribute_tab));
                   const auto number=(type<0?std::string{}:std::to_string(type)+".")+std::to_string(idx+1);
                   const auto it=std::find_if(pool_src->begin(),pool_src->end(),[&](const auto& item){return item.number==number;});
-                  slot_occupied=it!=pool_src->end();
+                  slot_occupied=it!=pool_src->end()&&(kind_this!=PoolKind::Effect||!it->name.empty());
                   if(slot_occupied)entry=*it;
                   else entry.number=number;
                 }else {
@@ -5146,6 +5172,14 @@ int main(int argc, char** argv) {
                 // empty name) is NOT a clickable macro. Passing true here presented it as occupied
                 // and a click answered success without running anything.
                 const bool has_objects = slot_occupied && (kind != gma2port::PoolKind::Macro || !entry.name.empty());
+                if(kind==PoolKind::Effect){
+                  int n=0;const auto first=entry.number.data(),last=first+entry.number.size();const auto conv=std::from_chars(first,last,n);
+                  if(!has_objects)session.set_response("Empty Effect pool slot",false);
+                  else if(!line.empty()&&verb!=PendingVerb::Select)session.set_response("Effect pool action unsupported; use a decoded effect",false);
+                  else if(conv.ec==std::errc{}&&conv.ptr==last&&n>0&&console.effects().find(n)){console.set_selected_effect(n);session.set_response("Effect "+std::to_string(n)+" selected",true);}
+                  else session.set_response("Effect "+entry.number+": native definition not decoded; playback refused",false);
+                  redraw();break;
+                }
                 auto pc = gma2port::pool_click(kind, verb, has_objects);
                 if(grid_pool && !session.pool_copy_source_number.empty() && (verb==PendingVerb::Copy||verb==PendingVerb::Move))
                   pc.action=verb==PendingVerb::Copy?PoolAction::Copy:PoolAction::Move;
@@ -5232,38 +5266,12 @@ int main(int argc, char** argv) {
                   for (char ch : entry.number)
                     if (ch >= '0' && ch <= '9')
                       gnum = gnum * 10 + (ch - '0');
-                  // §B4: the show's OWN membership first. `Group N` in the programmer only knows groups
-                  // this session stored, so a group that exists in the file would otherwise select
-                  // nothing. The pool entry carries the ids decoded from the show.
-                  if(!programmer.group_members(gnum).empty()){
-                    const auto cmd=parse_command("Group "+entry.number,summary.attribute_names);
-                    const auto r=dispatch_command(cmd,session,console,programmer);
-                    session.set_response(r.message,r.ok);redraw();break;
-                  }
-                  std::vector<int> fx = programmer.group_fixtures(gnum);
-                  if (fx.empty() && !console.source_show().empty()) {
-                    const auto gmit = summary.group_members.find(entry.name);
-                    if (gmit != summary.group_members.end() &&
-                        std::all_of(gmit->second.begin(), gmit->second.end(), [&](int n) {
-                          return console.patch().find(n) != nullptr;
-                        }))
-                      fx = gmit->second;
-                  }
-                  if (fx.empty()) {
-                    response_text = "Group " + entry.number + " (" + entry.name +
-                                    "): the show does not carry fixture ids for this group";
-                    session.response_ok = false;
-                  } else {
-                    std::string cmd = "Fixture";
-                    for (std::size_t i = 0; i < fx.size(); ++i)
-                      cmd += (i == 0 ? " " : " + ") + std::to_string(fx[i]);
-                    const auto r = gma2port::dispatch_command(
-                        gma2port::parse_command(cmd, summary.attribute_names), session, console, programmer);
-                    response_text = r.ok ? "Group " + entry.number + " selected (" +
-                                               std::to_string(fx.size()) + " fixtures)"
-                                         : r.message;
-                    session.response_ok = r.ok;
-                  }
+                  // Imported and authored groups recall through the same programmer
+                  // slot. The summary can display a refused membership but cannot
+                  // reinterpret a subfixture ID as a port fixture number.
+                  const auto cmd=parse_command("Group "+entry.number,summary.attribute_names);
+                  const auto r=dispatch_command(cmd,session,console,programmer);
+                  session.set_response(r.message,r.ok);redraw();break;
                 } else if (is_fixture) {
                   // A fixture row SELECTS the fixture. The pool item's own number is the show's
                   // position for that fixture, and collect_names() always fills it, so there is no
@@ -6203,7 +6211,7 @@ int main(int argc, char** argv) {
             redraw();
             break;
           }
-          const auto idx = session.page_slot(ehit.zone != Workspace::ExecutorZone::Key, local);
+          const auto idx = session.page_slot(console.source_show().empty()&&ehit.zone!=Workspace::ExecutorZone::Key,local);
           if (idx < session.executors->size()) {
             const int absolute = static_cast<int>(idx);
             const int number = 201 + absolute;
@@ -6474,6 +6482,7 @@ int main(int argc, char** argv) {
           break;
         }
         if (ui.point_in_fader(win.width, win.height, ev.xbutton.x, ev.xbutton.y)) {
+          if(!console.source_show().empty()){session.set_response("Native fader namespace not imported",false);redraw();break;}
           // In the fader track: the click sets the level from the track geometry.
           const auto r = ui.executor_rect(win.width, win.height, local);
           const int btn_h = r.h / 3;
@@ -7034,6 +7043,7 @@ int main(int argc, char** argv) {
       // Moving or resizing a working window (§A2). Absolute from the press point, so a fast drag and
       // a slow one land in the same place.
       if (session.drag_window >= 0 && session.drag_mode != gma2port::DragMode::Idle) {
+        if(session.drag_mode==gma2port::DragMode::Resize){std::size_t visible=0;for(std::size_t i=0;i<session.windows.size();++i)if(session.windows[i]!=gma2port::SessionState::WindowType::Empty){if(visible++==static_cast<std::size_t>(session.drag_window)){session.window_pool_grids[i]={};break;}}}
         const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
         window_frames.apply_drag(static_cast<std::size_t>(session.drag_window), session.drag_mode,
                                  session.drag_press_x, session.drag_press_y,

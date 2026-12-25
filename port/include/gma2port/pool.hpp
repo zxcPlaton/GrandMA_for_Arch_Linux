@@ -74,19 +74,33 @@ inline PresetScopeLayout preset_scope_layout(Rect area){
     l.notice={l.box.x+8,l.box.y+102,w-16,24};
     return l;
 }
-struct PoolGridLayout { Rect body;int columns=0,rows=0; };
-inline PoolGridLayout pool_grid_layout(Rect body){
+// A measured original grid is preserved as a whole-cell layout, including
+// the header tile. Zero shape means the existing pixel-sized independent grid.
+struct PoolGridShape { int columns=0,rows=0; bool operator==(const PoolGridShape&) const=default;
+    [[nodiscard]] bool valid()const{return (columns==0&&rows==0)||(columns>0&&rows>0&&columns<=128&&rows<=128&&columns*rows<=128);}
+};
+struct PoolGridLayout { Rect body;int columns=0,rows=0;bool header_tile=false;
+    [[nodiscard]] int slot_count()const{return std::max(0,columns*rows-(header_tile?1:0));}
+};
+inline PoolGridLayout pool_grid_layout(Rect body,PoolGridShape shape={}){
     if(body.w<20||body.h<34)return {};
-    return {body,std::max(1,body.w/86),std::max(0,(body.h-15)/38)};
+    if(shape.valid()&&shape.columns>0)return {body,shape.columns,shape.rows,true};
+    return {body,std::max(1,body.w/86),std::max(0,(body.h-15)/38),false};
+}
+inline Rect pool_grid_physical_rect(PoolGridLayout l,int physical){
+    if(physical<0||physical>=l.columns*l.rows||l.columns<=0||l.rows<=0)return {};
+    const int left=l.body.x+(physical%l.columns)*l.body.w/l.columns;
+    const int right=l.body.x+(physical%l.columns+1)*l.body.w/l.columns;
+    if(l.header_tile){const int top=l.body.y+(physical/l.columns)*l.body.h/l.rows;const int bottom=l.body.y+(physical/l.columns+1)*l.body.h/l.rows;return {left+1,top+1,std::max(0,right-left-3),std::max(0,bottom-top-3)};}
+    return {left+1,l.body.y+14+(physical/l.columns)*38,std::max(0,right-left-3),35};
 }
 inline Rect pool_grid_rect(PoolGridLayout l,int index){
-    if(index<0||index>=l.columns*l.rows||l.columns<=0)return {};
-    const int left=l.body.x+(index%l.columns)*l.body.w/l.columns;
-    const int right=l.body.x+(index%l.columns+1)*l.body.w/l.columns;
-    return {left+1,l.body.y+14+(index/l.columns)*38,std::max(0,right-left-3),35};
+    if(index<0||index>=l.slot_count())return {};
+    return pool_grid_physical_rect(l,index+(l.header_tile?1:0));
 }
+inline Rect pool_grid_header(PoolGridLayout l){return l.header_tile?pool_grid_physical_rect(l,0):Rect{l.body.x,l.body.y,l.body.w,14};}
 inline int pool_grid_at(PoolGridLayout l,int x,int y){
-    for(int i=0;i<l.columns*l.rows;++i)if(pool_grid_rect(l,i).contains(x,y))return i;
+    for(int i=0;i<l.slot_count();++i)if(pool_grid_rect(l,i).contains(x,y))return i;
     return -1;
 }
 enum class PoolAction {

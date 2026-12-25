@@ -34,22 +34,26 @@ Integration:
 
 The desk serializes snapshots and button references transactionally in the
 user-profile file `gma2port/views-v1.txt` under `XDG_CONFIG_HOME` (or `~/.config`).
-The header is now **format 3**, including one `stage_3d` flag on each stored
-screen and an optional 36×20 RGB565 preview captured from the actual workspace
-before the Store dialog opens. The pixels are only for the button: recall restores
-the saved working windows, not a screenshot. Format 2 is read without a thumbnail;
-format 1 also keeps its original Plan default. The profile filename is stable.
-Named own-format shows use per-show scopes under the same configuration folder. Unknown format versions and invalid booleans
-are refused without partially replacing the model.
+The header is now **format 4**, including per-screen Stage mode, scenery,
+wireframe and optional validated camera, and per-cell pool grid shape. The
+optional 36×20 RGB565 preview captured from the actual workspace before the
+Store dialog opens remains separate from the arrangement. Native imported
+button views render previews from their projected layout and loaded show data,
+not a recovered vendor bitmap. Recall restores the working windows, not a
+screenshot. Formats 1–3 remain readable: absent fields have compatible
+defaults, and the previous shorter cell count is accepted. Format 2 has no
+thumbnail; format 1 keeps its original Plan default. The profile filename is
+stable. Named own-format shows use per-show scopes under the same configuration
+folder. Unknown format versions and invalid fields are refused without
+partially replacing the model.
 
 Each active screen keeps independent Stage mode, camera and gesture/display
-settings in memory. A stored View snapshot persists only Stage's 3D/Plan mode
-alongside window types and geometry, not camera orbit/pan/zoom, Decor or Plan
-fit settings. Recall rebuilds a fresh fit camera for a saved 3D view and
-respects the simulation-only output guard. Multiple Stage windows on the
-same screen currently share that screen's viewport. Plan on an independent
-show without imported native geometry reports that distinction instead of
-pretending its unsaved file was unreadable.
+settings. The new snapshot persists supported camera and visibility state
+in addition to window types, geometry and pool grid. Missing camera in a
+legacy own-format view retains the previous fresh-fit behavior. Multiple Stage
+windows on the same screen currently share that screen's viewport; individual
+native camera overrides are not decoded. All paths respect the simulation-only
+output guard.
 
 View pages and complete window-specific option serialization remain separate work.
 Store defaults to the next free View name. Typing in the selected name field replaces
@@ -57,4 +61,4 @@ the suggestion. Double Assign and the same view button rename the existing View.
 
 ## Native show profile import
 
-For the guarded grandMA2 `.show.gz` reader, see [native profile import](native-view-import.md). A native load starts from its selected embedded profile and View Button page, not the anonymous desk profile. `Save As` to an own-format `.show` stores the ViewStore in that show's named local scope, permitting recall after reopening. The old six-cell v1/v2/v3 local profile format is retained; the new build also understands explicitly unsupported imported rectangles and the View Pool type. Older executables may decline a file containing these new enum values rather than silently substituting another window.
+For the guarded grandMA2 `.show.gz` reader, see [native profile import](native-view-import.md). A native load starts from its selected embedded profile and View Button page, not the anonymous desk profile. `Save As` to an own-format `.show` stores the ViewStore in that show's named local scope, permitting recall after reopening. The old six-cell v1/v2/v3 local profile files remain readable; version 4 accommodates the confirmed internal layout capacity, unsupported rectangles, pool grids and Stage state. Older executables may decline a file containing these new enum values rather than silently substituting another window.

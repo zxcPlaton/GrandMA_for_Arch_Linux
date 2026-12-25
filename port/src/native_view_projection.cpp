@@ -15,6 +15,7 @@ std::pair<WT,PoolKind> kind(std::uint32_t t){
     case fourcc('C','H','A','N'):return {WT::ChannelSheet,PoolKind::Preset};
     case fourcc('D','M','X',' '):return {WT::Dmx,PoolKind::Preset};
     case fourcc('V','I','E','W'):return {WT::ViewPool,PoolKind::Preset};
+    case fourcc('E','N','G','I'):return {WT::Pool,PoolKind::Effect};
     case fourcc('G','R','O','U'):return {WT::Pool,PoolKind::GroupGrid};
     case fourcc('M','A','C','R'):return {WT::Pool,PoolKind::Macro};
     case fourcc('S','E','Q','U'):return {WT::Pool,PoolKind::Sequence};
@@ -24,7 +25,7 @@ std::pair<WT,PoolKind> kind(std::uint32_t t){
 // Official Screen1 and Screen2/3/4 diagrams show these internal grid extents;
 // external screens can be sized differently. See native-view-format-evidence.md.
 std::optional<std::pair<int,int>> grid(unsigned display){if(display==0)return {{10,4}};if(display>=1&&display<=3)return {{16,8}};return {};}
-std::optional<Screens> arrange(const NativeView& v,std::vector<std::string>& d,std::size_t& total){
+std::optional<Screens> arrange(const NativeView& v,const NativeProfile& p,std::vector<std::string>& d,std::size_t& total){
     Screens out;std::string prefix="View "+std::to_string(v.slot)+": ";
     if(v.display_mask&~0xffu){d.push_back(prefix+"unknown display mask");return {};}
     for(unsigned display=0;display<8;++display)if(v.display_mask&(1u<<display)){
@@ -35,7 +36,7 @@ std::optional<Screens> arrange(const NativeView& v,std::vector<std::string>& d,s
         Arr a;a.windows.fill(WT::Empty);a.pools.fill(PoolKind::Preset);out.emplace(static_cast<int>(display+1),a);
     }
     if(out.empty()){d.push_back(prefix+"empty display mask");return {};}
-    std::array<std::size_t,8> counts{};std::size_t added=0;
+    std::array<std::size_t,8> counts{};std::array<bool,8> ambiguous_focus{};std::size_t added=0;
     for(const auto& w:v.widgets){
         if(w.display>=8||!out.count(static_cast<int>(w.display+1))){d.push_back(prefix+"widget display outside View mask");return {};}
         const auto [cols,rows]=*grid(w.display);
@@ -44,9 +45,11 @@ std::optional<Screens> arrange(const NativeView& v,std::vector<std::string>& d,s
         if(i>=a.windows.size()){d.push_back(prefix+"more windows than native port supports on one screen");return {};}
         const auto [type,pool]=kind(w.type);
         a.windows[i]=type;a.pools[i]=pool;
+        if(type==WT::ViewPool||(type==WT::Pool&&is_grid_pool(pool)))a.pool_grids[i]={w.cols,w.rows};
+        if(type==WT::StageView&&p.camera_collection_present){a.stage_3d=true;a.stage_scenery_visible=true;a.stage_wireframe=true;a.stage_camera=p.default_camera;}
         a.frames[i]={double(w.x)/cols,double(w.y)/rows,double(w.cols)/cols,double(w.rows)/rows};
         for(std::size_t j=0;j<i;++j){const auto& f=a.frames[j];const auto& g=a.frames[i];if(f.x<g.x+g.w-1e-9&&g.x<f.x+f.w-1e-9&&f.y<g.y+g.h-1e-9&&g.y<f.y+f.h-1e-9){d.push_back(prefix+"overlapping windows; cannot restore exactly");return {};}}
-        if(w.focus){if(a.focus!=SessionState::UserViews::kNoFocus){d.push_back(prefix+"multiple focused widgets");return {};}a.focus=i;}
+        if(w.focus&&!ambiguous_focus[w.display]){if(a.focus!=SessionState::UserViews::kNoFocus){d.push_back(prefix+"multiple focused widgets; no focus chosen");a.focus=SessionState::UserViews::kNoFocus;ambiguous_focus[w.display]=true;}else a.focus=i;}
         if(type==WT::UnsupportedImported)d.push_back(prefix+"unsupported widget type "+code(w.type)+" (geometry retained)");
         ++added;
     }
@@ -54,9 +57,9 @@ std::optional<Screens> arrange(const NativeView& v,std::vector<std::string>& d,s
 }
 }
 NativeProjectedProfile project_native_profile(const NativeProfile& p,unsigned page){
-    NativeProjectedProfile out;
-    for(const auto& [slot,v]:p.displays){auto arr=arrange(v,out.diagnostics,out.windows);if(arr)for(const auto& [n,a]:*arr){if(!out.working.emplace(n,a).second)out.diagnostics.push_back("duplicate working display ignored: "+std::to_string(n));}}
-    for(const auto& [slot,v]:p.views){std::size_t added=0;auto arr=arrange(v,out.diagnostics,added);if(!arr)continue;if(!out.views.store_view(static_cast<int>(slot),v.name,std::move(*arr))){out.diagnostics.push_back("View slot or name unsupported: "+std::to_string(slot));continue;}out.windows+=added;}
+    NativeProjectedProfile out;if(!p.camera_diagnostic.empty())out.diagnostics.push_back(p.camera_diagnostic);
+    for(const auto& [slot,v]:p.displays){auto arr=arrange(v,p,out.diagnostics,out.windows);if(arr)for(const auto& [n,a]:*arr){if(!out.working.emplace(n,a).second)out.diagnostics.push_back("duplicate working display ignored: "+std::to_string(n));}}
+    for(const auto& [slot,v]:p.views){std::size_t added=0;auto arr=arrange(v,p,out.diagnostics,added);if(!arr)continue;if(!out.views.store_view(static_cast<int>(slot),v.name,std::move(*arr))){out.diagnostics.push_back("View slot or name unsupported: "+std::to_string(slot));continue;}out.windows+=added;}
     auto found=p.pages.find(page);if(found==p.pages.end()){out.diagnostics.push_back("Selected View Button page absent");return out;}
     if(page>=11){out.diagnostics.push_back("X-Key special page is not a standard View Button page");return out;}
     for(const auto& [slot,b]:found->second.buttons){if(slot<1||slot>50){out.diagnostics.push_back("Unsupported View Button slot "+std::to_string(slot));continue;}if(!b.view_slot){out.diagnostics.push_back("Non-View or dangling button at "+std::to_string(slot));continue;}int screen=2+static_cast<int>(slot-1)/10;int local=1+static_cast<int>(slot-1)%10;if(out.views.assign_button(screen,local,static_cast<int>(b.view_slot)))++out.buttons;else out.diagnostics.push_back("Button references unrestorable View at "+std::to_string(slot));}

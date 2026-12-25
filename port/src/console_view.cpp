@@ -196,11 +196,13 @@ void draw_console_layout(Surface& s, Ui& ui,
       execs[i] = Workspace::ExecutorView{"", "", "", 0, false};
       continue;
     }
-    const auto idx = session.page_slot(true, i);
+    const bool native_buttons=session.console&&!session.console->source_show().empty();
     const auto key_idx = session.page_slot(false, i);
-    std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + idx);
+    const auto idx = native_buttons?key_idx:session.page_slot(true, i);
+    std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + (native_buttons?idx%30:idx));
     exec_num[i][sizeof(exec_num[i]) - 1] = '\0';
     execs[i] = Workspace::ExecutorView{exec_num[i], "", "", 0, false};
+    execs[i].native_button_only=native_buttons;
     // The title colour is state, not decoration: selected, pinned, assign-menu open, editor open.
     if (session.selected_executor == static_cast<int>(idx))
       execs[i].state = Workspace::ExecutorState::Selected;
@@ -212,13 +214,13 @@ void draw_console_layout(Surface& s, Ui& ui,
       if (key_idx < session.executors->size()) {
         const auto& key = session.executors->executors()[key_idx];
         if (key.sequence > 0)
-          execs[i].button_label = button_function_name(key.button_function);
+          execs[i].button_label = native_buttons?"Local Go":button_function_name(key.button_function);
       }
       if (idx < session.executors->size()) {
         const auto& e = session.executors->executors()[idx];
         exec_label[i] = e.label;
         execs[i].label = exec_label[i].c_str();
-        execs[i].level = static_cast<int>(e.fader * 100.0 + 0.5);
+        execs[i].level = native_buttons?0:static_cast<int>(e.fader * 100.0 + 0.5);
         // "Running" must come from the ENGINE, not from the button flag: a released executor still
         // has its button on, so a flag-driven highlight kept claiming a stopped sequence was live.
         execs[i].running = session.console != nullptr

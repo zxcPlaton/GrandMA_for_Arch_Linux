@@ -31,3 +31,8 @@ and slots, reordered sequence entries, non-sequence references, a dangling
 reference, and malformed framing; it asserts supported assignments and
 empty slots. No test fixture or released data derives its names or numbers
 from a user's show.
+
+The imported native desk shows only verified sequence-button assignments in the
+supported physical range. Missing assignments remain empty; unsupported native
+fader namespaces are not offered as verified sequence playback. Locally authored
+own-format assignments continue to use the port's own playback engine.

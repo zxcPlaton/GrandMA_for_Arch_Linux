@@ -1,6 +1,8 @@
 #pragma once
 #include "gma2port/surface.hpp"
 #include "gma2port/view_thumbnail.hpp"
+#include "gma2port/pool.hpp"
+#include "gma2port/stage_3d.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -63,13 +65,19 @@ public:
         std::array<WindowT,Cells> windows{};
         std::array<PoolT,Cells> pools{};
         std::array<ViewFrame,Cells> frames{};
+        std::array<PoolGridShape,Cells> pool_grids{};
         std::size_t focus=kNoFocus;
         // Stored Stage display mode for this screen. Camera/gesture state is runtime-only.
         bool stage_3d=false;
+        bool stage_scenery_visible=false;
+        bool stage_wireframe=false;
+        std::optional<StageCamera> stage_camera;
         bool operator==(const Arrangement&) const = default;
         [[nodiscard]] bool valid() const {
             if(focus!=kNoFocus&&focus>=Cells)return false;
-            return std::all_of(frames.begin(),frames.end(),[](const auto& frame){return frame.valid();});
+            return std::all_of(frames.begin(),frames.end(),[](const auto& frame){return frame.valid();})&&
+                   std::all_of(pool_grids.begin(),pool_grids.end(),[](auto shape){return shape.valid();})&&
+                   (!stage_camera||valid_stage_camera(*stage_camera));
         }
     };
     using ScreenSet=std::map<int,Arrangement>; // one through Screens (public UI screen keys)

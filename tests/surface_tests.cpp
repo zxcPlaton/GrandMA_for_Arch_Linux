@@ -705,7 +705,7 @@ void test_screen_is_a_grid_of_independent_windows() {
   assert(screen.w > 300 && screen.h > 200);
 
   // Every cell exists, has a title, and lies inside the screen.
-  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
+  for (std::size_t i = 0; i < gma2port::SessionState::kLegacyWindowCells; ++i) {
     const auto c = ui.window_cell_rect(w, h, i);
     assert(c.w > 100 && c.h > 60);
     assert(c.x >= screen.x && c.y >= screen.y);
@@ -716,11 +716,11 @@ void test_screen_is_a_grid_of_independent_windows() {
     assert(ui.window_at(w, h, t.x + 2, t.y + 2) == i);
   }
   // Past the last cell there is no rect and no hit.
-  assert(ui.window_cell_rect(w, h, gma2port::SessionState::kWindowCells).w == 0);
+  assert(ui.window_cell_rect(w, h, gma2port::SessionState::kLegacyWindowCells).w == 0);
 
   // Cells must not overlap: a click can only belong to one window.
-  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i) {
-    for (std::size_t j = i + 1; j < gma2port::SessionState::kWindowCells; ++j) {
+  for (std::size_t i = 0; i < gma2port::SessionState::kLegacyWindowCells; ++i) {
+    for (std::size_t j = i + 1; j < gma2port::SessionState::kLegacyWindowCells; ++j) {
       const auto a = ui.window_cell_rect(w, h, i);
       const auto b = ui.window_cell_rect(w, h, j);
       const bool overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -729,7 +729,7 @@ void test_screen_is_a_grid_of_independent_windows() {
   }
 
   // No cell may reach into the keypad / command / status strips.
-  for (std::size_t i = 0; i < gma2port::SessionState::kWindowCells; ++i)
+  for (std::size_t i = 0; i < gma2port::SessionState::kLegacyWindowCells; ++i)
     assert(ui.window_cell_rect(w, h, i).y + ui.window_cell_rect(w, h, i).h <=
            ui.content_bottom(h));
 
