@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -120,6 +121,10 @@ public:
     std::size_t store_group(int number);
     // Fixtures of a group, or an empty vector when it does not exist.
     [[nodiscard]] std::vector<int> group_fixtures(int number) const;
+    [[nodiscard]] std::vector<int> group_members(int number) const;
+    [[nodiscard]] ObjectKind group_kind(int number) const;
+    [[nodiscard]] const std::set<int>& channel_groups() const { return channel_groups_; }
+    std::size_t delete_group(int number);
     // Copies or moves group `from` to `to`. Returns 0 when the source is missing, 1 for a fresh
     // write, 2 when source and destination are the same (a no-op, not a missing object), and 3 when
     // an existing group was replaced. The same codes as Console::copy_cue, so a caller never has to
@@ -206,7 +211,7 @@ public:
     // Bulk replacement, used when a saved show is loaded. Loading replaces rather
     // than merges: a leftover group from the previous show would resolve to fixtures
     // the new show never had.
-    void set_groups(std::map<int, std::vector<int>> groups);
+    void set_groups(std::map<int, std::vector<int>> groups, std::set<int> channel_groups = {});
     void set_presets(std::map<int, Preset> presets);
 
     // §A1: preset names. The preset pool is the largest pool in a real show (84 objects in
@@ -250,6 +255,7 @@ private:
     std::map<std::pair<int, std::string>, int> attribute_preset_;
     // Group number -> fixture numbers, captured from the selection at Store time.
     std::map<int, std::vector<int>> groups_;
+    std::set<int> channel_groups_;
     // Group number -> operator-facing name. Kept apart from groups_ so a group can be
     // named without its fixture list being copied around, and so an unnamed group is
     // simply absent here instead of holding a fake empty name.

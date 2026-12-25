@@ -71,12 +71,18 @@ const std::map<int, double>& Programmer::edit_map(ObjectKind kind) const {
 }
 
 std::size_t Programmer::store_group(int number) {
-  // A group is a fixture selection, so it is captured from the current selection.
+  // Capture the ordered current selection and its namespace.
   // Storing an empty group would be a handle onto nothing, which the console
   // refuses too, so the caller checks the count.
-  if (number <= 0 || selection_kind_ != ObjectKind::Fixture || selection_.empty())
+  if (number<=0 || selection_.empty() ||
+      (selection_kind_!=ObjectKind::Fixture && selection_kind_!=ObjectKind::Channel))
     return 0;
+  if (std::any_of(selection_.begin(),selection_.end(),[&](int n){
+        return n<=0 || (selection_kind_==ObjectKind::Channel && n>512);
+      })) return 0;
   groups_[number] = selection_;
+  if(selection_kind_==ObjectKind::Channel)channel_groups_.insert(number);
+  else channel_groups_.erase(number);
   return selection_.size();
 }
 
@@ -270,12 +276,31 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
 }
 
 std::vector<int> Programmer::group_fixtures(int number) const {
-  const auto it = groups_.find(number);
-  return it == groups_.end() ? std::vector<int>() : it->second;
+  return group_kind(number)==ObjectKind::Fixture?group_members(number):std::vector<int>{};
 }
-
-void Programmer::set_groups(std::map<int, std::vector<int>> groups) {
-  groups_ = std::move(groups);
+std::vector<int> Programmer::group_members(int number) const {
+  const auto it=groups_.find(number);
+  return it==groups_.end()?std::vector<int>{}:it->second;
+}
+ObjectKind Programmer::group_kind(int number) const {
+  if(!groups_.count(number))return ObjectKind::None;
+  return channel_groups_.count(number)?ObjectKind::Channel:ObjectKind::Fixture;
+}
+std::size_t Programmer::delete_group(int number) {
+  const auto count=groups_.erase(number);
+  if(count){channel_groups_.erase(number);group_labels_.erase(number);}
+  return count;
+}
+void Programmer::set_groups(std::map<int, std::vector<int>> groups,std::set<int> channel_groups) {
+  groups_=std::move(groups);
+  channel_groups_.clear();
+  for(int n:channel_groups){
+    const auto it=groups_.find(n);
+    if(it!=groups_.end() && !it->second.empty() &&
+        std::all_of(it->second.begin(),it->second.end(),[](int id){return id>0&&id<=512;}))
+      channel_groups_.insert(n);
+    else if(it!=groups_.end())groups_.erase(it); // invalid typed group, never reinterpret
+  }
 }
 
 std::size_t Programmer::copy_preset(int from, int to, bool move) {
@@ -340,6 +365,8 @@ std::size_t Programmer::copy_group(int from, int to, bool move) {
     return 2;
   const bool replaced = groups_.count(to) != 0;
   groups_[to] = it->second;
+  if(channel_groups_.count(from))channel_groups_.insert(to);
+  else channel_groups_.erase(to);
   // The NAME travels with the fixtures. A copy that kept the source's name on the destination and
   // left the source named too would give one label to two groups.
   const auto lbl = group_labels_.find(from);
@@ -347,9 +374,8 @@ std::size_t Programmer::copy_group(int from, int to, bool move) {
     group_labels_[to] = lbl->second;
     if (move)
       group_labels_.erase(lbl);
-  }
-  if (move)
-    groups_.erase(it);
+  } else group_labels_.erase(to);
+  if (move) {groups_.erase(it);channel_groups_.erase(from);}
   return replaced ? 3 : 1;
 }
 
@@ -451,26 +477,31 @@ std::string Programmer::preset_readout_text(int key, PresetReadoutFormat format)
   return number;
 }
 
-Programmer::Result Programmer::select(const Command& cmd) {
-  // A group expands to the fixtures it was stored with. Without this, `Group 1`
-  // parsed fine but could never select anything, which is the whole point of a
-  // group on a console.
-  if (cmd.target.kind == ObjectKind::Group) {
-    if (cmd.target.ranges.empty())
-      return {false, "Group: needs a number"};
-    std::vector<int> fixtures;
-    std::set<int> seen;
-    for (const int n : cmd.target.ordered_numbers()) {
-      const auto members = group_fixtures(n);
-      if (members.empty())
-        return {false, "Group " + std::to_string(n) + " does not exist"};
-      for (const int fixture : members)
-        if (seen.insert(fixture).second)
-          fixtures.push_back(fixture);
+namespace {
+bool expand_groups(const Programmer& p,const Selector& target,ObjectKind& kind,
+                   std::vector<int>& members,std::string& error) {
+  kind=ObjectKind::None;
+  std::set<int> seen;
+  for(int n:target.ordered_numbers()){
+    const auto group=p.group_members(n);
+    if(group.empty()){error="Group "+std::to_string(n)+" does not exist";return false;}
+    const auto group_kind=p.group_kind(n);
+    if(kind!=ObjectKind::None&&kind!=group_kind){
+      error="Group: mixed Fixture and Channel groups are not representable";return false;
     }
-    selection_ = fixtures;
-    selection_kind_ = ObjectKind::Fixture;
-    return {true, "group -> " + join_numbers(selection_, 8)};
+    kind=group_kind;
+    for(int id:group)if(seen.insert(id).second)members.push_back(id);
+  }
+  if(members.empty()){error="Group: needs a number";return false;}
+  return true;
+}
+}
+Programmer::Result Programmer::select(const Command& cmd) {
+  if(cmd.target.kind==ObjectKind::Group){
+    ObjectKind kind;std::vector<int> members;std::string error;
+    if(!expand_groups(*this,cmd.target,kind,members,error))return {false,error};
+    selection_=std::move(members);selection_kind_=kind;
+    return {true,"group -> "+join_numbers(selection_,8)};
   }
   if (cmd.target.kind != ObjectKind::Fixture && cmd.target.kind != ObjectKind::Channel) {
     return {false, std::string("cannot select a ") + object_kind_name(cmd.target.kind) +
@@ -483,28 +514,13 @@ Programmer::Result Programmer::select(const Command& cmd) {
 }
 
 Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patch) {
-  // `Group 1 At 50` sets every member. A group is a fixture selection, so it has
-  // to behave exactly like naming those fixtures.
+  // Group At addresses the members in their original namespace.
   Command resolved = cmd;
-  if (cmd.target.kind == ObjectKind::Group) {
-    std::vector<int> fixtures;
-    std::set<int> seen;
-    for (const int n : cmd.target.ordered_numbers()) {
-      const auto members = group_fixtures(n);
-      if (members.empty())
-        return {false, "Group " + std::to_string(n) + " does not exist"};
-      for (const int fixture : members)
-        if (seen.insert(fixture).second)
-          fixtures.push_back(fixture);
-    }
-    resolved.target.kind = ObjectKind::Fixture;
-    resolved.target.ranges.clear();
-    for (const int f : fixtures) {
-      NumberRange r;
-      r.from = f;
-      r.to = f;
-      resolved.target.ranges.push_back(r);
-    }
+  if(cmd.target.kind==ObjectKind::Group){
+    ObjectKind kind;std::vector<int> members;std::string error;
+    if(!expand_groups(*this,cmd.target,kind,members,error))return {false,error};
+    resolved.target.kind=kind;resolved.target.ranges.clear();
+    for(int id:members)resolved.target.ranges.push_back(NumberRange{id,id});
   }
   if (resolved.target.kind != ObjectKind::Fixture && resolved.target.kind != ObjectKind::Channel) {
     return {false, std::string("At is only implemented for Fixture/Channel, not ") +
@@ -1015,8 +1031,9 @@ Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch
       break;
     }
     if (cmd.container.kind == ObjectKind::Group) {
-      if (selection_.empty() || selection_kind_ != ObjectKind::Fixture) {
-        r = {false, "Store Group: requires a nonempty fixture selection"};
+      if (selection_.empty() || (selection_kind_!=ObjectKind::Fixture && selection_kind_!=ObjectKind::Channel) ||
+          std::any_of(selection_.begin(),selection_.end(),[&](int id){return id<=0 || (selection_kind_==ObjectKind::Channel&&id>512);})) {
+        r = {false, "Store Group: requires a nonempty valid Fixture or U1 Channel selection"};
         break;
       }
       const auto numbers = cmd.container.numbers();
@@ -1026,9 +1043,9 @@ Programmer::Result Programmer::apply(const Command& cmd, const PatchTable* patch
       }
       std::string msg;
       for (const int n : numbers) {
-        groups_[n] = selection_;
+        static_cast<void>(store_group(n));
         if (!msg.empty()) msg += ", ";
-        msg += "Group " + std::to_string(n) + " (" + std::to_string(selection_.size()) + " fixtures)";
+        msg += "Group " + std::to_string(n) + " (" + std::to_string(selection_.size()) + (selection_kind_==ObjectKind::Channel?" channels)":" fixtures)");
       }
       r = {true, "Stored " + msg};
       break;

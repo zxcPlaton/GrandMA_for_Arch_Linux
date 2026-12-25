@@ -228,6 +228,7 @@ public:
     // call this once after loading the show's pools into the programmer.
     void record_native_pool_baseline(const Programmer& programmer) {
         native_groups_ = programmer.groups();
+        native_channel_groups_ = programmer.channel_groups();
         native_group_labels_ = programmer.group_labels();
         native_preset_labels_ = programmer.preset_labels();
         native_presets_ = programmer.presets();
@@ -454,6 +455,7 @@ private:
     // writer edits cue levels only; if the operator changed any of these since Load, Save must
     // refuse instead of replying "Saved" over a file that silently kept the old pool objects.
     std::map<int, std::vector<int>> native_groups_;
+    std::set<int> native_channel_groups_;
     std::map<int, std::string> native_group_labels_;
     std::map<int, std::string> native_preset_labels_;
     std::map<int, Programmer::Preset> native_presets_;

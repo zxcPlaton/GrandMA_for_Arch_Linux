@@ -140,6 +140,13 @@ bool valid_preset_links(const SavedShow& show,std::string& error) {
 }
 
 bool validate_saved_profiles(const SavedShow& show, std::string& error) {
+  for(int n:show.channel_groups){
+    const auto it=show.groups.find(n);
+    if(n<=0||it==show.groups.end()||it->second.empty()||
+        std::any_of(it->second.begin(),it->second.end(),[](int id){return id<=0||id>512;})){
+      error="invalid Channel group";return false;
+    }
+  }
   for (const auto& entry : show.patches)
     if (entry.stage_position && !valid_stage_placement(*entry.stage_position)) {
       error = "invalid stage placement"; return false;
@@ -244,7 +251,7 @@ bool same_show_data(const SavedShow& a, const SavedShow& b) {
   return a.cues == b.cues && a.effects == b.effects && a.executors == b.executors &&
          a.patches == b.patches && a.patch_types == b.patch_types &&
          a.fixture_profiles == b.fixture_profiles &&
-         a.patch_inverted == b.patch_inverted && a.groups == b.groups &&
+         a.patch_inverted == b.patch_inverted && a.groups == b.groups && a.channel_groups == b.channel_groups &&
          a.group_labels == b.group_labels && a.presets == b.presets &&
          a.preset_labels == b.preset_labels && a.channel_attributes == b.channel_attributes &&
          a.macros == b.macros && a.timers == b.timers;
@@ -419,7 +426,7 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   // were missed: the save loop only walked the console. They are show data, and
   // omitting them made a reloaded show forget every remembered selection.
   for (const auto& [number, fixtures] : show.groups) {
-    f << "group " << number;
+    f << (show.channel_groups.count(number)?"cgroup ":"group ") << number;
     for (int fx : fixtures)
       f << " " << fx;
     f << "\n";
@@ -1115,7 +1122,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         result.group_labels[number] = label;
       cur_cue = nullptr;
       cur_effect = nullptr;
-    } else if (kind == "group") {
+    } else if (kind == "group" || kind == "cgroup") {
       int number = 0;
       if (!(is >> number)) {
         error = "line " + std::to_string(line_no) + ": bad group";
@@ -1128,11 +1135,12 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       // A group with no fixtures would answer `Group n` with an empty selection,
       // which looks like the group exists and does nothing.
       if (fixtures.empty() || !is.eof() || number <= 0 || result.groups.count(number) ||
-          std::any_of(fixtures.begin(), fixtures.end(), [](int n) { return n <= 0; })) {
+          std::any_of(fixtures.begin(), fixtures.end(), [&](int n) { return n <= 0 || (kind=="cgroup"&&n>512); })) {
         error = "line " + std::to_string(line_no) + ": group has no fixtures";
         return false;
       }
       result.groups[number] = std::move(fixtures);
+      if(kind=="cgroup")result.channel_groups.insert(number);
       cur_cue = nullptr;
       cur_effect = nullptr;
     } else if (kind == "preset") {

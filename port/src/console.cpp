@@ -1024,9 +1024,14 @@ Console::Result Console::unpatch_selected(const Programmer& programmer) {
     if (referenced_values(preset.values) || referenced_attrs(preset.attributes))
       return {false, "Unpatch: affected fixture is referenced by stored preset " +
                         Programmer::preset_address_text(number)};
-  for (const auto& [number, fixtures] : programmer.groups())
-    if (referenced_list(fixtures))
+  for (const auto& [number, fixtures] : programmer.groups()) {
+    if(programmer.group_kind(number)==ObjectKind::Channel){
+      std::map<int,double> raw;
+      for(int id:fixtures)raw[id]=0;
+      if(raw_span(raw))return {false,"Unpatch: affected raw span is referenced by Channel group "+std::to_string(number)};
+    }else if(referenced_list(fixtures))
       return {false, "Unpatch: affected fixture is referenced by stored group " + std::to_string(number)};
+  }
   for (const auto& effect : effects_.effects())
     if (referenced_list(effect.fixtures))
       return {false, "Unpatch: affected fixture is referenced by effect " + std::to_string(effect.number)};
@@ -1382,6 +1387,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // §C5/C6: Delete must work on the same objects Copy/Move do, or the operator can duplicate a member
     // and never be rid of it. Each branch names the object it deleted, so a success is not inferred from
     // the absence of an error.
+    if(cmd.target.kind==ObjectKind::Group){
+      std::size_t removed=0;
+      for(int n:cmd.target.numbers())removed+=programmer.delete_group(n);
+      if(!removed)return {false,"Delete Group: no stored group"};
+      last_message_="Deleted "+std::to_string(removed)+" group(s)";
+      return {true,last_message_};
+    }
     if (cmd.target.kind == ObjectKind::Preset) {
       // A typed address (`Delete Preset 5.1`) names slot 1 of type 5, NOT flat preset 5. The
       // parser keeps the address in preset_addresses; using ranges.front() here deleted an
@@ -1477,7 +1489,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (cmd.target.ranges.empty())
         return {false, "Label: no group number"};
       const int number = cmd.target.ranges.front().from;
-      if (programmer.group_fixtures(number).empty())
+      if (programmer.group_members(number).empty())
         return {false, "Label: group " + std::to_string(number) + " does not exist"};
       programmer.label_group(number, cmd.label);
       last_message_ = "Labelled group " + std::to_string(number);
@@ -2526,6 +2538,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           saved.timers[number] = SavedTimer{timer.name, timer.countdown,
                                            timer.when_restarting_reset, timer.countdown_time};
       saved.groups = programmer.groups();
+      saved.channel_groups = programmer.channel_groups();
       saved.group_labels = programmer.group_labels();
       // §A1: preset names travel with the presets for the same reason group names travel with groups.
       saved.preset_labels = programmer.preset_labels();
@@ -2625,6 +2638,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
             return true;
           };
           if (programmer.groups() != native_groups_ ||
+              programmer.channel_groups() != native_channel_groups_ ||
               programmer.group_labels() != native_group_labels_ ||
               programmer.preset_labels() != native_preset_labels_ ||
               !same_presets(programmer.presets(), native_presets_))
@@ -2807,7 +2821,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       }
       programmer.set_presets(staged_prog.presets());
       programmer.set_preset_labels(staged_prog.preset_labels());
-      programmer.set_groups(staged_prog.groups());
+      programmer.set_groups(staged_prog.groups(),staged_prog.channel_groups());
       programmer.set_group_labels(staged_prog.group_labels());
       macros_.clear();
       source_show_ = cmd.path;
@@ -2903,6 +2917,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     patch_ = std::move(staged_patch);
     macros_ = std::move(saved.macros);
     native_groups_.clear();
+    native_channel_groups_.clear();
     native_group_labels_.clear();
     native_preset_labels_.clear();
     native_presets_.clear();
@@ -2914,7 +2929,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     native_timers_.clear();
     native_executor_assignments_.clear();
     source_show_.clear();
-    programmer.set_groups(saved.groups);
+    programmer.set_groups(saved.groups,saved.channel_groups);
     programmer.set_group_labels(saved.group_labels);
     programmer.set_preset_labels(saved.preset_labels);
     programmer.set_presets(std::move(staged_presets));
@@ -3435,9 +3450,14 @@ PatchBatchResult Console::add_patch_batch(const PatchBatchRequest& request,const
   for(const auto& [number,preset]:programmer.presets())
     if(values(preset.values)||attrs(preset.attributes))
       return refuse("Patch wizard: affected fixture is referenced by stored preset "+Programmer::preset_address_text(number));
-  for(const auto& [number,fixtures]:programmer.groups())
-    if(selected(fixtures))
+  for(const auto& [number,fixtures]:programmer.groups()){
+    if(programmer.group_kind(number)==ObjectKind::Channel){
+      std::map<int,double> raw;
+      for(int id:fixtures)raw[id]=0;
+      if(raw_span(raw))return refuse("Patch wizard: affected raw span is referenced by Channel group "+std::to_string(number));
+    }else if(selected(fixtures))
       return refuse("Patch wizard: affected fixture is referenced by stored group "+std::to_string(number));
+  }
   for(const auto& effect:effects_.effects())
     if(selected(effect.fixtures))
       return refuse("Patch wizard: affected fixture is referenced by an effect");
