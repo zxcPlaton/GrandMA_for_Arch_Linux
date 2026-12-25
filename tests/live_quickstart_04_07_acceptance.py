@@ -54,36 +54,36 @@ try:
     start=press("1","At","At")
     s.wait_log('cmd: "1 At At " -> ok=1',start)
     full=capture("02_at_at_full")
-    assert diff(zero,full,(10,45,730,445)),"At At did not affect DMX pixels"
+    assert diff(zero,full,(10,45,1060,445)),"At At did not affect DMX pixels"
     start=press(".",".")
     s.wait_log('cmd: ".." -> ok=1',start)
     dot_zero=capture("03_double_dot_zero")
-    assert not diff(zero,dot_zero,(10,45,730,445)),"double-dot did not restore zero DMX"
+    assert not diff(zero,dot_zero,(10,45,1060,445)),"double-dot did not restore zero DMX"
     start=press("At","5","0","Please")
     s.wait_log('cmd: "At 50" -> ok=1',start)
     half=capture("04_half")
-    assert diff(zero,half,(10,45,730,445)) and diff(full,half,(10,45,730,445))
+    assert diff(zero,half,(10,45,1060,445)) and diff(full,half,(10,45,1060,445))
     start=press("Clear");s.wait_log("console: Clear",start)
     first=capture("05_clear_selection")
-    assert not diff(half,first,(10,45,730,445)),"first Clear changed output"
+    assert not diff(half,first,(10,45,1060,445)),"first Clear changed output"
     start=press("Clear");s.wait_log("prog=0",start)
     second=capture("06_clear_active")
-    assert not diff(half,second,(10,45,730,445)),"second Clear changed output"
+    assert not diff(half,second,(10,45,1060,445)),"second Clear changed output"
     start=press("Clear");s.wait_log("console: Clear",start)
     third=capture("07_clear_all")
-    assert not diff(zero,third,(10,45,730,445)),"third Clear did not remove output"
+    assert not diff(zero,third,(10,45,1060,445)),"third Clear did not remove output"
     # Select ranges with physical Thru/+/- and relative +/- levels.
     start=press("1","Thru","1","0","+","2","0","At","2","0","Please");s.wait_log("-> ok=1",start)
     many=capture("07a_range_plus")
     start=press("1","Thru","1","0","+","2","0","-","5",".",".");s.wait_log("-> ok=1",start)
     excluded=capture("07b_range_minus")
-    assert diff(many,excluded,(10,45,730,445)) and diff(zero,excluded,(10,45,730,445))
+    assert diff(many,excluded,(10,45,1060,445)) and diff(zero,excluded,(10,45,1060,445))
     start=press("5","At","+","3","0","Please");s.wait_log("-> ok=1",start)
     relative=capture("07c_relative_plus")
-    assert diff(excluded,relative,(10,45,730,445))
+    assert diff(excluded,relative,(10,45,1060,445))
     start=press("5","At","-","5","0","Please");s.wait_log("-> ok=1",start)
     relzero=capture("07d_relative_minus")
-    assert not diff(zero,relzero,(10,45,730,445))
+    assert not diff(zero,relzero,(10,45,1060,445))
     start=press("Off","Channel","5","Please");s.wait_log("-> ok=1",start)
     # Hold the actual physical Clear button: it must complete all stages
     # before release, not rely on a synthetic command or three fake taps.
@@ -150,12 +150,12 @@ try:
     s.click_wait(111,724,"workspace: executor 202 key ok=1")
     s.click_wait(1230,555,"console: Screen 3 -> view 5");numbered=True
     cue1=capture("12_cue1_output")
-    assert diff(zero,cue1,(10,45,730,445))
+    assert diff(zero,cue1,(10,45,1060,445))
     s.numbered_command();numbered=False
     s.click_wait(111,724,"workspace: executor 202 key ok=1")
     s.click_wait(1230,555,"console: Screen 3 -> view 5");numbered=True
     cue2=capture("13_cue2_output")
-    assert diff(cue1,cue2,(10,45,730,445))
+    assert diff(cue1,cue2,(10,45,1060,445))
     s.wing(True);s.click_wait(1045,57,"backup: opened")
     s.click(921,307)
     s.click_wait(981,610,"backup: save ok=1")
