@@ -7,6 +7,7 @@ Run in a fresh native Arch root with stock Xvfb, or on development Xvfb.
 """
 import argparse
 import hashlib
+import gzip
 import json
 from pathlib import Path
 import shutil
@@ -33,7 +34,7 @@ source=a.package.resolve();source=source if source.is_file() else source/'bin/gm
 shutil.copy2(source,package/'bin/gma2-port')
 elf_sha256=hashlib.sha256((package/'bin/gma2-port').read_bytes()).hexdigest()
 fixtures=package/'shows'; fixtures.mkdir()
-build(fixtures/'absent.show.gz',[366,365])
+absent=fixtures/'absent.show.gz';build(absent,[366,365]);absent.write_bytes(gzip.compress(gzip.decompress(absent.read_bytes()),mtime=0))
 (fixtures/'broken.show.gz').write_bytes(b'\x1f\x8b\x08\x00')
 manifest=None
 if a.synthetic_fixtures:
@@ -61,7 +62,7 @@ def same(i,j,region=panel):
     return ImageChops.difference(i.crop(region),j.crop(region)).getbbox() is None
 
 def screen(n):
-    s.click_wait(1230,{2:478,3:555}[n],f'console: Screen {n} -> view {n+2}')
+    s.click_wait(1230,{2:478,3:555,4:632}[n],f'console: Screen {n} -> view {n+2}')
 
 def recall(n,slot,label):
     screen(n);s.click_wait(700,50+50*(slot-1),f'view-button: recalled screen={n} slot={slot}')
@@ -73,9 +74,9 @@ def empty_button(n,slot,label):
     assert f'view-button: recalled screen={n} slot={slot}' not in s.logs()[mark:], 'Another show\'s View leaked'
     assert same(before,s.grab(label+'-after')), 'Empty view changed the workspace'
 
-def load(name,ok=True,profile=None):
+def load(name,ok=True,profile=None,path=None):
     s.click_wait(1045,57,'backup: opened'); s.click(639,307)
-    s.type(f'{app_root}/shows/{name}.show.gz');s.click(981,610)
+    s.type(path or f'{app_root}/shows/{name}.show.gz');s.click(981,610)
     mark=len(s.logs());s.click_wait(966,610,f'backup: load ok={int(ok)}')
     if profile is not None:
         s.wait_log('native-view: select profile and page',mark)
@@ -141,6 +142,40 @@ try:
         assert not same(empty,unsupported,(365,45,635,410)), 'Unsupported rectangle vanished'
         s.click(385,70,wait=.3)
         assert same(unsupported,s.grab('05b-unsupported-widget-inert')), 'Unknown type responded like a supported window'
+        if 'unassigned_view' in manifest['a']:
+            # Imported pool slot 9 is intentionally unreferenced by every
+            # View button. Open the real View Pool from an unused screen.
+            screen(4);s.click_wait(360,340,'basic-window: opened screen=6')
+            s.click_wait(223,284,'basic-window: tab=1')
+            s.click_wait(255,502,'type=View Pool')
+            s.grab('05c-imported-view-pool')
+            s.click_wait(140,114,'view-pool: recalled view=9')
+            screen(2);unassigned=s.grab('05d-unassigned-left-stage')
+            assert same(empty,unassigned,(365,45,635,410)), 'Unassigned View rectangle not preserved'
+            assert not same(empty,unassigned,(15,45,300,410))
+            s.click_wait(25,70,'stage-3d: control=0 enabled=1 ok=1')
+            assert not same(unassigned,s.grab('05e-unassigned-stage-mode'))
+            screen(3);assert same(original[1],s.grab('05f-view-pool-did-not-affect-screen3'))
+        # Save As native content into independent .show, keeping imported
+        # ViewStore in its own local scope rather than the native source.
+        own_path=('/root' if a.arch_root else str(session))+'/converted.show'
+        s.click_wait(1045,57,'backup: opened');s.click(921,307)
+        s.type(own_path);s.click_wait(981,610,'backup: save ok=1');s.click(1025,184)
+        own=(session/'converted.show').read_text()
+        assert 'patch 1 universe=1 address=366 footprint=2' in own and 'cue 1 1' in own
+        load('converted',path=own_path)
+        own_stage=recall(2,manifest['a']['screen2_slot'],'05g-own-format-view2')
+        # Independent .show has its own source-metadata caption (native
+        # mesh unavailable); verify every remaining panel pixel and the live
+        # Mode control rather than requiring identical provenance text.
+        assert same(original[0],own_stage,(15,45,635,79))
+        assert same(original[0],own_stage,(15,90,635,410))
+        s.click_wait(55,70,'stage-3d: control=0 enabled=1 ok=1')
+        assert not same(own_stage,s.grab('05g-own-stage-3d'))
+        assert same(own_stage,recall(2,manifest['a']['screen2_slot'],'05g-own-stage-plan-restored'))
+        assert same(original[1],recall(3,manifest['a']['screen3_slot'],'05h-own-format-view3'))
+        assert local_profile.read_bytes()==old_local
+        load('a');verify('a','05i-native-after-own-copy')
         load('b');other=verify('b','06-b')
         assert not same(original[0],other[0]), 'Second show did not change imported layout'
         if manifest['a']['screen2_slot'] not in (manifest['b']['screen2_slot'],manifest['b']['screen2_alternate']):
@@ -178,7 +213,7 @@ try:
              'actual_gui_profile_picker_and_direct_slot2_match':bool(manifest),'sparse_view_button_identity_preserved':bool(manifest),
              'actual_working_display_restored':bool(manifest),'other_screen_independent_pixel_checks':bool(manifest),
              'right_half_frame_geometry_verified':bool(manifest),'actual_stage_plan_and_3d_toggle_verified':bool(manifest),
-             'unsupported_widget_rectangle_inert':bool(manifest),'command_line_submissions':0}
+             'unsupported_widget_rectangle_inert':bool(manifest),'unassigned_view_pool_recall':bool(manifest and 'unassigned_view' in manifest['a']),'native_to_own_save_load_view_recall':bool(manifest),'command_line_submissions':0}
     (root/'results.json').write_text(json.dumps(results,indent=2)+'\n');print(json.dumps(results),flush=True)
 finally:
     s.close()

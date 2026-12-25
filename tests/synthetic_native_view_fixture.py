@@ -75,7 +75,7 @@ def main():
         if tag=='a':
             # Unsupported type must occupy its real rectangle rather than
             # becoming some supported window or disappearing.
-            stored.extend([None,view('Unknown widget',1,[widget('TEST',1,8,0,8,8)])])
+            stored.extend([None,view('Unknown widget',1,[widget('TEST',1,8,0,8,8)]),None,view('Unassigned stage',1,[widget('STGE',1,0,0,8,8)])])
             buttons[7]=button(6)
         page=(136,bytes(24)+lp('Synthetic page')+bytes(8),buttons)
         children=[None]*27
@@ -85,6 +85,7 @@ def main():
         root=(116,bytes(28),[profile])
         write_view_case(output,tag,root)
         manifest[tag]={'screen2_slot':v1,'screen2_alternate':v2,'screen3_slot':v3}
+        if tag=='a':manifest[tag]['unassigned_view']=9
     write_view_case(output,'multi',(116,bytes(28),profiles))
     bad=(117,bytes(24)+lp('Malformed synthetic profile')+bytes(16),[None]*26)
     write_view_case(output,'badprofile',(116,bytes(28),[bad]))
