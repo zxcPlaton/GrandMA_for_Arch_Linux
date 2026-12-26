@@ -55,6 +55,7 @@ void draw_console_layout(Surface& s, Ui& ui,
                          std::size_t active_layer,
                          const WindowLayout* window_frames, bool show_layers) {
   ui.set_workspace_screen(session.public_screen_number());
+  ui.set_extern_playback_bank(session.external_playback_bank());
   const bool attribute_context=!session.console || session.console->patch().size()!=0 ||
       (session.programmer&&!session.programmer->selection().empty()) || session.console->effects().size()!=0;
   ui.set_attribute_context(attribute_context);
@@ -408,7 +409,7 @@ void draw_console_layout(Surface& s, Ui& ui,
 
   } // end: editable user-defined workspace content
 
-  if(t.expanded_workspace) {
+  if(t.expanded_workspace && session.public_screen_number()>=2) {
     const int screen=session.public_screen_number();
     for(int slot=1;slot<=10;++slot) {
       auto q=Workspace::view_button_rect(w,h,t,slot);

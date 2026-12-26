@@ -58,7 +58,7 @@ Rect user_band(int w,int h,const Theme& t){
     auto r=content_of(w,h,t);
     if(t.expanded_workspace) {
         if(t.reference_chrome)r.w=t.user_grid_width(t.active_width(w,h));
-        else r.w-=std::min(r.w/4,std::max(54,w*2/25));
+        else if(!t.command_hosted_bank())r.w-=std::min(r.w/4,std::max(54,w*2/25));
     }
     return r;
 }
@@ -70,7 +70,7 @@ Rect attr_band(int width, int height, const Theme& t) {
     return band_rect(content_of(width, height, t), 0.0, Theme::kAttrBand);
 }
 Rect window_band(int width, int height, const Theme& t) {
-    if(t.external_screen())return user_band(width,height,t);
+    if(t.external_screen()||t.external_playback())return user_band(width,height,t);
     if(t.expanded_workspace)return band_rect(user_band(width,height,t),0.0,t.reference_chrome?0.7309:0.74);
     if(t.reference_chrome)return rel(user_band(width,height,t),0,326,1114,409,1114,1111);
     return band_rect(content_of(width, height, t), Theme::kAttrBand, Theme::kWindowBand);
@@ -475,6 +475,7 @@ Rect Workspace::window_area_rect(int width, int height, const Theme& t) {
 }
 
 Rect Workspace::view_button_rect(int width,int height,const Theme& t,int slot) {
+    if(t.command_hosted_bank())return {};
     if(t.reference_chrome && t.expanded_workspace && slot>=1 && slot<=10){
         const int aw=t.active_width(width,height),x=t.user_grid_width(aw),right=t.view_rail_right(aw);
         const int top=t.title_bar,total=height-top-t.status_bar;
@@ -499,7 +500,7 @@ Rect Workspace::numbered_strip_rect(int w,int h,const Theme& t){
 
 int Workspace::numbered_executor_number(const Theme& t,std::size_t cell){
     if(!t.numbered_playback() || cell>=30)return 0;
-    const bool high=t.workspace_screen==3||(t.external_playback()&&t.extern_playback_bank==2);
+    const bool high=t.external_playback()?t.extern_playback_bank==2:t.workspace_screen==3;
     return (high?16:1)+static_cast<int>(cell%15)+(cell>=15?100:0);
 }
 // Observed three groups of five: 0/497/993 in a 1462-wide working

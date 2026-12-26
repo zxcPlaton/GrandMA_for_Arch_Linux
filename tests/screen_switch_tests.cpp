@@ -6,10 +6,11 @@
 // properties that make them real:
 //
 //   1. no screen key carries command text (so nothing can reach the parser)
-//   2. each one addresses a DIFFERENT view, except the two executor banks, which share a view and
-//      differ only in the bank flag
+//   2. the physical executor banks route to actual external clients, and each bank's
+//      presentation is independent of the stored editable workspaces
 //   3. the bank flag is not the page (they are separate concepts per the spec)
 #include "gma2port/console_panel.hpp"
+#include "gma2port/executor_navigation.hpp"
 #include "gma2port/ui.hpp"
 #include "gma2port/command.hpp"
 #include "gma2port/console.hpp"
@@ -64,6 +65,29 @@ int main() {
     s.executor_page = page_before + 1;
     assert(s.executor_bank_two == bank_b);
     std::printf("ok: executor bank and executor page are independent state\n");
+
+    // The measured Command and numbered clients host the same two mutually
+    // exclusive full-bank modes. The active button returns to the ordinary
+    // workspace, the other switches; no page or another host is changed.
+    {
+        std::array<int,7> modes{};
+        for(int source=1;source<=6;++source){
+            const auto idx=static_cast<std::size_t>(source);
+            modes[idx]=toggle_executor_bank(modes[idx],1);assert(modes[idx]==1);
+            modes[idx]=toggle_executor_bank(modes[idx],2);assert(modes[idx]==2);
+            modes[idx]=toggle_executor_bank(modes[idx],2);assert(modes[idx]==0);
+            modes[idx]=toggle_executor_bank(modes[idx],2);assert(modes[idx]==2);
+            assert(toggle_executor_bank(modes[idx],0)==2);
+        }
+        modes[3]=toggle_executor_bank(modes[3],1);assert(modes[3]==1);
+        for(std::size_t other=1;other<modes.size();++other)if(other!=3)assert(modes[other]==2);
+        using SV=SessionState::ScreenView;
+        SessionState s;
+        for(int n=1;n<=6;++n){s.screen_view=SessionState::view_for_public_screen(n);s.external_banks=modes;assert(s.external_playback_bank()==modes[static_cast<std::size_t>(n)]);}
+        s.screen_view=SV::Masters;assert(s.external_playback_bank()==0);
+        s.screen_view=SV::Overlay;assert(s.external_playback_bank()==0);
+    }
+    std::printf("ok: per-client executor bank mode toggles independently from page and workspace\n");
 
     // --- 4. the overlay returns to where it was opened ------------------------------
     // The overlay is a temporary look at the command section, so closing it must restore the

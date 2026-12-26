@@ -261,7 +261,7 @@ Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t i
     if (index >= kKeyCount)
         return Rect{};
     const auto& k = kKeys[index];
-    if(t.external_screen()&&!t.command_wing_open&&(index==find("CMD")||index==find("Shortcut")))return {};
+    if((t.external_screen()||t.command_hosted_bank())&&!t.command_wing_open&&(index==find("CMD")||index==find("Shortcut")))return {};
     if(t.reference_chrome && t.expanded_workspace && !t.command_wing_open &&
        (index==find("CMD") || index==find("Shortcut"))){
         // Below the ten View slots, on their rail (not over the Command
@@ -641,7 +641,7 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
         else if (label == "Solo")
             lit = solo;
         else if (label == "Command Overlay")
-            lit = t.expanded_workspace&&t.command_wing_open;
+            lit = t.command_wing_open;
         if(t.reference_chrome){
             if(label=="Channel")lit=!fixture_keyword;
             if(label=="Fixture")lit=fixture_keyword;
@@ -650,10 +650,15 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
             if(label=="Extern 1")lit=open(5);
             if(label=="Extern 2")lit=open(6);
             for(unsigned n=2;n<=4;++n)if(label==std::string("Screen ")+std::to_string(n))lit=open(n);
-            if(t.external_screen()&&label=="Executor 1-15\n101-115")lit=t.extern_playback_bank==1;
-            if(t.external_screen()&&label=="Executor 16-30\n116-130")lit=t.extern_playback_bank==2;
         }
-        const bool is_pressed = (i == pressed);
+        if(label=="Executor 1-15\n101-115")lit=t.external_playback()&&t.extern_playback_bank==1;
+        if(label=="Executor 16-30\n116-130")lit=t.external_playback()&&t.extern_playback_bank==2;
+        // A bank lamp represents the currently presented mode, not the last
+        // physical press (pressed_console_key can outlive ButtonRelease).
+        // Likewise the actual hosted Command Wing has independent state.
+        const bool state_lamp=label=="Executor 1-15\n101-115"||label=="Executor 16-30\n116-130"||
+            (label=="Command Overlay"&&t.workspace_screen>=1&&t.workspace_screen<=6);
+        const bool is_pressed = (i == pressed) && !state_lamp;
         const char* caption=(t.expanded_workspace&&!t.command_wing_open&&i==find("CMD"))?"CMD Scr":k.label;
         if(t.reference_chrome&&(k.block==B::Far||(t.expanded_workspace&&!t.command_wing_open&&
              (i==find("CMD")||i==find("Shortcut")))))

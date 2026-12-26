@@ -123,7 +123,42 @@ static void factory_screen_zones() {
                 assert(!Workspace::executor_hit(w,h,t,view.x+view.w/2,view.y+view.h/2));
             }
         }
-        t.extern_playback_bank=0;
+        t.set_executor_bank(0);
+        // Actual onPC routes the same full bank inside every native host;
+        // Command has no View rail, but 2..6 preserve the ten View slots.
+        for(int host=1;host<=6;++host){
+            t.set_workspace_screen(host);t.set_executor_bank(0);
+            const auto normal_view=Workspace::view_button_rect(w,h,t,1);
+            for(int bank=1;bank<=2;++bank){
+                t.set_executor_bank(bank);
+                assert(t.external_playback()&&t.numbered_playback()&&!t.encoder_screen());
+                assert(Workspace::command_rect(w,h,t).empty());
+                assert(Workspace::encoder_rect(w,h,t,0).empty()&&Workspace::layer_rect(w,h,t,0).empty());
+                assert(Workspace::screen2_hit(w,h,t,42,h-12).control==C::NoControl);
+                const auto area=Workspace::window_area_rect(w,h,t);
+                assert(area.h>=h-3);
+                const auto view=Workspace::view_button_rect(w,h,t,1);
+                if(host==1){
+                    assert(view.empty());
+                    assert(ConsolePanel::key_rect(w,h,t,ConsolePanel::find("CMD")).empty());
+                    assert(ConsolePanel::key_rect(w,h,t,ConsolePanel::find("Shortcut")).empty());
+                    assert(ConsolePanel::key_rect(w,h,t,ConsolePanel::find("Please")).empty());
+                }else {
+                    assert(!view.empty()&&view.x==normal_view.x&&view.y==normal_view.y&&view.w==normal_view.w&&view.h==normal_view.h);
+                    assert(!Workspace::executor_hit(w,h,t,view.x+view.w/2,view.y+view.h/2));
+                }
+                const auto nav=ConsolePanel::key_rect(w,h,t,ConsolePanel::find(bank==1?"Executor 1-15":"Executor 16-30"));
+                assert(!nav.empty()&&ConsolePanel::key_at(w,h,t,nav.x+nav.w/2,nav.y+nav.h/2)==ConsolePanel::find(bank==1?"Executor 1-15":"Executor 16-30"));
+                for(std::size_t i=0;i<30;++i){
+                    const auto q=Workspace::numbered_executor_rect(w,h,t,i);
+                    const int expected=(bank==1?1:16)+int(i%15)+(i>=15?100:0);
+                    assert(!q.empty()&&Workspace::numbered_executor_number(t,i)==expected);
+                    const auto hit=Workspace::executor_hit(w,h,t,q.x+q.w/2,q.y+1);
+                    assert(hit.number==expected&&hit.zone==Z::Title&&hit.fader==(i<15));
+                }
+                t.set_executor_bank(0);
+            }
+        }
     }
 }
 

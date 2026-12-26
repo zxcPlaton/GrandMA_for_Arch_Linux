@@ -18,6 +18,7 @@
 #include "gma2port/edit_fixture.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
+#include "gma2port/executor_navigation.hpp"
 #include "gma2port/show_summary.hpp"
 #include "gma2port/show_load.hpp"
 #include "gma2port/input.hpp"
@@ -434,13 +435,17 @@ int main(int argc, char** argv) {
   };
   const auto client_size=[&](int n){const auto& w=physical_window(n);return w.win?std::pair{w.width,w.height}:default_client_size(n);};
   const auto area_for=[&](int n){
-    auto th=ui.theme();th.set_workspace_screen(n);th.extern_playback_bank=0;
+    auto th=ui.theme();th.set_executor_bank(0);th.set_workspace_screen(n);
     const auto [w,h]=client_size(n);return gma2port::Workspace::window_area_rect(w,h,th);
   };
+  // Full physical banks cover an ordinary saved arrangement temporarily. All
+  // frame bookkeeping/resize/persistence uses the underlying normal geometry,
+  // never the larger full-bank drawing/hit area.
+  const auto working_area=[&](){auto th=ui.theme();th.set_executor_bank(0);return gma2port::Workspace::window_area_rect(win.width,win.height,th);};
   const auto reset_active_frames=[&](){
     frame_screen=session.screen_view;const auto idx=static_cast<std::size_t>(frame_screen);
     ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(session.external_playback_bank());ui.set_open_numbered_mask(open_mask);ui.set_command_wing_open(session.command_wing_open);
-    const auto area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
+    const auto area=working_area();
     const auto count=gma2port::visible_window_count(session);
     if(screen_frames_ready[idx]){window_frames=screen_frames[idx];window_frames.recontain(screen_frame_areas[idx],area);}
     else window_frames.reset(area.x,area.y,area.w,area.h,count);
@@ -454,7 +459,7 @@ int main(int argc, char** argv) {
     if(n!=active_physical){
       const auto old=static_cast<std::size_t>(frame_screen);
       window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);
-      screen_frames[old]=window_frames;screen_frame_areas[old]=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());screen_frames_ready[old]=true;
+      screen_frames[old]=window_frames;screen_frame_areas[old]=working_area();screen_frames_ready[old]=true;
       screen_wings[static_cast<std::size_t>(active_physical)]=session.command_wing_open;
       auto& oldwindow=parked_windows[static_cast<std::size_t>(active_physical)];oldwindow=win;
       parked_surfaces[static_cast<std::size_t>(active_physical)]=std::move(surface);
@@ -483,6 +488,18 @@ int main(int argc, char** argv) {
     std::fprintf(stderr,"screen-window: hidden screen=%d xid=0x%lx\n",n,static_cast<unsigned long>(w.win));
   };
   const auto toggle_physical=[&](int n){if(open_mask&(1u<<n))hide_physical(n);else (void)activate_physical(n,true);};
+  const auto navigate_executor_bank=[&](int bank){
+    using namespace gma2port;
+    const int source=active_physical;
+    const auto host=SessionState::view_for_public_screen(source);
+    if(session.screen_view!=host)switch_screen_view(session,host);
+    auto& mode=session.external_banks[static_cast<std::size_t>(source)];
+    mode=toggle_executor_bank(mode,bank);
+    // Keep an already-open Command Wing independent of the bank; the original
+    // retains it over bank1, bank2, and the restored host workspace. The host's
+    // ordinary working windows remain untouched behind the bank.
+    std::fprintf(stderr,"executor-navigation: source=%d bank=%d target=%d mode=%d action=local\n",source,bank,source,mode);
+  };
 
 
   struct StageDrag {
@@ -863,7 +880,7 @@ int main(int argc, char** argv) {
         if(a.windows[i]!=SessionState::WindowType::Empty){
           auto q=a.frames[i].project(area);if(!q.empty())restored.set_frame_exact(slot,q,area);++slot;
         }
-      if(n>=5)session.external_banks[static_cast<std::size_t>(n)]=0;
+      if(n>=1&&n<=6)session.external_banks[static_cast<std::size_t>(n)]=0;
       session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;session.screen_pool_grids[idx]=a.pool_grids;
       // Do not carry sheet-specific settings from an unrelated old window.
       session.screen_sheet_options[idx]={};
@@ -1119,14 +1136,14 @@ int main(int argc, char** argv) {
     // Keep the frames in step with the visible window count. A new window, a `Window n DMX` or a
     // deleted one changes the count, and the default layout is a grid over that count.
     {
-      const auto previous_area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
+      const auto previous_area=working_area();
       if(frame_screen!=session.screen_view)session.command_wing_open=false;
       ui.set_workspace_screen(session.public_screen_number());
       ui.set_extern_playback_bank(session.external_playback_bank());ui.set_open_numbered_mask(open_mask);
       ui.set_attribute_context(!console.patch().entries().empty()||!programmer.selection().empty()||console.effects().size()!=0);
       ui.set_command_wing_open(session.command_wing_open);
       const std::size_t shown_now = visible_window_count(session);
-      const auto area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
+      const auto area=working_area();
       if(frame_screen==session.screen_view)for(std::size_t i=0;i<session.windows.size();++i)if(frame_cells[i]!=session.windows[i])session.window_pool_grids[i]={};
       if(frame_screen!=session.screen_view) {
         const auto old=static_cast<std::size_t>(frame_screen);
@@ -2172,7 +2189,7 @@ int main(int argc, char** argv) {
         // here because after the assignment below the old geometry is gone -- and a resize that only
         // recreated the image left every frame at its OLD absolute coordinates, which is why bodies
         // ran through the command line at 640x480 and stopped short of the encoders at 1600x1000.
-        const auto old_area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+        const auto old_area = working_area();
         win.width = ev.xconfigure.width;
         win.height = ev.xconfigure.height;
         // Recreate the image for the new size, then redraw.
@@ -2193,8 +2210,7 @@ int main(int argc, char** argv) {
         // its old absolute coordinates, which is the measured defect: at 640x480 the bodies started
         // at y=246 and ran through the command line; at 1600x1000 they stopped short of the encoders.
         {
-          const auto new_area =
-              gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+          const auto new_area = working_area();
           if (window_frames.size() > 0)
             window_frames.recontain(old_area, new_area);
         }
@@ -3414,7 +3430,8 @@ int main(int argc, char** argv) {
             // A view switch. These are NOT commands and never reach the parser: `Masters` used to
             // type itself into the command line and come back "unknown command: Masters".
             using SV = gma2port::SessionState::ScreenView;
-            const bool changing_client=label=="CMD\nScr"||label=="Extern 1"||label=="Extern 2"||label=="Screen 2"||label=="Screen 3"||label=="Screen 4";
+            const bool changing_client=label=="CMD\nScr"||label=="Extern 1"||label=="Extern 2"||label=="Screen 2"||label=="Screen 3"||label=="Screen 4"||
+                label=="Executor 1-15\n101-115"||label=="Executor 16-30\n116-130";
             if(changing_client&&session.view==SessionState::View::Setup){
               session.set_response("Close the current panel before changing screens",false);redraw();break;
             }
@@ -3462,7 +3479,7 @@ int main(int argc, char** argv) {
             else if (label == "Command Overlay") {
               // On a numbered screen, show the Command Wing over the
               // same workspace. Closing it retains focus and pending verbs.
-              if(th.expanded_workspace){
+              if(th.expanded_workspace||session.command_wing_open){
                 session.command_wing_open=!session.command_wing_open;
                 std::fprintf(stderr,"command-wing: open=%d\n",session.command_wing_open?1:0);
                 redraw();break;
@@ -3477,13 +3494,9 @@ int main(int argc, char** argv) {
                 switch_screen_view(session, SV::Overlay);
               }
             } else if (label == "Executor 1-15\n101-115") {
-              // The executor BANK, not the page. These are different: the page moves the show, the
-              // bank chooses which fifteen executors are on screen.
-              if(active_physical>=5){auto& mode=session.external_banks[static_cast<std::size_t>(active_physical)];mode=mode==1?0:1;}
-              else session.executor_bank_two = false;
+              navigate_executor_bank(1);
             } else if (label == "Executor 16-30\n116-130") {
-              if(active_physical>=5){auto& mode=session.external_banks[static_cast<std::size_t>(active_physical)];mode=mode==2?0:2;}
-              else session.executor_bank_two = true;
+              navigate_executor_bank(2);
             }
             std::fprintf(stderr, "console: %s -> view %d\n", label.c_str(),
                          static_cast<int>(session.screen_view));
