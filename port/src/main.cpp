@@ -2777,8 +2777,17 @@ int main(int argc, char** argv) {
         repaint=visible_kind([](auto wt){return gma2port::system_kind_of(wt).has_value();});
       if(!repaint&&console.timecode_active()&&now_s-last_diagnostic_redraw>=.1)
         repaint=visible_kind([](auto wt){return gma2port::timecode_kind_of(wt).has_value()||wt==gma2port::SessionState::WindowType::Clock;});
-      if(!repaint&&now_s-last_diagnostic_redraw>=.1)
-        repaint=visible_kind([&](auto wt){using W=gma2port::SessionState::WindowType;return (wt==W::SoundInput&&stage6_pcm.running())||wt==W::CitpViewer||wt==W::PixelMapper;});
+      if(!repaint&&now_s-last_diagnostic_redraw>=.1){
+        // Static local media and empty/disconnected media windows are time
+        // invariant. Their explicit provider/transport/geometry actions
+        // already redraw; forcing ten complete multi-host repaints a second
+        // makes unrelated keyboard input wait behind unchanged previews.
+        // Keep periodic FPS/stale-frame refresh for actual dynamic providers
+        // (future authorized in-process input), and keep active PCM analysis.
+        const auto& sources=console.agenda_media().frames().sources();
+        const bool dynamic_media=std::any_of(sources.begin(),sources.end(),[](const auto& entry){return entry.second.kind!=gma2port::MediaSourceKind::StillImage;});
+        repaint=visible_kind([&](auto wt){using W=gma2port::SessionState::WindowType;return (wt==W::SoundInput&&stage6_pcm.running())||(dynamic_media&&(wt==W::CitpViewer||wt==W::PixelMapper));});
+      }
       if(!repaint&&now_s-last_diagnostic_redraw>=.1&&std::any_of(console.timers().begin(),console.timers().end(),[](const auto& timer){return timer.second.running;}))repaint=visible_kind([](auto wt){return wt==gma2port::SessionState::WindowType::Pool;});
       if(repaint){redraw();last_diagnostic_redraw=now_s;}
     }
