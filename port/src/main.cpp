@@ -2307,25 +2307,18 @@ int main(int argc, char** argv) {
             // An empty label is refused rather than stored: the object would show no name at all,
             // which is indistinguishable from a name that was never decoded.
             msg = (pkey >= 0 ? "Edit Preset" : "Edit Group") + std::string(": a label cannot be empty");
-          } else if (pkey >= 0) {
-            // Preset editor: the key came from the clicked cell's "<type>.<slot>" address. Writing
-            // label_group here renamed a GROUP when the operator named a Preset.
-            programmer.label_preset(pkey, value);
-            ok = true;
-            int ltype = 0, lslot = 0;
-            if (gma2port::Programmer::preset_address_of(pkey, ltype, lslot))
-              msg = "Preset " + std::to_string(ltype) + "." + std::to_string(lslot) +
-                    " labelled \"" + value + "\"";
-            else
-              msg = "Preset " + std::to_string(pkey) + " labelled \"" + value + "\"";
           } else {
-            // Group numbers in the pool are 1-based positions, like every other pool object.
-            // The LOCAL programmer is the mutable one: SessionState carries a const pointer for
-            // renderers, so writing through it is impossible by design.
-            programmer.label_group(session.pool_edit_row + 1, value);
-            ok = true;
-            msg = "Group " + std::to_string(session.pool_edit_row + 1) + " labelled \"" + value +
-                  "\"";
+            // The clicked identity, not its visible list position, goes
+            // through the actual shared Label command/access guard. This
+            // also refreshes reserved Group Master physical labels.
+            gma2port::Command label;label.kind=gma2port::CommandKind::Label;label.label=value;
+            std::string object;
+            if(pkey>=0){label.target.kind=gma2port::ObjectKind::Preset;int type=0,slot=0;
+              if(gma2port::Programmer::preset_address_of(pkey,type,slot)){label.target.ranges={{type,type}};label.target.preset_addresses={{type,slot}};}
+              else label.target.ranges={{pkey,pkey}};
+              object="Preset "+gma2port::Programmer::preset_address_text(pkey);
+            }else{const int group=session.pool_edit_row+1;label.target.kind=gma2port::ObjectKind::Group;label.target.ranges={{group,group}};object="Group "+std::to_string(group);}
+            const auto outcome=console.apply(label,programmer);ok=outcome.ok;msg=ok?object+" labelled \""+value+"\"":outcome.message;
           }
           session.pool_edit_row = -1;
           session.pool_edit_preset_key = -1;
@@ -2374,6 +2367,7 @@ int main(int argc, char** argv) {
                                      : col == gma2port::CueColumn::OutDelay ? "out_delay"
                                                                               : nullptr;
           bool wrote_back = false;
+          if(accepted){const auto refusal=console.programming_access_guard(gma2port::ProgrammingAccessRoute::WholeCueEdit);if(!refusal.empty()){accepted=false;msg=refusal;}}
           if (accepted && col == gma2port::CueColumn::Name) {
             wrote_back = console.label_cue(seq_no, cue_no, value);
             if (!wrote_back)
