@@ -161,7 +161,14 @@ def local_gate(desk,session,arch,png_data):
     delete_pending(desk,3);desk.click_wait(*center(i7),'image-pool: cell=0 ok=0 selected=7');assert real_png(desk.grab('local-image-delete-refused'),i7)
     desk.screen(1);desk.cmd('Unlock Image 7');desk.screen(3);assert not padlock(desk.grab('local-image-unlock-action'),i7)
     desk.screen(1);desk.cmd('Lock Image 7');timer_query(desk,1,(0.,'stopped'))
-    desk.cmd('Assign Timer 3 /timermode = Countdown /countdowntime = 37.25 /name = "Local countdown" /whenrestarting = Continue')
+    # Each real property assignment is independently acknowledged. Under
+    # concurrent X11 gates the desk can take >30s to render every key of a
+    # long combined line; splitting preserves the exact authored settings
+    # and avoids submitting a partially delivered input queue.
+    desk.cmd('Assign Timer 3 /timermode = Countdown')
+    desk.cmd('Assign Timer 3 /countdowntime = 37.25')
+    desk.cmd('Assign Timer 3 /name = "Local countdown"')
+    desk.cmd('Assign Timer 3 /whenrestarting = Continue')
     desk.screen(4);desk.click_wait(*center(timer_rect(tf,3)),'timer-grid: cell=0 slot=3 ok=1')
     desk.click_wait(*center(timer_rect(tf,4)),'timer-grid: cell=0 slot=4 ok=0')
     timer_cycle(desk,3,37.25)
