@@ -34,7 +34,7 @@ try:
     # Begin without any vendor or authored input. Preserve the actual pending prompt.
     desk.type("Channel 9")
     desk.wait_log('cmd="Channel 9"')
-    opened = click_logged(1045,57,"backup: opened")
+    opened = click_logged(1054,34,"backup: opened")
     desk.wait_log('cmd="Channel 9"',start=len(desk.logs())-len(opened))
     assert "Channel 9Backup" not in opened
     desk.grab("backup-open-pending-command")

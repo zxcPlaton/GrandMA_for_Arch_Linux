@@ -62,3 +62,16 @@ the suggestion. Double Assign and the same view button rename the existing View.
 ## Native show profile import
 
 For the guarded grandMA2 `.show.gz` reader, see [native profile import](native-view-import.md). A native load starts from its selected embedded profile and View Button page, not the anonymous desk profile. `Save As` to an own-format `.show` stores the ViewStore in that show's named local scope, permitting recall after reopening. The old six-cell v1/v2/v3 local profile files remain readable; version 4 accommodates the confirmed internal layout capacity, unsupported rectangles, pool grids and Stage state. Older executables may decline a file containing these new enum values rather than silently substituting another window.
+
+The active working arrangement is a separate `working-v1.txt` sidecar in the
+same scope as `views-v1.txt`. Its single reserved record carries the six screen
+arrangements and the known current View Button page; it is never imported as
+a normal View Pool entry. Fresh anonymous profiles and named shows without a
+sidecar start from the measured empty factory workspace. A user-created working
+window survives normal restarts without a named Store View; Backup New with
+Keep Profiles captures the working arrangement and stored Views for the new
+show, while Clear Profiles resets only the new scope. Native Load is
+source-authoritative: explicitly empty displays are restored as empty, absent
+displays retain the factory arrangement, and failed/Skip profile import cannot
+inherit another show's windows. Save As to an independent show captures both
+the working arrangement and the imported named Views.

@@ -14,7 +14,68 @@
 
 using namespace gma2port;
 
+// Production factory chrome: all printed addresses (including 216..220) and
+// their hit zones share the paint geometry. A missing control cannot receive
+// a hidden hit on a different numbered screen.
+static void factory_screen_zones() {
+    using Z=Workspace::ExecutorZone;
+    using C=Workspace::Screen2Control;
+    for(const auto [w,h]:{std::pair{1280,800},std::pair{1920,1111},
+              std::pair{1692,1001},std::pair{1350,791},std::pair{850,500}}){
+        Theme t;t.set_reference_chrome(true);t.attribute_context=false;t.set_workspace_screen(1);
+        for(std::size_t i=0;i<20;++i){
+            const auto card=Workspace::executor_cell_rect(w,h,t,i);
+            const auto key=Workspace::executor_key_rect(w,h,t,i,0);
+            assert(!card.empty()&&!key.empty());
+            const int x=card.x+card.w/2;
+            for(const auto [pt,zone]:{std::pair{card.y+1,Z::Title},std::pair{card.y+card.h/2,Z::Middle},
+                                        std::pair{key.y+key.h/2,Z::Key}}){
+                const auto hit=Workspace::executor_hit(w,h,t,x,pt);
+                assert(hit&&hit.number==201+static_cast<int>(i)&&!hit.fader&&hit.zone==zone);
+            }
+        }
+        for(const int n:{2,3,4}){
+            t.set_workspace_screen(n);
+            const auto area=Workspace::window_area_rect(w,h,t);
+            assert(!Workspace::executor_hit(w,h,t,area.x+area.w/2,area.y+area.h/2));
+            assert(Workspace::encoder_rect(w,h,t,0).empty() && Workspace::tab_rect(w,h,t,0).empty());
+            const Rect rail=Workspace::view_button_rect(w,h,t,1);assert(!rail.empty());
+            assert(!Workspace::executor_hit(w,h,t,rail.x+rail.w/2,rail.y+rail.h/2));
+            if(n==2){
+                for(auto c:{C::SelectedMaster,C::XFade,C::Select,C::GoBack,C::Go,C::ProgramTime,C::ExecTime}){
+                    const auto q=Workspace::screen2_rect(w,h,t,c);
+                    assert(!q.empty()&&Workspace::screen2_hit(w,h,t,q.x+q.w/2,q.y+q.h/2).control==c);
+                }
+                const auto lab=Workspace::encoder_label_rect(w,h,t,2);
+                assert(Workspace::screen2_hit(w,h,t,lab.x+2,lab.y+2).control==C::EncoderLabel);
+                const auto prec=Workspace::encoder_precision_rect(w,h,t,2);
+                assert(Workspace::screen2_hit(w,h,t,prec.x+2,prec.y+2).control==C::NoControl);
+                assert(Workspace::numbered_executor_rect(w,h,t,0).empty());
+                continue;
+            }
+            assert(Workspace::command_rect(w,h,t).empty());
+            assert(Workspace::encoder_label_rect(w,h,t,0).empty());
+            assert(Workspace::layer_rect(w,h,t,0).empty());
+            assert(Workspace::screen2_hit(w,h,t,42,h-12).control==C::NoControl);
+            for(std::size_t i=0;i<30;++i){
+                const auto q=Workspace::numbered_executor_rect(w,h,t,i);assert(!q.empty());
+                const int num=(n==4?1:16)+int(i%15)+(i>=15?100:0),x=q.x+q.w/2;
+                for(const auto [y,z]:{std::pair{q.y+1,Z::Title},std::pair{q.y+q.h/2,Z::Middle},
+                                      std::pair{q.y+q.h-1,i<15?Z::Fader:Z::Key}}){
+                    const auto p=Workspace::executor_hit(w,h,t,x,y);
+                    assert(p&&p.number==num&&p.fader==(i<15)&&p.zone==z);
+                }
+                if(i<15){
+                    assert(Workspace::executor_hit(w,h,t,q.x,q.y+q.h-1).level==0.0);
+                    assert(Workspace::executor_hit(w,h,t,q.x+q.w-1,q.y+q.h-1).level==1.0);
+                }
+            }
+        }
+    }
+}
+
 int main() {
+    factory_screen_zones();
     const std::pair<int, int> sizes[] = {{1600, 950}, {1280, 800}, {1920, 1080}};
     for (const auto& [w, h] : sizes) {
         Theme t;

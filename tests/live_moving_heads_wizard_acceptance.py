@@ -24,21 +24,21 @@ s=Desk(exe,a.xvfb,root,number=198,tcp_loopback=a.tcp_loopback)
 def field(row,value):
     s.click(448,240+45*row);s.type(str(value))
 def open_catalog():
-    s.click_wait(77,281,'Add Fixture: choose a supported fixture type')
-    s.click_wait(300,281,'Type to filter by manufacturer')
+    s.click_wait(77,271,'Add Fixture: choose a supported fixture type')
+    s.click_wait(300,271,'Type to filter by manufacturer')
     s.type('Test Rig');s.key('Return')
-    s.click_wait(240,318,'verify physical Footprint')
+    s.click_wait(240,308,'verify physical Footprint')
 def patches(text):return [line for line in text.splitlines() if line.startswith('patch ')]
 try:
     s.wait_log('fixture-library: 1 profile(s) added')
-    s.click_wait(993,57,'console: Setup -> Setup')
-    s.click_wait(19,306,'Patch & Fixture Schedule')
+    s.click_wait(1003,34,'console: Setup -> Setup')
+    s.click_wait(19,296,'Patch & Fixture Schedule')
     # Create the conventional dimmer layer from chapter 02, then add a separate moving layer.
-    s.click_wait(77,281,'Add Fixture: choose a supported fixture type')
-    s.click_wait(240,318,'Review fixture number and address')
+    s.click_wait(77,271,'Add Fixture: choose a supported fixture type')
+    s.click_wait(240,308,'Review fixture number and address')
     field(1,'Dim 1');field(2,40);field(3,0);field(4,1)
     s.click_wait(495,589,'Patched fixture batch count=40')
-    s.click_wait(41,506,'added Layer 2 (empty)')
+    s.click_wait(41,505,'added Layer 2 (empty)')
     open_catalog()
     field(1,'Head 1');field(2,9)
     ids='111,112,113,121,122,123,131,132,133'
@@ -50,8 +50,8 @@ try:
     open_catalog();field(2,2);field(3,'171,133');field(4,'171,133');field(5,'3.001');field(6,31)
     s.click_wait(495,589,'fixture-wizard: Apply -> ok=0')
     s.click(250,589)
-    s.click_wait(727,257,'Setup closed')
-    s.click_wait(1045,57,'backup: opened');s.click(921,307)
+    s.click_wait(743,247,'Setup closed')
+    s.click_wait(1054,34,'backup: opened');s.click(921,307)
     s.click_wait(981,610,'backup: save ok=1')
     path=s.root/'Untitled.show';text=path.read_text();rows=patches(text)
     assert len(rows)==49,rows

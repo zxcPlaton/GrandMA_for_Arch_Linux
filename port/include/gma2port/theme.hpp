@@ -118,26 +118,30 @@ struct Theme {
     // Native single-window presentation: editable numbered/external screens
     // devote the upper area to the user's windows; command screen retains its measured layout.
     bool expanded_workspace=false;
+    // Keep an explicit screen number: Screen 2's encoder strip and Screens
+    // 3/4's two playback rows are different controls, not one scaled canvas.
+    int workspace_screen=1;
+    int button_page_number=1; // painted number; addressing is owned by the bank
+    bool attribute_context=true; // no imaginary feature groups on an empty rig
+    void set_workspace_screen(int n) { workspace_screen=n; expanded_workspace=(n>=2 && n<=6); }
+    [[nodiscard]] bool numbered_playback() const { return expanded_workspace && (workspace_screen==3 || workspace_screen==4); }
+    [[nodiscard]] bool encoder_screen() const { return expanded_workspace && workspace_screen==2; }
+    // Reference 3.9.63.11 at client 1920x1111: 1877px of desk before the
+    // right black margin. At narrower aspect ratios reclaim that margin.
+    [[nodiscard]] int active_width(int width,int height) const {
+        if(!reference_chrome || width<=0 || height<=0) return width;
+        const int cap=static_cast<int>(static_cast<long long>(height)*1877/1111);
+        return (cap<width && cap>0) ? cap : width;
+    }
     // Numbered workspace keeps its full dimensions while the optional
     // hardware Command Wing covers it temporarily.
     bool command_wing_open=false;
     int title_bar = 26;
     int status_bar = 22;
 
-    // FIX-27/28: a REFERENCE-MATCHED chrome mode, off by default.
-    //
-    // The audit is explicit that neither the 22px footer nor the 26px internal title band is
-    // "missing" -- the footer is a deliberate port extension (it carries protocol/universe/DMX
-    // counters, which is the only way to tell "no rig connected" from "rig talking, nothing
-    // patched"), and the reference's title is the WINDOW MANAGER's, not something the client
-    // draws. So the default keeps both. What was missing is a way to say "match the reference
-    // client exactly", and that mode must RECLAIM the geometry, not merely stop drawing into it:
-    // a 22px band of dead space is worse than a visible diagnostic strip.
-    //
-    // In matched mode the internal title band and the footer both go to zero, so every band
-    // below them is recomputed from a taller content area by the existing band arithmetic. That
-    // is why this is a theme field rather than a render-time `if`: the hit tests read the same
-    // numbers, so a control cannot be painted where it cannot be clicked.
+    // The executable opts into the reference client layout at startup. The
+    // raw Theme's diagnostic variant remains available explicitly; in it the
+    // internal title and protocol footer reclaim space of their own.
     bool reference_chrome = false;
 
     // Apply the mode. ONE function, so the renderer, the hit tests and the offscreen probe cannot

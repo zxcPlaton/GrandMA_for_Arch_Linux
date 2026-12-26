@@ -3,6 +3,8 @@
 
 #include <cassert>
 #include <cstdio>
+#include <fstream>
+#include <unistd.h>
 #include <iostream>
 #include <string>
 
@@ -60,6 +62,48 @@ void test_round_trip_preserves_everything() {
   assert(out.executors[0].fader == 0.4);
   assert(out.executors[0].button_on);
   std::cout << "ok: every field survives a save/load round trip\n";
+}
+
+void test_executor_address_compatibility() {
+  using namespace gma2port;
+  char path[]="/tmp/gma2-executor-map-XXXXXX";
+  const auto fd=::mkstemp(path); assert(fd>=0); ::close(fd);
+  std::string err;
+  SavedShow loaded;
+  // No metadata: legacy .show still addresses its first assignment as 201.
+  { std::ofstream out(path); out<<"gma2port-show 1\nexecutor 1 \"Old left\" seq=8 fader=0.5 on=0\n"; }
+  assert(load_show(path,loaded,err));
+  auto bank=make_saved_bank(loaded);
+  assert(bank.addressing()==ExecutorAddressing::Legacy && bank.command_slot(201)==0 && bank.sequence_of(0)==8);
+  bank.new_show();
+  Console desk;
+  const auto blank=snapshot(desk,bank);
+  assert(blank.executors.empty() && blank.executor_addressing==ExecutorAddressing::Physical);
+  assert(save_show(path,blank,err) && load_show(path,loaded,err));
+  bank=make_saved_bank(loaded);
+  assert(bank.size()==220 && bank.sequence_of(200)==0 && bank.command_slot(201)==200);
+  assert(bank.make_physical_page_available(1) && bank.assign_sequence(420,7));
+  bank.set_fader(100,0.27);   // even an empty fader may have an authored value
+  const auto data=snapshot(desk,bank);
+  assert(data.executors.size()==2 && save_show(path,data,err) && load_show(path,loaded,err));
+  bank=make_saved_bank(loaded);
+  assert(bank.display_slot(1,201)==420 && bank.sequence_of(420)==7 && bank.fader(100)==0.27);
+  std::vector<Executor> imported(30);
+  for(unsigned i=0;i<30;++i) imported[i].number=static_cast<int>(i+1);
+  imported[0].sequence=3; imported[0].label="Native button";
+  bank.restore_slots(std::move(imported),ExecutorAddressing::NativeButtons);
+  assert(save_show(path,snapshot(desk,bank),err) && load_show(path,loaded,err));
+  bank=make_saved_bank(loaded);
+  assert(bank.addressing()==ExecutorAddressing::NativeButtons && !bank.display_slot(0,1));
+  assert(bank.display_slot(0,201)==0 && bank.sequence_of(0)==3);
+  const auto kept=loaded;
+  for(const char* body : {"executor-addressing unknown\n",
+       "executor-addressing physical-v1\nexecutor-addressing native-buttons-v1\n"}) {
+    { std::ofstream out(path); out<<"gma2port-show 2\n"<<body; }
+    assert(!load_show(path,loaded,err) && same_show_data(kept,loaded));
+  }
+  ::unlink(path);
+  std::cout<<"ok: old flat mapping, exact native buttons and sparse physical Save/Load; bad metadata atomic\n";
 }
 
 // An unset timing must stay unset, not become 0.0; the two mean different things
@@ -491,6 +535,7 @@ void test_channel_attributes_survive_save_and_load() {
 
 int main() {
   test_round_trip_preserves_everything();
+  test_executor_address_compatibility();
   test_typed_preset_address_is_written_as_an_address();
   test_unset_timing_stays_unset();
   test_foreign_file_rejected();

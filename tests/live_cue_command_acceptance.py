@@ -16,13 +16,13 @@ try:
         s.cmd(f"Assign Executor {sequence} Sequence {sequence}")
         for _ in range(3): s.cmd("Clear")
     s.cmd("Select Executor 2")
-    s.click_wait(1230,478,"console: Screen 2 -> view 4")
+    s.screen(2)
     s.click_wait(360,340,"basic-window: opened screen=4")
     s.numbered_menu(603,333,"basic-window: created cell=1 type=Cue Sheet")
     s.grab("sequence2_sheet")
     # Screen 2 full-width sheet with fitted columns; CMD is between the
     # Out Delay and Info columns. Right-click is the actual cell editor.
-    s.click_wait(834,65,"col CMD",button=3)
+    s.click_wait(858,39,"col CMD",button=3)
     s.type("Goto Cue 1 Executor 3")
     s.key("Return",wait=.30)
     s.wait_log("cell-edit: CMD commit=1 Goto Cue 1 Executor 3")

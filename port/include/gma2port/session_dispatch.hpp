@@ -190,10 +190,11 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
         if (applied.ok && cmd.kind == CommandKind::Select &&
             cmd.target.kind == ObjectKind::Executor && !cmd.target.ranges.empty()) {
             const int n = cmd.target.ranges.front().from;
-            const int idx = n >= 201 ? n - 201 : n - 1;
-            if (session.executors && idx >= 0 &&
-                static_cast<std::size_t>(idx) < session.executors->size())
-                session.selected_executor = idx;
+            if(session.executors) {
+                const auto idx=session.executors->command_slot(n);
+                if(idx<session.executors->size()&&console.select_executor_slot(idx))
+                    session.selected_executor=static_cast<int>(idx);
+            }
         }
     }
     session.preview_on = console.preview_edit();

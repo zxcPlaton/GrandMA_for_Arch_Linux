@@ -11,6 +11,7 @@
 #include "gma2port/browser.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
+#include "gma2port/native_executor_import.hpp"
 #include "gma2port/pool.hpp"
 #include "gma2port/show_load.hpp"
 #include "gma2port/show_summary.hpp"
@@ -270,15 +271,16 @@ int main(int argc, char** argv) {
   // panel draws, which would leave the panel unverified.
   gma2port::Console console;
   gma2port::ExecutorBank bank;
-  {
+  if(new_show)bank.new_show();
+  else if(!own_show&&summary.file!="demo show"){
+    (void)gma2port::install_native_executors(bank,summary.file,summary.hierarchy);
+  }else if(!own_show){
     std::vector<std::string> labels;
-    for (const auto& it : summary.sequences)
-      labels.push_back(it.name);
+    for(const auto& it:summary.sequences)labels.push_back(it.name);
     bank.assign_sequences(labels);
   }
-  if (new_show)
-    bank.new_show();
   console.set_executors(&bank);
+  if(new_show)(void)console.select_executor_slot(0);
   if (own_show) {
     gma2port::Command cmd;
     cmd.kind = gma2port::CommandKind::Load;
@@ -331,6 +333,7 @@ int main(int argc, char** argv) {
   // Declared before the replay so `Window` can set it: the screen is session state and the
   // command must reach the same object the renderer reads.
   gma2port::SessionState session;
+  session.layer_control=true;
   session.fixture_library_diagnostics = fixture_library.sources;
   session.fixture_library_diagnostics.insert(session.fixture_library_diagnostics.end(),
       fixture_library.diagnostics.begin(), fixture_library.diagnostics.end());
@@ -665,6 +668,8 @@ int main(int argc, char** argv) {
   }
   session.preview_on = console.preview_edit();
   session.highlight_on = console.highlight_on();
+  const auto selected_slot=console.selected_executor_slot();
+  session.selected_executor=selected_slot?static_cast<int>(*selected_slot):gma2port::SessionState::kNoExecutor;
   session.grand_master = static_cast<int>(console.master() * 100.0 + 0.5);
   // Deterministic high-resolution export of the exact software preview for
   // regression/inspection, without drawing a different lighting model.

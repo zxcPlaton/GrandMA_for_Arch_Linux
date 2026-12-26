@@ -280,7 +280,7 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
 } // namespace
 
 bool same_show_data(const SavedShow& a, const SavedShow& b) {
-  return a.cues == b.cues && a.effects == b.effects && a.executors == b.executors &&
+  return a.executor_addressing == b.executor_addressing && a.cues == b.cues && a.effects == b.effects && a.executors == b.executors &&
          a.patches == b.patches && a.patch_types == b.patch_types &&
          a.fixture_profiles == b.fixture_profiles &&
          a.patch_inverted == b.patch_inverted && a.groups == b.groups && a.channel_groups == b.channel_groups &&
@@ -305,7 +305,9 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
     slots[i] = Executor{saved.number, saved.sequence, saved.label, saved.fader, false, saved.button_function,saved.priority};
   }
   ExecutorBank bank;
-  bank.restore_slots(std::move(slots));
+  bank.restore_slots(std::move(slots), show.executor_addressing);
+  if (bank.addressing()==ExecutorAddressing::Physical)
+    (void)bank.make_physical_page_available(bank.size() ? (bank.size()-1)/ExecutorBank::kPhysicalPageSize : 0);
   return bank;
 }
 
@@ -324,6 +326,8 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   f.imbue(std::locale::classic());
   f << std::setprecision(std::numeric_limits<double>::max_digits10);
   f << "gma2port-show 2\n";
+  if (show.executor_addressing == ExecutorAddressing::Physical) f << "executor-addressing physical-v1\n";
+  if (show.executor_addressing == ExecutorAddressing::NativeButtons) f << "executor-addressing native-buttons-v1\n";
   for (const auto& c : show.cues) {
     f << "cue " << c.sequence << " " << c.number << " fade=" << fmt_opt(c.timing.fade)
       << " delay=" << fmt_opt(c.timing.delay);
@@ -545,6 +549,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   int line_no = 1;
   std::set<std::pair<int, int>> cue_ids;
   std::set<int> effect_ids, executor_ids, patch_ids;
+  bool saw_executor_addressing = false;
   std::map<int,StagePlacement> stage_positions;
   std::set<std::pair<std::string,std::string>> explicit_channel_metadata;
   std::size_t semantic_records = 0;
@@ -582,7 +587,14 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     if (kind != "pv" && kind != "pa" && kind!="pscope")
       cur_preset = nullptr;
 
-    if (kind == "cue") {
+    if (kind == "executor-addressing") {
+      std::string mode, extra;
+      if (saw_executor_addressing || !(is >> mode) || (is >> extra) ||
+          (mode != "physical-v1" && mode != "native-buttons-v1"))
+        return (error = "line " + std::to_string(line_no) + ": invalid executor addressing"),false;
+      result.executor_addressing = mode == "physical-v1" ? ExecutorAddressing::Physical : ExecutorAddressing::NativeButtons;
+      saw_executor_addressing = true;
+    } else if (kind == "cue") {
       SavedCue c;
       std::string fade_tok, delay_tok;
       if (!(is >> c.sequence >> c.number >> fade_tok >> delay_tok)) {
@@ -1347,6 +1359,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
 
 SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   SavedShow s;
+  s.executor_addressing=bank.addressing();
   for (const auto& c : console.cues()) {
     SavedCue sc;
     sc.sequence = c.sequence;
@@ -1373,6 +1386,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     s.effects.push_back(se);
   }
   for (const auto& x : bank.executors()) {
+    if (!bank.has_saved_slot(static_cast<std::size_t>(x.number-1))) continue;
     SavedExecutor sx;
     sx.number = x.number;
     sx.sequence = x.sequence;

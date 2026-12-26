@@ -110,7 +110,7 @@ public:
     // Sequence the playhead is in. Needed so an executor knows which sequence it is
     // playing: without it every executor button fired `Go Cue 1` regardless of the
     // sequence it was assigned to.
-    [[nodiscard]] int current_sequence() const { return playhead_sequence_; }
+    [[nodiscard]] int current_sequence() const { return playhead_ > 0 ? playhead_sequence_ : 0; }
 
     // §F2: "Выбор исполнителя должен ... Менять цель команд, относящихся к выбранному
     // исполнителю." The click stored `selected_executor` on the SESSION, and the console never heard of
@@ -118,10 +118,15 @@ public:
     // the command target, so the selection has to reach it.
     void select_executor_sequence(int sequence) { selected_sequence_ = sequence; selected_executor_slot_.reset(); }
     [[nodiscard]] bool select_executor_slot(std::size_t index);
+    [[nodiscard]] std::optional<std::size_t> selected_executor_slot() const {
+        return selected_executor_slot_;
+    }
     [[nodiscard]] int selected_sequence() const {
-        // Falling back to the playhead keeps every existing caller working: with nothing selected,
-        // commands about "the current sequence" still mean the one that is playing.
-        return selected_sequence_ > 0 ? selected_sequence_ : playhead_sequence_;
+        // With a selected physical slot its assignment is authoritative, even
+        // when empty, moved, or re-assigned without selecting it again.
+        if (selected_executor_slot_ && executors_)
+            return executors_->sequence_of(*selected_executor_slot_);
+        return selected_sequence_ > 0 ? selected_sequence_ : current_sequence();
     }
 
     // The state a sequence is currently holding, after tracking: every fixture any
@@ -392,6 +397,13 @@ public:
     [[nodiscard]] Result run_macro(int number, Programmer& programmer);
 
 private:
+    [[nodiscard]] std::size_t executor_slot(int number) const {
+        return executors_ ? executors_->command_slot(number) : ExecutorBank::kInvalidSlot;
+    }
+    [[nodiscard]] int implicit_cue_sequence() const {
+        return selected_executor_slot_ ? selected_sequence() : (selected_sequence_ > 0 ? selected_sequence_ : 1);
+    }
+
     Result store(const Command& cmd, const Programmer& programmer);
     // Merges the programmer into an existing cue instead of replacing it, keeping
     // that cue's own timing. Rejecting nothing here would let Update invent a cue.

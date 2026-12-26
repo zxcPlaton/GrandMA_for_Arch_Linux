@@ -207,13 +207,18 @@ int ConsolePanel::block_cols(Block b) {
 }
 
 Rect ConsolePanel::workspace_rect(int width, int height, const Theme& t) {
-    const int w = t.expanded_workspace ? width-std::min(width/3,std::max(64,width*3/40)) : static_cast<int>(width * Theme::kWorkspaceFraction);
-    return Rect{0, t.title_bar, w, height - t.title_bar - t.status_bar};
+    const int active=t.active_width(width,height);
+    const int w=t.reference_chrome ? active*(t.expanded_workspace?1778:1114)/1877 :
+        (t.expanded_workspace ? active-std::min(active/3,std::max(64,active*3/40)) : static_cast<int>(active*Theme::kWorkspaceFraction));
+    return {0,t.title_bar,w,std::max(0,height-t.title_bar-t.status_bar)};
 }
 
 Rect ConsolePanel::console_rect(int width, int height, const Theme& t) {
-    const int x = (t.expanded_workspace&&!t.command_wing_open) ? workspace_rect(width,height,t).w : static_cast<int>(width * Theme::kWorkspaceFraction);
-    return Rect{x, t.title_bar, width - x, height - t.title_bar - t.status_bar};
+    const int active=t.active_width(width,height);
+    Theme face=t;
+    if(t.command_wing_open)face.expanded_workspace=false;
+    const int x=workspace_rect(width,height,face).w;
+    return {x,t.title_bar,std::max(0,active-x),std::max(0,height-t.title_bar-t.status_bar)};
 }
 
 Rect ConsolePanel::console_content_rect(int width, int height, const Theme& t) {
@@ -246,10 +251,28 @@ Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t i
     if (index >= kKeyCount)
         return Rect{};
     const auto& k = kKeys[index];
+    if(t.reference_chrome && t.expanded_workspace && !t.command_wing_open &&
+       (index==find("CMD") || index==find("Shortcut"))){
+        // Below the ten View slots, on their rail (not over the Command
+        // Overlay key on the neighbouring navigation strip).
+        const auto host=workspace_rect(width,height,t);
+        const int active=t.active_width(width,height), x=active*1622/1877;
+        const int y=host.y+host.h*(index==find("CMD")?90:95)/100;
+        return {x+2,y+2,std::max(0,host.w-x-4),std::max(0,host.h/20-4)};
+    }
     if(t.expanded_workspace&&!t.command_wing_open&&index==find("CMD")){
         const Rect strip=console_content_rect(width,height,t),far=block_rect(width,height,t,B::Far);
         const int y=far.y+far.h+1;
         return {strip.x+1,y,strip.w-2,std::max(0,strip.y+strip.h-y)};
+    }
+    if(t.reference_chrome && k.block==B::Far){
+        // The original has a blank ninth tenth before Command Overlay,
+        // followed by a move icon which is not an implemented action.
+        const int aw=t.active_width(width,height),x=aw*1778/1877;
+        const int top=t.title_bar,total=height-top-t.status_bar;
+        const int row=k.row==8?9:k.row;
+        const int y=top+total*row/11,y2=top+total*(row+1)/11;
+        return {x+2,y+2,std::max(0,aw-x-4),std::max(0,y2-y-4)};
     }
     const Rect area = block_rect(width, height, t, k.block);
     if (area.empty())
@@ -420,8 +443,8 @@ void draw_key(Surface& s, const Rect& r, const Theme& t, const char* label, bool
     } else {
         // FIX-26 residual: bevelled rim, matching the reference's light sides / mid top /
         // dark bottom split.
-        s.bevel_frame(r.x, r.y, r.w, r.h, radius, t.key_outline, Theme::kRefMetalDark,
-                      Theme::kRefMetalMid, 1);
+        if(t.reference_chrome)s.bevel_frame(r.x,r.y,r.w,r.h,radius,0xA38831,0x5E4200,0x977927,1);
+        else s.bevel_frame(r.x,r.y,r.w,r.h,radius,t.key_outline,Theme::kRefMetalDark,Theme::kRefMetalMid,1);
     }
 
     const std::string text = label != nullptr ? label : "";
@@ -536,7 +559,7 @@ void draw_grand_master(Surface& s, const Rect& r, const Theme& t, int percent) {
 
 void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std::size_t pressed,
                           bool shift_layer, bool blind, bool freeze, bool highlight,
-                          int grand_master, bool preview, bool solo) {
+                          int grand_master, bool preview, bool solo, bool fixture_keyword) {
     const Rect console = console_rect(width, height, t);
     s.fill_rect(console.x, console.y, console.w, console.h, t.background);
     // A frame line, so the desk reads as a separate surface from the screen.
@@ -570,12 +593,18 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
             lit = solo;
         else if (label == "Command Overlay")
             lit = t.expanded_workspace&&t.command_wing_open;
+        if(t.reference_chrome){
+            if(label=="Channel")lit=!fixture_keyword;
+            if(label=="Fixture")lit=fixture_keyword;
+            if(t.expanded_workspace&&t.workspace_screen>=2&&t.workspace_screen<=4 &&
+                 label==std::string("Screen ")+std::to_string(t.workspace_screen))lit=true;
+        }
         const bool is_pressed = (i == pressed);
         const char* caption=(t.expanded_workspace&&!t.command_wing_open&&i==find("CMD"))?"CMD Scr":k.label;
         draw_key(s, r, t, caption, is_pressed, lit, false);
     }
 
-    if(t.expanded_workspace&&!t.command_wing_open)return;
+    if(t.reference_chrome||(t.expanded_workspace&&!t.command_wing_open))return;
     // A small ops strip at the bottom of the console: these are the states an operator glances at,
     // and drawing them here means the panel is not only decoration.
     const int sy = console.y + console.h - 16;

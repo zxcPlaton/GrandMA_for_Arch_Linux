@@ -68,6 +68,10 @@ def main():
         working=[None]*8
         working[1]=view(f'{tag} working two',1,[first])
         working[2]=view(f'{tag} working three',2,[third])
+        # Profile A explicitly clears screen 4; profile B omits it entirely.
+        # Both differ from an imported nonempty display and must not inherit
+        # stale local layout. The projection preserves presence separately.
+        if tag=='a': working[3]=view('Explicitly empty display',3,[])
         stored=[view(f'{tag} first',1,[first]),None,view(f'{tag} alternate',1,[alternate]),None,view(f'{tag} third',2,[third])]
         v1,v2,v3=(1,4,1) if tag=='a' else (2,5,2)
         buttons=[None]*60

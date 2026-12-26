@@ -97,7 +97,7 @@ inline NativeExecutorImport decode_native_executors(const gma2::Container& c,
                 ++result.imported;
             }
         }
-        // Default-initialised Executor has sequence=1; holes MUST be empty.
+        // Every hole gets its own ordinal and stays unassigned.
         const auto n=std::max<std::size_t>(30,((result.slots.size()+29)/30)*30);
         result.slots.resize(n);
         for(std::size_t i=0;i<n;++i)if(result.slots[i].label.empty()){
@@ -118,11 +118,11 @@ inline NativeExecutorImport install_native_executors(ExecutorBank& bank,
     NativeExecutorImport result;
     try { result=decode_native_executors(gma2::read_container(path),sequences); }
     catch (const std::exception&) { result.state=NativeExecutorImport::State::Unsupported; }
-    if(result.state==NativeExecutorImport::State::Ok)bank.restore_slots(result.slots);
+    if(result.state==NativeExecutorImport::State::Ok)bank.restore_slots(result.slots, ExecutorAddressing::NativeButtons);
     else {
         std::vector<Executor> empty(30);
         for(std::size_t i=0;i<empty.size();++i){empty[i].number=static_cast<int>(i+1);empty[i].sequence=0;}
-        bank.restore_slots(std::move(empty));
+        bank.restore_slots(std::move(empty), ExecutorAddressing::NativeButtons);
     }
     return result;
 }

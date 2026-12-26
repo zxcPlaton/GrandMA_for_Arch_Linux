@@ -21,6 +21,48 @@ void test_assign_one_per_sequence() {
   std::cout << "ok: one executor per sequence, starting at full\n";
 }
 
+void test_factory_and_physical_domains() {
+  using namespace gma2port;
+  ExecutorBank bank;
+  bank.new_show();
+  assert(bank.addressing()==ExecutorAddressing::Physical);
+  assert(bank.size()==ExecutorBank::kPhysicalPageSize);
+  for (std::size_t n=0; n<bank.size(); ++n) {
+    const auto& e=bank.executors()[n];
+    assert(e.number==static_cast<int>(n+1) && e.sequence==0 && e.label.empty() && !e.button_on);
+  }
+  for (const int printed : {1,15,16,30,101,115,116,130,201,216,220}) {
+    const auto i=bank.display_slot(0,printed);
+    assert(i && *i==static_cast<std::size_t>(printed-1));
+    assert(bank.command_slot(printed)==*i && bank.command_number(*i)==printed);
+  }
+  assert(!bank.display_slot(0,100) && !bank.display_slot(1,201));
+  assert(!bank.has_saved_slot(0) && !bank.has_saved_slot(200));
+  assert(bank.combine({{{5,75}}}).empty());
+  assert(bank.make_physical_page_available(1) && bank.display_slot(1,201)==420);
+  assert(!bank.make_physical_page_available(9999) && bank.size()==440);
+  assert(!bank.has_saved_slot(420));
+  assert(!bank.display_slot(static_cast<std::size_t>(-1),1));
+  assert(bank.assign_sequence(*bank.display_slot(0,201),7));
+  assert(bank.sequence_of(0)==0 && bank.sequence_of(100)==0 && bank.sequence_of(200)==7);
+  assert(bank.has_saved_slot(200));
+  assert(bank.assign_sequence(200, 1) && bank.executors()[200].label=="SEQ 1");
+  assert(bank.combine({{{5,75}}}).at(5)==75);
+  assert(bank.clear_assignment(200) && bank.executors()[200].label.empty());
+
+  // Native input is a verified compact 201..220 domain per page. Do not
+  // mirror imported assignments onto fader 1 or button 101.
+  bank.restore_slots(std::vector<Executor>(60),ExecutorAddressing::NativeButtons);
+  assert(!bank.display_slot(0,1) && !bank.display_slot(0,101));
+  assert(bank.display_slot(0,201)==0 && bank.display_slot(1,220)==49);
+  assert(bank.command_slot(231)==30 && bank.command_number(30)==231);
+  assert(bank.command_slot(221)==ExecutorBank::kInvalidSlot);
+  // An old independent show retains its old 201 alias and 30-wide paging.
+  bank.restore_slots(std::vector<Executor>(60));
+  assert(bank.command_slot(201)==0 && bank.command_slot(1)==0 && bank.display_slot(1,1)==30);
+  std::cout << "ok: empty physical domains, selected and assigned controls cannot alias; legacy/native maps retained\n";
+}
+
 void test_fader_scales_output() {
   gma2port::ExecutorBank bank;
   bank.assign_sequences(seqs(1));
@@ -81,6 +123,7 @@ void test_out_of_range_ignored() {
 
 int main() {
   test_assign_one_per_sequence();
+  test_factory_and_physical_domains();
   test_fader_scales_output();
   test_fader_clamped();
   test_flash_restores_previous_level();

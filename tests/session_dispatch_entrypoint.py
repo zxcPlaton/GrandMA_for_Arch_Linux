@@ -34,18 +34,21 @@ with tempfile.TemporaryDirectory() as work:
     show.write_text("gma2port-show 1\n" + "".join(
         f'executor {i} "Slot {i}" seq={i} fader={int(i>30)} on=0 button=Go\n'
         for i in range(1, 61)))
-    for kind, y in (("Playback Big", 318), ("Playback Small", 298), ("Playback", 298)):
+    for kind, y in (("Playback Big", 308), ("Playback Small", 288), ("Playback", 288)):
         pixels = []
         for page in (1, 2):
             png = root / f"frame{page}.png"
-            commands = [f"Window 1 {kind}", f"Page {page}", "Fixture 2 At 65 Please",
+            # Build the three-window comparison through the production dispatcher.
+            # The operator no longer inherits convenience sheets on fresh load.
+            commands = ["Window 2 Fixture Sheet", "Window 3 Channel Sheet",
+                        f"Window 1 {kind}", f"Page {page}", "Fixture 2 At 65 Please",
                         "Store Group 9", "Store Preset 5", "Go Cue 123456"]
             proc = subprocess.run([str(exe), str(png), str(show), "", *commands, "submit"],
                                   check=True, capture_output=True, text=True)
             responses = [line for line in proc.stdout.splitlines() if line.startswith("command=")]
             assert len(responses) == len(commands), responses
             for i, command in enumerate(commands):
-                assert responses[i].startswith(f"command={command} ok={int(i<5)} "), responses
+                assert responses[i].startswith(f"command={command} ok={int(i<len(commands)-1)} "), responses
             pixels.append(pixel(png, 14, y))
         assert pixels == [b"\x00\x00\x00", b"\xff\xff\x00"], (kind, pixels)
     print("ok: actual offscreen command results and page-1/page-2 fader pixels in three windows")

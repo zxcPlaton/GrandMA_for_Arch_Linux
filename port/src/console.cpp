@@ -79,6 +79,7 @@ void Console::new_show(Programmer& programmer) {
   if (executors_)
     executors_->new_show();
   *this = std::move(fresh);
+  if (executors_) (void)select_executor_slot(0);
 }
 
 // Shared by both Load formats. A successful show change must release ALL previous
@@ -404,7 +405,7 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   // the sequence; the inner one is the cue.
   ObjectKind cue_kind = cmd.container.kind;
   std::vector<NumberRange> cue_ranges = cmd.container.ranges;
-  int sequence = selected_sequence_>0 ? selected_sequence_ : 1;
+  int sequence = implicit_cue_sequence();
   std::optional<std::size_t> assign_slot;
   if (cmd.target.empty() && selected_executor_slot_ && executors_) {
     const auto slot=*selected_executor_slot_;
@@ -589,7 +590,7 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
 
   ObjectKind cue_kind = cmd.container.kind;
   std::vector<NumberRange> cue_ranges = cmd.container.ranges;
-  int sequence = 1;
+  int sequence = implicit_cue_sequence();
 
   if (!cmd.target.empty()) {
     if (cmd.target.kind != ObjectKind::Cue)
@@ -729,7 +730,7 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
 }
 
 Console::Result Console::go(int cue_number, double now) {
-  return go(1, cue_number, now);
+  return go(implicit_cue_sequence(), cue_number, now);
 }
 
 void Console::set_master(double level) {
@@ -837,7 +838,7 @@ Console::Result Console::plan_cue_actions(int sequence,int cue,std::vector<CuePl
     const auto& action=(step==0 && replacement) ? *replacement : source->command;
     if(!action) return {true,{}};
     if(!action->valid() || !executors_) return {false,"Cue CMD: invalid target or no executor bank"};
-    const auto index=static_cast<std::size_t>(action->executor>=201 ? action->executor-201 : action->executor-1);
+    const auto index=executor_slot(action->executor);
     if(index>=executors_->size() || executors_->sequence_of(index)<=0)
       return {false,"Cue CMD: executor "+std::to_string(action->executor)+" has no assigned sequence"};
     slot=index;
@@ -1095,7 +1096,7 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
     return {false, "Executor does not exist"};
   const int seq = executors_->sequence_of(index);
   if (seq <= 0)
-    return {false, "Executor " + std::to_string(index + 201) + ": no sequence assigned"};
+    return {false, "Executor " + std::to_string(executors_->command_number(index)) + ": no sequence assigned"};
   const int current = current_cue_of(seq);
   switch (function) {
   case ButtonFunction::Flash: {
@@ -1111,7 +1112,7 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
       cancel_flash(seq);
       if (temporary)
         static_cast<void>(release_sequence(seq));
-      return {true, "Flash Off Executor " + std::to_string(index + 201)};
+      return {true, "Flash Off Executor " + std::to_string(executors_->command_number(index))};
     }
     const bool temporary = !sequence_active(seq);
     if (temporary) {
@@ -1132,7 +1133,7 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
     flashes_[seq] = hold;
     executors_->set_flash(index, true);
     dirty_ = true;
-    return {true, "Flash On Executor " + std::to_string(index + 201)};
+    return {true, "Flash On Executor " + std::to_string(executors_->command_number(index))};
   }
   case ButtonFunction::Pause:
     return pause_sequence(seq, switch_state);
@@ -1379,7 +1380,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     const auto nums=cmd.target.numbers();
     if (nums.size()!=1) return {false,"Select Executor: name one slot"};
     const int n=nums.front();
-    const auto index=static_cast<std::size_t>(n>=201?n-201:n-1);
+    if (executors_ && n>0) (void)executors_->make_physical_page_available(static_cast<std::size_t>(n-1)/ExecutorBank::kPhysicalPageSize);
+    const auto index=executor_slot(n);
     if (!select_executor_slot(index)) return {false,"Select Executor: no such slot"};
     return {true,"Selected Executor "+std::to_string(n)};
   }
@@ -1403,7 +1405,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       int changed = 0;
       for (const int n : numbers) {
         const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
-          return c.number == n && c.sequence == (selected_sequence_>0?selected_sequence_:1);
+          return c.number == n && c.sequence == implicit_cue_sequence();
         });
         if (it == cues_.end())
           continue;
@@ -1453,7 +1455,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     int changed = 0;
     for (const int n : numbers) {
       const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
-        return c.number == n && c.sequence==(selected_sequence_>0?selected_sequence_:1);
+        return c.number == n && c.sequence==implicit_cue_sequence();
       });
       if (it == cues_.end())
         continue;
@@ -1507,7 +1509,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return update(cmd, programmer);
   case CommandKind::PlaybackFunction: {
     if (cmd.target.empty() && cmd.playback_function == ButtonFunction::Pause)
-      return pause_sequence(selected_sequence_ > 0 ? selected_sequence_ : 1, cmd.playback_switch);
+      return pause_sequence(implicit_cue_sequence(), cmd.playback_switch);
     if (cmd.target.ranges.empty())
       return {false, "Playback function needs a target"};
     std::vector<std::size_t> indices;
@@ -1521,7 +1523,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           return {false, "Pause: sequence is not running"};
         continue;
       }
-      const auto index = static_cast<std::size_t>(number >= 201 ? number - 201 : number - 1);
+      const auto index = executor_slot(number);
       if (!executors_ || index >= executors_->size() || executors_->sequence_of(index) <= 0)
         return {false, "Executor " + std::to_string(number) + ": no assigned sequence"};
       if (std::find(indices.begin(), indices.end(), index) == indices.end())
@@ -1570,9 +1572,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {true, last_message_};
     }
     // `Go Sequence 2 Cue 1` names both. `Go Sequence 3` names only the sequence
-    // and means "next cue of sequence 3", so a bare Sequence target is treated as
-    // that sequence with no cue number. A bare `Go Cue 1` defaults to sequence 1.
-    int seq = selected_sequence_ > 0 ? selected_sequence_ : 1;
+    // and means "next cue of sequence 3". A bare cue follows the selected
+    // assignment, and cannot start another sequence from a selected empty slot.
+    int seq = implicit_cue_sequence();
     std::optional<std::size_t> addressed_executor;
     // `Goto Cue 5 Executor 201`: the executor decides WHICH sequence the cue number belongs to.
     // Checked first because it is the most specific thing the operator named -- letting the generic
@@ -1582,9 +1584,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const int executor_number = cmd.executor.ranges.front().from;
       if (executors_ == nullptr)
         return {false, "Goto Executor: no executor bank in this session"};
-      const std::size_t index = executor_number >= 201
-                                    ? static_cast<std::size_t>(executor_number - 201)
-                                    : static_cast<std::size_t>(executor_number - 1);
+      const std::size_t index = executor_slot(executor_number);
       if (index >= executors_->size())
         return {false, "Goto Executor " + std::to_string(executor_number) +
                            ": no such executor"};
@@ -1604,7 +1604,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const auto n = cmd.target.ranges.front().from;
       if (n <= 0)
         return {false, "Go: invalid executor"};
-      const auto index = static_cast<std::size_t>(n >= 201 ? n - 201 : n - 1);
+      const auto index = executor_slot(n);
       return executor_action(index, ButtonFunction::Go);
     }
     const bool sequence_only = cmd.target.kind == ObjectKind::Sequence;
@@ -1725,10 +1725,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (cmd.target.ranges.empty())
       return {false, "Delete: no cue number"};
     // Which sequence the cue lives in. `Delete Sequence 95 Cue 1` names it in the
-    // container; a bare `Delete Cue 1` means sequence 1, the console's default. This was
-    // hardcoded to 1, so naming a sequence deleted the same NUMBER out of sequence 1 and
-    // reported success -- a wrong cue removed, with a message that looked right.
-    int seq_for_delete = 1;
+    // container; a bare cue follows the selected assignment. The historical
+    // sequence-1 default applies only when no physical executor is selected.
+    int seq_for_delete = implicit_cue_sequence();
     if (cmd.container.kind == ObjectKind::Sequence && !cmd.container.ranges.empty())
       seq_for_delete = cmd.container.ranges.front().from;
     Selector s;
@@ -1792,7 +1791,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {false, "Label: only cues, groups and presets can be labelled"};
     if (cmd.target.ranges.empty())
       return {false, "Label: no cue number"};
-    if (!label_cue(1, cmd.target.ranges.front().from, cmd.label))
+    if (!label_cue(implicit_cue_sequence(), cmd.target.ranges.front().from, cmd.label))
       return {false, "Label: no such cue"};
     last_message_ = "Labelled cue " + std::to_string(cmd.target.ranges.front().from);
     return {true, last_message_};
@@ -1841,14 +1840,14 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                         std::to_string(from) + " -> itself: nothing to do";
         return {true, last_message_};
       }
-      const auto src = static_cast<std::size_t>(from >= 201 ? from - 201 : from - 1);
-      const auto dst = static_cast<std::size_t>(to >= 201 ? to - 201 : to - 1);
-      if (src == dst)
-        return {true, "Same executor slot: nothing to do"};
+      const auto src = executor_slot(from);
+      const auto dst = executor_slot(to);
       if (src >= executors_->size())
         return {false, std::string(verb) + " Executor: no executor " + std::to_string(from)};
       if (dst >= executors_->size())
         return {false, std::string(verb) + " Executor: no executor " + std::to_string(to)};
+      if (src == dst)
+        return {true,"Same executor slot: nothing to do"};
       if (executors_->flashing(src) || executors_->flashing(dst))
         return {false, "Release Flash before copying or moving executors"};
       const int seq = executors_->sequence_of(src);
@@ -2002,7 +2001,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {false, "Copy/Move: needs a source and a destination cue"};
     const int from = cmd.container.ranges.front().from;
     const int to = cmd.target.ranges.front().from;
-    const std::size_t outcome = copy_cue(1, from, to, move);
+    const std::size_t outcome = copy_cue(implicit_cue_sequence(), from, to, move);
     if (outcome == 0)
       return {false, std::string(move ? "Move" : "Copy") + ": no such cue " +
                          std::to_string(from)};
@@ -2398,7 +2397,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const auto n = cmd.target.ranges.front().from;
       if (n <= 0 || !executors_)
         return {false, "Top: no executor"};
-      const auto index = static_cast<std::size_t>(n >= 201 ? n - 201 : n - 1);
+      const auto index = executor_slot(n);
       const auto seq = executors_->sequence_of(index);
       const auto first = adjacent_cue(seq, 0, true);
       if (seq <= 0 || first <= 0)
@@ -2468,17 +2467,18 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {true, last_message_};
     }
     int sequence = selected_sequence();
+    // Before the first Go, legacy implicit Preview addresses Sequence 1.
+    // That is a command default, not an assignment in an explicitly empty slot.
+    if (!selected_executor_slot_ && sequence==0) sequence=1;
     int cue_number = 0;
     if (cmd.target.kind == ObjectKind::Cue && !cmd.target.ranges.empty()) {
       cue_number = cmd.target.ranges.front().from;
-      sequence = 1;
+      sequence = implicit_cue_sequence();
     } else if (cmd.target.kind == ObjectKind::Executor && !cmd.target.ranges.empty()) {
       const int executor_number = cmd.target.ranges.front().from;
       if (executors_ == nullptr)
         return {false, "Preview Executor: no executor bank in this session"};
-      const std::size_t index = executor_number >= 201
-                                    ? static_cast<std::size_t>(executor_number - 201)
-                                    : static_cast<std::size_t>(executor_number - 1);
+      const std::size_t index = executor_slot(executor_number);
       if (index >= executors_->size())
         return {false, "Preview Executor " + std::to_string(executor_number) +
                            ": no such executor"};
@@ -2686,10 +2686,16 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       return {false, "Assign: needs an executor"};
     if (executors_ == nullptr)
       return {false, "Assign: no executor bank in this view"};
+    // Explicit addressed Assign can create an otherwise untouched independent
+    // page. This only exposes empty controls, and is clipped by the file limit.
+    if (!cmd.assign_priority && !numbers.empty()) {
+      const auto highest=*std::max_element(numbers.begin(),numbers.end());
+      if (highest>0) (void)executors_->make_physical_page_available(static_cast<std::size_t>(highest-1)/ExecutorBank::kPhysicalPageSize);
+    }
     if(cmd.assign_priority) {
       std::set<std::size_t> slots;
       for(const int n:numbers) {
-        const auto idx=n<=0?executors_->size():static_cast<std::size_t>(n>=201?n-201:n-1);
+        const auto idx=executor_slot(n);
         if(idx>=executors_->size()||executors_->sequence_of(idx)<=0||executors_->flashing(idx))
           return {false,"Assign Priority: needs a valid assigned non-flashing executor"};
         slots.insert(idx);
@@ -2701,8 +2707,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (cmd.assign_button_function || cmd.assign_empty) {
       std::vector<std::size_t> indices;
       for (const auto n : numbers) {
-        const auto i = n <= 0 ? executors_->size() :
-                       static_cast<std::size_t>(n >= 201 ? n - 201 : n - 1);
+        const auto i = executor_slot(n);
         if (i >= executors_->size())
           return {false, "Assign: no executor " + std::to_string(n)};
         if (executors_->flashing(i))
@@ -2734,8 +2739,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     for (const int n : numbers) {
       if (n <= 0)
         continue;
-      const auto idx = n >= 201 ? static_cast<std::size_t>(n - 201)
-                                : static_cast<std::size_t>(n - 1);
+      const auto idx = executor_slot(n);
       if (idx >= executors_->size() || executors_->flashing(idx))
         continue;
       const auto old = executors_->sequence_of(idx);
@@ -2820,7 +2824,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // Which sequence each executor drives is show data: without it a reloaded show
       // put every executor back on sequence N and the operator's layout was gone.
       if (executors_ != nullptr) {
+        saved.executor_addressing=executors_->addressing();
         for (std::size_t i = 0; i < executors_->size(); ++i) {
+          if (!executors_->has_saved_slot(i)) continue;
           SavedExecutor sx;
           sx.number = static_cast<int>(i) + 1;
           sx.sequence = executors_->sequence_of(i);
@@ -3351,7 +3357,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (numbers.empty() || !executors_) return {false, "Off Executor needs an assigned executor"};
       for (const int number : numbers) {
         if (number <= 0) return {false, "Off Executor: invalid number"};
-        const auto index = static_cast<std::size_t>(number >= 201 ? number - 201 : number - 1);
+        const auto index = executor_slot(number);
         if (index >= executors_->size() || executors_->sequence_of(index) <= 0)
           return {false, "Off Executor " + std::to_string(number) + ": no sequence assigned"};
         const int sequence = executors_->sequence_of(index);

@@ -92,7 +92,8 @@ int main() {
     assert(c.load_revision()==old_rev+1 && b.current_path()==(tmp.path/"Quick Start Guide 1.show").string());
     assert(fs::is_regular_file(b.current_path()) && b.take_new_profile_policy()==true);
     c.tick(0,false);
-    assert(c.dmx_frame(1)[10] == 0 && bank.size() == 12);
+    assert(c.dmx_frame(1)[10] == 0 && bank.size() == ExecutorBank::kPhysicalPageSize && bank.sequence_of(0)==0 &&
+           bank.addressing()==ExecutorAddressing::Physical);
 
     // Independent authoring cannot silently create a proprietary native container.
     click(BackupButton::SaveShow);

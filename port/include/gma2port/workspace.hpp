@@ -86,6 +86,18 @@ public:
     // --- the window area ------------------------------------------------------------
     static Rect window_area_rect(int width, int height, const Theme& t);
     static Rect view_button_rect(int width,int height,const Theme& t,int slot);
+    // Screen 3/4 two rows of 15; 0..14 faders, 15..29 buttons. Screen 2
+    // has no hardware dials in its bottom readout area.
+    static Rect numbered_executor_rect(int width,int height,const Theme& t,std::size_t cell);
+    static int numbered_executor_number(const Theme& t,std::size_t cell);
+    static Rect numbered_strip_rect(int width,int height,const Theme& t);
+    enum class Screen2Control {NoControl,SelectedMaster,XFade,Select,GoBack,Go,ProgramTime,ExecTime,EncoderLabel};
+    struct Screen2Hit { Screen2Control control=Screen2Control::NoControl; int encoder=-1; double level=0; };
+    static Rect screen2_rect(int width,int height,const Theme& t,Screen2Control control);
+    static Screen2Hit screen2_hit(int width,int height,const Theme& t,int px,int py);
+    static void render_screen2_status(Surface&,int width,int height,const Theme&,
+        double selected_master, bool default_times);
+
     static Rect window_title_rect(int width, int height, const Theme& t, std::size_t index,
                                   std::size_t count);
     static Rect window_body_rect(int width, int height, const Theme& t, std::size_t index,
@@ -124,11 +136,14 @@ public:
     // Treating the whole cell as one "Go" (or as one "Select") is what made the grid feel fake:
     // there was no way to reach the assign menu or the editor, and no way to select an executor
     // without starting it.
-    enum class ExecutorZone { None, Title, Middle, Key };
+    enum class ExecutorZone { None, Title, Middle, Key, Fader };
     struct ExecutorHit {
         int index = -1;      // which cell, or -1
         ExecutorZone zone = ExecutorZone::None;
         std::size_t key = 0; // which key, when zone == Key
+        int number=0;        // printed physical address, not a dense bank index
+        bool fader=false;    // uses fader rather than button page
+        double level=0.0;    // only for Fader zone
         explicit operator bool() const { return index >= 0 && zone != ExecutorZone::None; }
     };
     static ExecutorHit executor_hit(int width, int height, const Theme& t, int px, int py);
@@ -198,7 +213,12 @@ public:
                        const Rect* window_frames = nullptr,
                        // Layer Control: false hides the attribute/layer strip row.
                        bool show_layers = true,
-                       const char* command_prompt = "[Channel]> ");
+                       const char* command_prompt = "[Channel]> ",
+                       bool attribute_context=true, bool offline_status=false);
+    // Draw the two real numbered-screen playback strips using the same physical
+    // slot-to-model binding used by executor_hit. Missing assignments stay blank.
+    static void render_numbered_executors(Surface& s, int w,int h,const Theme& t,
+        const ExecutorView* cells,int fader_page,int button_page);
 };
 
 } // namespace gma2port

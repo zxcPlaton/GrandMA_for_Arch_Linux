@@ -17,12 +17,13 @@ s=Desk(a.binary,a.xvfb,a.output,number=196,tcp_loopback=a.tcp_loopback)
 def differs(a,b,region):
     return ImageChops.difference(a.crop(region),b.crop(region)).getbbox() is not None
 try:
+    s.create_command_sheets()
     s.cmd("patch fixture 71 at universe 1 address 71 type dimmer")
     s.cmd("StagePosition Fixture 71 X 0 Y 0 Z 4")
     s.cmd("fixture 71 at 100")
     initial=s.grab("initial_command")
-    # Match the user's start: three default sheets and a genuine uncovered
-    # area beneath them. No Window command, no CLI to choose the window.
+    # Three operator-created sheets with a genuine uncovered area beneath.
+    # No Window command or CLI is used to create them or the Stage.
     s.click_wait(360,500,"basic-window: opened screen=0")
     sheets=s.grab("create_basic_window_sheets")
     assert differs(initial,sheets,(74,240,667,562))
@@ -35,20 +36,20 @@ try:
     added=s.grab("command_stage_added")
     assert differs(initial,added,(556,250,739,467))
     # Numbered screen is real and initially empty; add a full-width Stage.
-    s.click_wait(1230,478,"console: Screen 2 -> view 4")
+    s.screen(2)
     empty=s.grab("screen2_empty")
     s.click_wait(360,340,"basic-window: opened screen=4")
     s.numbered_menu(521,284,"basic-window: tab=4")
     s.numbered_menu(484,445,"basic-window: opened Stage with native 3D")
     stage=s.grab("screen2_stage_3d")
     assert differs(empty,stage,(4,27,1065,575))
-    s.click_wait(55,70,"stage-3d: control=0 enabled=0 ok=1")
+    s.click_wait(55,44,"stage-3d: control=0 enabled=0 ok=1")
     plan=s.grab("screen2_plan")
     assert differs(stage,plan,(25,100,1065,550))
-    s.click_wait(55,70,"stage-3d: control=0 enabled=1 ok=1")
+    s.click_wait(55,44,"stage-3d: control=0 enabled=1 ok=1")
     # Official Store -> View button -> naming and selected screen; current
     # state is captured, not a fake screenshot or a hard-coded preset.
-    s.wing(True);s.click_wait(778,384,"console: Store -> line='Store ");s.wing(False)
+    s.wing(True);s.click_wait(794,385,"console: Store -> line='Store ");s.wing(False)
     s.numbered_view(1,"view-button: store dialog screen=2 slot=1")
     s.grab("store_view_dialog")
     s.type("Stage view")
@@ -58,7 +59,7 @@ try:
     assert (s.root/"config/gma2port/views-v1.txt").is_file()
     s.grab("view_saved")
     # Screen 3 is independent; coming back restores the full-size window.
-    s.click_wait(1230,555,"console: Screen 3 -> view 5")
+    s.screen(3)
     s.grab("screen3_empty")
     s.click_wait(360,340,"basic-window: opened screen=5")
     s.numbered_menu(621,284,"basic-window: tab=5")
@@ -70,7 +71,7 @@ try:
     assert differs(feedback,changed,(5,53,1065,550))
     s.cmd("71 at 100")
     s.cmd("channel")
-    s.click_wait(1230,478,"console: Screen 2 -> view 4")
+    s.screen(2)
     restored=s.grab("screen2_stage_restored")
     assert not differs(stage,restored,(15,100,1065,550))
     # Clear Screen removes window arrangement only, not the command screen

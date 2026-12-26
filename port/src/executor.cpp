@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 #include <utility>
 
 namespace gma2port {
@@ -62,6 +63,7 @@ bool ExecutorBank::assign_button(std::size_t index, ButtonFunction function) {
 }
 
 void ExecutorBank::assign_sequences(const std::vector<std::string>& labels) {
+  addressing_ = ExecutorAddressing::Legacy;
   executors_.clear();
   saved_fader_.clear();
   flashing_.clear();
@@ -78,7 +80,8 @@ void ExecutorBank::assign_sequences(const std::vector<std::string>& labels) {
   }
 }
 
-void ExecutorBank::restore_slots(std::vector<Executor> slots) {
+void ExecutorBank::restore_slots(std::vector<Executor> slots, ExecutorAddressing addressing) {
+  addressing_ = addressing;
   executors_ = std::move(slots);
   saved_fader_.clear();
   flashing_.assign(executors_.size(), false);
@@ -89,14 +92,61 @@ void ExecutorBank::restore_slots(std::vector<Executor> slots) {
 }
 
 void ExecutorBank::new_show() {
-  std::vector<Executor> slots(12);
-  for (std::size_t i = 0; i < slots.size(); ++i) {
+  std::vector<Executor> slots(kPhysicalPageSize);
+  for (std::size_t i = 0; i < slots.size(); ++i)
     slots[i].number = static_cast<int>(i + 1);
-    slots[i].sequence = 0;
+  restore_slots(std::move(slots), ExecutorAddressing::Physical);
+}
+
+std::optional<std::size_t> ExecutorBank::display_slot(std::size_t page, int number) const {
+  if (!((number >= 1 && number <= 30) || (number >= 101 && number <= 130) ||
+        (number >= 201 && number <= 220))) return {};
+  const std::size_t stride = addressing_ == ExecutorAddressing::Physical ? kPhysicalPageSize : 30;
+  std::size_t within = 0;
+  if (addressing_ == ExecutorAddressing::Physical) within = static_cast<std::size_t>(number - 1);
+  else if (number >= 201) within = static_cast<std::size_t>(number - 201);
+  else if (addressing_ == ExecutorAddressing::NativeButtons) return {}; // not decoded in native shows
+  else within = static_cast<std::size_t>(number >= 101 ? number - 101 : number - 1);
+  if (within >= size() || page > (size() - 1 - within) / stride) return {};
+  return page * stride + within;
+}
+
+bool ExecutorBank::make_physical_page_available(std::size_t page) {
+  if (addressing_ != ExecutorAddressing::Physical || page > (kMaxSlots-1)/kPhysicalPageSize) return false;
+  const auto wanted = std::min(kMaxSlots,(page+1)*kPhysicalPageSize);
+  if (wanted > size()) {
+    const auto old = size();
+    executors_.resize(wanted);
+    saved_fader_.resize(wanted,1.0);
+    flashing_.resize(wanted,false);
+    for (auto i=old;i<wanted;++i) executors_[i].number=static_cast<int>(i+1);
   }
-  slots[0].sequence = 1;
-  slots[0].label = "SEQUENCE 1";
-  restore_slots(std::move(slots));
+  return true;
+}
+
+bool ExecutorBank::has_saved_slot(std::size_t i) const {
+  if (i>=size()) return false;
+  if (addressing_!=ExecutorAddressing::Physical) return true;
+  const auto& e=executors_[i];
+  return e.sequence!=0 || !e.label.empty() || authored_fader(i)!=1.0 ||
+         e.button_function!=ButtonFunction::Go || e.priority!=ExecutorPriority::LegacyMax;
+}
+
+std::size_t ExecutorBank::command_slot(int number) const {
+  if (number <= 0) return kInvalidSlot;
+  // Old text and mapping remain exact, including later packed pages (231...).
+  // Only 201..220 of each 30-wide native page have confirmed assignments.
+  const bool packed_buttons = addressing_ != ExecutorAddressing::Physical && number >= 201;
+  if (addressing_ == ExecutorAddressing::NativeButtons && (!packed_buttons || (number-201)%30 >= 20))
+    return kInvalidSlot;
+  const auto index = static_cast<std::size_t>(number - (packed_buttons ? 201 : 1));
+  return index < size() ? index : kInvalidSlot;
+}
+
+int ExecutorBank::command_number(std::size_t index) const {
+  const int base = addressing_ == ExecutorAddressing::Physical ? 1 : 201;
+  return index < size() && index <= static_cast<std::size_t>(std::numeric_limits<int>::max()-base)
+         ? base + static_cast<int>(index) : 0;
 }
 
 double ExecutorBank::authored_fader(std::size_t index) const {
@@ -123,9 +173,13 @@ double ExecutorBank::fader(std::size_t index) const {
 bool ExecutorBank::assign_sequence(std::size_t index, int sequence) {
   if (index >= executors_.size() || sequence <= 0)
     return false;
-  executors_[index].sequence = sequence;
-  if (executors_[index].label.empty())
-    executors_[index].label = "SEQ " + std::to_string(sequence);
+  auto& slot=executors_[index];
+  // Update this port's generated fallback on reassignment; authored names
+  // are not overwritten. A title saying "SEQ 2" cannot drive sequence 1.
+  const bool fallback = slot.label.empty() ||
+      (slot.sequence > 0 && slot.label == "SEQ " + std::to_string(slot.sequence));
+  slot.sequence = sequence;
+  if (fallback) slot.label = "SEQ " + std::to_string(sequence);
   return true;
 }
 
@@ -135,6 +189,7 @@ bool ExecutorBank::clear_assignment(std::size_t index) {
   // 0 is the bank's own "drives nothing" value (sequence_of() returns 0 for it), so clearing needs no
   // second sentinel. Out of range is refused rather than silently ignored.
   executors_[index].sequence = 0;
+  executors_[index].label.clear();
   executors_[index].priority=ExecutorPriority::LegacyMax;
   return true;
 }
@@ -165,10 +220,10 @@ void ExecutorBank::set_flash(std::size_t index, bool on) {
 std::map<int, double>
 ExecutorBank::combine(const std::vector<std::map<int, double>>& sequence_outputs) const {
   std::map<int, double> out;
-  const std::size_t n = std::min(executors_.size(), sequence_outputs.size());
-  for (std::size_t i = 0; i < n; ++i) {
-    const double level = executors_[i].fader;
-    for (const auto& [fixture, percent] : sequence_outputs[i]) {
+  for (const auto& executor : executors_) {
+    if (executor.sequence <= 0 || static_cast<std::size_t>(executor.sequence) > sequence_outputs.size()) continue;
+    const double level = executor.fader;
+    for (const auto& [fixture, percent] : sequence_outputs[static_cast<std::size_t>(executor.sequence - 1)]) {
       const double scaled = std::clamp(percent * level, 0.0, 100.0);
       auto it = out.find(fixture);
       // HTP: the brightest wins. This is a stated design choice, not a claim

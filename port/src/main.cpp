@@ -381,6 +381,8 @@ int main(int argc, char** argv) {
 
   auto session_owner=std::make_unique<gma2port::SessionState>();
   auto& session=*session_owner;
+  // The actual factory console displays the mode/layer row even with no patch.
+  session.layer_control=true;
   session.fixture_library_diagnostics = fixture_library.sources;
   session.fixture_library_diagnostics.insert(session.fixture_library_diagnostics.end(),
       fixture_library.diagnostics.begin(), fixture_library.diagnostics.end());
@@ -503,6 +505,7 @@ int main(int argc, char** argv) {
   // Hand the same bank to the console so `Assign` and Save/Load act on the executors
   // the window draws, not on a second copy.
   console.set_executors(&bank);
+  if(new_show)(void)console.select_executor_slot(0);
   // The protocol name comes from the sink itself, so the status bar cannot claim
   // Art-Net while the sACN sink is the one sending.
   session.protocol = output ? output->protocol() : nullptr;
@@ -556,6 +559,9 @@ int main(int argc, char** argv) {
     summary_revision = console.load_revision();
     backup.set_current_path(console.loaded_file());
     flashing_executor = -1;
+    session.assign_executor=session.editor_executor=session.executor_editor=gma2port::SessionState::kNoExecutor;
+    session.last_go_executor=console.last_go_executor();
+    session.dialog=gma2port::DialogKind::Closed;
     session.pool_copy_source_number.clear();
     session.window_pool_scroll.fill(0);
     session.window_pool_selected.fill(-1);
@@ -570,7 +576,6 @@ int main(int argc, char** argv) {
         fixtures.push_back(entry.fixture);
       session.patch_layers = gma2port::patch_layers_from(fixtures);
       session.fader_page = session.button_page = session.executor_page = 0;
-      session.selected_executor = -1;
       if(switch_show_profile)switch_show_profile();
       return;
     }
@@ -692,31 +697,29 @@ int main(int argc, char** argv) {
     // A named show never inherits the anonymous or another show's profile.
   };
   if(new_show||own_show)load_active_profile();
-  const auto persist_views=[&]() {
-    if(view_config_path.empty())return false;
+  const auto persist_store=[&](const std::filesystem::path& filename,const gma2port::SessionState::UserViews& store) {
+    if(filename.empty())return false;
     std::error_code ec;
-    std::filesystem::create_directories(view_config_path.parent_path(),ec);
+    std::filesystem::create_directories(filename.parent_path(),ec);
     if(ec)return false;
-    std::string pattern=(view_config_path.parent_path()/".views-v1-XXXXXX").string();
+    std::string pattern=(filename.parent_path()/".layout-XXXXXX").string();
     const int fd=mkstemp(pattern.data());if(fd<0)return false;::close(fd);
     bool ok=false;
     {
       std::ofstream out(pattern,std::ios::trunc);
       if(out){
-        const auto result=gma2port::write_view_store(out,session.user_views,valid_window,valid_pool);
-        out.flush();ok=result.ok&&out.good();
+        const auto result=gma2port::write_view_store(out,store,valid_window,valid_pool);
+        out.flush();ok=result.ok&&out.good();out.close();ok=ok&&!out.fail();
       }
     }
-    if(ok){std::filesystem::rename(pattern,view_config_path,ec);ok=!ec;}
+    if(ok){std::filesystem::rename(pattern,filename,ec);ok=!ec;}
     if(!ok){std::error_code ignored;std::filesystem::remove(pattern,ignored);}
-    std::fprintf(stderr,"view-profile: save ok=%d\n",ok?1:0);
     return ok;
   };
-  save_view_to_own_path=[&](const std::string& target){
-    if(!gma2port::is_port_show(target))return; // MA native files are never rewritten as view stores
-    const auto prior=view_config_path;view_config_path=scoped_profile(target);
-    if(!persist_views())backup.profile_write_failed();
-    if(!console.source_show().empty())view_config_path=prior; // keep the open native source's separate scope
+  const auto persist_views=[&]() {
+    const bool ok=persist_store(view_config_path,session.user_views);
+    std::fprintf(stderr,"view-profile: save ok=%d\n",ok?1:0);
+    return ok;
   };
   // Reset only workspace/layout state; the successful show load owns the rig.
   const auto reset_working_layout=[&](){
@@ -724,6 +727,9 @@ int main(int argc, char** argv) {
     const auto defaults=std::make_unique<SessionState>();
     session.windows=defaults->windows;session.focus_window=defaults->focus_window;
     session.window_pool_kind=defaults->window_pool_kind;session.screen_view=defaults->screen_view;
+    session.return_view=defaults->return_view;session.command_wing_open=false;session.active_view_page=1;
+    session.layer_control=true;session.multi_control=false;
+    ui.set_workspace_screen(session.public_screen_number());ui.set_command_wing_open(false);
     session.window_pool_grids={};session.screen_pool_grids={};
     session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
     session.screen_stage_settings={};session.set_stage_settings({});
@@ -754,15 +760,13 @@ int main(int argc, char** argv) {
     const auto stage=current?session.stage_settings():session.screen_stage_settings[idx];
     a.stage_3d=stage_present&&stage.enabled;a.stage_scenery_visible=stage_present&&stage.scenery_visible;
     a.stage_wireframe=stage_present&&stage.camera.wireframe;if(stage_present&&valid_stage_camera(stage.camera))a.stage_camera=stage.camera;
-    Theme th=ui.theme();th.expanded_workspace=n!=1;
+    Theme th=ui.theme();th.set_workspace_screen(n);
     auto area=Workspace::window_area_rect(win.width,win.height,th);
     WindowLayout layout;
-    if(current)layout=window_frames;
-    else if(screen_frames_ready[idx]){layout=screen_frames[idx];layout.recontain(screen_frame_areas[idx],area);}
-    else {
-      std::size_t count=0;for(auto wt:a.windows)count+=wt!=SessionState::WindowType::Empty;
-      layout.reset(area.x,area.y,area.w,area.h,count);
-    }
+    std::size_t count=0;for(auto wt:a.windows)count+=wt!=SessionState::WindowType::Empty;
+    if(current&&window_frames.size()==count&&frame_screen==screen)layout=window_frames;
+    else if(!current&&screen_frames_ready[idx]&&screen_frames[idx].size()==count){layout=screen_frames[idx];layout.recontain(screen_frame_areas[idx],area);}
+    else layout.reset(area.x,area.y,area.w,area.h,count);
     std::size_t slot=0;
     for(std::size_t i=0;i<a.windows.size();++i)
       if(a.windows[i]!=SessionState::WindowType::Empty)
@@ -774,7 +778,7 @@ int main(int argc, char** argv) {
     for(const auto& [n,a]:view.screens) {
       const auto screen=SessionState::view_for_public_screen(n);
       const auto idx=static_cast<std::size_t>(screen);
-      Theme th=ui.theme();th.expanded_workspace=n!=1;
+      Theme th=ui.theme();th.set_workspace_screen(n);
       const auto area=Workspace::window_area_rect(win.width,win.height,th);
       std::size_t count=0;for(auto wt:a.windows)count+=wt!=SessionState::WindowType::Empty;
       WindowLayout restored;restored.reset(area.x,area.y,area.w,area.h,count);
@@ -812,6 +816,64 @@ int main(int argc, char** argv) {
       }
     }
   };
+  // The working layout is distinct from user-created Views. Use the same
+  // bounded, transactional arrangement codec, in a separate sidecar that
+  // is never read into the operator's View Pool. Anonymous and named own
+  // shows each have their own scope; a native Load always uses the source.
+  using WorkingScreens=gma2port::SessionState::UserViews::ScreenSet;
+  const auto working_path=[](const std::filesystem::path& views) {
+    return views.empty()?std::filesystem::path{}:views.parent_path()/"working-v1.txt";
+  };
+  const auto capture_working=[&](){
+    WorkingScreens result;
+    for(int n=1;n<=6;++n)result.emplace(n,capture_view_screen(n));
+    return result;
+  };
+  std::optional<WorkingScreens> persisted_working;
+  const auto persist_working=[&](const std::filesystem::path& views,const WorkingScreens& screens){
+    gma2port::SessionState::UserViews working;
+    // The single reserved sidecar record's ID is the known View Button page.
+    if(!working.store_view(session.active_view_page,"Working arrangement",screens))return false;
+    const bool ok=persist_store(working_path(views),working);
+    std::fprintf(stderr,"working-layout: save ok=%d\n",ok?1:0);
+    return ok;
+  };
+  const auto load_working=[&](){
+    persisted_working.reset();
+    const auto file=working_path(view_config_path);
+    if(file.empty())return;
+    std::ifstream in(file);
+    if(!in)return;
+    gma2port::SessionState::UserViews working;
+    auto r=gma2port::read_view_store(in,working,valid_window,valid_pool);
+    const auto* view=working.views().size()==1?&working.views().begin()->second:nullptr;
+    const bool valid=r.ok&&view&&view->id>=1&&view->id<=10&&view->screens.size()==6;
+    if(valid){
+      session.active_view_page=view->id;restore_view(*view);persisted_working=view->screens;
+      std::fprintf(stderr,"working-layout: restored six screens\n");
+    }else std::fprintf(stderr,"working-layout: unavailable; factory arrangement retained\n");
+  };
+  const auto autosave_working=[&](){
+    // Native source is authority on every Load; Save As captures the local
+    // modifications as part of the newly independent own show's profile.
+    if(!console.source_show().empty()||view_config_path.empty())return;
+    if(session.drag_window>=0)return;
+    auto now=capture_working();
+    if(!persisted_working){persisted_working=std::move(now);return;}
+    if(*persisted_working!=now&&persist_working(view_config_path,now))persisted_working=std::move(now);
+  };
+  if(new_show||own_show)load_working();
+  save_view_to_own_path=[&](const std::string& target){
+    if(!gma2port::is_port_show(target))return; // do not rewrite native show
+    const auto prior=view_config_path;
+    view_config_path=scoped_profile(target);
+    const auto working=capture_working();
+    const bool views_ok=persist_views();
+    const bool working_ok=persist_working(view_config_path,working);
+    if(!views_ok||!working_ok)backup.profile_write_failed();
+    if(!console.source_show().empty())view_config_path=prior;
+    else if(working_ok)persisted_working=working;
+  };
   gma2port::NativeViewImport native_profiles;
   bool native_profile_pending=false;
   unsigned native_profile_slot=0,native_page=0;
@@ -823,8 +885,12 @@ int main(int argc, char** argv) {
     reset_working_layout();
     auto projected=project_native_profile(chosen->second,native_page);
     session.user_views=std::move(projected.views);
+    session.active_view_page=native_page>=1&&native_page<=10?static_cast<int>(native_page):1;
     SessionState::UserViews::View working;working.screens=std::move(projected.working);
-    for(int n=1;n<=6;++n)if(!working.screens.count(n)){SessionState::UserViews::Arrangement a;a.windows.fill(SessionState::WindowType::Empty);a.pools.fill(PoolKind::Preset);working.screens.emplace(n,a);}
+    // A missing working display retains the factory arrangement. A display
+    // explicitly present with zero widgets is restored as an empty screen,
+    // not silently treated as missing and not filled with a convenience sheet.
+    std::fprintf(stderr,"native-view: working displays supplied=%zu; missing displays retain factory\n",working.screens.size());
     restore_view(working);
     const auto previews=rebuild_native_view_thumbnails(session,ui,summary,browser);
     std::fprintf(stderr,"native-view: generated %zu independent thumbnails\n",previews);
@@ -839,7 +905,7 @@ int main(int argc, char** argv) {
   };
   const auto begin_native_profile=[&](const std::string& source,unsigned preferred,unsigned page){
     using namespace gma2port;
-    reset_working_layout();session.user_views.clear();view_config_path.clear();native_profile_pending=false;native_profiles={};native_profile_slot=0;native_page=0;native_profile_scroll=0;
+    reset_working_layout();session.user_views.clear();view_config_path.clear();persisted_working.reset();native_profile_pending=false;native_profiles={};native_profile_slot=0;native_page=0;native_profile_scroll=0;
     try{native_profiles=decode_native_views(gma2::read_container(source));}
     catch(const std::exception&){native_profiles.status=NativeViewImport::DecodeState::Corrupt;native_profiles.diagnostic="cannot read native container";}
     if(native_profiles.status!=NativeViewImport::DecodeState::Ok||native_profiles.profiles.empty()){
@@ -864,9 +930,15 @@ int main(int argc, char** argv) {
     if(!console.source_show().empty()){begin_native_profile(console.source_show(),0,0);return;}
     native_profile_pending=false;native_profiles={};
     view_config_path=scoped_profile(console.loaded_file());
-    if(!policy.has_value()){reset_working_layout();load_active_profile();return;}
+    persisted_working.reset();
+    if(!policy.has_value()){reset_working_layout();load_active_profile();load_working();return;}
+    if(backup.clears_data())(void)console.select_executor_slot(0);
     if(*policy){session.user_views.clear();reset_working_layout();std::fprintf(stderr,"view-profile: reset working layouts for new show\n");}
-    if(!persist_views())backup.profile_write_failed();
+    const auto working=capture_working();
+    const bool views_ok=persist_views();
+    const bool working_ok=persist_working(view_config_path,working);
+    if(working_ok)persisted_working=working;
+    if(!views_ok||!working_ok)backup.profile_write_failed();
   };
   if(!own_show&&!new_show)begin_native_profile(path,requested_native_profile,requested_native_page);
   const auto native_picker_rect=[&](){return gma2port::Rect{std::max(0,(win.width-620)/2),std::max(0,(win.height-420)/2),std::min(620,win.width),std::min(420,win.height)};};
@@ -887,7 +959,7 @@ int main(int argc, char** argv) {
     if(button==Button4){native_profile_scroll=std::max(0,native_profile_scroll-1);return;}
     if(button==Button5){native_profile_scroll=std::min(std::max(0,static_cast<int>(native_profiles.profiles.size())-8),native_profile_scroll+1);return;}
     if(button!=Button1)return;
-    if(Rect{r.x+12,r.y+r.h-52,105,34}.contains(x,y)){native_profile_pending=false;return;}
+    if(Rect{r.x+12,r.y+r.h-52,105,34}.contains(x,y)){native_profile_pending=false;session.set_response("Native layout skipped; factory workspace",true);std::fprintf(stderr,"native-view: layout skipped\n");return;}
     if(Rect{r.x+r.w-126,r.y+r.h-52,114,34}.contains(x,y)){apply_native_profile();return;}
     const auto slots=picker_profile_rows();for(std::size_t i=0;i<slots.size();++i)if(Rect{r.x+12,r.y+40+static_cast<int>(i)*29,r.w/2-18,25}.contains(x,y)){native_profile_slot=slots[i];native_page=0;const auto& pages=native_profiles.profiles.at(native_profile_slot).pages;if(pages.size()==1&&pages.begin()->first<=10)native_page=pages.begin()->first;return;}
     if(native_profile_slot)for(unsigned p=1;p<=10;++p)if(native_profiles.profiles.at(native_profile_slot).pages.count(p)&&Rect{r.x+r.w/2+10+static_cast<int>((p-1)%5)*49,r.y+66+static_cast<int>((p-1)/5)*33,44,28}.contains(x,y)){native_page=p;return;}
@@ -948,6 +1020,8 @@ int main(int argc, char** argv) {
 
   // Redraws the whole frame. Every state change funnels through here so the
   // window can never show rows that disagree with the browser's selection.
+  std::string numbered_notice,last_numbered_response;
+  double numbered_notice_until=0;
   const auto redraw = [&]() {
     if(line.empty()&&!session.preset_scope_open)session.pending_preset_scope=gma2port::PresetScope::Legacy;
     refresh_show_if_loaded();
@@ -970,7 +1044,8 @@ int main(int argc, char** argv) {
     {
       const auto previous_area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
       if(frame_screen!=session.screen_view)session.command_wing_open=false;
-      ui.set_expanded_workspace(session.has_workspace() && session.screen_view!=gma2port::SessionState::ScreenView::Command);
+      ui.set_workspace_screen(session.public_screen_number());
+      ui.set_attribute_context(!console.patch().entries().empty()||!programmer.selection().empty()||console.effects().size()!=0);
       ui.set_command_wing_open(session.command_wing_open);
       const std::size_t shown_now = visible_window_count(session);
       const auto area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
@@ -1020,6 +1095,9 @@ int main(int argc, char** argv) {
       }
       frame_cells=session.windows;new_frame_anchor.reset();
     }
+    const auto selected_slot=console.selected_executor_slot();
+    session.selected_executor=selected_slot?static_cast<int>(*selected_slot):gma2port::SessionState::kNoExecutor;
+    autosave_working();
     draw_console_layout(surface, ui, summary, browser, session, line.text(),
                         session.focus_window, session.active_attribute_tab,
                        // Multi Control replaces the three separate Tools bars, INCLUDING Layer
@@ -1027,6 +1105,22 @@ int main(int argc, char** argv) {
                        // passing layer_control alone left the top strip alongside Multi Control.
                        session.active_value_layer, &window_frames,
                        session.layer_control && !session.multi_control);
+    // Numbered playback screens have no command strip in the measured
+    // layout. Keep a refused operation visible there, without inserting a
+    // permanent extra row or painting anything in a clean workspace.
+    const std::string current_response=session.response?session.response:"";
+    if(current_response!=last_numbered_response){
+      last_numbered_response=current_response;
+      if(ui.theme().numbered_playback()&&!session.response_ok&&!current_response.empty()){
+        numbered_notice=current_response;numbered_notice_until=now_seconds()+3.;
+      }else numbered_notice_until=0;
+    }
+    if(!ui.theme().numbered_playback())numbered_notice_until=0;
+    if(numbered_notice_until>now_seconds()&&!numbered_notice.empty()){
+      const auto area=gma2port::Workspace::numbered_strip_rect(win.width,win.height,ui.theme());
+      const int h=22,w=std::min(area.w-8,600),x=area.x+4,y=area.y+4;
+      if(w>12){auto message=numbered_notice;while(!message.empty()&&gma2port::stroke_text_width(message,11)>w-8)message.pop_back();surface.fill_rect(x,y,w,h,0x231A13);surface.frame_rect(x,y,w,h,ui.theme().warn);surface.stroke_text_line(x+4,y+5,message,ui.theme().text,11);}
+    }
     backup.draw(surface, ui.theme());
     native_picker_draw();
     present(win, surface);
@@ -1730,8 +1824,8 @@ int main(int argc, char** argv) {
       }
       // Repaint only when the picture moved; an idle window still streams to the
       // wire, but repainting an unchanged frame is pure flicker.
-      if (animating)
-        redraw();
+      if (numbered_notice_until>0&&now_s>=numbered_notice_until){numbered_notice_until=0;redraw();}
+      else if (animating)redraw();
     }
     // Drain received DMX each pass. poll() is non-blocking, so an idle rig costs one
     // failed recv() and nothing else. Only redraw when a frame actually arrived:
@@ -1816,7 +1910,7 @@ int main(int argc, char** argv) {
                    static_cast<unsigned>(ev.xkey.state), static_cast<unsigned long>(ks), n,
                    n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
 
-      if(native_profile_pending){if(ks==XK_Escape)native_profile_pending=false;else if(ks==XK_Return||ks==XK_KP_Enter)apply_native_profile();redraw();break;}
+      if(native_profile_pending){if(ks==XK_Escape){native_profile_pending=false;session.set_response("Native layout skipped; factory workspace",true);std::fprintf(stderr,"native-view: layout skipped\n");}else if(ks==XK_Return||ks==XK_KP_Enter)apply_native_profile();redraw();break;}
       if (backup.visible()) {
         // Modal path input belongs only to Backup. The command prompt underneath
         // is preserved, and Enter never confirms a destructive operation.
@@ -2849,7 +2943,7 @@ int main(int argc, char** argv) {
                   session.assign_type = static_cast<gma2port::AssignType>(row);
                   if (session.assign_type == AssignType::Empty && session.assign_executor >= 0) {
                     const auto cmd = parse_command("Assign Empty Executor " +
-                                                  std::to_string(session.assign_executor + 201));
+                                                  std::to_string(bank.command_number(static_cast<std::size_t>(session.assign_executor))));
                     const auto result = console.apply(cmd, programmer);
                     session.set_response(result.message, result.ok);
                     redraw();
@@ -2872,13 +2966,13 @@ int main(int argc, char** argv) {
                   const auto& picked = drs[static_cast<std::size_t>(row)];
                   std::string text;
                   if(picked.priority_choice)
-                    text="Assign Executor "+std::to_string(session.assign_executor+201)+
+                    text="Assign Executor "+std::to_string(bank.command_number(static_cast<std::size_t>(session.assign_executor)))+
                          " /Priority = "+executor_priority_name(*picked.priority_choice);
                   else if (picked.button_function)
                     text = std::string("Assign ") + button_function_name(*picked.button_function) +
-                           " Executor " + std::to_string(session.assign_executor + 201);
+                           " Executor " + std::to_string(bank.command_number(static_cast<std::size_t>(session.assign_executor)));
                   else if (picked.assign_object_number > 0 && session.assign_type == AssignType::Sequence)
-                    text = "Assign Executor " + std::to_string(session.assign_executor + 201) +
+                    text = "Assign Executor " + std::to_string(bank.command_number(static_cast<std::size_t>(session.assign_executor))) +
                            " Sequence " + std::to_string(picked.assign_object_number);
                   if (!text.empty()) {
                     const auto result = console.apply(parse_command(text), programmer);
@@ -3241,6 +3335,32 @@ int main(int argc, char** argv) {
           std::fprintf(stderr, "workspace: encoder %zu precision=%d\n", which, mode);
           redraw();
           break;
+        }
+        // Screen 2 has value tiles, not physical rotary dials. Its separate
+        // status controls use the real selected executor, and refuse timing
+        // operations which have no verified backend yet.
+        const auto footer=Workspace::screen2_hit(win.width,win.height,th,mx,my);
+        if(footer.control!=Workspace::Screen2Control::NoControl){
+          using FC=Workspace::Screen2Control;
+          const auto slot=console.selected_executor_slot();
+          const int seq=slot?bank.sequence_of(*slot):0;
+          if(footer.control==FC::Select){line.set_text("Select ");session.set_response("Select an executor",true);}
+          else if(footer.control==FC::SelectedMaster){
+            if(slot&&seq>0){bank.set_fader(*slot,footer.level);console.set_sequence_master(seq,bank.fader(*slot));session.set_response("Selected executor master changed",true);}
+            else session.set_response("Selected executor has no assigned sequence",false);
+          }else if(footer.control==FC::Go||footer.control==FC::GoBack){
+            if(!slot||seq<=0)session.set_response("Selected executor has no assigned sequence",false);
+            else{const std::string cmd=std::string(footer.control==FC::Go?"Go Executor ":"GoBack Executor ")+std::to_string(bank.command_number(*slot));const auto result=console.apply(parse_command(cmd,summary.attribute_names),programmer);session.set_response(result.message,result.ok);}
+          }else if(footer.control==FC::EncoderLabel){
+            static const char* const names[8][4]={{"Dimmer","Dimmer 2","Curve","NonDim"},{"Pan","Tilt","P/T Speed","Spin"},{"Gobo 1","Gobo 2","Rotate","Index"},{"Red","Green","Blue","White"},{"Zoom","Focus","Iris","Frost"},{"Focus","Zoom","Auto","Track"},{"Speed","Rate","Shape","Random"},{"Blade","Rotate","Frost","Prism"}};
+            if(footer.encoder>=0&&footer.encoder<4&&programmer.selection_kind()==ObjectKind::Fixture&&!programmer.selection().empty()){
+              const char* attr=names[session.active_attribute_tab%8][footer.encoder];
+              session.attribute_calculator=named_attribute_calculator(console.patch(),programmer,attr);
+              session.attribute_calculator_open=true;session.attribute_calculator_input.clear();session.attribute_calculator_notice.clear();session.attribute_calculator_scroll=0;
+              std::fprintf(stderr,"attribute-calculator: opened %s named=%zu\n",attr,session.attribute_calculator.choices.size());
+            }else session.set_response("Select a patched fixture before editing an attribute",false);
+          }else session.set_response("Manual XFade / Program Time / Exec Time are not implemented",false);
+          redraw();break;
         }
         // Turning an encoder: a relative At on the current selection, so the knob can only do what
         // the command line can.
@@ -4750,15 +4870,15 @@ int main(int argc, char** argv) {
                   break;
                 }
                 // The SAME page slice the renderer drew: cell i is bank index page_first + i.
-                const std::size_t first_exec = session.playback_slot_at(kind, 0);
                 int idx_hit = -1;
+                (void)bank.make_physical_page_available(static_cast<std::size_t>(std::max(1,session.playback_page(kind))-1));
                 if (session.executors != nullptr) {
                   // ONE cell geometry for the renderer and the press (playback_cell_at), including
                   // the 3 px gap between blocks of five. The old arithmetic divided by the cell
                   // height and ignored the gap, so row 2 and below hit the wrong executor.
                   idx_hit = gma2port::playback_cell_at(body.x, body.y, body.w, body.h, kind,
                                                        gma2port::kPlaybackPageCells, mx, my);
-                  if (idx_hit >= 0 && first_exec + static_cast<std::size_t>(idx_hit) < bank.size() &&
+                  if (idx_hit >= 0 && session.playback_slot_at(kind,static_cast<std::size_t>(idx_hit)) < bank.size() &&
                       (kind == gma2port::PlaybackWindowKind::ActionButtons
                            ? !st_mut.direct_action
                            : !gma2port::playback_cell_in_button(gma2port::playback_cell_rect(
@@ -4768,14 +4888,13 @@ int main(int argc, char** argv) {
                                                body.x, body.y, body.w, body.h, kind,
                                                static_cast<std::size_t>(idx_hit)),
                                            mx)) {
-                    const std::size_t bank_mid = first_exec + static_cast<std::size_t>(idx_hit);
+                    const std::size_t bank_mid = session.playback_slot_at(kind,static_cast<std::size_t>(idx_hit));
                     session.executor_editor = static_cast<int>(bank_mid);
-                    session.selected_executor = static_cast<int>(bank_mid);
-                    response_text = "Edit Executor " + std::to_string(bank_mid + 1);
+                    response_text = "Edit Executor " + std::to_string(bank.executors()[bank_mid].number);
                     session.set_response(response_text);
                     session.response_ok = true;
                     std::fprintf(stderr, "executor-editor: open on %d\n",
-                                 static_cast<int>(bank_mid) + 1);
+                                 bank.executors()[bank_mid].number);
                     redraw();
                     break;
                   }
@@ -4823,40 +4942,39 @@ int main(int argc, char** argv) {
                   redraw();
                   break;
                 }
-                const std::size_t bank_hit = first_exec + static_cast<std::size_t>(idx_hit);
+                const std::size_t bank_hit = session.playback_slot_at(kind,static_cast<std::size_t>(idx_hit));
+                if(bank_hit>=bank.size()){session.set_response("Executor position is not available in this show",false);redraw();break;}
                 if(pending_verb_from_word(line.text())==PendingVerb::Select){
                   const bool ok=console.select_executor_slot(bank_hit);
                   if(ok){session.selected_executor=static_cast<int>(bank_hit);line.clear();}
-                  session.set_response("Select Executor "+std::to_string(bank_hit+1),ok);
-                  std::fprintf(stderr,"playback-window: selected slot=%zu ok=%d\n",bank_hit+1,ok?1:0);
+                  session.set_response("Select Executor "+std::to_string(bank.executors()[bank_hit].number),ok);
+                  std::fprintf(stderr,"playback-window: selected slot=%d ok=%d\n",bank.executors()[bank_hit].number,ok?1:0);
                   redraw();break;
                 }
                 const int run_seq = session.executors != nullptr
                                         ? session.executors->sequence_of(bank_hit)
                                         : 0;
                 if (run_seq <= 0 || session.console == nullptr) {
-                  response_text = "Executor " + std::to_string(bank_hit + 1) +
+                  response_text = "Executor " + std::to_string(bank.executors()[bank_hit].number) +
                                   ": no assigned sequence to run";
                   session.set_response(response_text);
                   session.response_ok = false;
                   std::fprintf(stderr, "playback-window: executor %d has no sequence\n",
-                               static_cast<int>(bank_hit) + 1);
+                               bank.executors()[bank_hit].number);
                   redraw();
                   break;
                 }
                 {
                   const auto gr = console.press_executor(bank_hit, true, (ev.xbutton.state & ShiftMask) != 0);
-                  if (gr.ok)
-                    session.selected_executor = static_cast<int>(bank_hit);
                   if (gr.ok && bank.flashing(bank_hit))
                     flashing_executor = static_cast<int>(bank_hit);
                   response_text = gr.message.empty()
-                                      ? "Executor " + std::to_string(bank_hit + 1) + ": Go"
+                                      ? "Executor " + std::to_string(bank.executors()[bank_hit].number) + ": Go"
                                       : gr.message;
                   session.set_response(response_text);
                   session.response_ok = gr.ok;
                   std::fprintf(stderr, "playback-window: executor %d Go seq=%d ok=%d\n",
-                               static_cast<int>(bank_hit) + 1, run_seq, gr.ok ? 1 : 0);
+                               bank.executors()[bank_hit].number, run_seq, gr.ok ? 1 : 0);
                   redraw();
                   break;
                 }
@@ -6205,16 +6323,14 @@ int main(int argc, char** argv) {
         // the editor were unreachable and selecting an executor started it.
         const auto ehit = Workspace::executor_hit(win.width, win.height, th, mx, my);
         if (ehit && session.executors != nullptr) {
-          const auto local = static_cast<std::size_t>(ehit.index);
-          if (local >= gma2port::kPlaybackPageCells) {
-            session.set_response("No executor in this bank position", false);
-            redraw();
-            break;
-          }
-          const auto idx = session.page_slot(console.source_show().empty()&&ehit.zone!=Workspace::ExecutorZone::Key,local);
+          const auto page=ehit.fader?session.fader_page:session.button_page;
+          (void)bank.make_physical_page_available(page);
+          const auto slot=bank.display_slot(page,ehit.number);
+          if(!slot){session.set_response("Executor namespace/position not available in this show",false);redraw();break;}
+          const auto idx=*slot;
           if (idx < session.executors->size()) {
             const int absolute = static_cast<int>(idx);
-            const int number = 201 + absolute;
+            const int number = bank.command_number(idx);
             auto run_command = [&](const std::string& cmd) {
               const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
               auto applied = console.apply_programmer(parsed,programmer);
@@ -6275,6 +6391,10 @@ int main(int argc, char** argv) {
               session.response_ok = true;
               std::fprintf(stderr, "workspace: executor %d assign menu (assign dialog opened)\n",
                            number);
+            } else if(ehit.zone==Workspace::ExecutorZone::Fader){
+              const int seq=bank.sequence_of(idx);
+              if(seq<=0)session.set_response("Fader: no assigned sequence",false);
+              else{bank.set_fader(idx,ehit.level);console.set_sequence_master(seq,bank.fader(idx));session.set_response("Executor master changed",true);}
             } else if (ehit.zone == Workspace::ExecutorZone::Middle) {
               // The middle band is the temporary Sequence Executor Editor.
               session.editor_executor = absolute;

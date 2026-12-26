@@ -53,12 +53,15 @@ void draw_console_layout(Surface& s, Ui& ui,
                          std::size_t focused_window, std::size_t active_tab,
                          std::size_t active_layer,
                          const WindowLayout* window_frames, bool show_layers) {
-  ui.set_expanded_workspace(session.has_workspace() && session.screen_view!=SessionState::ScreenView::Command);
+  ui.set_workspace_screen(session.public_screen_number());
+  const bool attribute_context=!session.console || session.console->patch().size()!=0 ||
+      (session.programmer&&!session.programmer->selection().empty()) || session.console->effects().size()!=0;
+  ui.set_attribute_context(attribute_context);
   ui.set_command_wing_open(session.command_wing_open);
-  const Theme t = ui.theme();
+  Theme t=ui.theme();t.button_page_number=static_cast<int>(session.button_page)+1;
   const int w = s.width();
   const int h = s.height();
-  s.clear(t.background);
+  s.clear(t.reference_chrome?0x000000u:t.background);
 
   // Title bar with the show name: the one piece of chrome above both halves.
   //
@@ -183,69 +186,40 @@ void draw_console_layout(Surface& s, Ui& ui,
     enc[i].precision = session.encoder_precision;
     enc[i].readout = session.readout;
   }
-  static Workspace::ExecutorView execs[Workspace::kExecutorCells];
-  static char exec_num[Workspace::kExecutorCells][8];
-  static std::string exec_label[Workspace::kExecutorCells];
-  // FIX-23: the cue line was a permanent empty literal, so a card showed no cue even after Go.
-  // These own the text the drawn view points at; keeping them static like the label is what makes
-  // the pointer valid after this function returns.
-  static std::string exec_cue[Workspace::kExecutorCells];
-  const std::size_t per = Workspace::kExecutorCells;
-  for (std::size_t i = 0; i < per; ++i) {
-    if (i >= kPlaybackPageCells) {
-      execs[i] = Workspace::ExecutorView{"", "", "", 0, false};
-      continue;
+  // Map the printed physical address and its actual page through the bank.
+  // Never reuse the first fader's selected state for Command button 201 or
+  // synthesize a cue/name when the selected slot is genuinely empty.
+  struct ExecutorPresentation { Workspace::ExecutorView view; std::string number,label,cue; };
+  std::array<ExecutorPresentation,Workspace::kExecutorCells> command_cells{};
+  std::array<ExecutorPresentation,30> numbered_cells{};
+  auto present=[&](ExecutorPresentation& dst,int physical,bool fader){
+    dst.number=std::to_string(physical);auto& view=dst.view;view.number=dst.number.c_str();
+    view.native_button_only=!fader;
+    if(!session.executors)return;
+    const auto index=session.executors->display_slot(fader?session.fader_page:session.button_page,physical);
+    if(!index || *index>=session.executors->size())return;
+    const auto idx=static_cast<int>(*index);
+    if(session.selected_executor==idx)view.state=Workspace::ExecutorState::Selected;
+    if(session.assign_executor==idx)view.state=Workspace::ExecutorState::AssignOpen;
+    if(session.editor_executor==idx)view.state=Workspace::ExecutorState::EditorOpen;
+    const auto& e=session.executors->executors()[*index];
+    if(e.sequence<=0)return;
+    dst.label=e.label.empty()?"Sequence "+std::to_string(e.sequence):e.label;view.label=dst.label.c_str();
+    view.level=fader?static_cast<int>(e.fader*100.0+.5):0;
+    view.button_label=session.executors->addressing()==ExecutorAddressing::NativeButtons?"Local Go":button_function_name(e.button_function);
+    view.running=session.console?session.console->sequence_active(e.sequence):e.button_on;
+    if(session.console)if(const int cue=session.console->current_cue_of(e.sequence);cue>0){
+      dst.cue="Cue "+std::to_string(cue);
+      if(const auto* found=session.console->find_cue(e.sequence,cue);found&&!found->label.empty())dst.cue+=" "+found->label;
+      view.cue=dst.cue.c_str();
     }
-    const bool native_buttons=session.console&&!session.console->source_show().empty();
-    const auto key_idx = session.page_slot(false, i);
-    const auto idx = native_buttons?key_idx:session.page_slot(true, i);
-    std::snprintf(exec_num[i], sizeof exec_num[i], "%zu", 201 + (native_buttons?idx%30:idx));
-    exec_num[i][sizeof(exec_num[i]) - 1] = '\0';
-    execs[i] = Workspace::ExecutorView{exec_num[i], "", "", 0, false};
-    execs[i].native_button_only=native_buttons;
-    // The title colour is state, not decoration: selected, pinned, assign-menu open, editor open.
-    if (session.selected_executor == static_cast<int>(idx))
-      execs[i].state = Workspace::ExecutorState::Selected;
-    if (session.assign_executor == static_cast<int>(idx))
-      execs[i].state = Workspace::ExecutorState::AssignOpen;
-    if (session.editor_executor == static_cast<int>(idx))
-      execs[i].state = Workspace::ExecutorState::EditorOpen;
-    if (session.executors != nullptr) {
-      if (key_idx < session.executors->size()) {
-        const auto& key = session.executors->executors()[key_idx];
-        if (key.sequence > 0)
-          execs[i].button_label = native_buttons?"Local Go":button_function_name(key.button_function);
-      }
-      if (idx < session.executors->size()) {
-        const auto& e = session.executors->executors()[idx];
-        exec_label[i] = e.label;
-        execs[i].label = exec_label[i].c_str();
-        execs[i].level = native_buttons?0:static_cast<int>(e.fader * 100.0 + 0.5);
-        // "Running" must come from the ENGINE, not from the button flag: a released executor still
-        // has its button on, so a flag-driven highlight kept claiming a stopped sequence was live.
-        execs[i].running = session.console != nullptr
-                               ? session.console->sequence_active(e.sequence)
-                               : e.button_on;
-        // FIX-23: show the executor's ACTUAL current cue, read from the console engine for that
-        // executor's own sequence. The audit saw cue labels absent even after Go because this field
-        // was initialised to "" and never touched again -- the card drew an empty string forever.
-        // Nothing is invented: if the engine has no cue for that sequence the line stays empty,
-        // and a cue with no stored label is shown by number, which is how the desk shows it.
-        if (session.console != nullptr && e.sequence > 0) {
-          const int cue_num = session.console->current_cue_of(e.sequence);
-          if (cue_num > 0) {
-            exec_cue[i] = "Cue " + std::to_string(cue_num);
-            if (const auto* found = session.console->find_cue(e.sequence, cue_num);
-                found != nullptr && !found->label.empty())
-              exec_cue[i] += " " + found->label;
-            execs[i].cue = exec_cue[i].c_str();
-          } else {
-            exec_cue[i].clear();
-            execs[i].cue = nullptr;
-          }
-        }
-      }
-    }
+  };
+  std::array<Workspace::ExecutorView,Workspace::kExecutorCells> execs;
+  for(std::size_t i=0;i<execs.size();++i){present(command_cells[i],201+static_cast<int>(i),false);execs[i]=command_cells[i].view;}
+  std::array<Workspace::ExecutorView,30> numbered;
+  if(t.numbered_playback())for(std::size_t i=0;i<numbered.size();++i){
+    present(numbered_cells[i],Workspace::numbered_executor_number(t,i),i<15);
+    numbered[i]=numbered_cells[i].view;
   }
 
   // Which windows to show, and their titles. The types come from the session, so `Window 1 DMX`
@@ -283,9 +257,20 @@ void draw_console_layout(Surface& s, Ui& ui,
     frames_ptr = frame_buf;
   }
   Workspace::render(s, w, h, t, active_tab, active_layer, enc, 4, command_text, resp,
-                              session.response_ok, execs, per, titles, shown,
+                              session.response_ok, execs.data(), execs.size(), titles, shown,
                               visible_slot_of(session, focused_window), frames_ptr,
-                              show_layers,session.default_keyword==ObjectKind::Fixture?"[Fixture]> ":"[Channel]> ");
+                              show_layers,session.default_keyword==ObjectKind::Fixture?"[Fixture]> ":"[Channel]> ",
+                              attribute_context,session.protocol==nullptr&&session.input==nullptr);
+  if(t.numbered_playback())Workspace::render_numbered_executors(s,w,h,t,numbered.data(),
+                                          static_cast<int>(session.fader_page),static_cast<int>(session.button_page));
+  if(t.encoder_screen()){
+    double master=0.;
+    const auto n=session.selected_executor;
+    if(session.executors && n>=0 && static_cast<std::size_t>(n)<session.executors->size() &&
+       session.executors->sequence_of(n)>0)master=session.executors->fader(n);
+    const bool own_times=!session.executors||session.executors->addressing()!=ExecutorAddressing::NativeButtons;
+    Workspace::render_screen2_status(s,w,h,t,master,own_times);
+  }
 
   // The view switcher must CHANGE THE SCREEN, or it is a key that reports a state nobody sees.
   // Masters, Extern and the numbered screens replace the working area with their own content; the
@@ -427,11 +412,17 @@ void draw_console_layout(Surface& s, Ui& ui,
     for(int slot=1;slot<=10;++slot) {
       auto q=Workspace::view_button_rect(w,h,t,slot);
       const auto* view=session.user_views.recall_button(screen,slot);
-      s.fill_rect(q.x,q.y,q.w,q.h,t.well);
-      s.frame_rect(q.x,q.y,q.w,q.h,view?t.accent:t.frame);
-      std::string label=view?view->name:"V"+std::to_string(slot);
+      s.fill_rect(q.x,q.y,q.w,q.h,view?t.well:0x0C0C0C);
+      s.frame_rect(q.x,q.y,q.w,q.h,view?t.accent:0x282828);
+      if(!view){
+        const int by=q.y+q.h*3/4;
+        s.fill_rect(q.x+1,by,q.w-2,1,0x282828);
+        s.fill_rect(q.x+q.w/2,by,1,q.y+q.h-by-1,0x282828);
+      }
+      const auto position=std::to_string((screen-2)*10+slot);
+      std::string label=view?view->name:(std::to_string(session.active_view_page)+"."+position);
       while(!label.empty()&&stroke_text_width(label,10)>q.w-4)label.pop_back();
-      s.stroke_text_line(q.x+2,q.y+2,label,view?t.text:t.text_dim,10);
+      s.stroke_text_line(q.x+3,q.y+3,label,view?t.text:0x606060,10);
       if(view) {
         const auto snapshot=view->screens.find(screen);
         Rect thumb{q.x+5,q.y+15,q.w-10,std::max(0,q.h-19)};
@@ -459,7 +450,8 @@ void draw_console_layout(Surface& s, Ui& ui,
   ConsolePanel::render(s, w, h, t, session.pressed_console_key, session.shift_layer,
                                  session.blind, session.freeze, session.highlight_on,
                                  session.grand_master, session.preview_on,
-                                 session.console != nullptr && session.console->solo_on());
+                                 session.console != nullptr && session.console->solo_on(),
+                                 session.default_keyword==ObjectKind::Fixture);
 
   // ---- Sheet Options dialog, drawn ON TOP of everything ----------------------------------
   //
@@ -1080,12 +1072,11 @@ void draw_console_layout(Surface& s, Ui& ui,
 }
 
 void apply_chrome_mode_from_env(Theme& t) {
-  // GMA2_REFERENCE_CHROME=1 matches the reference client's chrome: no internal title band and no
-  // footer. Anything else, including absence, keeps the diagnostic default -- a mode that a typo
-  // turns on silently would be worse than no mode.
-  const char* v = std::getenv("GMA2_REFERENCE_CHROME");
-  const bool on = v != nullptr && v[0] == '1' && v[1] == '\0';
-  t.set_reference_chrome(on);
+  // Factory starts with native client chrome, not an extra duplicate
+  // show-title and diagnostics band. The old diagnostic view is opt-in.
+  const char* v=std::getenv("GMA2_REFERENCE_CHROME");
+  t.set_reference_chrome(!(v && v[0]=='0' && v[1]=='\0'));
+
 }
 
 } // namespace gma2port

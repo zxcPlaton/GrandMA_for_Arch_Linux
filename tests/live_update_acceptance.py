@@ -20,7 +20,7 @@ try:
     for _ in range(3): s.cmd("Clear")
     s.cmd("Fixture 1 At 80")
     # Actual hardware Update opens dialog, not Store Options or dead text.
-    s.click_wait(778,344,"update-dialog: opened")
+    s.click_wait(794,343,"update-dialog: opened")
     s.grab("update_menu")
     # 1280x800 modal rows begin y=110 with row height=16. With this
     # fixture/cue state, the two cue rows are followed by options.

@@ -3386,13 +3386,57 @@ void test_quickstart_clear_output_and_store() {
     std::cout << "ok: quick-start selectors, inactive output, reactivation and active-only Store\n";
 }
 
+void test_empty_executor_is_not_a_sequence() {
+    using namespace gma2port;
+    Console c;
+    Programmer p;
+    ExecutorBank bank;
+    c.set_executors(&bank);
+    c.new_show(p);
+    assert(c.selected_executor_slot()==0 && c.selected_sequence()==0 && c.current_sequence()==0 && c.cues().empty());
+    auto run=[&](const std::string& line) {
+        const auto cmd=parse_command(line);
+        const auto pr=p.apply(cmd,&c.patch());
+        const auto cr=c.apply(cmd,p);
+        return cr.message.empty()?pr.ok:cr.ok;
+    };
+    assert(!run("Store Please") && !run("Go Executor 1"));
+    assert(bank.sequence_of(0)==0 && c.cues().empty());
+    assert(run("Channel 10 At 73") && run("Store Please"));
+    assert(c.selected_sequence()==1 && bank.sequence_of(0)==1 && c.find_cue(1,1));
+    assert(run("Select Executor 201") && c.selected_executor_slot()==200 && c.selected_sequence()==0);
+    // A selected empty button cannot play/damage someone else's sequence.
+    assert(!run("Go Cue 1") && c.current_cue_of(1)==0);
+    assert(!run("Cue 1 Fade 5") && !c.find_cue(1,1)->timing.fade);
+    assert(!run("Update Cue 1") && !run("Delete Cue 1") && !run("Preview Cue 1"));
+    assert(c.find_cue(1,1) && c.find_cue(1,1)->channels.at(10)==73);
+    assert(run("Channel 10 At 11") && run("Store Please"));
+    assert(bank.sequence_of(0)==1 && bank.sequence_of(100)==0 && bank.sequence_of(200)==2);
+    assert(run("Assign Executor 101 Sequence 1") && bank.sequence_of(100)==1);
+    assert(run("Go Executor 201") && c.current_cue_of(2)==1 && c.current_cue_of(1)==0);
+    assert(run("Assign Executor 201 Sequence 1") && c.selected_sequence()==1);
+    assert(run("Assign Empty Executor 201") && c.selected_sequence()==0 && bank.executors()[200].label.empty());
+    // On the next physical page, 201 is independent of page one's 201.
+    assert(run("Select Executor 421") && c.selected_executor_slot()==420 && c.selected_sequence()==0);
+    assert(run("Channel 10 At 41") && run("Store Please") && bank.sequence_of(420)==3);
+    char path[]="/tmp/gma2-physical-exec-XXXXXX";
+    const auto fd=::mkstemp(path); assert(fd>=0); ::close(fd);
+    assert(run(std::string("Save ")+path) && run(std::string("Load ")+path));
+    assert(bank.addressing()==ExecutorAddressing::Physical && !c.selected_executor_slot());
+    assert(bank.display_slot(1,201)==420 && bank.sequence_of(420)==3);
+    assert(run("Select Executor 201") && c.selected_sequence()==0 && c.selected_executor_slot()==200);
+    assert(run("Select Executor 101") && c.selected_sequence()==1 && c.selected_executor_slot()==100);
+    ::unlink(path);
+    std::cout << "ok: selected empty fader1, nonaliasing 101/201, Store/Go/reassignment, physical Save As/reload\n";
+}
+
 void test_quickstart_cue_workflow() {
     using namespace gma2port;
     Console c;
     Programmer p;
     ExecutorBank bank;
     bank.new_show();
-    assert(bank.clear_assignment(0)); // official quick-start begins with empty executors
+    assert(bank.sequence_of(0)==0 && bank.executors()[0].label.empty());
     c.set_executors(&bank);
     double time=0;
     const auto run=[&](const std::string& line) {
@@ -3490,6 +3534,7 @@ int main(int argc, char** argv) {
   test_linked_presets_survive_cue_playback_and_show();
   if (argc==2 && std::string(argv[1])=="--preset-links-only") return 0;
   test_quickstart_clear_output_and_store();
+  test_empty_executor_is_not_a_sequence();
   test_quickstart_cue_workflow();
   if (argc==2 && std::string(argv[1])=="--quickstart-only") return 0;
   if (argc == 2 && std::string(argv[1]) == "--playback-only") {

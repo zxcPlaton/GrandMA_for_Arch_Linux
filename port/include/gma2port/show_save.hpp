@@ -105,6 +105,7 @@ struct SavedTimer {
 };
 
 struct SavedShow {
+    ExecutorAddressing executor_addressing = ExecutorAddressing::Legacy; // absent from older files
     std::vector<SavedCue> cues;
     std::vector<SavedEffect> effects;
     std::vector<SavedExecutor> executors;

@@ -414,8 +414,14 @@ struct SessionState {
                                        fader, static_cast<int>((fader ? fader_page : button_page) + 1));
     }
     [[nodiscard]] std::size_t playback_slot_at(PlaybackWindowKind kind, std::size_t local) const {
-        return playback_slot(static_cast<std::size_t>(std::max(1, playback_page(kind)) - 1),
-                             executor_bank_two, local);
+        const auto page=static_cast<std::size_t>(std::max(1, playback_page(kind))-1);
+        if(executors&&executors->addressing()!=ExecutorAddressing::Legacy) {
+            // Native Buttons do not prove any fader or 101..130 assignment.
+            const int number=(kind==PlaybackWindowKind::ActionButtons?101:1)+
+                (executor_bank_two?15:0)+static_cast<int>(local);
+            return executors->display_slot(page,number).value_or(ExecutorBank::kInvalidSlot);
+        }
+        return playback_slot(page,executor_bank_two,local);
     }
     // Cells per executor page: two columns, and rows that fit are derived from the
     // column height. Declared here so the window and the renderer agree.
@@ -522,9 +528,9 @@ struct SessionState {
     // old independent app displayed a six-cell convenience arrangement.
     static constexpr std::size_t kWindowCells = 16*8;
     static constexpr std::size_t kLegacyWindowCells = 6;
-    std::array<WindowType, kWindowCells> windows = {
-        WindowType::FixtureSheet, WindowType::ChannelSheet, WindowType::CueSheet,
-        WindowType::Empty,        WindowType::Empty,        WindowType::Empty};
+    // Measured on 3.9.63.11: a clean profile has no user windows on ANY screen.
+    // Window creation/recall/import, never startup, supplies sheets and pools.
+    std::array<WindowType, kWindowCells> windows{};
     // §E: "Каждый экран должен иметь независимое состояние рабочей области. Не сбрасывай содержимое
     // экрана при переключении." One shared `windows` array was exactly that reset in disguise: switch
     // to Extern 1, arrange it, switch away, and Extern 1 held the arrangement of whoever was last
@@ -560,6 +566,7 @@ struct SessionState {
     }
     using UserViews=ViewStore<WindowType,PoolKind,kWindowCells,6>;
     UserViews user_views;
+    int active_view_page=1; // chosen native profile's page; factory is page 1
     int store_view_slot=0,store_view_screen=0,rename_view_id=0;
     bool store_view_dialog=false,store_view_replace=false,store_name_selected=false;
     std::optional<ViewThumbnail> pending_view_thumbnail;
@@ -594,7 +601,7 @@ struct SessionState {
     // its border brighter; without a focus an operator cannot tell which window a command acts
     // on. kNoWindow when nothing is focused.
     static constexpr std::size_t kNoWindow = static_cast<std::size_t>(-1);
-    std::size_t focus_window = 0;
+    std::size_t focus_window = kNoWindow;
 
     // ---- the console surface's own state -----------------------------------------------
     //
@@ -831,6 +838,8 @@ public:
     // instead of keeping its own copy that drifts.
     [[nodiscard]] const Theme& theme() const { return t_; }
     void set_expanded_workspace(bool b) { t_.expanded_workspace=b; }
+    void set_workspace_screen(int n) { t_.set_workspace_screen(n); }
+    void set_attribute_context(bool on) { t_.attribute_context=on; }
     void set_command_wing_open(bool b) { t_.command_wing_open=b; }
 
     // Sets which view the geometry describes. The window calls this before both rendering and

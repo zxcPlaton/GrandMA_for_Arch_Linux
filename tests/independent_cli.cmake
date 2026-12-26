@@ -11,7 +11,7 @@ set(reopened "${dir}/reopened.show")
 
 execute_process(COMMAND "${PORT}" --new --check
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
-if(NOT rc EQUAL 0 OR NOT out MATCHES "cues: +0")
+if(NOT rc EQUAL 0 OR NOT out MATCHES "cues: +0" OR NOT out MATCHES "sequences: +0")
   message(FATAL_ERROR "new show failed: ${rc}\n${out}\n${err}")
 endif()
 
@@ -23,6 +23,7 @@ set(commands
   "Channel 10 At 50"
   "Store Cue 999"
   "Assign Executor 202 Sequence 7"
+  "Assign Executor 201 Sequence 1"
   "Assign Flash Executor 201"
   "Assign Pause Executor 202"
   "Effect 2 Period 2 Base 50 Width 40 Fixture 1"

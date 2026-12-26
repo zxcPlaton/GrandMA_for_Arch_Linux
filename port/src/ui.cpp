@@ -3269,7 +3269,6 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     const auto& pset = session.playback_settings.at(static_cast<std::size_t>(kind));
     // The page the window acts on: Floating follows the live current page, Select Page is fixed.
     // The SAME effective page the click handler uses decides which bank slice the cells show.
-    const std::size_t first_exec = session.playback_slot_at(kind, 0);
     const std::size_t bank_size = session.executors != nullptr ? session.executors->size() : 0;
     std::size_t drawn = 0;
     for (std::size_t i = 0; i < gma2port::kPlaybackPageCells; ++i) {
@@ -3278,7 +3277,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         break;
       const int cx = cr.x;
       const int cy = cr.y;
-      const std::size_t bank_i = first_exec + i;
+      const std::size_t bank_i = session.playback_slot_at(kind,i);
       s.frame_rect(cr.x, cr.y, cr.w, cr.h, t_.frame);
       // §A8: the settings must be OBSERVABLE, not just stored. An Action Buttons window with
       // Direct Action ON is armed -- a press would run the assigned action -- so it is marked; with
@@ -3297,7 +3296,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       if (bank_i < bank_size) {
         const auto& ex = session.executors->executors()[bank_i];
         button_on = session.console ? session.console->sequence_active(ex.sequence) : ex.button_on;
-        level = session.executors->fader(bank_i);
+        level = ex.sequence>0?session.executors->fader(bank_i):0.0;
       }
       if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
         // Top strip = the Go button; below it the fader track fills to the real level. The old
@@ -3315,7 +3314,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (fill > 0)
           s.fill_rect(bar_x, bar_y + bar_h - fill, 8, fill, t_.accent);
       }
-      s.stroke_text_line(cx + 4, cy + 3, std::to_string(bank_i + 1), t_.text, th);
+      const int display_number=bank_i<bank_size?session.executors->executors()[bank_i].number:
+          ((kind==PlaybackWindowKind::ActionButtons?101:1)+(session.executor_bank_two?15:0)+static_cast<int>(i));
+      s.stroke_text_line(cx + 4, cy + 3, std::to_string(display_number), t_.text, th);
       if (kind == gma2port::PlaybackWindowKind::ActionButtons)
         s.stroke_text_line(cx + 4, cy + 16,
                            bank_i < bank_size && session.executors->sequence_of(bank_i) > 0
