@@ -157,7 +157,7 @@ def main():
             desk.screen(2);pf=workspace(desk);desk.grab('native-opaque-plugin-pool')
             plugin(native_pool_point(pf,1),1)
             hardware(desk,'Edit');refused=plugin(native_pool_point(pf,1),1,False)
-            assert 'Lua execution unavailable' in desk.logs()
+            desk.wait_log('Lua execution unavailable')
             hardware(desk,'Delete');plugin(native_pool_point(pf,1),1,False)
             plugin(native_pool_point(pf,2),1,False)
             plugin(native_pool_point(pf,3),3)
@@ -213,7 +213,7 @@ def main():
             # Actual user-level attempt at execution is refused. No script
             # contains an external action or is evaluated by this test.
             hardware(desk,'Edit');plugin(pool_point(pf,3),3,False)
-            assert 'Lua execution unavailable' in desk.logs()
+            desk.wait_log('Lua execution unavailable')
             hardware(desk,'Copy');plugin(pool_point(pf,3),3);plugin(pool_point(pf,5),3)
             hardware(desk,'Delete');plugin(pool_point(pf,5),3)
             store_view(desk,3,1,'Local Plugins')
