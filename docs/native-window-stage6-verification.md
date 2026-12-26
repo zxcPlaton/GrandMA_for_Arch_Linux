@@ -100,7 +100,7 @@ mutation was performed.
   including factory, factory executor, six-host multiwindow, numbered
   chrome, native import, sequence, executor navigation and overlay.
 
-## Pending at this checkpoint
+## Performance follow-up
 
 - Performance issue: with all six hosts mapped and static/empty media
   previews, unconditional idle 10 Hz refresh of all hosts caused slow
@@ -117,9 +117,47 @@ mutation was performed.
   no source median 1.0114→0.6867 s; static image 2.1169→1.5916 s; worst
   static 4.206→1.9673 s. Both actual preview colors/zero output verified.
   CPU unavailable in test namespace, no CPU claim; wall times measured
-  under shared cloud load, not a desktop guarantee. Full visible Agenda/
-  media, final all67 fresh catalogue, canonical/legacy repeat and further
-  exact per-ID action checks pending.
+  under shared cloud load, not a desktop guarantee. The full actual six-
+  mapped-host Agenda/media Save (live media, explicitly armed future event),
+  own exact Load/restart and separate native Agenda/fresh+native Sound tests
+  all PASS on optimized exact ELF.
+
+## Final optimized verification completed
+
+Exact optimized `8d07e9b6…` (production `51e00dd`):
+
+- **140/140 CTest**, clean product/complete build with immutable exact ELF.
+- **67/67 actual fresh X11 catalogue routes**, all four independent fresh
+  profiles (35 batches without recovery needed). Real Store→Clear→Recall,
+  typed normalized geometry, scoped named own-show Save/restart/Load and
+  per-ID raw identity. Unit projection additionally covers every one of
+  the 67 measured native IDs; unknown test IDs remain diagnostic.
+- **8/8 canonical real X11**, including exact fresh and New Show workspace,
+  factory physical executor controls, independently mapped six native
+  XIDs and focus/close, numbered chrome, full synthetic native A/B/multi
+  picker/explicit profile2/malformed/Skip isolation and right-half geometry,
+  sequence Content/Tracking edits, many independent Executor bank toggles,
+  and actual floating Command Overlay drag/resize/shared command controls.
+- **17/17 legacy real X11**, 16 from uninterrupted initial suite and one
+  exact repeat after X server connection failed before any app interaction.
+  No operator action retried to obtain a pass. Independently all recorded
+  prior-canonical/legacy/control GUI ticks emitted zero physical frames.
+- Every measured ID has a separate real supported action demonstration
+  on this exact optimized ELF; see [per-ID ledger](native-window-stage6-ledger.md).
+  Eleven distinct PRE variants actually stored/recalled 12 exact selective
+  presets/cues and source links. Dynamic Color/Position distinct from All,
+  native PRE01/04 sparse import preserved. Exact native+own selection pools,
+  complete uninterrupted fixture-World/MAtricks, high-page executor controls,
+  Masters, Pages/Timecode, PNG/Timer, Camera/Form/Layout, Sound/Plugins,
+  Agenda/media, local Macro/Effect/Sequence, PLAY/WING/BUTT, Color/Command
+  controls, real System/Monitor/Info/Smart/Help/Mask/Clock and RDM/NDP action
+  gates passed. No fake unsupported native data, no proprietary device
+  transport or arbitrary native program execution, zero physical output.
+- Previous two private native samples were projected through the identical
+  optimized static library (SHA above): 12 profiles, 132 combinations,
+  1,789/1,789 unique raw rectangles/types, zero unsupported-content
+  placeholders. Latest exact workstation copy and physical devices were
+  not re-tested after shutdown.
 - Remaining Playback Big/Small pane-specific gap: visible level reflects
   actual shared physical executor fader, but pointer presses on the pane
   fader body currently refuse/ignore; direct mouse track drag needs an
