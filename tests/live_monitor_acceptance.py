@@ -168,6 +168,24 @@ def main():
     def click_at(point):
         desk.click(*point, wait=.28)
 
+    def await_capture(name, test, timeout=12):
+        # XTest and application command logging are asynchronous. Preserve
+        # the exact visual predicate, but wait for the real resulting paint.
+        until=time.monotonic()+timeout
+        while time.monotonic()<until:
+            capture=desk.grab(name).convert("RGB")
+            if test(capture):return capture
+            time.sleep(.10)
+        raise AssertionError(f"Expected actual repaint not observed: {name}")
+
+    def monitor_title(point, kind):
+        mark=len(desk.logs());click_at(point)
+        desk.wait_log(f"monitor-window: kind={kind} cell=0 editor=0 ok=1",mark)
+
+    def no_output():
+        frames=re.findall(r"^tick: .*?frames=(\d+)",desk.logs(),re.M)
+        assert frames and set(frames)=={"0"}
+
     def verify_note_save(name, expected):
         path = session / name
         desk.select_window(1)
@@ -305,11 +323,11 @@ def main():
         desk.wait_log("monitor-window: kind=1 cell=0 editor=0 ok=1", mark)
         go_previous = desk.grab("playbacks-go-back-cue").convert("RGB")
         assert not changed(selected, go_previous, playback_roi), "Go- did not restore actual prior cue row"
-        click_at(title_button(pb_frame, "Running Playbacks", 3))
+        monitor_title(title_button(pb_frame, "Running Playbacks", 3),1)
         mark = len(desk.logs())
         click_at(row_point(pb_frame, "Running Playbacks", 0))
-        desk.wait_log("monitor-window: kind=1 cell=0 editor=0 ok=1", mark)
-        remaining = desk.grab("playback-sequence-12-off-23-still-active").convert("RGB")
+        desk.wait_log("shown=Off Sequence 12 shown_ok=1", mark)
+        remaining = await_capture("playback-sequence-12-off-23-still-active",lambda img: 0 < pixel_count(img, playback_roi, (98, 96, 0)) < pixel_count(playback, playback_roi, (98, 96, 0)))
         assert 0 < pixel_count(remaining, playback_roi, (98, 96, 0)) < pixel_count(playback, playback_roi, (98, 96, 0))
 
         # Local runtime effects are intentionally not native Pool/Executor
@@ -324,16 +342,16 @@ def main():
         effects_roi = monitor_body(effects_frame)
         effects = desk.grab("effects-two-local-active").convert("RGB")
         assert pixel_count(effects, effects_roi, (81, 52, 89)) > 1000
-        click_at(title_button(effects_frame, "Running Effects", 0))
+        monitor_title(title_button(effects_frame, "Running Effects", 0),2)
         mark = len(desk.logs())
         click_at(local_all_off(effects_frame))
-        desk.wait_log("monitor-window: kind=2 cell=0 editor=0 ok=0", mark)
-        click_at(title_button(effects_frame, "Running Effects", 0))
-        click_at(title_button(effects_frame, "Running Effects", 3))
+        desk.wait_log("shown=Follow Selection: partial local effect Stop is unsupported; no effect changed shown_ok=0", mark)
+        monitor_title(title_button(effects_frame, "Running Effects", 0),2)
+        monitor_title(title_button(effects_frame, "Running Effects", 3),2)
         mark = len(desk.logs())
         click_at(row_point(effects_frame, "Running Effects", 0))
-        desk.wait_log("monitor-window: kind=2 cell=0 editor=0 ok=1", mark)
-        one_effect = desk.grab("effects-one-local-active").convert("RGB")
+        desk.wait_log("shown=Stopped 1 effect(s); definitions retained shown_ok=1", mark)
+        one_effect = await_capture("effects-one-local-active",lambda img: 0 < pixel_count(img, effects_roi, (81, 52, 89)) < pixel_count(effects, effects_roi, (81, 52, 89)))
         assert 0 < pixel_count(one_effect, effects_roi, (81, 52, 89)) < pixel_count(effects, effects_roi, (81, 52, 89))
         saved = verify_note_save("monitors-result.show", expected)
         effect_defs = {int(n): tail for n, tail in re.findall(r"^effect (\d+) (.+)$", saved.read_text(), re.M)}
@@ -343,18 +361,20 @@ def main():
         # must not silently revert to newly-created defaults. Clock stays in
         # Timer mode; stopped effect definition is not restarted by Load.
         desk.wait_log("working-layout: save ok=1")
+        no_output()
         desk.restart()
         desk.wait_log("working-layout: restored six screens")
         desk.cmd("Load monitors-result.show")
         desk.screen(4)
-        after_load = desk.grab("clock-timer-mode-restored").convert("RGB")
+        after_load = await_capture("clock-timer-mode-restored",lambda img:pixel_count(img, clock_roi, (129, 121, 255)) > 300)
         assert pixel_count(after_load, clock_roi, (129, 121, 255)) > 300
         desk.screen(6)
-        effects_load = desk.grab("effects-restored-active-state").convert("RGB")
+        effects_load = await_capture("effects-restored-active-state",lambda img:0 < pixel_count(img, effects_roi, (81, 52, 89)) < pixel_count(effects, effects_roi, (81, 52, 89)))
         assert pixel_count(effects_load, effects_roi, (81, 52, 89)) > 0
         assert pixel_count(effects_load, effects_roi, (81, 52, 89)) < pixel_count(effects, effects_roi, (81, 52, 89))
         after = verify_note_save("monitors-roundtrip.show", expected)
         assert "running=0" in next(line for line in after.read_text().splitlines() if line.startswith("effect 4 "))
+        no_output()
         assert hashlib.sha256(elf.read_bytes()).hexdigest() == digest
         result = {
             "sha256": digest, "ordinary_no_args": True, "real_x11_menu": True,
@@ -363,7 +383,7 @@ def main():
             "timecode_unavailable": True, "timer_start_pause_reset": True,
             "running_playback_independent_action": True,
             "local_effect_stop_preserves_definition": True, "partial_selection_refusal": True,
-            "own_show_profile_roundtrip": True, "arch_xvfb": args.arch_native_server,
+            "own_show_profile_roundtrip": True, "no_physical_output":True, "arch_xvfb": args.arch_native_server,
         }
         (root / "results.json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result, indent=2), flush=True)
