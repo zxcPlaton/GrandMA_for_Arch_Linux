@@ -96,7 +96,8 @@ def local_gate(desk,session,arch):
     # Three actual patched dimmers, addresses off the all-zero banner.
     for fx,address in ((1,21),(2,22),(3,23)):cmd(f'Patch Fixture {fx} At Universe 1 Address {address} Type Dimmer')
     cmd('Fixture 1 + 2');cmd('Store Group 3');cmd('Label Group 3 "Local group"')
-    df=create(desk,1,0,1,'DMX');mf=create(desk,2,4,10,'Masters');tabs,cards=master_layout(mf,0,1);card=cards[0]
+    cmd('Fixture 3');cmd('Store Group 4');cmd('Label Group 4 "Independent group"')
+    df=create(desk,1,0,1,'DMX');mf=create(desk,2,4,10,'Masters');tabs,cards=master_layout(mf,0,2);card=cards[0]
     cells=[dmx_cell(df,n) for n in (21,22,23)]
     def dmx(name,pred=None):
         end=time.monotonic()+8
@@ -108,6 +109,9 @@ def local_gate(desk,session,arch):
     def group_zero(im):return eq(im,zero,(0,1)) and eq(im,base,(2,))
     def click(part,needle,button=1):desk.screen(2);desk.click_wait(*center(card[part]),needle,button=button)
     def mode(tab):desk.screen(2);desk.click_wait(*center(tabs[tab]),'master-window: cell=0 ok=1')
+    def bulk(index):
+        x,y,w,h=mf;rh=max(16,min(25,h//8));bw=w//6
+        desk.screen(2);desk.click_wait(x+index*bw+bw//2,y+h-rh+rh//2,'master-window: cell=0 ok=1 Set all local Group Masters of selected mode')
     for _ in range(3):cmd('Clear')
     zero=dmx('01-zero')
     cmd('Fixture 3 At 30');cmd('Fixture 1 + 2 At Full')
@@ -118,15 +122,18 @@ def local_gate(desk,session,arch):
     dmx('04-cleared',lambda im:eq(im,zero));cmd('Go Sequence 1 Cue 1');dmx('05-playback-base',lambda im:eq(im,base))
     # Assignment on non-current Page2 does not move the desk Page1 or create
     # a sequence assignment. Neutral local positive master leaves light.
-    cmd('Page 1');cmd('Assign Group 3 At Executor 2.5')
+    cmd('Page 1');cmd('Assign Group 3 At Executor 2.5');cmd('Assign Group 4 At Executor 2.6')
     dmx('06-neutral',lambda im:eq(im,base))
+    bulk(1);dmx('06a-positive-bulk-zero',lambda im:eq(im,zero));bulk(0);dmx('06b-positive-bulk-full',lambda im:eq(im,base))
     pr=physical_fader(5);desk.screen(4);before=desk.grab('07-before-locate');assert not selected_green(before,pr)
     click('zero','master-window: cell=0 ok=1 Set local Group Master level');dmx('08-positive-zero',group_zero)
     click('full','master-window: cell=0 ok=1 Set local Group Master level');dmx('09-positive-full',lambda im:eq(im,base))
     click('title','master-window: cell=0 ok=1 Changed Group Master mode at neutral level',3);dmx('10-negative-neutral',lambda im:eq(im,base))
+    bulk(3);dmx('10a-negative-bulk-only',group_zero);bulk(2);dmx('10b-negative-bulk-full',lambda im:eq(im,base))
     click('zero','master-window: cell=0 ok=1 Set local Group Master level');dmx('11-negative-zero',group_zero)
     click('full','master-window: cell=0 ok=1 Set local Group Master level');dmx('12-negative-full',lambda im:eq(im,base))
     click('title','master-window: cell=0 ok=1 Changed Group Master mode at neutral level',3);dmx('13-additive-neutral',lambda im:eq(im,base))
+    bulk(4);dmx('13a-additive-bulk-only',lambda im:eq(im,maximum));bulk(5);dmx('13b-additive-bulk-neutral',lambda im:eq(im,base))
     click('full','master-window: cell=0 ok=1 Set local Group Master level');dmx('14-additive-full',lambda im:eq(im,maximum))
     click('zero','master-window: cell=0 ok=1 Set local Group Master level');dmx('15-additive-zero',lambda im:eq(im,base))
     click('title','master-window: cell=0 ok=1 Changed Group Master mode at neutral level',3);dmx('16-positive-again',lambda im:eq(im,base))
@@ -152,7 +159,7 @@ def local_gate(desk,session,arch):
     mode(0);dmx('23-special-actions-no-output',lambda im:eq(im,half))
     f,client=own_path(session,arch,'masters-local.show');f2,client2=own_path(session,arch,'masters-local-reopened.show')
     cmd('Save '+client);before_save=saved(f);local,native,special=before_save
-    assert set(local)=={(2,5)} and local[(2,5)][:2]==(3,0) and abs(local[(2,5)][2]-level)<1e-8,local
+    assert set(local)=={(2,5),(2,6)} and local[(2,5)][:2]==(3,0) and abs(local[(2,5)][2]-level)<1e-8 and local[(2,6)]==(4,0,1.0),local
     assert not native and len(special)==99 and special[(3,16)][-1]=='BPM'
     cmd('Load '+client);dmx('24-load-stopped',lambda im:eq(im,zero));cmd('Go Sequence 1 Cue 1');dmx('25-replayed-master-half',lambda im:eq(im,half))
     click('title','master-window: cell=0 ok=1 Located Group Master 2.5');desk.screen(4);assert selected_green(desk.grab('26-restored-slot5'),pr)
