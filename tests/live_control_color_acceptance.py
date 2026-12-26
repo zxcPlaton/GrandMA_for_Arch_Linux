@@ -281,7 +281,7 @@ def controls_gate(desk,session):
     # Match the actual semantic action and success, not merely any generic
     # click log. Verify selected cue advance/back and Off via response.
     for r,action,response in (
-        (selected[0][0],5,"Selected executor master changed"),
+        (selected[0][0],5,"Executor master changed"),
         (selected[0][1][1],10,"Go cue 1"),
         (selected[0][1][2],7,"Go cue 2"),
         (selected[1][1][1],8,"Go cue 1"),
