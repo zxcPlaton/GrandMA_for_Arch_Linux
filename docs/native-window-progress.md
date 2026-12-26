@@ -1,0 +1,33 @@
+# Native window support: implementation checkpoints
+
+This work expands the existing port rather than replacing it. The verified source reference is the original grandMA2 onPC 3.9.63.11 **Create Basic Window** catalog. The catalog was enumerated in all six tabs, and each of the 67 available choices was actually created and stored in an independently disposable, unpatched synthetic show. That established 67 distinct native Widget type values. The empty original show exposes 57 choices; the ten extra preset choices appear as relevant attributes are patched. English captions are not native IDs.
+
+## Checkpoints (local only; not release claims)
+
+- Stage 1 `04393123d10e11c99a19899692cebb0bb7283dcc`: native preset variants, fixture/cue/content/tracking/Info/Clock/running-effects and running-playbacks routes and native canvas diagnostics. 91/91 unit tests and actual stock-Arch GUI regression passed.
+- Stage 3 `e85199b21e67326d4f32ff0b6a29d5337122e696`: actual Layout Pool/Layout View, shared fixture geometry and selection, Color Picker and declared channel semantics. 96/96 unit tests and real layout/color/native-source GUI gates passed.
+- Stage 4 `7df88809978c6962776d6aaa6b2ebcb93254293b` + test-only `b062e97f4b5292efe1b7070ed7fcd3ccef3ca41e`: complete native physical page positions, shared control panes, status/diagnostic/performance/message windows. 99/99 CTest, all 17 legacy and 8 canonical X11 suites, full physical page and control/monitor gates. Exact current-show isolated local gate passed at that checkpoint without physical output. Six genuine X11 windows, independent bank/overlay mode and common backend retained.
+- Stage 5 `a03eb75d7b4371a6cbfc1745cd49eb3e796011ea`: real Page Exec/Universe, Smart/Help, native Camera/Form and Stage perspective, Filter/Mask/World/MAtricks inventories and guarded selection actions, local typed Timecode pool/slots/timeline, persistent per-window presentation. Initial integrated build 115/115 CTest and new native/synthetic X11 gates passed apart from a legacy initial-letter keyboard shortcut issue; the source checkpoint includes the correction and two additional guard fixes (restricted existing-cue overwrite refusal and no misrouting non-fixture typed Edit to Fixture). Final exact candidate verification is recorded separately after completion. No release or installation has been authorized for these checkpoints.
+
+Two previously authorized independent native files were checked read-only with structural aggregate reporting only. Both Stage 4 and initial Stage 5 project **all 1,789 window records** across **132 user-profile/View-page combinations**. Stage 4 retained 152 deliberately identified unsupported content placeholders. Stage 5 retains six: two Masters and one Image Pool per source. Imported active/named-View windows and source geometry remain intact. Profiles 1 have zero content placeholders. An unknown source canvas is separately labelled; geometry notices are not unsupported-content warnings. Exact present-day private source remains on its local workstation. Stage 5+ final local source verification is deferred until the workstation is available and the owner authorizes that local test. No raw private show or reference screenshot is included in source, archive, or public evidence.
+
+## Next-wave model work (not yet a fully linked candidate)
+
+All remaining original native IDs have exact measured catalog evidence. Independent modules and strict synthetic tests are being developed for the following. Their presence as source files is **not** a claim that the actual end-to-end window type has passed integration.
+
+| Type | Scope and evidence | Explicit boundary |
+|---|---|---|
+| Images | Real sparse native class290/291 PNG object identities, bounded checksum-validated actual PNG decode, local explicit PNG import/render, local object editing | No fake icon or synthesized pixels; malformed/unhandled formats explicitly unavailable |
+| Timer | Real sparse native class296/297 identity, verified stock Stopwatch, controlled custom Countdown source measurement | Unknown settings/notifications remain opaque; no automatic start or execution on load |
+| Pages Channel | Direct native root103 class104 named positional pages, each with 30 exact references; separate Channel page state and real local logical-channel assignment | Unknown native target refs retained; no fixture/DMX inference, no alias to executor page |
+| Masters | Real Group Master assignment, local positive/negative/additive scalar model; native source master identity and class105 target tuple; special family IDs and labels | Native modes/scalar units and special-master playback/effect links unverified, retained read-only; no implicit control activation |
+| RDM / Network Dimmer | Real typed device inventory/filtering/readout with offline/unavailable and observed snapshot states | No discovery, mutating hardware, fake telemetry or claimed live connection |
+| Plugins | Real sparse native plugin identity, explicit local bounded inert Lua text import, authoring metadata | No implicit or unisolated execution, no MA proprietary runtime simulation |
+| Agenda | Actual civil calendar and supported explicit typed local executor schedule actions, safe scheduling and disabled restore | Unknown native schedule bodies retained; no arbitrary native commands or catch-up execution |
+| CITP / VPU Pixel Mapper | Explicit local received-image/still preview and real local geometric mapping/sample; true no-source and stale state | No claimed native MSEX/media transport, proprietary VPU configuration, or physical DMX mapping |
+| Sound Input | Local explicit PCM source, actual sample-based level/spectrum/tempo display; no automatic device capture | No microphone, hardware audio transport, speaker playback or fake signal |
+| MAtricks / World | Standalone ordered-selection routing and scoped programmer access models | Only exact decoded or authored rules can be enforced once every central path is connected; unknown rules never silently become active |
+
+Further required work: register all remaining window IDs in both native and manual creation, connect source/own-show stores and the single real command/backend path, preserve per-host typed view state without live provider data, protect native source edits with explicit independent-save guards, verify every remaining route end-to-end in isolated stock Arch, rerun all prior GUI/CTest gates, and rerun the exact current-show test locally when permitted. Full proprietary hardware and undocumented native execution are not claimed merely because a window renders.
+
+No public push, tag, release, install, or actual lighting output was performed during this work.
