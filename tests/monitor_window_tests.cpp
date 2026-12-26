@@ -34,6 +34,13 @@ void test_clock(){
     auto layout=monitor_window_layout(frame,MonitorWindowKind::Clock,state);
     assert(press(console,p,state,MonitorWindowKind::Clock,frame,layout.title_buttons[3]).ok);
     assert(settings.clock_mode==MonitorClockMode::Timecode && monitor_clock_text(console,settings,epoch)=="Timecode unavailable");
+    auto& timecode=console.timecode_store();
+    assert(timecode.select_clock(3).ok&&timecode.seek_clock(3,372345).ok);
+    assert(monitor_clock_text(console,settings,epoch)=="Timecode unavailable"); // stopped local source
+    assert(timecode.start_clock(3).ok&&monitor_clock_text(console,settings,epoch)=="1:02:03.45");
+    timecode.advance(25,{});
+    assert(monitor_clock_text(console,settings,epoch)=="1:02:03.70");
+    assert(timecode.stop_clock(3).ok&&monitor_clock_text(console,settings,epoch)=="Timecode unavailable");
     assert(press(console,p,state,MonitorWindowKind::Clock,frame,layout.title_buttons[3]).ok);
     assert(settings.clock_mode==MonitorClockMode::Timer);
     layout=monitor_window_layout(frame,MonitorWindowKind::Clock,state);

@@ -36,23 +36,27 @@ namespace {
 // The Stage View's own top bar, drawn for BOTH render paths from gma2port::stage_bar_rect(), which is
 // the same function the click handler hit-tests. One layout, two callers -- that is what keeps a
 // painted button and a clickable button the same rectangle.
-void stage_bar(Surface& s, int x, int y, int w, const SessionState& session, const Theme& t) {
+void stage_bar(Surface& s, int x, int y, int w, const SessionState& session, const Theme& t,std::size_t cell=SessionState::kNoWindow) {
   for (int i = 0; i < static_cast<int>(StageBarButton::Count); ++i) {
     const auto which = static_cast<StageBarButton>(i);
     const auto r = stage_bar_rect(x, y, w, which);
     if (r.empty)
       return; // too narrow for five honest buttons: draw none rather than squashed ones
-    const bool supported = which == StageBarButton::ZoomToFit;
-    const bool on = supported && !session.stage_preview.enabled && session.stage_zoom_to_fit;
+    const bool camera_control=which==StageBarButton::LinkSelected&&session.camera_store&&cell<SessionState::kWindowCells;
+    const bool supported = which == StageBarButton::ZoomToFit||camera_control;
+    const bool on = which==StageBarButton::ZoomToFit&&!session.stage_preview.enabled&&session.stage_zoom_to_fit;
+    auto label=std::string(stage_bar_label(which));
+    if(camera_control&&session.stage5_windows[cell].camera_link.fixed_slot>0)
+      label="Camera "+std::to_string(session.stage5_windows[cell].camera_link.fixed_slot);
+    while(!label.empty()&&Surface::text_width(label,1)>r.w-6)label.pop_back();
     s.fill_rect(r.x, r.y, r.w, r.h, on ? t.tab_selected : t.well);
-    s.text(r.x + 3, r.y + 3, stage_bar_label(which),
-           on ? t.text : supported ? t.text_dim : t.text_muted, 1);
+    s.text(r.x + 3, r.y + 3, label,on ? t.text : supported ? t.text_dim : t.text_muted, 1);
   }
 }
 // The native 3D preview is visibly separate from the original five-button
 // Stage bar. Keep all projection and camera layout shared with main's hit test.
 bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
-                   const SessionState& session, const Theme& t) {
+                   const SessionState& session, const Theme& t,std::size_t cell=SessionState::kNoWindow) {
   const auto layout = stage_preview_layout(body);
   const auto& state = session.stage_preview;
   for (std::size_t n = 0; n < layout.buttons.size(); ++n) {
@@ -87,8 +91,10 @@ bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
     while (!label.empty() && Surface::text_width(label,1)>layout.caption.w-4) label.pop_back();
     s.text(layout.caption.x+2,layout.caption.y+row*10,label,t.text_dim,1);
   };
+  const auto pose=stage_window_camera(session,cell);
+  if(!pose){caption(0,"Linked camera pose unavailable");caption(1,"Choose a known camera or Link Selected");return true;}
   Stage3DRenderStats stats;
-  if (!layout.viewport.empty()) stats=render_stage_3d(s,layout.viewport,geo,scene,state.camera);
+  if (!layout.viewport.empty()) stats=render_stage_3d(s,layout.viewport,geo,scene,*pose);
   std::string mode="3D preview (approximate)";
   if (geo.limited || stats.geometry_limited || stats.budget_limited) mode+=" - limits";
   if (stats.reduced_resolution) mode+=" - reduced quality";
@@ -426,6 +432,238 @@ bool channel_is_selected(const SessionState& session, const ChannelRow& row) {
 }
 } // namespace
 
+namespace {
+using MaskAttrKey=std::pair<int,std::string>;
+std::string mask_attr_key(std::string name){
+  if(is_dimmer_attribute(name))return "dim";
+  for(auto& c:name)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return name;
+}
+bool actual_follow_mask(const SessionState& s,bool fixture){
+  // A legacy class68 attribute-bitset/name mask is a different object.
+  // Keep old authored workflows independent; a true MaskPool selection uses
+  // its numeric profile-local slot and never matches an old label.
+  return s.mask_filter_name.empty()&&s.selection_pools&&s.selection_pool_state&&
+      (fixture?s.fixture_display.enable_mask&&s.fixture_display.follow_mask:
+               s.channel_display.enable_mask&&s.channel_display.follow_mask);
+}
+const MaskDefinition* active_mask_definition(const SessionState& s){
+  if(!s.selection_pools||!s.selection_pool_state)return nullptr;
+  const auto p=s.selection_pools->profiles.find(s.selection_pool_state->profile);
+  if(p==s.selection_pools->profiles.end())return nullptr;
+  const auto m=p->second.masks.find(s.selection_pool_state->selected_mask);
+  return m==p->second.masks.end()||!m->second.definition?nullptr:&*m->second.definition;
+}
+bool mask_has_rule(const MaskDefinition& d,bool fixture_side,MaskPredicate predicate){
+  const auto& rules=fixture_side?d.fixtures:d.attributes;
+  return std::any_of(rules.begin(),rules.end(),[&](const auto& r){return r.predicate==predicate;});
+}
+std::vector<std::string> fixture_mask_attributes(const PatchTable& patch,const PatchEntry& e){
+  std::map<std::string,std::string> found;
+  for(std::uint16_t off=0;off<e.footprint;++off){
+    auto attr=patched_channel_attribute(patch,e,off);
+    if(!attr.empty())found.try_emplace(mask_attr_key(attr),std::move(attr));
+  }
+  if(resolve_dimmer(patch,e.fixture).kind!=DimmerKind::Unavailable)found.try_emplace("dim","dim");
+  std::vector<std::string> out;
+  for(auto& [key,value]:found){(void)key;out.push_back(std::move(value));}
+  return out;
+}
+struct SheetMaskFacts {
+  const SessionState& session;
+  const MaskDefinition& definition;
+  bool cue_metadata_complete=false,need_sequence=false;
+  std::set<int> sequence_fixtures,sequence_raw;
+  std::set<MaskAttrKey> sequence_attributes;
+  explicit SheetMaskFacts(const SessionState& s,const MaskDefinition& d):session(s),definition(d){
+    need_sequence=mask_has_rule(d,true,MaskPredicate::UsedSelectedSequence)||mask_has_rule(d,false,MaskPredicate::UsedSelectedSequence);
+    if(!s.console||!need_sequence)return;
+    const auto selected=s.console->selected_sequence();
+    // Local authored cue pictures have known scope. For a native source,
+    // a positive decoded membership is evidence but missing records are
+    // unknown rather than proof of non-use.
+    cue_metadata_complete=s.console->source_show().empty();
+    if(selected<=0)return;
+    for(const auto& cue:s.console->cues())if(cue.sequence==selected){
+      for(const auto& [id,v]:cue.values){(void)v;sequence_fixtures.insert(id);sequence_attributes.emplace(id,"dim");}
+      for(const auto& [key,v]:cue.attributes){(void)v;sequence_fixtures.insert(key.first);sequence_attributes.emplace(key.first,mask_attr_key(key.second));}
+      for(const auto& [address,v]:cue.channels){(void)v;if(address>=1&&address<=512)sequence_raw.insert(address);}
+    }
+  }
+  std::optional<std::uint32_t> index(std::string_view attr)const{
+    const auto want=mask_attr_key(std::string(attr));std::optional<std::uint32_t> result;
+    bool seen=false;
+    for(const auto& a:session.selection_pool_context.attributes)if(mask_attr_key(a.name)==want){
+      if(seen||!a.native_index)return {};
+      seen=true;result=a.native_index;
+    }
+    return result;
+  }
+  std::optional<bool> preset(std::string_view attr)const{
+    const auto want=mask_attr_key(std::string(attr));std::optional<std::string> found;
+    auto fold=[](std::string value){for(auto& c:value)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return value;};
+    for(const auto& a:session.selection_pool_context.attributes)if(mask_attr_key(a.name)==want){
+      if(a.preset_type.empty())return {};
+      auto type=fold(a.preset_type);if(found&&*found!=type)return {};found=std::move(type);
+    }
+    if(!found||session.active_attribute_tab>=8)return {};
+    return *found==fold(Workspace::tab_label(session.active_attribute_tab));
+  }
+  bool raw_owns(const PatchEntry& e,const std::set<int>& addresses)const{
+    if(e.universe!=1)return false;
+    const auto it=addresses.lower_bound(e.address);
+    return it!=addresses.end()&&*it<static_cast<int>(e.address)+e.footprint;
+  }
+  std::optional<bool> raw_attribute_owns(const PatchEntry& e,const std::string& attr,const std::set<int>& addresses)const{
+    if(e.universe!=1)return false;
+    if(addresses.empty())return false;
+    if(!session.console)return {};
+    const auto& patch=session.console->patch();const auto key=mask_attr_key(attr);
+    bool mapping=false;
+    for(std::uint16_t off=0;off<e.footprint;++off){
+      const auto name=patched_channel_attribute(patch,e,off);
+      if(!name.empty()&&mask_attr_key(name)==key){
+        mapping=true;if(addresses.count(static_cast<int>(e.address)+off))return true;
+      }
+    }
+    if(mapping)return false;
+    if(key=="dim"&&resolve_dimmer(patch,e.fixture).kind==DimmerKind::Virtual)return false;
+    return {};
+  }
+  std::optional<bool> tester_fixture(const PatchEntry& e)const{
+    if(!session.console)return {};
+    if(e.universe!=1)return false;
+    const auto& levels=session.console->tester_levels();
+    const auto it=levels.lower_bound(e.address);
+    return it!=levels.end()&&it->first<static_cast<int>(e.address)+e.footprint;
+  }
+  MaskFacts fixture(const PatchEntry& e)const{
+    MaskFacts f;f.fixture=e.fixture;
+    if(session.programmer)f=fixture_programmer_mask_facts(*session.programmer,e.fixture);
+    if(need_sequence){
+      if(sequence_fixtures.count(e.fixture)||raw_owns(e,sequence_raw))f.used_selected_sequence=true;
+      else if(cue_metadata_complete)f.used_selected_sequence=false;
+    }
+    f.dmx_tested=tester_fixture(e);
+    return f;
+  }
+  MaskFacts attribute(const PatchEntry& e,const std::string& attr)const{
+    const auto key=mask_attr_key(attr);MaskFacts f;f.fixture=e.fixture;f.attribute_name=attr;f.attribute=index(attr);
+    if(session.programmer)f=attribute_programmer_mask_facts(*session.programmer,e.fixture,attr,index(attr));
+    if(need_sequence){
+      if(sequence_attributes.count({e.fixture,key}))f.used_selected_sequence=true;
+      else{
+        const auto raw=raw_attribute_owns(e,attr,sequence_raw);
+        if(raw&&*raw)f.used_selected_sequence=true;
+        else if(raw&&cue_metadata_complete)f.used_selected_sequence=false;
+      }
+    }
+    if(session.console){
+      std::set<int> raw;
+      for(const auto& [address,v]:session.console->tester_levels()){(void)v;raw.insert(address);}
+      f.dmx_tested=raw_attribute_owns(e,attr,raw);
+    }
+    f.current_preset=preset(attr);
+    return f;
+  }
+  MaskFacts channel(const ChannelRow& row,bool fixture_side)const{
+    const auto* entry=session.console?session.console->patch().find(row.fixture):nullptr;
+    MaskFacts f;
+    if(entry)f=fixture_side?fixture(*entry):attribute(*entry,row.attribute);
+    else {f.fixture=row.fixture;f.attribute_name=row.attribute;f.attribute=index(row.attribute);}
+    // The Channel Sheet is genuinely address-indexed. Raw U1 edits and
+    // raw-channel selections are exact facts here, not a fixture-ID guess.
+    if(session.programmer){
+      const auto& p=*session.programmer;
+      if(p.selection_kind()==ObjectKind::Channel)f.selected=session.universe==1&&
+          std::find(p.selection().begin(),p.selection().end(),row.address)!=p.selection().end();
+      if(session.universe==1){
+        const bool active=p.raw_channels().count(row.address)!=0;
+        const bool present=active||p.released_channels().count(row.address)!=0;
+        if(!entry||active)f.active=active;
+        if(!entry||present)f.in_programmer=present;
+      }else if(!entry){f.active=false;f.in_programmer=false;}
+    }
+    if(need_sequence&&session.universe==1&&sequence_raw.count(row.address))f.used_selected_sequence=true;
+    else if(need_sequence&&!entry&&cue_metadata_complete)f.used_selected_sequence=false;
+    if(session.console)f.dmx_tested=session.universe==1&&session.console->tester_levels().count(row.address)!=0;
+    return f;
+  }
+};
+struct FixtureFollowMask {
+  bool attempted=false,ok=true,restrict_attrs=false;
+  std::set<int> fixtures;
+  std::set<MaskAttrKey> attributes;
+  std::vector<std::string> inventory;
+  std::string diagnostic;
+};
+FixtureFollowMask fixture_follow_mask(const SessionState& session){
+  FixtureFollowMask view;
+  if(!session.console||!actual_follow_mask(session,true))return view;
+  view.attempted=true;
+  const auto* d=active_mask_definition(session);
+  if(!d){view.ok=false;view.diagnostic="Selected Mask rules unavailable";return view;}
+  const auto& patch=session.console->patch();const auto& entries=patch.entries();
+  SheetMaskFacts facts(session,*d);
+  std::vector<MaskFacts> rows;rows.reserve(entries.size());
+  for(const auto& e:entries)rows.push_back(facts.fixture(e));
+  const auto visible=apply_selected_mask(*session.selection_pools,*session.selection_pool_state,true,rows);
+  if(!visible.ok){view.ok=false;view.diagnostic=visible.diagnostic;return view;}
+  for(auto i:visible.visible)view.fixtures.insert(entries[i].fixture);
+  view.restrict_attrs=std::any_of(d->attributes.begin(),d->attributes.end(),[](const auto& r){return r.predicate!=MaskPredicate::None;});
+  if(!view.restrict_attrs)return view;
+  std::vector<MaskFacts> attributes;
+  for(const auto& e:entries)if(view.fixtures.count(e.fixture)){
+    const auto inventory=fixture_mask_attributes(patch,e);
+    if(inventory.empty()||attributes.size()+inventory.size()>200000){
+      view.ok=false;view.diagnostic="Mask attribute inventory incomplete or too large";return view;
+    }
+    for(const auto& attr:inventory)attributes.push_back(facts.attribute(e,attr));
+  }
+  const auto kept=apply_selected_mask(*session.selection_pools,*session.selection_pool_state,false,attributes);
+  if(!kept.ok){view.ok=false;view.diagnostic=kept.diagnostic;return view;}
+  for(auto i:kept.visible){
+    const auto& a=attributes[i];view.attributes.emplace(a.fixture,mask_attr_key(a.attribute_name));
+    view.inventory.push_back(a.attribute_name);
+  }
+  return view;
+}
+bool mask_attribute_visible(const FixtureFollowMask& view,int fixture,const std::string& attr){
+  return !view.attempted||!view.ok||!view.restrict_attrs||view.attributes.count({fixture,mask_attr_key(attr)})!=0;
+}
+struct ChannelFollowMask {bool attempted=false,ok=true;std::vector<std::size_t> rows;std::string diagnostic;};
+ChannelFollowMask channel_follow_mask(const SessionState& session,const std::vector<std::size_t>& base){
+  ChannelFollowMask view;view.rows=base;
+  if(!actual_follow_mask(session,false))return view;
+  view.attempted=true;
+  const auto* d=active_mask_definition(session);
+  if(!d){view.ok=false;view.diagnostic="Selected Mask rules unavailable";return view;}
+  SheetMaskFacts facts(session,*d);
+  std::vector<MaskFacts> fixture_facts;
+  for(auto i:base)fixture_facts.push_back(facts.channel(session.channel_rows[i],true));
+  const auto visible=apply_selected_mask(*session.selection_pools,*session.selection_pool_state,true,fixture_facts);
+  if(!visible.ok){view.ok=false;view.diagnostic=visible.diagnostic;return view;}
+  std::vector<std::size_t> candidate;std::vector<MaskFacts> attr_facts;
+  for(auto i:visible.visible){
+    candidate.push_back(base[i]);attr_facts.push_back(facts.channel(session.channel_rows[base[i]],false));
+  }
+  const auto kept=apply_selected_mask(*session.selection_pools,*session.selection_pool_state,false,attr_facts);
+  if(!kept.ok){view.ok=false;view.diagnostic=kept.diagnostic;return view;}
+  view.rows.clear();for(auto i:kept.visible)view.rows.push_back(candidate[i]);
+  return view;
+}
+} // namespace
+std::string sheet_follow_mask_notice(const SessionState& session,bool fixture){
+  if(fixture){
+    const auto view=fixture_follow_mask(session);
+    return view.attempted&&!view.ok?view.diagnostic:std::string{};
+  }
+  std::vector<std::size_t> rows;
+  for(std::size_t i=0;i<session.channel_rows.size();++i)rows.push_back(i);
+  const auto view=channel_follow_mask(session,rows);
+  return view.attempted&&!view.ok?view.diagnostic:std::string{};
+}
+
 std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
                                               const ShowSummary& show) {
   std::vector<std::size_t> order;
@@ -536,6 +774,8 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
       order = kept;
     }
   }
+  const auto follow=fixture_follow_mask(session);
+  if(follow.attempted&&follow.ok)order.erase(std::remove_if(order.begin(),order.end(),[&](auto i){return !follow.fixtures.count(entries[i].fixture);}),order.end());
   return order;
 }
 
@@ -625,8 +865,12 @@ std::vector<std::size_t> channel_visible_rows(const SessionState& session,
                                               const ShowSummary& show) {
   const bool raw = session.programmer != nullptr &&
                    session.programmer->selection_kind() == ObjectKind::Channel;
+  auto display=session.channel_display;
+  // The legacy channel selection-only rule is not a real Follow Selected
+  // Mask. For the new numeric MaskPool route start with the actual base rows.
+  if(actual_follow_mask(session,false))display.enable_mask=false;
   std::vector<std::size_t> visible_rows = channel_visible_indices(
-      session.channel_display, session.channel_rows,
+      display, session.channel_rows,
       session.programmer != nullptr && (!raw || session.universe == 1)
           ? session.programmer->selection() : std::vector<int>{}, raw);
   const std::string local_name = !session.local_mask_filter_name.empty()
@@ -708,6 +952,8 @@ std::vector<std::size_t> channel_visible_rows(const SessionState& session,
     }
     visible_rows.swap(kept);
   }
+  const auto follow=channel_follow_mask(session,visible_rows);
+  if(follow.attempted&&follow.ok)return follow.rows;
   return visible_rows;
 }
 
@@ -733,7 +979,9 @@ FixtureHScrollLayout fixture_hscroll_layout(const SessionState& session, int bod
   const auto* tabs = sheet_tabs(SheetKind::Fixture, n);
   (void)tabs;
   if (session.console != nullptr) {
-    l.total = build_attribute_columns(fixture_attribute_inventory(session.console->patch())).size();
+    const auto follow=fixture_follow_mask(session);
+    l.total = build_attribute_columns(follow.attempted&&follow.ok&&follow.restrict_attrs?
+        follow.inventory:fixture_attribute_inventory(session.console->patch())).size();
   }
   // Same layout rule the renderer applies: the Dimmer column narrows to 96 px when the preferred
   // offset would leave less than one 34 px cell. With the horizontal bar on, attribute cells keep
@@ -898,7 +1146,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 34; }
+std::size_t Ui::window_type_count() { return 48; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -942,6 +1190,20 @@ const char* Ui::window_type_name(std::size_t index) {
   case 31: return "System Monitor";
   case 32: return "Message Center";
   case 33: return "Performance";
+  case 34: return "Pages Exec";
+  case 35: return "Universes";
+  case 36: return "Smart";
+  case 37: return "Help";
+  case 38: return "Camera Pool";
+  case 39: return "Forms";
+  case 40: return "Filters";
+  case 41: return "Masks";
+  case 42: return "Worlds";
+  case 43: return "MAtricks";
+  case 44: return "Command Filter";
+  case 45: return "Timecode Pool";
+  case 46: return "Timecode Slots Pool";
+  case 47: return "Timecode View";
   default: return nullptr;
   }
 }
@@ -975,6 +1237,21 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if(key=="systemmonitor"){out=SessionState::WindowType::SystemMonitor;return true;}
   if(key=="messagecenter"){out=SessionState::WindowType::MessageCenter;return true;}
   if(key=="performance"){out=SessionState::WindowType::Performance;return true;}
+  if(key=="pagesexec"||key=="execpages"||key=="executorpages"||key=="pagepool"){out=SessionState::WindowType::PagesExec;return true;}
+  if(key=="universes"||key=="universepool"){out=SessionState::WindowType::Universes;return true;}
+  if(key=="smart"||key=="smartview"){out=SessionState::WindowType::Smart;return true;}
+  if(key=="help"||key=="helpwindow"){out=SessionState::WindowType::Help;return true;}
+  if(key=="camerapool"||key=="cameras"){out=SessionState::WindowType::CameraPool;return true;}
+  if(key=="forms"||key=="formpool"){out=SessionState::WindowType::FormPool;return true;}
+  if(key=="filters"||key=="filterpool"){out=SessionState::WindowType::FilterPool;return true;}
+  if(key=="masks"||key=="maskpool"){out=SessionState::WindowType::MaskPool;return true;}
+  if(key=="worlds"||key=="worldpool"){out=SessionState::WindowType::WorldPool;return true;}
+  if(key=="matricks"||key=="matrickspool"){out=SessionState::WindowType::MatricksPool;return true;}
+  if(key=="commandfilter"){out=SessionState::WindowType::CommandFilter;return true;}
+  if(key=="timecodepool"||key=="timecodes"){out=SessionState::WindowType::TimecodePool;return true;}
+  if(key=="timecodeslots"||key=="timecodeslotspool"){out=SessionState::WindowType::TimecodeSlots;return true;}
+  if(key=="timecodeview"||key=="timecodetimeline"){out=SessionState::WindowType::TimecodeView;return true;}
+
   if(key=="colorpicker"){out=SessionState::WindowType::ColorPicker;return true;}
   if(key=="sequenceinfo"){out=SessionState::WindowType::SequenceInfo;return true;}
   if(key=="info"||key=="infowindow"){out=SessionState::WindowType::Info;return true;}
@@ -1029,6 +1306,7 @@ const char* Ui::window_type_refusal(const std::string& name) {
       continue;
     key += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
+  if(key=="pageschannel"||key=="channelpages")return "Channel page collection semantics not verified";
   // FIX-15 no longer refuses Stage View: the coordinates exist and the window draws them.
   return nullptr;
 }
@@ -2411,6 +2689,20 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     case SessionState::WindowType::SystemMonitor:
     case SessionState::WindowType::MessageCenter:
     case SessionState::WindowType::Performance:
+    case SessionState::WindowType::PagesExec:
+    case SessionState::WindowType::Universes:
+    case SessionState::WindowType::Smart:
+    case SessionState::WindowType::Help:
+    case SessionState::WindowType::CameraPool:
+    case SessionState::WindowType::FormPool:
+    case SessionState::WindowType::FilterPool:
+    case SessionState::WindowType::MaskPool:
+    case SessionState::WindowType::WorldPool:
+    case SessionState::WindowType::MatricksPool:
+    case SessionState::WindowType::CommandFilter:
+    case SessionState::WindowType::TimecodePool:
+    case SessionState::WindowType::TimecodeSlots:
+    case SessionState::WindowType::TimecodeView:
       render_window(s,bx,by,bw,bh,type,show,browser,session,0,i);
       break;
     case SessionState::WindowType::CommandFeedback:
@@ -2420,8 +2712,8 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       // §A1/A2 Stage View top bar: the desk's own five controls, drawn from the SAME layout the click
       // handler hit-tests, so a button cannot be painted where a click misses it. A/B #24 counted
       // ZERO of these in the port while the desk shows five.
-      stage_bar(s, bx, by, bw, session, t_);
-      if (stage_preview(s, {bx, by, bw, bh}, show, session, t_)) break;
+      stage_bar(s, bx, by, bw, session, t_,i);
+      if (stage_preview(s, {bx, by, bw, bh}, show, session, t_,i)) break;
       const int bar_h = stage_preview_layout({bx,by,bw,bh}).content.y - by;
       // FIX-15: draw the show's REAL 3D items as a stage plan.
       //
@@ -2972,6 +3264,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
                        std::size_t window_cell) const {
   if (w <= 4 || h <= 4)
     return;
+  if(render_stage5_window(s,t_,{x,y,w,h},{x,y,w,h},type,session,window_cell))return;
 
   // §A2/A3 Tools: the Fixture/Channel sheet bottom bars (Preset Control, Mask Control, Multi
   // Control) take the last rows of the body. Shrinking `h` handed to the contents keeps the table
@@ -3073,6 +3366,20 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
 
   switch (type) {
   case SessionState::WindowType::Empty:
+  case SessionState::WindowType::PagesExec:
+  case SessionState::WindowType::Universes:
+  case SessionState::WindowType::Smart:
+  case SessionState::WindowType::Help:
+  case SessionState::WindowType::CameraPool:
+  case SessionState::WindowType::FormPool:
+  case SessionState::WindowType::FilterPool:
+  case SessionState::WindowType::MaskPool:
+  case SessionState::WindowType::WorldPool:
+  case SessionState::WindowType::MatricksPool:
+  case SessionState::WindowType::CommandFilter:
+  case SessionState::WindowType::TimecodePool:
+  case SessionState::WindowType::TimecodeSlots:
+  case SessionState::WindowType::TimecodeView:
     break;
   case SessionState::WindowType::ViewPool: {
     const auto grid=pool_grid_layout({x,y,w,h},session.pool_grid_for(window_cell));
@@ -3420,10 +3727,11 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // user clicks is the row that highlights.
     // §A2 Attribute columns (A/B #12): one column per attribute after Dimmer, built before either
     // style branch so the Vertical transpose shows the same attribute rows as the Horizontal columns.
+    const auto follow=fixture_follow_mask(session);
     std::vector<gma2port::AttributeColumn> attr_cols;
     if (session.console != nullptr) {
-      attr_cols = gma2port::build_attribute_columns(
-          fixture_attribute_inventory(session.console->patch()));
+      attr_cols = gma2port::build_attribute_columns(follow.attempted&&follow.ok&&follow.restrict_attrs?
+          follow.inventory:fixture_attribute_inventory(session.console->patch()));
     }
     // Feature Sort (manual key_of_sheet_options_display): move the current feature's attribute
     // columns next to the name (right after Dimmer) instead of reordering fixture rows.
@@ -3482,12 +3790,16 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             for (const auto& val : session.programmer->values()) {
               if (val.number != fx || !val.is_fixture)
                 continue;
-              if (r == 0 && val.attribute.empty()) {
+              if (r == 0 && val.attribute.empty()&&mask_attribute_visible(follow,fx,"dim")) {
                 const int lvl = static_cast<int>(val.percent * 255.0 / 100.0 + 0.5);
                 cell = gma2port::readout_text(session.readout, lvl);
                 break;
               }
-              if (r > 0 && val.attribute == attr_cols[static_cast<std::size_t>(r - 1)].attributes[0]) {
+              if (r > 0 && mask_attribute_visible(follow,fx,val.attribute)&&
+                  (val.attribute==attr_cols[static_cast<std::size_t>(r-1)].attributes[0]||
+                   (follow.attempted&&follow.ok&&follow.restrict_attrs&&
+                    std::any_of(attr_cols[static_cast<std::size_t>(r-1)].attributes.begin(),attr_cols[static_cast<std::size_t>(r-1)].attributes.end(),
+                        [&](const auto& a){return mask_attr_key(a)==mask_attr_key(val.attribute);})))) {
                 cell = gma2port::readout_text(gma2port::Readout::Percent,
                                               static_cast<int>(val.percent * 255.0 / 100.0 + 0.5));
                 break;
@@ -3758,7 +4070,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         } catch (const std::exception&) {
           fx = 0;
         }
-        if (fx > 0 && session.programmer != nullptr) {
+        if (fx > 0 && session.programmer != nullptr&&mask_attribute_visible(follow,fx,"dim")) {
           const auto vals = session.programmer->values();
           const auto& rel = session.programmer->released_values();
           for (const auto& v : vals) {
@@ -3794,6 +4106,12 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         const int cx = x + 6 + flay.attribute_offsets[c];
         if (cx + 20 > x + w)
           break;
+        auto visible_column=attr_cols[c];
+        if(follow.attempted&&follow.ok&&follow.restrict_attrs){
+          visible_column.attributes.erase(std::remove_if(visible_column.attributes.begin(),visible_column.attributes.end(),
+              [&](const auto& attr){return !mask_attribute_visible(follow,fx,attr);}),visible_column.attributes.end());
+          if(visible_column.attributes.empty())continue;
+        }
         // A feature absent from a patched fixture's profile is an empty cell. Zero intensity
         // and unprogrammed supported attributes are not empty fixture rows.
         if (session.fixture_display.hide_empty && session.console != nullptr && fx > 0) {
@@ -3834,14 +4152,14 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             const auto fmt = +[](int lvl) {
               return gma2port::readout_text(gma2port::Readout::Percent, lvl);
             };
-            cell = gma2port::attribute_cell(staged, fx, attr_cols[c], fmt,
+            cell = gma2port::attribute_cell(staged, fx, visible_column, fmt,
                                              session.fixture_display.merge_same_values);
             // Preset Readout: when a staged attribute came from a preset, the cell prints that
             // preset's ID in the chosen form; a directly typed attribute still prints its level.
             {
               std::string pres;
               std::string prev;
-              for (const auto& attr : attr_cols[c].attributes) {
+              for (const auto& attr : visible_column.attributes) {
                 const int pkey = session.programmer->attribute_preset_of(fx, attr);
                 if (pkey == 0)
                   continue;
@@ -3870,7 +4188,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             if (v.number != fx || !v.is_fixture || v.attribute.empty())
               continue;
             const std::string want = fold(v.attribute);
-            for (const auto& attr : attr_cols[c].attributes) {
+            for (const auto& attr : visible_column.attributes) {
               if (fold(attr) == want) {
                 pct = v.percent;
                 break;
@@ -4707,8 +5025,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     // FIX-15: the live window path. Offscreen and live must draw the same thing, so this case is the
     // same projection as the offscreen one: a plan, x across and y up, fitted with preserved aspect.
     // The geometry comes from the show's class-57 records; nothing here is invented.
-    stage_bar(s, x, y, w, session, t_);
-    if (stage_preview(s, {x,y,w,h}, show, session, t_)) break;
+    stage_bar(s, x, y, w, session, t_,window_cell);
+    if (stage_preview(s, {x,y,w,h}, show, session, t_,window_cell)) break;
     const int bar_h = stage_preview_layout({x,y,w,h}).content.y - y;
     if (show.file.empty()) {
       s.stroke_text_line(x + 6, y + bar_h + 4, "no show loaded", t_.text_dim, 9);
@@ -5350,4 +5668,126 @@ std::optional<gma2port::ControlWindowKind> gma2port::control_kind_of(SessionStat
 std::optional<gma2port::SystemWindowKind> gma2port::system_kind_of(SessionState::WindowType wt){
     using W=SessionState::WindowType;using K=SystemWindowKind;
     switch(wt){case W::DeskStatus:return K::DeskStatus;case W::SystemMonitor:return K::SystemMonitor;case W::MessageCenter:return K::MessageCenter;case W::Performance:return K::Performance;default:return {};}
+}
+
+std::optional<gma2port::SelectionWindowKind> gma2port::selection_kind_of(SessionState::WindowType wt){
+    using W=SessionState::WindowType;using K=SelectionWindowKind;
+    switch(wt){
+    case W::FilterPool:return K::FilterPool;
+    case W::MaskPool:return K::MaskPool;
+    case W::WorldPool:return K::WorldPool;
+    case W::MatricksPool:return K::MatricksPool;
+    case W::CommandFilter:return K::CommandFilter;
+    default:return {};
+    }
+}
+std::optional<gma2port::TimecodeWindowKind> gma2port::timecode_kind_of(SessionState::WindowType wt){
+    using W=SessionState::WindowType;using K=TimecodeWindowKind;
+    switch(wt){case W::TimecodePool:return K::Pool;case W::TimecodeSlots:return K::Slots;case W::TimecodeView:return K::Timeline;default:return {};}
+}
+bool gma2port::is_stage5_grid_pool(SessionState::WindowType wt){
+    using W=SessionState::WindowType;
+    switch(wt){
+    case W::PagesExec:case W::Universes:case W::CameraPool:case W::FormPool:
+    case W::FilterPool:case W::MaskPool:case W::WorldPool:case W::MatricksPool:
+    case W::TimecodePool:case W::TimecodeSlots:return true;
+    default:return false;
+    }
+}
+bool gma2port::stage5_full_frame(SessionState::WindowType wt){
+    return wt==SessionState::WindowType::Smart||wt==SessionState::WindowType::Help;
+}
+gma2port::PageWindowContext gma2port::make_page_window_context(const SessionState& session){
+    return {session.executors,session.fader_page,session.button_page};
+}
+gma2port::UniverseWindowContext gma2port::make_universe_window_context(const SessionState& session){
+    return {session.console?&session.console->patch():nullptr,session.universe,session.protocol};
+}
+std::optional<std::size_t> gma2port::selection_editor_active(const SessionState& session){
+    const auto active=[&](std::size_t cell){
+        if(cell>=session.windows.size()||!selection_kind_of(session.windows[cell]))return false;
+        const auto& state=session.stage5_windows[cell].selection;
+        return state.editor!=SelectionEditor::Closed||state.label_edit!=SelectionLabelEdit::None;
+    };
+    if(active(session.focus_window))return session.focus_window;
+    for(std::size_t cell=0;cell<session.windows.size();++cell)if(active(cell))return cell;
+    return {};
+}
+void gma2port::render_stage5_editor(Surface& s,const Theme& t,Rect host,const SessionState& session){
+    if(session.selection_pools&&session.selection_pool_state)
+        if(auto cell=selection_editor_active(session))
+            render_selection_pool_editor(s,t,host,*session.selection_pools,*session.selection_pool_state,
+                                         session.stage5_windows[*cell].selection,session.selection_pool_context);
+}
+gma2port::Rect gma2port::stage_camera_link_anchor(Rect body){
+    const auto a=stage_bar_rect(body.x,body.y,body.w,StageBarButton::LinkSelected);
+    return a.empty?Rect{}:Rect{a.x,a.y,a.w,a.h};
+}
+std::optional<gma2port::StageCamera> gma2port::stage_window_camera(const SessionState& session,std::size_t cell){
+    const auto& fallback=session.stage_preview.camera;
+    if(cell>=session.windows.size()||!session.camera_store)return fallback;
+    const auto& settings=session.stage5_windows[cell].camera_link;
+    const auto slot=camera_link_slot(*session.camera_store,settings);
+    // No chosen camera means the ordinary independent per-screen preview
+    // remains authoritative. A chosen but unreadable native object is not
+    // a license to silently use this default pose instead.
+    if(slot==0&&!settings.fixed_slot)return fallback;
+    const auto& state=session.stage5_windows[cell];
+    if(state.camera_inspection_pose&&slot==state.camera_inspection_slot&&
+       session.camera_store->revision()==state.camera_inspection_revision){
+        auto pose=*state.camera_inspection_pose;pose.wireframe=fallback.wireframe;return pose;
+    }
+    return camera_link_pose(*session.camera_store,settings,fallback.wireframe);
+}
+bool gma2port::stage_camera_inspection_set(Stage5WindowState& state,const CameraStore& store,const StageCamera& pose){
+    const int slot=camera_link_slot(store,state.camera_link);const auto* camera=store.find(slot);
+    if(!camera||camera->origin!=CameraOrigin::NativePerspective||!camera->pose||!valid_stage_camera(pose))return false;
+    state.camera_inspection_pose=pose;state.camera_inspection_slot=slot;state.camera_inspection_revision=store.revision();
+    return true;
+}
+bool gma2port::render_stage5_window(Surface& s,const Theme& t,Rect frame,Rect body,SessionState::WindowType wt,
+                                     const SessionState& session,std::size_t cell){
+    using W=SessionState::WindowType;
+    if(!is_stage5_grid_pool(wt)&&!stage5_full_frame(wt)&&!selection_kind_of(wt)&&!timecode_kind_of(wt))return false;
+    const Rect r=stage5_full_frame(wt)?frame:body;
+    if(r.empty())return true;
+    auto unavailable=[&](std::string message){
+        s.fill_rect(r.x,r.y,r.w,r.h,t.well);s.frame_rect(r.x,r.y,r.w,r.h,t.frame);
+        while(!message.empty()&&stroke_text_width(message,10)>r.w-6)message.pop_back();
+        if(r.h>=14)s.stroke_text_line(r.x+3,r.y+3,message,t.warn,10);
+    };
+    if(cell>=session.windows.size()){unavailable("Window state unavailable");return true;}
+    const auto& state=session.stage5_windows[cell];const auto shape=session.pool_grid_for(cell);
+    switch(wt){
+    case W::PagesExec:
+        render_page_window(s,t,r,PageWindowKind::Exec,state.page,make_page_window_context(session),shape);return true;
+    case W::Universes:
+        render_universe_window(s,t,r,state.universe,make_universe_window_context(session),shape);return true;
+    case W::Smart:
+        if(session.console&&session.programmer)render_smart_window(s,t,r,*session.console,*session.programmer,state.smart,session.active_attribute_tab);
+        else unavailable("Selected fixture metadata unavailable");
+        return true;
+    case W::Help:render_help_window(s,t,r,state.help);return true;
+    case W::CameraPool:
+        if(session.camera_store)render_camera_pool(s,t,r,*session.camera_store,state.camera_pool,shape);
+        else unavailable("Camera collection unavailable");
+        return true;
+    case W::FormPool:
+        if(session.form_store)render_form_pool(s,t,r,*session.form_store,state.form_pool,shape);
+        else unavailable("Form collection unavailable");
+        return true;
+    default:break;
+    }
+    if(auto kind=selection_kind_of(wt)){
+        if(session.selection_pools&&session.selection_pool_state)
+            render_selection_pool_window(s,t,r,*kind,*session.selection_pools,*session.selection_pool_state,state.selection,session.selection_pool_context,shape);
+        else unavailable("Selection object model unavailable");
+        return true;
+    }
+    if(auto kind=timecode_kind_of(wt)){
+        if(session.timecode_store)render_timecode_window(s,t,r,*kind,*session.timecode_store,state.timecode,shape);
+        else unavailable("Timecode collection unavailable");
+        return true;
+    }
+    return true;
 }

@@ -1,4 +1,5 @@
 #include "gma2port/native_view_thumbnail.hpp"
+#include "gma2port/attribute_columns.hpp"
 #include "gma2port/native_view_import.hpp"
 #include "gma2port/native_executor_import.hpp"
 #include "gma2port/native_view_projection.hpp"
@@ -559,6 +560,7 @@ int main(int argc, char** argv) {
     bool active=false, moved=false;
     int x=0, y=0, start_x=0, start_y=0;
     gma2port::Rect viewport{};
+    std::size_t cell=gma2port::SessionState::kNoWindow;
   } stage_drag;
 
   // Native MA page records determine assignments; never synthesise a bank by sequence order.
@@ -642,6 +644,17 @@ int main(int argc, char** argv) {
       const auto result=console.install_native_layouts(std::move(layouts.objects),layouts.pool_complete);
       if(!result.ok)std::fprintf(stderr,"native-layouts: validation refused; native Layout data unavailable\n");
     }catch(const std::exception&){std::fprintf(stderr,"native-layouts: source unavailable\n");}
+    try{
+      const auto data=gma2::read_container(path);
+      console.install_native_selection_pools(gma2port::decode_native_selection_pools(data),summary.attribute_names,summary.attribute_indices,1);
+      console.install_native_camera_forms(data,1);
+      console.install_native_timecode(data);
+    }catch(const std::exception&){
+      gma2port::NativeSelectionPools unavailable;unavailable.status=gma2port::NativeSelectionPools::State::Corrupt;
+      console.install_native_selection_pools(std::move(unavailable),summary.attribute_names,summary.attribute_indices,1);
+      console.mark_native_camera_forms_unavailable();console.mark_native_timecode_unavailable();
+      std::fprintf(stderr,"native-stage5: source pool data unavailable\n");
+    }
     console.record_native_pool_baseline(programmer);
   }
   } // native startup loading
@@ -660,6 +673,8 @@ int main(int argc, char** argv) {
   }
   session.executors = &bank;
   session.console = &console;
+  session.selection_pools=&console.selection_pools();session.selection_pool_state=&console.selection_pool_state();
+  session.camera_store=&console.camera_pool();session.form_store=&console.form_pool();session.timecode_store=&console.timecode_store();
   // Hand the same bank to the console so `Assign` and Save/Load act on the executors
   // the window draws, not on a second copy.
   console.set_executors(&bank);
@@ -782,7 +797,21 @@ int main(int argc, char** argv) {
                                          gma2port::Programmer::Result& applied) {
     if (parsed.kind == gma2port::CommandKind::Clear)
       clear_visual_selection();
+    if(applied.ok&&parsed.kind==gma2port::CommandKind::Select&&parsed.target.kind==gma2port::ObjectKind::Mask)session.mask_filter_name.clear();
     if(applied.ok&&parsed.kind==gma2port::CommandKind::Save&&save_view_to_own_path)save_view_to_own_path(parsed.path);
+    if(parsed.kind==gma2port::CommandKind::Help){
+      using W=gma2port::SessionState::WindowType;
+      if(!session.has_workspace()){applied={false,"Open a workspace before requesting Help"};}
+      else{
+        auto it=std::find(session.windows.begin(),session.windows.end(),W::Help);
+        if(it==session.windows.end()){
+          it=std::find(session.windows.begin(),session.windows.end(),W::Empty);
+          if(it!=session.windows.end()){auto cell=static_cast<std::size_t>(it-session.windows.begin());session.reset_window_aux(cell);*it=W::Help;}
+        }
+        if(it!=session.windows.end()){auto cell=static_cast<std::size_t>(it-session.windows.begin());session.focus_window=cell;gma2port::help_window_open_query(session.stage5_windows[cell].help,submitted);applied={true,"Opened local Help"};}
+        else applied={false,"No free window cell for Help"};
+      }
+    }
     if (applied.ok && console.source_show().empty()) {
       using CK = gma2port::CommandKind;
       const auto kind = parsed.kind;
@@ -892,7 +921,7 @@ int main(int argc, char** argv) {
     session.layer_control=true;session.multi_control=false;
     ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(0);ui.set_command_wing_open(false);ui.set_command_overlay_placement({});
     session.window_pool_grids={};session.screen_pool_grids={};
-    session.window_native_types={};session.screen_native_types={};session.window_native_data={};session.screen_native_data={};session.window_native_data_verified={};session.screen_native_data_verified={};session.window_native_geometry={};session.screen_native_geometry={};session.sequence_windows={};session.screen_sequence_windows={};session.info_windows={};session.screen_info_windows={};session.monitor_windows={};session.screen_monitor_windows={};session.layout_pools={};session.screen_layout_pools={};session.layout_windows={};session.screen_layout_windows={};session.color_windows={};session.screen_color_windows={};session.system_windows={};session.screen_system_windows={};
+    session.window_native_types={};session.screen_native_types={};session.window_native_data={};session.screen_native_data={};session.window_native_data_verified={};session.screen_native_data_verified={};session.window_native_geometry={};session.screen_native_geometry={};session.sequence_windows={};session.screen_sequence_windows={};session.info_windows={};session.screen_info_windows={};session.monitor_windows={};session.screen_monitor_windows={};session.layout_pools={};session.screen_layout_pools={};session.layout_windows={};session.screen_layout_windows={};session.color_windows={};session.screen_color_windows={};session.system_windows={};session.screen_system_windows={};session.stage5_windows={};session.screen_stage5_windows={};
     session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
     session.screen_stage_settings={};session.set_stage_settings({});
     session.sheet_options_window=SessionState::kNoWindow;session.basic_window_menu_open=false;
@@ -919,7 +948,7 @@ int main(int argc, char** argv) {
     a.pool_grids=current?session.window_pool_grids:session.screen_pool_grids[idx];
     for(std::size_t i=0;i<a.windows.size();++i)if(a.windows[i]!=SessionState::WindowType::Empty){
       if(current)a.options[i]=session.window_options(i);
-      else a.options[i]={session.screen_native_types[idx][i],session.screen_sequence_windows[idx][i].settings,session.screen_info_windows[idx][i].link,session.screen_info_windows[idx][i].manual_target,session.screen_native_geometry[idx][i],session.screen_monitor_windows[idx][i].settings,session.screen_layout_windows[idx][i].settings,session.screen_color_windows[idx][i].settings,session.screen_system_windows[idx][i].settings,session.screen_native_data[idx][i],session.screen_native_data_verified[idx][i]!=0};
+      else a.options[i]={session.screen_native_types[idx][i],session.screen_sequence_windows[idx][i].settings,session.screen_info_windows[idx][i].link,session.screen_info_windows[idx][i].manual_target,session.screen_native_geometry[idx][i],session.screen_monitor_windows[idx][i].settings,session.screen_layout_windows[idx][i].settings,session.screen_color_windows[idx][i].settings,session.screen_system_windows[idx][i].settings,session.screen_native_data[idx][i],session.screen_native_data_verified[idx][i]!=0,session.screen_stage5_windows[idx][i].persistent()};
     }
     a.focus=current?session.focus_window:session.view_focus[idx];
     const bool stage_present=std::find(a.windows.begin(),a.windows.end(),SessionState::WindowType::StageView)!=a.windows.end();
@@ -953,8 +982,8 @@ int main(int argc, char** argv) {
         }
       if(n>=1&&n<=6)session.external_banks[static_cast<std::size_t>(n)]=0;
       session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;session.screen_pool_grids[idx]=a.pool_grids;
-      session.screen_native_types[idx]={};session.screen_native_data[idx]={};session.screen_native_data_verified[idx]={};session.screen_native_geometry[idx]={};session.screen_sequence_windows[idx]={};session.screen_info_windows[idx]={};session.screen_monitor_windows[idx]={};session.screen_layout_pools[idx]={};session.screen_layout_windows[idx]={};session.screen_color_windows[idx]={};session.screen_system_windows[idx]={};
-      for(std::size_t i=0;i<a.windows.size();++i){session.screen_native_types[idx][i]=a.options[i].native_type;session.screen_native_geometry[idx][i]=a.options[i].native_geometry;session.screen_sequence_windows[idx][i].settings=a.options[i].sequence;session.screen_info_windows[idx][i].link=a.options[i].info_link;session.screen_info_windows[idx][i].manual_target=a.options[i].info_target;session.screen_monitor_windows[idx][i].settings=a.options[i].monitor;session.screen_layout_windows[idx][i].settings=a.options[i].layout;session.screen_color_windows[idx][i].settings=a.options[i].color;session.screen_system_windows[idx][i].settings=a.options[i].system;session.screen_native_data[idx][i]=a.options[i].native_data;session.screen_native_data_verified[idx][i]=a.options[i].native_data_semantics_verified?1:0;}
+      session.screen_native_types[idx]={};session.screen_native_data[idx]={};session.screen_native_data_verified[idx]={};session.screen_native_geometry[idx]={};session.screen_sequence_windows[idx]={};session.screen_info_windows[idx]={};session.screen_monitor_windows[idx]={};session.screen_layout_pools[idx]={};session.screen_layout_windows[idx]={};session.screen_color_windows[idx]={};session.screen_system_windows[idx]={};session.screen_stage5_windows[idx]={};
+      for(std::size_t i=0;i<a.windows.size();++i){session.screen_native_types[idx][i]=a.options[i].native_type;session.screen_native_geometry[idx][i]=a.options[i].native_geometry;session.screen_sequence_windows[idx][i].settings=a.options[i].sequence;session.screen_info_windows[idx][i].link=a.options[i].info_link;session.screen_info_windows[idx][i].manual_target=a.options[i].info_target;session.screen_monitor_windows[idx][i].settings=a.options[i].monitor;session.screen_layout_windows[idx][i].settings=a.options[i].layout;session.screen_color_windows[idx][i].settings=a.options[i].color;session.screen_system_windows[idx][i].settings=a.options[i].system;session.screen_native_data[idx][i]=a.options[i].native_data;session.screen_native_data_verified[idx][i]=a.options[i].native_data_semantics_verified?1:0;session.screen_stage5_windows[idx][i].restore(a.options[i].stage5);}
       // Do not carry sheet-specific settings from an unrelated old window.
       session.screen_sheet_options[idx]={};
       // A view remembers the display mode, not the current camera or geometry.
@@ -1060,6 +1089,9 @@ int main(int argc, char** argv) {
     auto projected=project_native_profile(chosen->second,native_page,options);
     if(!projected.options_valid){native_grid_error=projected.diagnostics.empty()?"Invalid external grid":projected.diagnostics.front();native_profile_pending=true;return;}
     reset_working_layout();
+    const auto selection_profile=console.set_selection_profile(native_profile_slot);if(!selection_profile.ok)std::fprintf(stderr,"native-selection-profile: unavailable\n");
+    const auto camera_profile=console.set_camera_profile(native_profile_slot);if(!camera_profile.ok)std::fprintf(stderr,"native-camera-profile: unavailable\n");
+    session.camera_store=&console.camera_pool();session.selection_pool_state=&console.selection_pool_state();
     session.user_views=std::move(projected.views);
     session.active_view_page=native_page>=1&&native_page<=10?static_cast<int>(native_page):1;
     SessionState::UserViews::View working;working.screens=std::move(projected.working);
@@ -1213,6 +1245,59 @@ int main(int argc, char** argv) {
   const auto redraw = [&]() {
     if(line.empty()&&!session.preset_scope_open)session.pending_preset_scope=gma2port::PresetScope::Legacy;
     refresh_show_if_loaded();
+    // Shared show-owned pools remain authoritative; per-host windows keep only
+    // their presentation and transient editor state.
+    session.selection_pools=&console.selection_pools();session.selection_pool_state=&console.selection_pool_state();
+    session.camera_store=&console.camera_pool();session.form_store=&console.form_pool();session.timecode_store=&console.timecode_store();
+    {
+      using namespace gma2port;
+      SelectionPoolWindowContext ctx;
+      const auto& names=console.selection_attribute_names();const auto& indices=console.selection_attribute_indices();
+      std::map<std::string,std::optional<std::uint32_t>> vocabulary;
+      bool complete=!names.empty()&&names.size()==indices.size();
+      for(std::size_t i=0;i<names.size();++i){
+        std::optional<std::uint32_t> id;if(i<indices.size()&&indices[i]!=0xffffffffu)id=indices[i];else complete=false;
+        if(names[i].empty()||!vocabulary.emplace(names[i],id).second)complete=false;
+      }
+      if(names.empty()&&console.source_show().empty()){
+        complete=true;
+        for(const auto& e:console.patch().entries()){
+          const auto* profile=find_profile(console.patch().type_of(e.fixture));
+          if(!profile){complete=false;continue;}
+          for(const auto& slot:profile->slots)if(!slot.name.empty())vocabulary.try_emplace(slot.name,std::nullopt);
+          if(profile->virtual_dimmer)vocabulary.try_emplace("dim",std::nullopt);
+        }
+      }
+      // Feature captions are the same bounded presentation grouping used by
+      // the port's fixture sheet, not a reconstruction of native feature IDs.
+      auto attribute_key=[](std::string value){for(char& c:value)c=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));return value;};
+      std::map<std::string,std::pair<std::string,std::string>> declared;
+      std::set<std::string> ambiguous;
+      for(const auto& e:console.patch().entries())if(const auto* profile=find_profile(console.patch().type_of(e.fixture)))for(const auto& slot:profile->slots){
+        if(slot.semantics.feature.empty()||slot.semantics.preset.empty())continue;
+        auto value=std::pair{slot.semantics.preset,slot.semantics.feature};
+        const auto key=attribute_key(slot.name);
+        auto [it,inserted]=declared.emplace(key,value);if(!inserted&&it->second!=value)ambiguous.insert(key);
+      }
+      for(const auto&[name,id]:vocabulary){
+        const auto key=attribute_key(name);
+        auto feature=feature_of_attribute(name);if(feature.empty())feature="Other";std::string preset="Attributes";
+        if(key=="DIM"||key=="DIMMER"){feature="Dimmer";preset="Dimmer";}
+        else if(feature=="MixColor"||feature=="Color1")preset="Color";
+        else if(feature=="Gob01"||feature=="Gob02"||feature=="Gob03")preset="Gobo";
+        else if(feature=="Position")preset="Position";
+        else if(feature=="Focus"||feature=="Zoom")preset="Focus";
+        else if(feature=="Beam"||feature=="Shutter")preset="Beam";
+        if(auto it=declared.find(key);it!=declared.end()&&!ambiguous.count(key)){preset=it->second.first;feature=it->second.second;}
+        ctx.attributes.push_back({preset,feature,name,id});
+      }
+      ctx.complete_attribute_catalog=complete;
+      if(programmer.selection_kind()==ObjectKind::Fixture)ctx.selected_fixtures=programmer.selection();
+      ctx.mask_capabilities=std::set<MaskPredicate>{MaskPredicate{},MaskPredicate::Active,MaskPredicate::InProgrammer,MaskPredicate::Selected,MaskPredicate::SavedSelection,MaskPredicate::SavedAttributes,MaskPredicate::DmxTested,MaskPredicate::CurrentPresetType};
+      if(console.source_show().empty())ctx.mask_capabilities->insert(MaskPredicate::UsedSelectedSequence);
+      ctx.world_routes_enforced=false;ctx.matricks_routes_enforced=false;
+      session.selection_pool_context=std::move(ctx);
+    }
     if(auto saved=backup.take_saved_path();saved&&save_view_to_own_path)save_view_to_own_path(*saved);
     if (console.source_show().empty() && !backup.current_path().empty() &&
         summary.file != backup.current_path()) {
@@ -1360,6 +1445,150 @@ int main(int argc, char** argv) {
                  session.response_ok ? 1 : 0);
   };
 
+  // Stage5 panes share the real object models; this is only their pointer
+  // dispatch. No synthetic command state or separate playback engine.
+  struct SelectionCopyPending {gma2port::SelectionObjectKind kind;unsigned slot,profile;gma2port::PendingVerb verb;int host;};
+  std::optional<SelectionCopyPending> selection_copy_pending;
+  const auto stage5_selection_action=[&](gma2port::SelectionWindowAction result){
+    using namespace gma2port;
+    if(!result.central_action||!result.kind){
+      if(!result.message.empty())session.set_response(result.message,result.ok);
+      if(result.ok&&!line.empty())line.clear();
+      return;
+    }
+    const char* object=*result.kind==SelectionObjectKind::Filter?"Filter":*result.kind==SelectionObjectKind::Mask?"Mask":*result.kind==SelectionObjectKind::World?"World":"MAtricks";
+    std::string command;const auto slot=std::to_string(result.slot);const auto profile=console.selection_pool_state().profile;
+    switch(result.pending){
+    case PendingVerb::Store:command=std::string("Store ")+object+" "+slot;break;
+    case PendingVerb::Delete:command=std::string("Delete ")+object+" "+slot;break;
+    case PendingVerb::Copy:case PendingVerb::Move:{
+      if(!selection_copy_pending||selection_copy_pending->kind!=*result.kind||selection_copy_pending->profile!=profile||selection_copy_pending->verb!=result.pending||selection_copy_pending->host!=active_physical){
+        const auto cards=selection_pool_cards(console.selection_pools(),console.selection_pool_state(),*result.kind);
+        if(std::none_of(cards.begin(),cards.end(),[&](const auto& c){return c.slot==result.slot;})){session.set_response("Selection pool source is empty",false);selection_copy_pending.reset();return;}
+        selection_copy_pending=SelectionCopyPending{*result.kind,result.slot,profile,result.pending,active_physical};
+        session.set_response(std::string("Choose destination ")+object,true);return;
+      }
+      command=std::string(result.pending==PendingVerb::Copy?"Copy ":"Move ")+object+" "+std::to_string(selection_copy_pending->slot)+" At "+object+" "+slot;selection_copy_pending.reset();break;
+    }
+    default:session.set_response("Requested selection pool operation unavailable",false);line.clear();return;
+    }
+    const auto parsed=parse_command(command,summary.attribute_names);auto applied=dispatch_command(parsed,session,console,programmer);apply_session_command(parsed,command,applied);line.clear();
+    session.record_feedback(command,applied.message,applied.ok);session.set_response(applied.message,applied.ok);
+  };
+  const auto stage5_pointer=[&](std::size_t cell, gma2port::Rect frame,int mx,int my,int mouse)->bool {
+    using namespace gma2port;using W=SessionState::WindowType;
+    if(cell>=session.windows.size())return false;
+    const auto wt=session.windows[cell];auto& state=session.stage5_windows[cell];
+    const Rect body{frame.x,frame.y+18,frame.w,std::max(0,frame.h-18)};
+    const auto host=ConsolePanel::workspace_rect(win.width,win.height,ui.theme());
+    const auto shape=session.pool_grid_for(cell);const auto verb=pending_verb_from_word(line.text());
+    if(selection_copy_pending&&(verb!=selection_copy_pending->verb||selection_copy_pending->host!=active_physical))selection_copy_pending.reset();
+    if(auto kind=selection_kind_of(wt);kind&&selection_editor_active(session)==cell){
+      auto result=selection_pool_window_click(console.selection_pools(),console.selection_pool_state(),state.selection,*kind,body,host,mx,my,mouse,verb,session.selection_pool_context,shape);
+      stage5_selection_action(result);redraw();return true;
+    }
+    if(wt==W::StageView){
+      const auto a=stage_camera_link_anchor(body);
+      if(state.camera_menu.open||(!a.empty()&&a.contains(mx,my)&&mouse==Button1)){
+        if(!state.camera_menu.open){state.camera_menu.open=true;state.camera_menu.scroll=0;session.focus_window=cell;redraw();return true;}
+        const auto previous=state.camera_link.fixed_slot;
+        auto action=camera_link_menu_click(console.camera_pool(),state.camera_link,state.camera_menu,body,a,mx,my,mouse);
+        if(action.ok&&state.camera_link.fixed_slot!=previous)state.clear_camera_inspection();
+        if(action.consumed){session.focus_window=cell;if(!action.message.empty())session.set_response(action.message,action.ok);std::fprintf(stderr,"camera-link: cell=%zu fixed=%d ok=%d\n",cell,state.camera_link.fixed_slot,action.ok?1:0);redraw();return true;}
+      }
+      return false;
+    }
+    const bool own_full=stage5_full_frame(wt);
+    if(!own_full&&!is_stage5_grid_pool(wt)&&!selection_kind_of(wt)&&!timecode_kind_of(wt))return false;
+    const auto area=own_full?frame:body;
+    if(!area.contains(mx,my))return false;
+    if(mouse==Button1&&window_frames.corner_at(mx,my,12)>=0&&!own_full)return false;
+    if(mouse==Button1&&!line.empty()&&verb==PendingVerb{}&&wt!=W::Help&&wt!=W::Smart){session.set_response("Finish or clear pending command before using this window",false);redraw();return true;}
+    session.focus_window=cell;bool consumed=false,ok=true,keep=false;std::string message;
+    if(wt==W::PagesExec){
+      const auto r=page_window_click(body,shape,PageWindowKind::Exec,state.page,make_page_window_context(session),mx,my,mouse,verb);
+      if(r.page){
+        set_desk_page(session,Command::PageTarget::Both,*r.page);
+      }
+      consumed=r.consumed;ok=r.ok;message=r.message;
+      std::fprintf(stderr,"page-pool: cell=%zu ok=%d page=%zu\n",cell,ok?1:0,session.fader_page+1);
+    }else if(wt==W::Universes){
+      const auto r=universe_window_click(body,shape,state.universe,make_universe_window_context(session),mx,my,mouse,verb);
+      if(r.selected_universe){
+        session.universe=*r.selected_universe;
+      }
+      consumed=r.consumed;ok=r.ok;message=r.message;std::fprintf(stderr,"universe-pool: cell=%zu ok=%d universe=%d\n",cell,ok?1:0,static_cast<int>(session.universe));
+    }else if(wt==W::Smart){
+      const auto pending=line.empty()?SmartPending{}:verb==PendingVerb::Store?SmartPending::Store:SmartPending::Other;
+      const auto r=smart_window_click(console,programmer,state.smart,frame,session.active_attribute_tab,mx,my,mouse,pending);
+      consumed=r.consumed;ok=r.ok;message=r.message;keep=!line.empty();
+      if(r.delete_window){session.windows[cell]=W::Empty;session.reset_window_aux(cell);session.focus_window=SessionState::kNoWindow;}
+      if(consumed)std::fprintf(stderr,"smart-window: cell=%zu ok=%d\n",cell,ok?1:0);
+    }else if(wt==W::Help){
+      const auto r=help_window_click(state.help,frame,mx,my,mouse);consumed=r.consumed;ok=r.ok;message=r.message;keep=true;
+      if(consumed)std::fprintf(stderr,"help-window: cell=%zu topic=%s ok=%d\n",cell,state.help.settings.topic.c_str(),ok?1:0);
+    }else if(wt==W::CameraPool){
+      std::optional<StageCamera> pose;
+      if(session.stage_preview.enabled){for(std::size_t i=0;i<session.windows.size();++i)if(session.windows[i]==W::StageView){pose=stage_window_camera(session,i);break;}}
+      const auto r=camera_pool_click(console.camera_pool(),state.camera_pool,body,shape,mx,my,mouse,verb,pose);
+      consumed=r.consumed;ok=r.ok;keep=r.keep_pending;message=r.message;
+      std::fprintf(stderr,"camera-pool: cell=%zu ok=%d selected=%d\n",cell,ok?1:0,console.camera_pool().selected());
+    }else if(wt==W::FormPool){
+      const auto r=form_pool_click(console.form_pool(),state.form_pool,body,shape,mx,my,mouse,verb);
+      consumed=r.consumed;ok=r.ok;keep=r.keep_pending;message=r.message;
+      if(r.apply_slot&&r.ok){const int effect=console.selected_effect();if(effect>0){const auto apply=console.apply_form_to_effect(effect,r.apply_slot);ok=apply.ok;message=apply.message;}else message="Form selected; select an actual local Effect to apply its curve";}
+      std::fprintf(stderr,"form-pool: cell=%zu ok=%d selected=%d apply=%d effect=%d\n",cell,ok?1:0,console.form_pool().selected(),r.apply_slot,console.selected_effect());
+    }else if(auto kind=selection_kind_of(wt)){
+      auto result=selection_pool_window_click(console.selection_pools(),console.selection_pool_state(),state.selection,*kind,body,host,mx,my,mouse,verb,session.selection_pool_context,shape);
+      if(result.consumed){stage5_selection_action(result);if(result.ok&&*kind==SelectionWindowKind::MaskPool&&(verb==PendingVerb{}||verb==PendingVerb::Select)&&state.selection.editor==SelectionEditor::Closed&&mouse==Button1)session.mask_filter_name.clear();std::fprintf(stderr,"selection-pool: cell=%zu kind=%d ok=%d\n",cell,static_cast<int>(*kind),session.response_ok?1:0);redraw();return true;}
+    }else if(auto kind=timecode_kind_of(wt)){
+      const auto r=timecode_window_click(console.timecode_store(),state.timecode,body,shape,*kind,mx,my,mouse,verb);
+      consumed=r.consumed;ok=r.ok;keep=r.keep_pending;message=r.message;
+      std::fprintf(stderr,"timecode-window: cell=%zu kind=%d ok=%d selected=%u\n",cell,static_cast<int>(*kind),ok?1:0,console.timecode_store().selected());
+    }
+    if(consumed){if(!message.empty())session.set_response(message,ok);if(!keep&&mouse==Button1)line.clear();redraw();return true;}
+    // Smart and Help own their full title geometry; title drag uses the same
+    // WindowLayout frame, rather than a click falling through a hidden sheet.
+    if(own_full&&mouse==Button1){
+      const auto title=wt==W::Help?help_window_layout(frame,state.help).title:smart_window_layout(frame,smart_window_model(console,programmer,state.smart.settings,session.active_attribute_tab),state.smart).title;
+      const int corner=window_frames.corner_at(mx,my,12);if(corner>=0||title.contains(mx,my)){
+        if(corner<0&&verb==PendingVerb::Delete){session.windows[cell]=W::Empty;session.reset_window_aux(cell);session.focus_window=SessionState::kNoWindow;line.clear();session.set_response("Deleted window only",true);redraw();return true;}
+        const auto slot=visible_slot_of(session,cell);session.drag_window=static_cast<int>(slot);session.drag_mode=corner>=0?gma2port::DragMode::Resize:gma2port::DragMode::Move;session.drag_press_x=mx;session.drag_press_y=my;redraw();return true;
+      }
+    }
+    return false;
+  };
+  const auto route_stage5_pointer=[&](int mx,int my,int mouse)->bool{
+    using namespace gma2port;
+    if(!session.has_workspace()||ui.theme().external_playback())return false;
+    auto frame_for=[&](std::size_t cell)->Rect {const auto slot=visible_slot_of(session,cell);if(slot==SessionState::kNoWindow||slot>=window_frames.size())return {};return window_frames.frame(slot).rect();};
+    if(auto cell=selection_editor_active(session))return stage5_pointer(*cell,frame_for(*cell),mx,my,mouse);
+    for(std::size_t i=0;i<session.windows.size();++i)if(session.windows[i]==SessionState::WindowType::StageView&&session.stage5_windows[i].camera_menu.open)return stage5_pointer(i,frame_for(i),mx,my,mouse);
+    std::optional<std::size_t> top;Rect frame;
+    for(std::size_t i=0;i<session.windows.size();++i){auto f=frame_for(i);if(f.contains(mx,my)){top=i;frame=f;}}
+    return top&&stage5_pointer(*top,frame,mx,my,mouse);
+  };
+
+  const auto prepare_stage_camera=[&](std::size_t cell)->bool{
+    const auto pose=gma2port::stage_window_camera(session,cell);
+    if(!pose){session.set_response("Linked native camera viewpoint unavailable",false);return false;}
+    session.stage_preview.camera=*pose;return true;
+  };
+  const auto commit_stage_camera=[&](std::size_t cell,const gma2port::StageCamera& previous)->gma2port::CameraResult{
+    using namespace gma2port;
+    if(cell>=session.windows.size())return {false,"Stage window unavailable"};
+    auto& state=session.stage5_windows[cell];
+    auto& pool=console.camera_pool();
+    if(camera_link_slot(pool,state.camera_link)<=0)return {true,"Local Stage viewpoint"};
+    auto result=camera_link_update(pool,state.camera_link,session.stage_preview.camera);
+    if(!result.ok&&stage_camera_inspection_set(state,pool,session.stage_preview.camera))
+      result={true,"Local camera inspection; native source camera unchanged"};
+    if(!result.ok)session.stage_preview.camera=previous;
+    if(result.ok){const auto* c=pool.find(camera_link_slot(pool,state.camera_link));if(c&&c->origin==CameraOrigin::Local)state.clear_camera_inspection();}
+    std::fprintf(stderr,"camera-pose: cell=%zu ok=%d\n",cell,result.ok?1:0);
+    return result;
+  };
+
   const auto handle_executor_semantic_hit=[&](const gma2port::Workspace::ExecutorHit& ehit,unsigned modifiers)->bool {
     using namespace gma2port;
         // Mini Executor: three independent zones, as on the desk. The title opens the Assign
@@ -1439,7 +1668,7 @@ int main(int argc, char** argv) {
             } else if(ehit.zone==Workspace::ExecutorZone::Fader){
               const int seq=bank.sequence_of(idx);
               if(seq<=0)session.set_response("Fader: no assigned sequence",false);
-              else{bank.set_fader(idx,ehit.level);console.set_sequence_master(seq,bank.fader(idx));session.set_response("Executor master changed",true);}
+              else{bank.set_fader(idx,ehit.level);console.set_sequence_master(seq,bank.fader(idx));console.record_timecode_fader(idx);session.set_response("Executor master changed",true);}
             } else if (ehit.zone == Workspace::ExecutorZone::Middle) {
               // The middle band is the temporary Sequence Executor Editor.
               session.editor_executor = absolute;
@@ -1545,6 +1774,7 @@ int main(int argc, char** argv) {
     if(!rgb)return;
     const auto old=programmer;
     auto result=apply_color_picker_rgb(programmer,console.patch(),session.color_picker_targets,*rgb);
+    if(result.ok){const auto f=console.filter_programmer_edit(programmer,old);if(!f.ok||!f.message.empty())result={f.ok,f.message};}
     if(result.ok){
       Command c;c.kind=CommandKind::Select;
       const auto synced=console.apply(c,programmer);
@@ -1558,6 +1788,7 @@ int main(int argc, char** argv) {
     using namespace gma2port;
     auto old=programmer;
     auto result=apply_named_attribute_choice(programmer,console.patch(),session.attribute_calculator,row);
+    if(result.ok){const auto f=console.filter_programmer_edit(programmer,old);if(!f.ok||!f.message.empty())result={f.ok,f.message};}
     if(result.ok){
       Command c;c.kind=CommandKind::Select;
       const auto synced=console.apply(c,programmer);
@@ -2156,7 +2387,7 @@ int main(int argc, char** argv) {
                 const double cur = session.executors->executors()[found].fader;
                 const double next = std::max(0.0, std::min(1.0, cur + dir * eff_step * 0.05));
                 bank.set_fader(found, next);
-                console.set_sequence_master(seq, bank.fader(found));
+                console.set_sequence_master(seq, bank.fader(found));console.record_timecode_fader(found);
                 response_text = "Executor Toolbar Master: " +
                                 std::to_string(static_cast<int>(next * 100.0 + 0.5));
                 session.response_ok = true;
@@ -2387,6 +2618,7 @@ int main(int argc, char** argv) {
         (void)console.apply_programmer(clr, programmer);
         (void)console.apply(clr, programmer);
       }
+      console.clear_command_filter();
       clear_visual_selection();
       line.clear();
       session.set_response("Programmer cleared (hold)", true);
@@ -2404,10 +2636,10 @@ int main(int argc, char** argv) {
     // `trigger_pending()` is included because a sequence waiting on a Time or Follow
     // trigger advances only inside tick(); leaving it out froze such a sequence.
     {
-      const bool animating =
-          console.fade_running() || console.needs_frame() || console.trigger_pending();
       const auto tick_start=gma2port::SystemSteadyClock::now();
-      const auto values = console.tick(now_seconds(), output != nullptr);
+      const auto tick_now=now_seconds();console.advance_timecode(tick_now,programmer);
+      const bool animating=console.fade_running()||console.needs_frame()||console.trigger_pending();
+      const auto values=console.tick(tick_now,output!=nullptr);
       diagnostics.record_timing(gma2port::SystemTimingLane::Tick,std::chrono::duration<double,std::milli>(gma2port::SystemSteadyClock::now()-tick_start).count());
       (void)diagnostics.sample_status(console,backup.current_path().empty()?std::filesystem::path("."):std::filesystem::path(backup.current_path()),output!=nullptr,"gma2-port local build");
       const auto now_s = now_seconds();
@@ -2440,6 +2672,8 @@ int main(int argc, char** argv) {
       }
       if(!repaint&&now_s-last_diagnostic_redraw>=.5)
         repaint=visible_kind([](auto wt){return gma2port::system_kind_of(wt).has_value();});
+      if(!repaint&&console.timecode_active()&&now_s-last_diagnostic_redraw>=.1)
+        repaint=visible_kind([](auto wt){return gma2port::timecode_kind_of(wt).has_value()||wt==gma2port::SessionState::WindowType::Clock;});
       if(repaint){redraw();last_diagnostic_redraw=now_s;}
     }
     // Drain received DMX each pass. poll() is non-blocking, so an idle rig costs one
@@ -2585,6 +2819,18 @@ int main(int argc, char** argv) {
           else if(n>0&&text.size()<11){for(int i=0;i<n&&text.size()<11;++i)if((buf[i]>='0'&&buf[i]<='9')||buf[i]=='x'||buf[i]=='X')text.push_back(buf[i]);}
         }else if(ks==XK_Escape){native_profile_pending=false;session.set_response("Native layout skipped; factory workspace",true);std::fprintf(stderr,"native-view: layout skipped\n");}
         else if(ks==XK_Return||ks==XK_KP_Enter)apply_native_profile();
+        redraw();break;
+      }
+      if(auto cell=gma2port::selection_editor_active(session);cell&&!backup.visible()){
+        using K=gma2port::SelectionEditKey;std::optional<K> key;
+        if(ks==XK_Escape)key=K::Escape;else if(ks==XK_Return||ks==XK_KP_Enter)key=K::Accept;else if(ks==XK_BackSpace)key=K::Backspace;else if(ks==XK_Delete)key=K::Delete;else if(ks==XK_Left)key=K::Left;else if(ks==XK_Right)key=K::Right;else if(ks==XK_Home)key=K::Home;else if(ks==XK_End)key=K::End;else if(n>0&&!(ev.xkey.state&ControlMask))key=K::Text;
+        if(key){auto result=gma2port::selection_pool_window_edit_key(console.selection_pools(),console.selection_pool_state(),session.stage5_windows[*cell].selection,*key,*key==K::Text?std::string_view(buf,static_cast<std::size_t>(n)):std::string_view{});if(!result.message.empty())session.set_response(result.message,result.ok);}
+        redraw();break;
+      }
+      if(!backup.visible()&&session.focus_window<session.windows.size()&&session.windows[session.focus_window]==gma2port::SessionState::WindowType::Help&&session.stage5_windows[session.focus_window].help.search_focus){
+        using K=gma2port::InfoEditKey;std::optional<K> key;
+        if(ks==XK_Escape)key=K::Escape;else if(ks==XK_Return||ks==XK_KP_Enter)key=K::Enter;else if(ks==XK_BackSpace)key=K::Backspace;else if(ks==XK_Delete)key=K::Delete;else if(ks==XK_Left)key=K::Left;else if(ks==XK_Right)key=K::Right;else if(ks==XK_Home)key=K::Home;else if(ks==XK_End)key=K::End;else if((ks==XK_a||ks==XK_A)&&(ev.xkey.state&ControlMask))key=K::SelectAll;else if(n>0&&!(ev.xkey.state&ControlMask))key=K::Insert;
+        if(key){auto result=gma2port::help_window_edit_key(session.stage5_windows[session.focus_window].help,*key,*key==K::Insert?std::string_view(buf,static_cast<std::size_t>(n)):std::string_view{});if(!result.message.empty())session.set_response(result.message,result.ok);}
         redraw();break;
       }
       if (backup.visible()) {
@@ -2864,9 +3110,9 @@ int main(int argc, char** argv) {
         // The conventional quit. Checked before the printable-character path so a
         // Ctrl+Q never lands in the command line as a stray character.
         running = false;
-      } else if (ks == XK_h && line.text().empty()) {
-        // H is the console's Highlight key. Restricted to an empty command line so
-        // typing a word containing h is never swallowed by a shortcut.
+      } else if (ks == XK_h && (ev.xkey.state & ControlMask) != 0 && line.text().empty()) {
+        // Ctrl+H explicitly requests Highlight. Plain H must remain editable
+        // command input even at the start of Help or Highlight.
         const auto parsed = gma2port::parse_command("Highlight", summary.attribute_names);
         auto applied = console.apply_programmer(parsed,programmer);
         const auto console_result = console.apply(parsed, programmer);
@@ -3124,6 +3370,7 @@ int main(int argc, char** argv) {
         }
         redraw();break;
       }
+      if(gma2port::selection_editor_active(session)&&route_stage5_pointer(ev.xbutton.x,ev.xbutton.y,ev.xbutton.button))break;
       if(session.attribute_calculator_open) {
         using namespace gma2port;
         const int mx=ev.xbutton.x,my=ev.xbutton.y;
@@ -3332,6 +3579,7 @@ int main(int argc, char** argv) {
           }
           break; // an open Sheet Options dialog owns the wheel even on its last/first page
         }
+        if(route_stage5_pointer(ev.xbutton.x,ev.xbutton.y,ev.xbutton.button))break;
         bool stage_wheel_consumed = false;
         if (session.stage_preview.enabled &&
             session.view != gma2port::SessionState::View::Setup &&
@@ -3353,8 +3601,12 @@ int main(int argc, char** argv) {
                                                           static_cast<std::size_t>(hit),shown)
                     : gma2port::Rect{f.x,f.y+18,f.w,f.h-18};
                 if (gma2port::stage_preview_layout(body).viewport.contains(px,py)) {
-                  gma2port::stage_3d_zoom(session.stage_preview.camera,ev.xbutton.button==Button4?1.f:-1.f);
-                  std::fprintf(stderr,"stage-3d: wheel zoom distance=%.2f\n",session.stage_preview.camera.distance);
+                  if(prepare_stage_camera(cell)){
+                    const auto previous=session.stage_preview.camera;
+                    gma2port::stage_3d_zoom(session.stage_preview.camera,ev.xbutton.button==Button4?1.f:-1.f);
+                    const auto result=commit_stage_camera(cell,previous);session.set_response(result.message,result.ok);
+                    std::fprintf(stderr,"stage-3d: wheel zoom distance=%.2f\n",session.stage_preview.camera.distance);
+                  }
                   redraw();
                   // Consume before other windows' wheel branches.
                   stage_wheel_consumed = true;
@@ -4100,7 +4352,7 @@ int main(int argc, char** argv) {
           const int seq=slot?bank.sequence_of(*slot):0;
           if(footer.control==FC::Select){line.set_text("Select ");session.set_response("Select an executor",true);}
           else if(footer.control==FC::SelectedMaster){
-            if(slot&&seq>0){bank.set_fader(*slot,footer.level);console.set_sequence_master(seq,bank.fader(*slot));session.set_response("Selected executor master changed",true);}
+            if(slot&&seq>0){bank.set_fader(*slot,footer.level);console.set_sequence_master(seq,bank.fader(*slot));console.record_timecode_fader(*slot);session.set_response("Selected executor master changed",true);}
             else session.set_response("Selected executor has no assigned sequence",false);
           }else if(footer.control==FC::Go||footer.control==FC::GoBack){
             if(!slot||seq<=0)session.set_response("Selected executor has no assigned sequence",false);
@@ -4185,6 +4437,7 @@ int main(int argc, char** argv) {
         if(th.external_playback()&&Workspace::window_area_rect(win.width,win.height,th).contains(mx,my)){
           (void)handle_executor_hit(mx,my,ev.xbutton,th);break;
         }
+        if(route_stage5_pointer(mx,my,ev.xbutton.button))break;
         // Working-window titles focus a window.
         // The SAME capped count the renderer used. Counting all non-empty cells here made `shown`
         // 6 while the renderer drew 3, so every window_body_rect derived below was a different
@@ -5003,9 +5256,15 @@ int main(int argc, char** argv) {
                     // channel_display.mask_active() and follows whatever name is picked.
                     session.channel_display.follow_mask = cv != 0;
                     response_text = std::string(clbl) + ": " + (cv != 0 ? "On" : "Off") +
-                                    (session.mask_filter_name.empty()
-                                         ? " (no filter selected)"
-                                         : " (" + session.mask_filter_name + ")");
+                                    ([&](){
+                                      if(!session.mask_filter_name.empty())return " ("+session.mask_filter_name+")";
+                                      const auto& selection=console.selection_pool_state();
+                                      const auto& profiles=console.selection_pools().profiles;
+                                      if(const auto profile=profiles.find(selection.profile);profile!=profiles.end())
+                                        if(const auto mask=profile->second.masks.find(selection.selected_mask);mask!=profile->second.masks.end())
+                                          return " (Mask "+std::to_string(selection.selected_mask)+")";
+                                      return std::string(" (no mask selected)");
+                                    }());
                     session.response_ok = true;
                     std::fprintf(stderr, "channel: follow mask -> %d filter='%s'\n", cv != 0 ? 1 : 0,
                                  session.mask_filter_name.c_str());
@@ -5226,9 +5485,15 @@ int main(int argc, char** argv) {
                   } else if (flbl == "Follow Selected Mask" || flbl == "Follow Mask") {
                     session.fixture_display.follow_mask = fv != 0;
                     response_text = std::string(flbl) + ": " + (fv != 0 ? "On" : "Off") +
-                                    (session.mask_filter_name.empty()
-                                         ? " (no filter selected)"
-                                         : " (" + session.mask_filter_name + ")");
+                                    ([&](){
+                                      if(!session.mask_filter_name.empty())return " ("+session.mask_filter_name+")";
+                                      const auto& selection=console.selection_pool_state();
+                                      const auto& profiles=console.selection_pools().profiles;
+                                      if(const auto profile=profiles.find(selection.profile);profile!=profiles.end())
+                                        if(const auto mask=profile->second.masks.find(selection.selected_mask);mask!=profile->second.masks.end())
+                                          return " (Mask "+std::to_string(selection.selected_mask)+")";
+                                      return std::string(" (no mask selected)");
+                                    }());
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: follow mask -> %d filter='%s'\n", fv != 0 ? 1 : 0,
                                  session.mask_filter_name.c_str());
@@ -5246,9 +5511,15 @@ int main(int argc, char** argv) {
                     session.fixture_display.enable_mask = fv != 0;
                     response_text = std::string("Fixture Sheet: enable mask ") +
                                     (fv != 0 ? "On" : "Off") +
-                                    (session.mask_filter_name.empty()
-                                         ? " (no filter selected)"
-                                         : " (" + session.mask_filter_name + ")");
+                                    ([&](){
+                                      if(!session.mask_filter_name.empty())return " ("+session.mask_filter_name+")";
+                                      const auto& selection=console.selection_pool_state();
+                                      const auto& profiles=console.selection_pools().profiles;
+                                      if(const auto profile=profiles.find(selection.profile);profile!=profiles.end())
+                                        if(const auto mask=profile->second.masks.find(selection.selected_mask);mask!=profile->second.masks.end())
+                                          return " (Mask "+std::to_string(selection.selected_mask)+")";
+                                      return std::string(" (no mask selected)");
+                                    }());
                     session.response_ok = true;
                     std::fprintf(stderr, "fixture: enable mask -> %d filter='%s'\n", fv != 0 ? 1 : 0,
                                  session.mask_filter_name.c_str());
@@ -6692,8 +6963,11 @@ int main(int argc, char** argv) {
                   const auto& geo = session.stage_preview.cached_geometry(summary.file,console.load_revision());
                   const auto scene = stage_3d_scene(console, programmer.selection_kind()==ObjectKind::Fixture
                                                       ? programmer.selection() : std::vector<int>{});
-                  stage_ok = stage_preview_action(session.stage_preview,StagePreviewButton::Fit,geo,scene);
-                  response_text = "Fit native 3D preview";
+                  if(prepare_stage_camera(cell_idx)){
+                    const auto previous=session.stage_preview.camera;
+                    stage_ok=stage_preview_action(session.stage_preview,StagePreviewButton::Fit,geo,scene);
+                    if(stage_ok){const auto result=commit_stage_camera(cell_idx,previous);stage_ok=result.ok;response_text=result.message;}
+                  }else response_text="Linked camera viewpoint unavailable";
                 } else {
                   stage_ok = gma2port::stage_bar_action(sb, session.stage_zoom_to_fit,response_text);
                 }
@@ -6716,9 +6990,14 @@ int main(int argc, char** argv) {
                 const auto& geo = session.stage_preview.cached_geometry(summary.file,console.load_revision());
                 const auto scene = stage_3d_scene(console, programmer.selection_kind()==ObjectKind::Fixture
                                                     ? programmer.selection() : std::vector<int>{});
-                const bool ok = stage_preview_action(session.stage_preview, control, geo, scene);
+                const bool pose_edit=control==StagePreviewButton::Fit||control==StagePreviewButton::ZoomIn||control==StagePreviewButton::ZoomOut;
+                if(pose_edit&&session.stage_preview.enabled&&!prepare_stage_camera(cell_idx)){redraw();break;}
+                const auto previous=session.stage_preview.camera;
+                bool ok = stage_preview_action(session.stage_preview, control, geo, scene);
                 response_text = ok ? std::string("Native stage preview: ")+stage_preview_label(control,session.stage_preview.enabled)
                                    : "Enable 3D preview first";
+                if(ok&&pose_edit){const auto result=commit_stage_camera(cell_idx,previous);ok=result.ok;response_text=result.message;}
+                if(ok&&control==StagePreviewButton::Mode&&session.stage_preview.enabled){if(!prepare_stage_camera(cell_idx)){ok=false;response_text="Linked camera viewpoint unavailable";}}
                 if (ok && control == StagePreviewButton::Scenery) {
                   response_text = session.stage_preview.scenery_visible ? "3D scenery shown" : "3D scenery hidden";
                   std::fprintf(stderr,"stage-3d: scenery visible=%d\n",session.stage_preview.scenery_visible?1:0);
@@ -6731,7 +7010,8 @@ int main(int argc, char** argv) {
               }
               if (session.stage_preview.enabled && ev.xbutton.button == Button1 &&
                   layout.viewport.contains(mx,my)) {
-                stage_drag = {true,false,mx,my,mx,my,layout.viewport};
+                if(!prepare_stage_camera(cell_idx)){redraw();break;}
+                stage_drag = {true,false,mx,my,mx,my,layout.viewport,cell_idx};
                 break;
               }
             }
@@ -7267,6 +7547,7 @@ int main(int argc, char** argv) {
           // output, so a fader at 0 still lit the rig.
           console.set_sequence_master(
               idx < bank.size() ? bank.executors()[idx].sequence : 1, bank.fader(idx));
+          console.record_timecode_fader(idx);
           dragging_executor = static_cast<int>(idx);
           std::fprintf(stderr, "fader: exec=%zu level=%.2f\n", idx, bank.fader(idx));
         } else {
@@ -7708,7 +7989,7 @@ int main(int argc, char** argv) {
           }else if(auxiliary_drag==AuxiliaryDrag::WingFader){
             const auto mapped=bank.display_slot(session.fader_page,auxiliary_printed);
             if(!mapped||*mapped!=auxiliary_executor){cancel_auxiliary_drag();redraw();break;}
-            if(hit.action==gma2port::ControlAction::PhysicalExecutor&&hit.executor.zone==gma2port::Workspace::ExecutorZone::Fader&&hit.executor.number==auxiliary_printed){bank.set_fader(*mapped,hit.executor.level);console.set_sequence_master(bank.sequence_of(*mapped),bank.fader(*mapped));}
+            if(hit.action==gma2port::ControlAction::PhysicalExecutor&&hit.executor.zone==gma2port::Workspace::ExecutorZone::Fader&&hit.executor.number==auxiliary_printed){bank.set_fader(*mapped,hit.executor.level);console.set_sequence_master(bank.sequence_of(*mapped),bank.fader(*mapped));console.record_timecode_fader(*mapped);}
           }
         }else{cancel_auxiliary_drag();}
         redraw();break;
@@ -7741,8 +8022,10 @@ int main(int argc, char** argv) {
         if (stage_drag.moved) {
           const float dx=static_cast<float>(ev.xmotion.x-stage_drag.x);
           const float dy=static_cast<float>(ev.xmotion.y-stage_drag.y);
+          const auto previous=session.stage_preview.camera;
           if (session.stage_preview.pan) gma2port::stage_3d_pan(session.stage_preview.camera,dx,dy);
           else gma2port::stage_3d_orbit(session.stage_preview.camera,dx,dy);
+          const auto result=commit_stage_camera(stage_drag.cell,previous);session.set_response(result.message,result.ok);
           stage_drag.x=ev.xmotion.x;
           stage_drag.y=ev.xmotion.y;
           std::fprintf(stderr,"stage-3d: %s drag\n",session.stage_preview.pan?"pan":"orbit");
@@ -7917,6 +8200,7 @@ int main(int argc, char** argv) {
           bank.set_fader(idx, rel);
           console.set_sequence_master(
               idx < bank.size() ? bank.executors()[idx].sequence : 1, bank.fader(idx));
+          console.record_timecode_fader(idx);
           redraw();
         }
       }

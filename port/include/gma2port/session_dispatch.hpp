@@ -73,7 +73,10 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
     // says which fixtures it is for.
     if (cmd.kind == CommandKind::Edit) {
       const auto nums = cmd.target.numbers();
-      if (nums.empty()) {
+      if (cmd.target.kind != ObjectKind::Fixture) {
+        applied.ok = false;
+        applied.message = "Edit: this object's typed editor is unavailable; use its own pool editor where offered";
+      } else if (nums.empty()) {
         applied.ok = false;
         applied.message = "Edit Fixture needs a number";
       } else {

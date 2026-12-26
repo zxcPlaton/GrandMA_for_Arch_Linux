@@ -52,38 +52,39 @@ button-only fallback.
 | Other | AGEN, CITP, UHR-space, COLW, CFIL, CSEC, CBAR, EBAR, SINF, LAYO, EGRM, INFO, SMAR, STGE, TCDV, PMGE |
 | System | CONS, STAT, HLPV, STAW, ENDP, PERF, SCRI, SOUN, DBUG |
 
-## Other confirmed menu items / implementation work still required
+## Additional measured routes and remaining subsystem work
 
 | Exact menu item(s) | Actual subsystem required |
 |---|---|
 | RDM | Actual discovered or imported RDM devices and operations (no fake discovered devices). |
-| Camera Pool (CAMP) | Sparse camera objects and actual Stage camera selection/store/recall. |
-| Filters (FILT), Masks (SFIL), MAtricks | Actual persisted filter/mask and selection-transformation objects; shared programmer filtering. |
-| Forms (FORM) | Actual form objects and sampled curve editing/recall with shared effect engine. |
+| Camera Pool (CAMP) | Actual sparse per-profile camera objects, real perspective recall and selected/fixed Stage linkage. Local pose Store/Copy/Move/Delete/Label and analytic factory perspectives; native orthographic/controller fields unavailable, known native viewpoint inspection is local and does not mutate the source camera. |
+| Filters (FILT), Masks (SFIL), MAtricks (MATX) | Actual sparse per-profile masks and MAtricks, global filters; controlled filter attribute/layer grammar, actual Store/Update/At filtering with active values and preset links, Mask Follow evaluated on verified fixture/attribute facts. Unknown native rules and complex MAtricks remain non-executable; Reset is supported, custom transformations require verified ordered routing. |
+| Forms (FORM) | Actual sparse source objects/ordered raw graph point metadata, seven guarded analytic approximations of verified stock identities, genuine editable local curves applied to the selected supported scalar effect, exact own-format segment persistence. Unknown native forms are not reconstructed from names. |
 | Images (IMGP) | Actual image object data and verified format decode; no bundled proprietary media. |
 | Layout Pool (LAYP), Layout View (LAYO) | Actual sparse 2D objects, shared fixture selection, geometry editing, pan/zoom, fixed/selected linked View and own persistence now implemented. Native 3.9.63.11 fixture-layout geometry verified; unknown style/shape/old-version objects remain explicit partial/unavailable and cannot be overwritten. |
-| Pages Channel, Pages Exec | Native page identity and actual executor assignment namespaces. |
-| Timecode Pool, Timecode Slots Pool, Timecode View | Real timecode data, transport and timeline; no running timer impersonating timecode. |
-| Universes | Actual configured/patched universes and enabled protocol state. |
-| Worlds | Actual persisted fixture membership and world-based view/selection filtering. |
+| Pages Exec (PAGE) | Actual sparse source page names/positions and real physical Fader/Button page selection from shared executor bank. Null pages remain absent; native page mutations not inferred. |
+| Pages Channel (PAGC) | Separate source collection suspected but identity and programming semantics not yet independently proven; no executor-page alias. |
+| Timecode Pool (TCOD), Timecode Slots Pool (TCSP), Timecode View (TCDV) | Actual authorable local typed physical-executor events, explicit local Record/Go/Pause/Stop, eight local generator slots and read-only timeline; own persistence restores stopped. Native pool framing and sparse identity retained where verified; native event bodies, external LTC/MTC and MA session distribution unimplemented. Never play imported unknown events. |
+| Universes (DMXP) | Actual unique occupied DMX addresses and fixture counts from shared patch; choosing a universe updates the monitor only. Native authored per-universe routing and licensing unverified, live protocol displayed separately, no sender activation. |
+| Worlds (WELT) | Actual source slot inventory and decoded definitions, genuine Full selection; restricted World activation explicitly guarded until every programming/visibility route enforces membership. |
 | Agenda | Actual event model and safe command scheduling; no invented events. |
 | CITP Video Viewer, VPU Pixel Mapper View | Real local media data/mapping and optional authorized service connection; no fabricated video or network devices. |
 | Color Picker (COLW) | Real permanent window using shared declared fixture color engine, HSB/Faders/Raw/Predefined and linked encoder turns. Vendor calibration/gel/Q/wheel mappings not inferred; unavailable modes explicitly refuse. |
-| Command Filter | Actual persisted command attribute-selection/filter controls, not a label. |
+| Command Filter (CFIL) | Real temporary/called/permanent filter state, actual attribute and layer controls, Store Filter and Select creates a validated local object; unsupported layer/operation semantics refused, previous programmer values preserved. |
 | Command Section (CSEC) | Actual selected-executor cue strip, shared master, and local supported Go/Back/Off commands. Manual XFade/time controls still unavailable, explicitly identified; not the physical keyboard or Command Overlay. |
 | Command Wing Bar (CBAR) | Implemented assigned physical faders/buttons 1–6 / 101–106 using shared hardware command/backend and exact native position identity. Native authored function controls remain unverified. |
 | Encoder Bar (EBAR) | Implemented actual selected feature/layer/encoder values and shared encoder actions, linked permanent Color Picker and shared selection. Unsupported special controls explicitly refuse. |
 | Masters (EGRM) | Group/Speed/Rate/Playback master families, underlying control model required. |
-| Smart | Actual selected fixture's supported attribute/channel-set controls. |
+| Smart (SMAR) | Actual selected fixture's declared feature/attribute/subattribute channel sets using shared calculator and Command Filter; mixed, ambiguous or unknown fixture mappings refused without mutation. Vendor symbols/type editing not replicated. |
 | Desk Status (STAT) | Implemented actual local process memory/disk/CPU and shared executor/output status. Proprietary MA network/session hardware counters not fabricated. |
-| Help | Original independent help/navigation content, without redistribution of protected vendor manual/assets. |
+| Help (HLPV) | Original project-written local command reference, searchable/navigation/history, contextual Help keyword and own View persistence; no proprietary manual or assets bundled. |
 | Message Center (STAW) | Implemented bounded runtime command/result journal, selectable detail and per-window filters. No fabricated native network messages. |
 | Network Dimmer | Real discovered/authorized dimmer devices and settings, explicit unavailable network state. |
 | Performance (PERF), System Monitor (DBUG) | Implemented measured app frame/tick timings, local process sample and timestamped shared diagnostic journal; Pause is view-local. Not a replica of unavailable MA hardware telemetry. |
 | Plugins | Actual plugin object/runtime and explicit execution safety; never execute imported unknown code on render/import. |
 | Sound Input | Actual input device/engine with explicit authorization and unavailable state if no enabled input. |
 
-Each future route needs verified native identity (where applicable),
+Each route needs verified native identity (where applicable),
 real data and interaction, responsive common rendering/hit geometry,
 own-format and View persistence, independent fresh-profile/multi-host tests,
 and native import tests on synthetic independent layouts. Unknown or corrupt

@@ -16,6 +16,11 @@ std::size_t rebuild_native_view_thumbnails(SessionState& session,const Ui& ui,co
     }
     auto scratch=std::make_unique<SessionState>();
     scratch->console=session.console;scratch->programmer=session.programmer;scratch->executors=session.executors;
+    scratch->camera_store=session.camera_store;scratch->form_store=session.form_store;scratch->timecode_store=session.timecode_store;
+    scratch->selection_pools=session.selection_pools;scratch->selection_pool_state=session.selection_pool_state;
+    scratch->selection_pool_context=session.selection_pool_context;
+    scratch->fader_page=session.fader_page;scratch->button_page=session.button_page;
+    scratch->active_attribute_tab=session.active_attribute_tab;
     scratch->channel_rows=session.channel_rows;scratch->universe=session.universe;scratch->user_views=session.user_views;
     // Renderer takes const state; previews do not dispatch commands or change live windows.
     std::size_t made=0;
@@ -32,7 +37,8 @@ std::size_t rebuild_native_view_thumbnails(SessionState& session,const Ui& ui,co
             canvas.push_viewport(q.x,q.y,q.w,q.h);canvas.fill_rect(0,0,q.w,q.h,ui.theme().well);canvas.frame_rect(0,0,q.w,q.h,ui.theme().frame);
             const int title=std::min(18,q.h);canvas.fill_rect(1,1,std::max(0,q.w-2),std::max(0,title-1),ui.theme().panel_dark);
             auto label=std::string(Ui::window_type_name(static_cast<std::size_t>(kind)));while(!label.empty()&&stroke_text_width(label,10)>q.w-6)label.pop_back();if(title>11)canvas.stroke_text_line(3,3,label,ui.theme().text,10);
-            if(const auto control=control_kind_of(kind);control&&scratch->console){render_control_window(canvas,ui.theme(),{0,0,q.w,q.h},*control,*scratch->console,scratch->programmer,make_control_context(*scratch,"",scratch->active_attribute_tab,scratch->active_value_layer));}
+            if(render_stage5_window(canvas,ui.theme(),{0,0,q.w,q.h},{0,title,q.w,q.h-title},kind,*scratch,i)){}
+            else if(const auto control=control_kind_of(kind);control&&scratch->console){render_control_window(canvas,ui.theme(),{0,0,q.w,q.h},*control,*scratch->console,scratch->programmer,make_control_context(*scratch,"",scratch->active_attribute_tab,scratch->active_value_layer));}
             else if(const auto system=system_kind_of(kind);system){static const SystemDiagnostics empty;render_system_window(canvas,ui.theme(),{0,0,q.w,q.h},*system,empty,scratch->system_windows[i]);}
             else if(kind==SessionState::WindowType::LayoutView&&scratch->console){render_layout_view(canvas,ui.theme(),{0,0,q.w,q.h},scratch->console->layouts(),*scratch->console,scratch->programmer,scratch->layout_windows[i]);}
             else if(kind==SessionState::WindowType::ColorPicker&&scratch->console&&scratch->programmer){render_color_picker_window(canvas,ui.theme(),{0,0,q.w,q.h},*scratch->console,*scratch->programmer,scratch->color_windows[i]);}

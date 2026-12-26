@@ -1,4 +1,5 @@
 #include "gma2port/show_save.hpp"
+#include "gma2port/timecode_store_io.hpp"
 
 #include <climits>
 #include <cctype>
@@ -305,9 +306,43 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
   return true;
 }
 
+bool valid_camera_form_state(const SavedShow& show,std::string& error){
+  if(show.camera_profiles){
+    if(!show.camera_profiles->active||!show.camera_profiles->profiles.count(show.camera_profiles->active)){
+      error="Camera active profile missing";return false;
+    }
+    std::ostringstream check;
+    if(!write_camera_profiles_records(check,*show.camera_profiles,error))return false;
+  }
+  if(show.forms){
+    FormStore checked;auto r=checked.replace(show.forms->objects,show.forms->selected,show.forms->complete);
+    if(!r.ok){error=r.message;return false;}
+  }
+  std::set<int> ids;
+  for(const auto& e:show.effects){
+    if(e.number<=0||!ids.insert(e.number).second){error="Invalid effect identity";return false;}
+    const auto it=show.effect_curves.find(e.number);
+    if(e.form=="Custom"&&it==show.effect_curves.end()){error="Custom Effect is missing its exact curve";return false;}
+    if(e.form!="Custom"&&!e.form.empty()&&!curve_for_form(e.form)){error="Unknown effect form";return false;}
+  }
+  for(const auto& [id,curve]:show.effect_curves){
+    if(!ids.count(id)||curve.source_form<0||curve.source_form>FormStore::kMaxSlots||!valid_form_curve(curve.curve)){
+      error="Invalid or orphan exact Effect curve";return false;
+    }
+  }
+  return true;
+}
 } // namespace
 
 bool same_show_data(const SavedShow& a, const SavedShow& b) {
+  if(bool(a.timecodes)!=bool(b.timecodes))return false;
+  if(a.timecodes){std::ostringstream x,y;std::string error;if(!write_timecode_store(x,*a.timecodes,error)||!write_timecode_store(y,*b.timecodes,error)||x.str()!=y.str())return false;}
+  if(a.camera_profiles!=b.camera_profiles||a.forms!=b.forms||a.effect_curves!=b.effect_curves)return false;
+  if(bool(a.selection_pools)!=bool(b.selection_pools))return false;
+  if(a.selection_pools){
+    std::ostringstream x,y;std::string err;
+    if(!write_selection_pools(x,*a.selection_pools,err)||!write_selection_pools(y,*b.selection_pools,err)||x.str()!=y.str())return false;
+  }
   if(a.native_executor_page_span!=b.native_executor_page_span||a.native_executor_pages!=b.native_executor_pages)return false;
   if(a.layouts!=b.layouts||a.selected_layout!=b.selected_layout||a.layout_pool_complete!=b.layout_pool_complete)return false;
   if(a.info_notes!=b.info_notes||a.info_notes_complete!=b.info_notes_complete||a.info_known_objects!=b.info_known_objects)return false;
@@ -351,7 +386,7 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
 }
 
 bool save_show(const std::string& path, const SavedShow& show, std::string& error) {
-  if (!validate_saved_profiles(show, error) || !valid_preset_links(show,error)||!valid_native_executor_metadata(show,error))
+  if (!validate_saved_profiles(show, error) || !valid_preset_links(show,error)||!valid_native_executor_metadata(show,error)||!valid_camera_form_state(show,error))
     return false;
   LayoutStore checked_layouts;
   if(const auto r=checked_layouts.replace(show.layouts,show.selected_layout,show.layout_pool_complete);!r.ok){error=r.message;return false;}
@@ -359,6 +394,13 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     if(cue.command && !cue.command->valid()) {
       error="Cue CMD has an invalid internal target"; return false;
     }
+  std::ostringstream camera_form_data;
+  if(show.camera_profiles&&!write_camera_profiles_records(camera_form_data,*show.camera_profiles,error))return false;
+  if(show.forms&&!write_form_pool_records(camera_form_data,show.forms->objects,show.forms->selected,show.forms->complete,error))return false;
+  if(!write_effect_curve_records(camera_form_data,show.effect_curves,error))return false;
+  std::ostringstream selection_data;
+  if(show.selection_pools&&!write_selection_pools(selection_data,*show.selection_pools,error))return false;
+  std::ostringstream timecode_data;if(show.timecodes&&!write_timecode_store(timecode_data,*show.timecodes,error))return false;
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
   if (!f) {
     error = "cannot open " + path + " for writing";
@@ -584,6 +626,7 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   if(show.info_known_objects.size()>100000)return (error="too many decoded Info object references"),false;
   for(const auto& key:show.info_known_objects){if(!key.valid())return (error="invalid known Info object"),false;f<<"info-known "<<info_object_kind_name(key.kind)<<' '<<key.primary<<' '<<key.secondary<<'\n';}
   if(!write_info_notes(f,show.info_notes,error))return false;
+  f<<selection_data.str()<<camera_form_data.str()<<timecode_data.str();
   f.close();
   if (!f) {
     error = "write failed";
@@ -617,6 +660,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   std::set<int> effect_ids, executor_ids, patch_ids;
   bool saw_executor_addressing = false,saw_native_page_span=false;
   bool saw_info_incomplete=false,saw_layout_pool=false;
+  CameraProfilesRecords camera_profiles;FormPoolRecords form_pool;EffectCurveRecords effect_curves;
   std::map<int,std::size_t> layout_counts;std::size_t total_layout_elements=0;
   std::map<int,StagePlacement> stage_positions;
   std::set<std::pair<std::string,std::string>> explicit_channel_metadata;
@@ -655,7 +699,24 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     if (kind != "pv" && kind != "pa" && kind!="pscope")
       cur_preset = nullptr;
 
-    if(kind=="layout-pool"){
+    const auto camera_record=camera_profiles.read(line,error);
+    if(camera_record==PoolRecordStatus::Rejected)return false;
+    if(camera_record==PoolRecordStatus::Accepted)continue;
+    const auto form_record=form_pool.read(line,error);
+    if(form_record==PoolRecordStatus::Rejected)return false;
+    if(form_record==PoolRecordStatus::Accepted)continue;
+    const auto effect_record=effect_curves.read(line,error);
+    if(effect_record==PoolRecordStatus::Rejected)return false;
+    if(effect_record==PoolRecordStatus::Accepted)continue;
+    if(kind=="TIMECODE_STORE"){
+      if(result.timecodes)return (error="duplicate Timecode store section"),false;
+      TimecodeStore data;if(!read_timecode_store_after_header(f,line,data,error))return false;
+      result.timecodes=std::move(data);
+    }else if(kind=="selection-pools-v1"){
+      if(result.selection_pools)return (error="duplicate selection pool section"),false;
+      SavedSelectionPools pools;if(!read_selection_pools_after_header(f,line,pools,error))return false;
+      result.selection_pools=std::move(pools);
+    }else if(kind=="layout-pool"){
       int complete=0;std::string extra;
       if(saw_layout_pool||!(is>>result.selected_layout>>complete)||(is>>extra)||(complete!=0&&complete!=1)||result.selected_layout<0||result.selected_layout>LayoutStore::kMaxLayouts)return (error="invalid Layout pool record"),false;
       saw_layout_pool=true;result.layout_pool_complete=complete!=0;
@@ -855,7 +916,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
         if (key == "form") {
           // Only the four forms with real curve tables are accepted; an unknown name is a load
           // error, not a silent fallback to another waveform.
-          if (curve_for_form(val) == nullptr) {
+          if (val!="Custom" && curve_for_form(val) == nullptr) {
             error = "line " + std::to_string(line_no) + ": unknown effect form";
             return false;
           }
@@ -1474,7 +1535,11 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   LayoutStore checked_layouts;
   if(const auto r=checked_layouts.replace(result.layouts,result.selected_layout,result.layout_pool_complete);!r.ok)return (error=r.message),false;
   if(result.executor_addressing==ExecutorAddressing::NativePhysical&&!saw_native_page_span)return (error="missing native executor page span"),false;
-  if (!validate_saved_profiles(result, error) || !valid_preset_links(result,error)||!valid_native_executor_metadata(result,error))
+  if(!camera_profiles.finish(error)||!form_pool.finish(error)||!effect_curves.finish(error))return false;
+  if(camera_profiles.seen)result.camera_profiles=std::move(camera_profiles.data);
+  if(form_pool.seen)result.forms=SavedFormPool{std::move(form_pool.objects),form_pool.selected,form_pool.complete};
+  result.effect_curves=std::move(effect_curves.objects);
+  if (!validate_saved_profiles(result, error) || !valid_preset_links(result,error)||!valid_native_executor_metadata(result,error)||!valid_camera_form_state(result,error))
     return false;
   out = std::move(result);
   return true;
@@ -1482,6 +1547,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
 
 SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   SavedShow s;
+  s.camera_profiles=console.snapshot_camera_profiles();s.forms=console.snapshot_form_pool();s.effect_curves=console.snapshot_effect_curves();
+  s.selection_pools=console.snapshot_selection_pools();s.timecodes=console.timecode_store();
   s.layouts=console.layouts().objects();s.selected_layout=console.layouts().selected();s.layout_pool_complete=console.layouts().pool_complete();
   s.info_notes=console.info_notes();s.info_notes_complete=console.info_notes_complete();s.info_known_objects=console.info_known_objects();
   s.executor_addressing=bank.addressing();
@@ -1557,7 +1624,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
 
 void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
   std::string error;
-  if (!validate_saved_profiles(show, error)) {
+  if (!validate_saved_profiles(show, error)||!valid_camera_form_state(show,error)) {
     std::fprintf(stderr, "warning: restore rejected fixture profiles: %s\n", error.c_str());
     return;
   }
@@ -1569,6 +1636,10 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
 
   if(const auto r=console.layouts().replace(show.layouts,show.selected_layout,show.layout_pool_complete);!r.ok){std::fprintf(stderr,"warning: restore rejected Layouts: %s\n",r.message.c_str());return;}
   console.restore_info_notes(show.info_notes,show.info_notes_complete,show.info_known_objects);
+  console.restore_selection_pools(show.selection_pools.value_or(SavedSelectionPools{SelectionPools::factory(),{},{},{}}));
+  if(const auto r=console.restore_camera_forms(show.camera_profiles,show.forms);!r.ok){std::fprintf(stderr,"warning: restore rejected Camera/Form pools: %s\n",r.message.c_str());return;}
+  if(const auto r=console.restore_timecode(show.timecodes);!r.ok){std::fprintf(stderr,"warning: restore rejected Timecode: %s\n",r.message.c_str());return;}
+  console.restore_effect_curve_provenance(show.effect_curves);
   // Replace, do not merge: a stale leftover patch would silently seize channels
   // the saved show never mentioned.
   console.patch().clear();
@@ -1598,6 +1669,7 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
   // as "a property of the loaded show file", but nothing else set it at load time
   // either, so every executor came back on sequence N.
   bank = make_saved_bank(show);
+  console.effects().clear();
   for (const auto& se : show.effects) {
     Effect e;
     e.number = se.number;
@@ -1608,9 +1680,8 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     e.period = se.period;
     e.phase = se.phase;
     e.form = se.form.empty() ? "Lfo" : se.form;
-    e.curve = effect_form_index(e.form) < effect_form_count() && e.form != "Lfo"
-                  ? curve_for_form(e.form)()
-                  : default_lfo_curve();
+    if(const auto it=show.effect_curves.find(e.number);it!=show.effect_curves.end())e.curve=it->second.curve;
+    else if(const auto factory=curve_for_form(e.form);factory)e.curve=factory();
     console.effects().add(e);if(!se.active)(void)console.effects().set_active(e.number,false);
   }
   // Cues are restored through the console's own store path so their invariants

@@ -9,6 +9,10 @@
 #include "gma2port/color_picker_window_settings.hpp"
 #include "gma2port/layout_window.hpp"
 #include "gma2port/system_windows.hpp"
+#include "gma2port/smart_window.hpp"
+#include "gma2port/help_window.hpp"
+#include "gma2port/camera_pool.hpp"
+#include "gma2port/timecode_store.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -73,6 +77,21 @@ struct NativeCellGeometry {
             canvas_columns<=128&&canvas_rows<=128&&columns<=canvas_columns&&rows<=canvas_rows&&x<=canvas_columns-columns&&y<=canvas_rows-rows;
     }
 };
+// Only real presentation settings are serialized. Pool scroll, pending
+// copy/overwrite, draft editors, live transport and query/history stay runtime.
+struct Stage5PersistentOptions {
+    SmartWindowSettings smart;
+    HelpWindowSettings help;
+    CameraLinkSettings camera_link;
+    int selection_row_height=27;
+    std::int64_t timecode_view_start=0,timecode_visible_ticks=1000;
+    bool operator==(const Stage5PersistentOptions&)const=default;
+    [[nodiscard]] bool valid()const{
+        return smart.valid()&&help.valid()&&camera_link.valid()&&selection_row_height>=19&&selection_row_height<=48&&
+            timecode_visible_ticks>=100&&timecode_visible_ticks<=TimecodeStore::max_tick&&
+            timecode_view_start>=0&&timecode_view_start<=TimecodeStore::max_tick-timecode_visible_ticks;
+    }
+};
 struct WindowPersistentOptions {
     std::uint32_t native_type=0;
     SequenceSheetSettings sequence;
@@ -85,10 +104,11 @@ struct WindowPersistentOptions {
     SystemWindowSettings system;
     std::optional<std::array<std::uint32_t,4>> native_data;
     bool native_data_semantics_verified=false;
+    Stage5PersistentOptions stage5;
     bool operator==(const WindowPersistentOptions&)const=default;
     [[nodiscard]] bool valid()const{
         return sequence.valid()&&static_cast<int>(info_link)>=0&&static_cast<int>(info_link)<=4&&
-            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid()&&layout.valid()&&color.valid()&&system.valid()&&(!native_data||native_type!=0)&&(!native_data_semantics_verified||native_data.has_value());
+            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid()&&layout.valid()&&color.valid()&&system.valid()&&(!native_data||native_type!=0)&&(!native_data_semantics_verified||native_data.has_value())&&stage5.valid();
     }
 };
 // The UI chooses its existing enum types and stable screen-number mapping.

@@ -118,12 +118,13 @@ ColorWindowAction apply_primary(Console& c,Programmer& pr,ColorWindowState& stat
     auto candidate=pr;
     auto result=apply_color_picker_rgb(candidate,c.patch(),snapshot,*rgb);
     if(!result.ok)return answer(state,false,result.message);
+    const auto filtered=c.filter_programmer_edit(candidate,pr);if(!filtered.ok)return answer(state,false,filtered.message);
     Command sync;sync.kind=CommandKind::Select;
     const auto synced=c.apply(sync,candidate);
     if(!synced.ok)return answer(state,false,synced.message);
     pr=std::move(candidate);
     state.last_request=h;state.request_targets=snapshot;state.request_revision=c.load_revision();
-    return answer(state,true,result.message);
+    return answer(state,true,filtered.message.empty()?result.message:filtered.message);
 }
 ColorWindowAction apply_raw(Console& c,Programmer& pr,ColorWindowState& state,const std::vector<int>& selection,
                             const std::string& attribute,const std::vector<RawColorTarget>& targets,double percent){
@@ -141,9 +142,10 @@ ColorWindowAction apply_raw(Console& c,Programmer& pr,ColorWindowState& state,co
     Command select_cmd;select_cmd.kind=CommandKind::Select;select_cmd.target.kind=ObjectKind::Fixture;
     for(int id:selection)select_cmd.target.ranges.push_back({id,id});
     if(auto r=candidate.apply(select_cmd,&c.patch());!r.ok)return answer(state,false,r.message);
+    const auto filtered=c.filter_programmer_edit(candidate,pr);if(!filtered.ok)return answer(state,false,filtered.message);
     Command sync;sync.kind=CommandKind::Select;
     const auto synced=c.apply(sync,candidate);if(!synced.ok)return answer(state,false,synced.message);
-    pr=std::move(candidate);return answer(state,true,"Set raw "+attribute+" on "+std::to_string(targets.size())+" selected fixture(s)");
+    pr=std::move(candidate);return answer(state,true,filtered.message.empty()?"Set raw "+attribute+" on "+std::to_string(targets.size())+" selected fixture(s)":filtered.message);
 }
 std::uint32_t raw_color(std::string attr){
     using color_picker_detail::uppercase;attr=uppercase(std::move(attr));

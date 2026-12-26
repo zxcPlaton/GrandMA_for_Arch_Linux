@@ -243,6 +243,7 @@ Programmer::Result Programmer::apply_preset_at(int type, int slot,
 }
 
 Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& targets, const PatchTable* patch) {
+  last_parameter_edits_.clear();
   // Print the address the user typed, not the internal key: a typed preset reads "1.2", a flat one reads
   // "1" as before. Printing 101002 in the response line would be an implementation detail leaking into
   // the one place an operator reads.
@@ -271,6 +272,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
       if(!profile)return {false,"Scoped preset: profile unavailable"};
       if(const auto v=p.values.find(src);v!=p.values.end()){
         if(resolve_dimmer(*patch,target).kind==DimmerKind::Unavailable)return {false,"Scoped preset: no usable dimmer"};
+        candidate.last_parameter_edits_.insert({ProgrammerParameterKind::Dimmer,target,{}});
         candidate.values_[target]=v->second;candidate.released_.erase(target);
         candidate.dimmer_preset_[target]=number;candidate.preset_links_.dimmers[target]={number,src,{}};++applied;
       }
@@ -278,6 +280,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
         auto attr=profile->canonical_attribute(a->first.second);
         if(attr!=a->first.second||attr.empty())return {false,"Scoped preset: attribute mapping changed"};
         const auto key=std::make_pair(target,attr);
+        candidate.last_parameter_edits_.insert({ProgrammerParameterKind::Attribute,key.first,key.second});
         candidate.attributes_[key]=a->second;candidate.released_attributes_.erase(key);
         candidate.attribute_preset_[key]=number;candidate.preset_links_.attributes[key]={number,src,a->first.second};++applied;
       }
@@ -357,6 +360,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
   // target channel): its level applies to EVERY selected target rather than the first one.
   if (const auto it0 = p.values.find(0); it0 != p.values.end()) {
     for (const int target : targets) {
+      last_parameter_edits_.insert({ProgrammerParameterKind::Dimmer,target,{}});
       values_[target] = it0->second;
       released_.erase(target);
       dimmer_preset_[target] = number;
@@ -370,6 +374,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     const auto t = source_to_target.find(src);
     if (t == source_to_target.end())
       continue;
+    last_parameter_edits_.insert({ProgrammerParameterKind::Dimmer,t->second,{}});
     values_[t->second] = percent;
     released_.erase(t->second);
     dimmer_preset_[t->second] = number;
@@ -382,6 +387,7 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
       continue;
     const auto it_name = canonical.find(key);
     const auto& name = it_name == canonical.end() ? key.second : it_name->second;
+    last_parameter_edits_.insert({ProgrammerParameterKind::Attribute,t->second,name});
     attributes_[{t->second, name}] = percent;
     released_attributes_.erase({t->second,name});
     attribute_preset_[{t->second, name}] = number;
@@ -733,6 +739,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
         break;
       }
       }
+      last_parameter_edits_.insert({ProgrammerParameterKind::Attribute,n,name});
       attributes_[{n, name}] = v;
       released_attributes_.erase({n,name});
       attribute_preset_.erase({n, name});
@@ -760,6 +767,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
                            ? 0.0
                            : static_cast<double>(k) /
                                  static_cast<double>(nums.size() - 1);
+      last_parameter_edits_.insert({resolved.target.kind==ObjectKind::Channel?ProgrammerParameterKind::RawChannel:ProgrammerParameterKind::Dimmer,nums[k],{}});
       dst[nums[k]] = std::clamp(lo + (hi - lo) * t, 0.0, 100.0);
       inactive.erase(nums[k]);
       if (resolved.target.kind==ObjectKind::Fixture) { dimmer_preset_.erase(nums[k]); preset_links_.dimmers.erase(nums[k]); }
@@ -803,6 +811,7 @@ Programmer::Result Programmer::set_at(const Command& cmd, const PatchTable* patc
       break;
     }
     }
+    last_parameter_edits_.insert({resolved.target.kind==ObjectKind::Channel?ProgrammerParameterKind::RawChannel:ProgrammerParameterKind::Dimmer,n,{}});
     dst[n] = v;
     inactive.erase(n);
     if (resolved.target.kind == ObjectKind::Fixture) {
@@ -879,6 +888,7 @@ Programmer::Result Programmer::off(const Command& cmd) {
 }
 
 Programmer::Result Programmer::apply(const Command& original, const PatchTable* patch, const ProgrammerPlaybackBase* playback) {
+  last_parameter_edits_.clear();
   Command cmd = original;
   // New logical Channels are aliases for one patched device, not a U1 byte.
   // Canonicalize to the stable internal fixture identity before *any* edit,
@@ -1021,7 +1031,18 @@ Programmer::Result Programmer::apply(const Command& original, const PatchTable* 
     r = select(cmd);
     break;
   case CommandKind::SetAt:
-    r = set_at(cmd, patch, playback);
+    if(cmd.recall_preset.kind==ObjectKind::Preset){
+      Programmer candidate=*this;
+      if(!cmd.target.ranges.empty()){
+        Command select_cmd=cmd;select_cmd.kind=CommandKind::Select;
+        auto selected=candidate.select(select_cmd);
+        if(!selected.ok){r=selected;break;}
+      }
+      if(candidate.selection_kind()!=ObjectKind::Fixture||cmd.recall_preset.preset_addresses.size()!=1){r={false,"At Preset: select fixtures and one typed preset"};break;}
+      const auto [type,slot]=cmd.recall_preset.preset_addresses.front();
+      r=candidate.apply_preset_at(type,slot,candidate.selection(),patch);
+      if(r.ok)*this=std::move(candidate);
+    }else r = set_at(cmd, patch, playback);
     break;
   case CommandKind::Timing:
     // Fade/Delay set the timing the next Store records. That is the console's
@@ -1308,4 +1329,32 @@ Programmer::Result Programmer::apply(const Command& original, const PatchTable* 
   return r;
 }
 
+
+std::set<ProgrammerParameterKey> Programmer::parameter_edits_since(const Programmer& old)const{
+ auto edited=last_parameter_edits_;
+ auto diffs=[&](const auto& a,const auto& b,auto convert){
+   for(const auto&[k,v]:a){auto it=b.find(k);if(it==b.end()||it->second!=v)edited.insert(convert(k));}
+   for(const auto&[k,v]:b){auto it=a.find(k);if(it==a.end()||it->second!=v)edited.insert(convert(k));}
+ };
+ auto dim=[](int n){return ProgrammerParameterKey{ProgrammerParameterKind::Dimmer,n,{}};};
+ auto ch=[](int n){return ProgrammerParameterKey{ProgrammerParameterKind::RawChannel,n,{}};};
+ auto attr=[](const auto& a){return ProgrammerParameterKey{ProgrammerParameterKind::Attribute,a.first,a.second};};
+ diffs(values_,old.values_,dim);diffs(released_,old.released_,dim);diffs(preset_links_.dimmers,old.preset_links_.dimmers,dim);
+ diffs(channels_,old.channels_,ch);diffs(released_channels_,old.released_channels_,ch);
+ diffs(attributes_,old.attributes_,attr);diffs(released_attributes_,old.released_attributes_,attr);diffs(preset_links_.attributes,old.preset_links_.attributes,attr);
+ return edited;
+}
+void Programmer::restore_parameter_keys(const Programmer& old,const std::set<ProgrammerParameterKey>& keys){
+ auto restore=[](auto& to,const auto& from,const auto& k){auto it=from.find(k);if(it==from.end())to.erase(k);else to[k]=it->second;};
+ for(const auto& k:keys){
+   if(k.kind==ProgrammerParameterKind::Dimmer){restore(values_,old.values_,k.number);restore(released_,old.released_,k.number);restore(dimmer_preset_,old.dimmer_preset_,k.number);restore(preset_links_.dimmers,old.preset_links_.dimmers,k.number);}
+   else if(k.kind==ProgrammerParameterKind::RawChannel){restore(channels_,old.channels_,k.number);restore(released_channels_,old.released_channels_,k.number);}
+   else{auto a=std::pair{k.number,k.attribute};restore(attributes_,old.attributes_,a);restore(released_attributes_,old.released_attributes_,a);restore(attribute_preset_,old.attribute_preset_,a);restore(preset_links_.attributes,old.preset_links_.attributes,a);}
+ }
+}
+void Programmer::retain_active_parameters(const std::set<ProgrammerParameterKey>& allowed){
+ for(auto it=values_.begin();it!=values_.end();)if(!allowed.count({ProgrammerParameterKind::Dimmer,it->first,{}})){dimmer_preset_.erase(it->first);preset_links_.dimmers.erase(it->first);it=values_.erase(it);}else ++it;
+ for(auto it=channels_.begin();it!=channels_.end();)if(!allowed.count({ProgrammerParameterKind::RawChannel,it->first,{}}))it=channels_.erase(it);else ++it;
+ for(auto it=attributes_.begin();it!=attributes_.end();)if(!allowed.count({ProgrammerParameterKind::Attribute,it->first.first,it->first.second})){attribute_preset_.erase(it->first);preset_links_.attributes.erase(it->first);it=attributes_.erase(it);}else ++it;
+}
 } // namespace gma2port

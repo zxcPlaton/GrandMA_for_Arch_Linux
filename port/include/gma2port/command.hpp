@@ -35,7 +35,7 @@ enum class ObjectKind {
     Preview,
     Timer,
     Effect,
-    Layout
+    Layout, Filter, Mask, World, Matricks
 };
 
 struct Selector {
@@ -181,6 +181,7 @@ struct Command {
     // would make `Goto Cue 5 Executor 201` silently release a sequence instead of moving an
     // executor's playhead. kind == None when the command named no executor.
     Selector executor;
+    Selector recall_preset; // typed At Preset reads this existing object
     AtValue at;
 
     // Set by a Timing command (Fade / Delay), in seconds. Negative input is
@@ -190,6 +191,7 @@ struct Command {
     bool store_next = false;
     bool goto_snap = false;
     bool select_if_output = false;
+    bool explicit_select = false; // Select Filter is persistent, plain Filter is a one-use call.
 
     std::string label;  // for Label
     // Attribute name for `<selector> At <v> Colour ...` style programming, plus

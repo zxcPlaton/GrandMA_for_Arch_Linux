@@ -464,7 +464,7 @@ ControlResult apply_control_window_action(Console& console,Programmer& pr,Comman
         double level=hit.direction?bank->authored_fader(*slot)+hit.direction*.05:hit.level;
         if(!std::isfinite(level))return {true,false,"Invalid master level"};
         level=std::clamp(level,0.,1.);bank->set_fader(*slot,level);
-        console.set_sequence_master(seq,bank->fader(*slot));return {true,true,"Selected executor master changed"};
+        console.set_sequence_master(seq,bank->fader(*slot));console.record_timecode_fader(*slot);return {true,true,"Selected executor master changed"};
     }
     ButtonFunction function=ButtonFunction::Go;
     int switch_state=-1;

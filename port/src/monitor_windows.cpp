@@ -189,7 +189,7 @@ InfoWindowLayout editor_layout(const MonitorWindowLayout& l){
     return info_window_layout(frame);
 }
 InfoPresentation draft_target(const MonitorWindowState& state){
-    return {state.editing_cue,"Edit Info",state.editing_cue.has_value(),true,true};
+    return {state.editing_cue,"Edit Info",state.editing_cue.has_value(),true,true,{}};
 }
 bool valid_edit(const Console& console,const MonitorWindowState& state){
     return state.editor!=MonitorEditor::Closed&&state.editing_load_revision==console.load_revision();
@@ -310,7 +310,11 @@ int monitor_clock_timer(const Console& console,const MonitorWindowSettings& st){
     return st.timer_number>0?st.timer_number:(console.selected_timer()>0?console.selected_timer():1);
 }
 std::string monitor_clock_text(const Console& console,const MonitorWindowSettings& st,std::time_t now){
-    if(st.clock_mode==MonitorClockMode::Timecode)return "Timecode unavailable";
+    if(st.clock_mode==MonitorClockMode::Timecode){
+        const auto& timecode=console.timecode_store();
+        const auto* clock=timecode.clock(timecode.selected_slot());
+        return clock&&clock->generated?timecode_text(clock->tick):"Timecode unavailable";
+    }
     if(st.clock_mode==MonitorClockMode::Timer){
         const int n=monitor_clock_timer(console,st);
         return console.timer_exists(n)?timer_text(console.timer_value(n)):"No Timer";
@@ -518,6 +522,10 @@ void render_monitor_window(Surface& target,const Theme& theme,Rect frame,const C
             const int n=monitor_clock_timer(console,st);
             if(auto timer=console.timer(n))heading=(timer->countdown?"Countdown ":"Stopwatch ")+std::to_string(n)+" "+timer->name;
             else heading="No Timer";
+        }else if(st.clock_mode==MonitorClockMode::Timecode){
+            const auto& timecode=console.timecode_store();
+            const auto* clock=timecode.clock(timecode.selected_slot());
+            heading="Timecode Slot "+std::to_string(timecode.selected_slot())+(clock&&clock->generated?" (Local)":" (No signal)");
         }else if(st.clock_mode==MonitorClockMode::System&&!st.clock_label.empty())heading=st.clock_label;
     }
     MonitorSequenceModel seq;
@@ -537,7 +545,7 @@ void render_monitor_window(Surface& target,const Theme& theme,Rect frame,const C
         }
         const auto value=monitor_clock_text(console,st,now);
         const auto body=inset(l.body,3);
-        if(st.clock_mode==MonitorClockMode::Timecode||value=="No Timer"||value=="Clock unavailable")caption(s,body,value,std::max(l.font,14),0xBBBBBB);
+        if(value=="Timecode unavailable"||value=="No Timer"||value=="Clock unavailable")caption(s,body,value,std::max(l.font,14),0xBBBBBB);
         else if(st.clock_mode==MonitorClockMode::System&&st.clock_readout==MonitorClockReadout::Analog){
             if(const auto current=shifted_time(now,st))draw_analog(s,body,*current);
         }else draw_digits(s,body,value,st.clock_mode==MonitorClockMode::Timer?0x8179FF:0xF5C300);

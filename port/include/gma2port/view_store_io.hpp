@@ -17,7 +17,7 @@ struct ViewStoreIoResult {
 
 namespace view_store_io_detail {
 inline constexpr std::size_t kMaxFileBytes = 64u * 1024u * 1024u;
-inline constexpr std::size_t kMaxLineBytes = 1024;
+inline constexpr std::size_t kMaxLineBytes = 4096;
 inline bool valid_label(const std::string& value) {
     if (value.empty() || value.size() > 128) return false;
     for (unsigned char c : value) if (c < 32 || c == 127) return false;
@@ -86,7 +86,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data << std::setprecision(std::numeric_limits<double>::max_digits10);
-    data << "GMA2PORT_VIEWS 7 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
+    data << "GMA2PORT_VIEWS 8 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
     for (const auto& [id,view]:store.views()) {
         if(id<=0||id>Store::kMaxViews||id!=view.id||!valid_label(view.name)||
            view.screens.empty()||view.screens.size()>S)return {false,"Invalid stored view"};
@@ -131,6 +131,11 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
                 for(const auto& filter:option.system.filters)data << ' ' << std::quoted(filter);
                 data << ' ' << option.system.performance_draw << ' ' << bool(option.native_data) << ' ' << option.native_data_semantics_verified;
                 if(option.native_data)for(auto word:*option.native_data)data << ' ' << word;
+                const auto& aux=option.stage5;
+                data << ' ' << std::quoted(aux.smart.preferred.feature) << ' ' << std::quoted(aux.smart.preferred.attribute)
+                     << ' ' << std::quoted(aux.smart.preferred.subattribute) << ' ' << static_cast<int>(aux.smart.symbols)
+                     << ' ' << std::quoted(aux.help.topic) << ' ' << aux.camera_link.fixed_slot << ' ' << aux.selection_row_height
+                     << ' ' << aux.timecode_view_start << ' ' << aux.timecode_visible_ticks;
                 data << '\n';
             }
         }
@@ -175,7 +180,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
         int version=0,buttons=0;
         std::size_t cells=0,screens=0;
         if(!(header>>tag>>version>>cells>>screens>>buttons)||!finished(header)||
-           tag!="GMA2PORT_VIEWS"||(version<1||version>7)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
+           tag!="GMA2PORT_VIEWS"||(version<1||version>8)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
             return reader.error("unsupported format or layout dimensions");
         std::set<std::pair<int,int>> assignments;
         bool seen_button=false;
@@ -268,6 +273,16 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                             bool has_data=false;
                             if(!(row>>opt.system.performance_draw>>has_data>>opt.native_data_semantics_verified))return reader.error("invalid System/native window metadata");
                             if(has_data){std::array<std::uint32_t,4> words{};for(auto& word:words)if(!(row>>word))return reader.error("invalid raw native window data");opt.native_data=words;}
+                        }
+                        if(version>=8){
+                            auto& aux=opt.stage5;int symbols=0;
+                            auto quoted_field=[&](std::string& value){row>>std::ws;return row.peek()=='"'&&bool(row>>std::quoted(value));};
+                            if(!quoted_field(aux.smart.preferred.feature)||!quoted_field(aux.smart.preferred.attribute)||
+                               !quoted_field(aux.smart.preferred.subattribute)||!(row>>symbols)||symbols<0||symbols>2||
+                               !quoted_field(aux.help.topic)||!(row>>aux.camera_link.fixed_slot>>aux.selection_row_height>>
+                                    aux.timecode_view_start>>aux.timecode_visible_ticks))
+                                return reader.error("invalid stage5 window settings");
+                            aux.smart.symbols=static_cast<SmartSymbols>(symbols);
                         }
                         if(!opt.valid())return reader.error("invalid window options");
                     }

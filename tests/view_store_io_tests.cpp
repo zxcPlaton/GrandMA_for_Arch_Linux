@@ -14,6 +14,10 @@ int main(){
     a.frames[1]={0.123456789012345,0.2,0.5,0.6};
     a.focus=1;a.options[1].native_type=0x54524143;a.options[1].native_geometry={2,1,7,3,24,16,NativeCanvasAuthority::VirtualMinimum};a.options[1].sequence.link=SequenceSheetLink::NotLinked;a.options[1].sequence.executor_slot=15;a.options[1].sequence.cue_mode=SequenceCueMode::Manual;a.options[1].sequence.manual_cue=8;a.options[1].info_link=InfoLink::NotLinked;a.options[1].info_target=InfoObjectKey{InfoObjectKind::Cue,1,8};
     a.options[1].monitor.clock_mode=MonitorClockMode::Timer;a.options[1].monitor.timer_number=4;a.options[1].monitor.clock_label="Test clock";a.options[1].monitor.show_empty=false;a.options[1].layout.linked_layout=42;a.options[1].layout.auto_fit=false;a.options[1].layout.center_x=2.5;a.options[1].layout.zoom=.125;a.options[1].color.page=ColorWindowPage::RawFaders;a.options[1].color.linked=ColorWindowLink::Rgb;a.options[1].system.filters[2]="Error";a.options[1].system.performance_draw=true;a.options[1].native_data=std::array<std::uint32_t,4>{0xffffffffu,1,12,0};a.options[1].native_data_semantics_verified=true;
+    a.options[1].stage5.smart.preferred={"Gobo \"","GOBO1","GOBO1_ROT"};
+    a.options[1].stage5.smart.symbols=SmartSymbols::Big;a.options[1].stage5.help.topic="assign";
+    a.options[1].stage5.camera_link.fixed_slot=7;a.options[1].stage5.selection_row_height=40;
+    a.options[1].stage5.timecode_view_start=150;a.options[1].stage5.timecode_visible_ticks=2000;
     a.stage_3d=true;a.stage_scenery_visible=true;a.stage_wireframe=true;StageCamera camera;camera.wireframe=true;camera.fov_radians=1.0f;a.stage_camera=camera;
     b.windows[5]=Kind::Pool;
     b.pools[5]=Pool::Macro;
@@ -46,8 +50,30 @@ int main(){
         auto invalid=text.str(); auto n=invalid.find(before);assert(n!=std::string::npos);
         invalid.replace(n,before.size(),after);refuse(invalid);
     };
-    change("GMA2PORT_VIEWS 7","GMA2PORT_VIEWS 8");
+    change("GMA2PORT_VIEWS 8","GMA2PORT_VIEWS 9");
     change("screen 2 1 1","screen 2 1 2");
+    // V7 cell records did not yet have the grouped stage5 suffix; genuine
+    // old snapshots restore default options without losing prior metadata.
+    auto v7=text.str();v7.replace(v7.find("VIEWS 8"),7,"VIEWS 7");
+    std::ostringstream special;
+    const auto& aux=a.options[1].stage5;
+    special<<' '<<std::quoted(aux.smart.preferred.feature)<<' '<<std::quoted(aux.smart.preferred.attribute)
+           <<' '<<std::quoted(aux.smart.preferred.subattribute)<<" 2 "<<std::quoted(aux.help.topic)<<" 7 40 150 2000";
+    const std::string blank=" \"\" \"\" \"\" 1 \"start\" 0 27 0 1000";
+    std::istringstream v7_src(v7);std::ostringstream v7_dst;
+    for(std::string row;std::getline(v7_src,row);){
+        if(row.starts_with("cell ")){
+            const auto suffix=row.ends_with(special.str())?special.str():blank;
+            assert(row.ends_with(suffix));row.resize(row.size()-suffix.size());
+        }
+        v7_dst<<row<<'\n';
+    }
+    Store migrated7;std::istringstream v7_input(v7_dst.str());assert(read_view_store(v7_input,migrated7,window,pool).ok);
+    auto expected7=a;expected7.options[1].stage5={};assert(migrated7.find(1)->screens.at(2)==expected7);
+    change(" 2 \"assign\" 7 40 150 2000"," 9 \"assign\" 7 40 150 2000");
+    change(" 2 \"assign\" 7 40 150 2000"," 2 \"unknown-topic\" 7 40 150 2000");
+    change(" 2 \"assign\" 7 40 150 2000"," 2 \"assign\" 7 49 150 2000");
+
     // Legacy files lacked a mode. Read without guessing 3D; keep the old Plan default.
     std::istringstream legacy("GMA2PORT_VIEWS 1 6 6 10\n"
         "view 1 \"Legacy\" 1\nscreen 2 1\n"

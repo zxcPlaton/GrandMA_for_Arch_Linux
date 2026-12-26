@@ -1,6 +1,7 @@
     #pragma once
 #include "gma2port/output.hpp"
 #include "gma2port/command.hpp"
+#include "gma2port/selection_pools_io.hpp"
 #include "gma2port/effect.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/fade.hpp"
@@ -8,6 +9,8 @@
 #include "gma2port/programmer.hpp"
 #include "gma2port/info_window.hpp"
 #include "gma2port/layout_window.hpp"
+#include "gma2port/camera_form_io.hpp"
+#include "gma2port/timecode_store.hpp"
 
 #include <cstdint>
 #include <map>
@@ -110,7 +113,45 @@ public:
     // live in the programmer because it owns the selection. A const parameter forced
     // them to be silently dropped from the show file.
     [[nodiscard]] Result apply(const Command& cmd, Programmer& programmer);
-    [[nodiscard]] Programmer::Result apply_programmer(const Command& cmd, Programmer& programmer) const;
+    [[nodiscard]] Programmer::Result apply_programmer(const Command& cmd, Programmer& programmer);
+    // One shared show-owned inventory and active per-profile selection.
+    [[nodiscard]] SelectionPools& selection_pools(){return selection_pools_;}
+    [[nodiscard]] const SelectionPools& selection_pools()const{return selection_pools_;}
+    [[nodiscard]] SelectionPoolState& selection_pool_state(){return selection_state_;}
+    [[nodiscard]] const SelectionPoolState& selection_pool_state()const{return selection_state_;}
+    [[nodiscard]] const std::vector<std::string>& selection_attribute_names()const{return selection_attr_names_;}
+    [[nodiscard]] const std::vector<std::uint32_t>& selection_attribute_indices()const{return selection_attr_indices_;}
+    [[nodiscard]] SelectionPoolResult set_selection_profile(unsigned);
+    void install_native_selection_pools(NativeSelectionPools,std::vector<std::string>,std::vector<std::uint32_t>,unsigned profile=1);
+    [[nodiscard]] SavedSelectionPools snapshot_selection_pools()const;
+    void restore_selection_pools(SavedSelectionPools);
+    [[nodiscard]] CameraStore& camera_pool(){return camera_profiles_.at(camera_profile_);}
+    [[nodiscard]] const CameraStore& camera_pool()const{return camera_profiles_.at(camera_profile_);}
+    [[nodiscard]] FormStore& form_pool(){return form_pool_;}
+    [[nodiscard]] const FormStore& form_pool()const{return form_pool_;}
+    [[nodiscard]] CameraResult set_camera_profile(unsigned);
+    [[nodiscard]] Result apply_form_to_effect(int effect,int form);
+    void install_native_camera_forms(const gma2::Container&,unsigned profile=1);
+    void mark_native_camera_forms_unavailable();
+    [[nodiscard]] TimecodeStore& timecode_store(){return timecode_store_;}
+    [[nodiscard]] const TimecodeStore& timecode_store()const{return timecode_store_;}
+    void install_native_timecode(const gma2::Container&);
+    void mark_native_timecode_unavailable();
+    [[nodiscard]] Result restore_timecode(const std::optional<TimecodeStore>&);
+    void advance_timecode(double now,Programmer&);
+    [[nodiscard]] bool timecode_active()const;
+    void record_timecode_fader(std::size_t actual_slot);
+    [[nodiscard]] SavedCameraProfiles snapshot_camera_profiles()const;
+    [[nodiscard]] SavedFormPool snapshot_form_pool()const;
+    [[nodiscard]] std::map<int,StoredEffectCurve> snapshot_effect_curves()const;
+    [[nodiscard]] Result restore_camera_forms(const std::optional<SavedCameraProfiles>&,
+                                              const std::optional<SavedFormPool>&);
+    void restore_effect_curve_provenance(std::map<int,StoredEffectCurve> curves){effect_curve_provenance_=std::move(curves);}
+    void clear_command_filter(){clear_temporary_filter(selection_state_);}
+    // Use after compound UI edits performed by a tested real programmer helper.
+    // On refusal the previous programmer is restored with exact selection and links.
+    [[nodiscard]] Programmer::Result filter_programmer_edit(Programmer&,const Programmer& before);
+
 
     // Advances the fade to `now` and emits one frame. Call this from the UI loop.
     // Returns the values currently on output.
@@ -259,7 +300,7 @@ public:
     // format: that writer edits the file it was given (the envelope, every endpoint and each
     // cue level are writable, but records cannot be added), so without a source file there is
     // nothing to edit and the save must fall back to the port's own format rather than pretend.
-    void set_source_show(std::string path) { source_show_ = std::move(path);if(!source_show_.empty()){info_notes_complete_=false;(void)install_native_layouts({},false);} }
+    void set_source_show(std::string path) { source_show_ = std::move(path);if(!source_show_.empty()){info_notes_complete_=false;(void)install_native_layouts({},false);mark_native_camera_forms_unavailable();mark_native_timecode_unavailable();} }
     [[nodiscard]] LayoutStore& layouts(){return layouts_;}
     [[nodiscard]] const LayoutStore& layouts()const{return layouts_;}
     [[nodiscard]] LayoutResult install_native_layouts(std::map<int,LayoutObject> objects,bool complete){
@@ -450,6 +491,24 @@ public:
     [[nodiscard]] Result run_macro(int number, Programmer& programmer);
 
 private:
+    [[nodiscard]] Result executor_action_impl(std::size_t,ButtonFunction,int);
+    void record_timecode_event(const std::optional<TimecodeEvent>&);
+    TimecodeStore timecode_store_;
+    std::optional<std::map<unsigned,TimecodeObject>> native_timecode_baseline_;
+    bool native_timecode_complete_=false,timecode_dispatching_=false;
+    std::optional<double> timecode_now_;
+    double timecode_fraction_=0;
+    SelectionPools selection_pools_=SelectionPools::factory();
+    SelectionPoolState selection_state_;
+    std::map<unsigned,SelectionPoolState> selection_states_;
+    std::vector<std::string> selection_attr_names_;
+    std::vector<std::uint32_t> selection_attr_indices_;
+    std::string native_selection_baseline_;
+    [[nodiscard]] std::pair<Programmer,FilterDecision> filtered_store_source(const Programmer&)const;
+    [[nodiscard]] ParameterIdentity selection_parameter(const ProgrammerParameterKey&)const;
+    [[nodiscard]] bool unrestricted_filter()const;
+    [[nodiscard]] std::string selection_access_error()const;
+    [[nodiscard]] Result selection_object_action(const Command&);
     [[nodiscard]] std::size_t executor_slot(int number) const {
         return executors_ ? executors_->command_slot(number) : ExecutorBank::kInvalidSlot;
     }
@@ -638,6 +697,12 @@ private:
     // Source show file, so a save can edit it in grandMA2's own format. Empty means no source,
     // and the save then uses the port's own format.
     std::string source_show_;
+    std::map<unsigned,CameraStore> camera_profiles_;
+    unsigned camera_profile_=1;
+    FormStore form_pool_;
+    std::optional<SavedCameraProfiles> native_camera_baseline_;
+    std::optional<SavedFormPool> native_form_baseline_;
+    std::map<int,StoredEffectCurve> effect_curve_provenance_;
     LayoutStore layouts_;
     std::map<int,LayoutObject> native_layouts_;
     bool native_layouts_complete_=true;

@@ -1,4 +1,5 @@
 #include "gma2port/console.hpp"
+#include "gma2port/timecode_console.hpp"
 #include "gma2port/native_info_notes.hpp"
 #include "gma2port/native_layouts.hpp"
 #include "gma2port/artnet.hpp"
@@ -63,8 +64,138 @@ Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)
   t.number = 1;
   t.name = "Stopwatch";
   timers_[1] = t;
+  (void)restore_camera_forms({},{});
 }
 
+Console::Result Console::restore_timecode(const std::optional<TimecodeStore>& saved){
+  TimecodeStore staged;
+  if(saved){const auto r=staged.restore(saved->objects(),saved->native_pool_complete(),saved->selected(),saved->selected_slot());if(!r.ok)return {false,r.message};}
+  timecode_store_=std::move(staged);native_timecode_baseline_.reset();native_timecode_complete_=false;
+  timecode_now_.reset();timecode_fraction_=0;timecode_dispatching_=false;
+  return {true,"Timecode pool restored stopped"};
+}
+void Console::mark_native_timecode_unavailable(){
+  (void)timecode_store_.restore({},false);native_timecode_baseline_=timecode_store_.objects();native_timecode_complete_=false;
+  timecode_now_.reset();timecode_fraction_=0;timecode_dispatching_=false;
+}
+void Console::install_native_timecode(const gma2::Container& data){
+  const auto native=decode_native_timecode_pool(data);
+  const bool complete=native.state==NativeTimecodePool::State::Ok;
+  const auto r=timecode_store_.restore(native.objects,complete);
+  if(!r.ok){mark_native_timecode_unavailable();return;}
+  native_timecode_baseline_=timecode_store_.objects();native_timecode_complete_=complete;
+  timecode_now_.reset();timecode_fraction_=0;timecode_dispatching_=false;
+  std::fprintf(stderr,"native-timecode: state=%d objects=%zu complete=%d; native events not executed\n",static_cast<int>(native.state),native.objects.size(),complete?1:0);
+}
+bool Console::timecode_active()const{
+  for(const auto&[id,o]:timecode_store_.objects()){(void)o;const auto*r=timecode_store_.runtime(id);if(r&&(r->transport==TimecodeTransport::Playing||r->transport==TimecodeTransport::Recording))return true;}
+  for(unsigned n=1;n<=TimecodeStore::slot_count;++n)if(timecode_store_.clock(n)->generated)return true;
+  return false;
+}
+void Console::record_timecode_event(const std::optional<TimecodeEvent>& event){
+  if(timecode_dispatching_||!event)return;
+  for(const auto&[id,o]:timecode_store_.objects()){(void)o;const auto*r=timecode_store_.runtime(id);if(r&&r->transport==TimecodeTransport::Recording){const auto written=timecode_store_.record_event(*event);if(!written.ok)std::fprintf(stderr,"timecode-record: %s\n",written.message.c_str());return;}}
+}
+void Console::record_timecode_fader(std::size_t index){
+  if(executors_&&index<executors_->size())record_timecode_event(timecode_record_fader(*executors_,index,executors_->fader(index),true));
+}
+void Console::advance_timecode(double now,Programmer& programmer){
+  if(!std::isfinite(now))return;
+  if(!timecode_now_){timecode_now_=now;return;}
+  const auto elapsed=now-*timecode_now_;timecode_now_=now;
+  if(elapsed<=0||!timecode_active()){timecode_fraction_=0;return;}
+  // Avoid firing a catch-up burst of physical actions after a suspended or
+  // discontinuous local clock. Resume explicitly at operator discretion.
+  if(elapsed>2.0){
+    for(const auto&[id,o]:timecode_store_.objects()){(void)o;const auto*r=timecode_store_.runtime(id);if(r->transport==TimecodeTransport::Playing)(void)timecode_store_.pause(id);else if(r->transport==TimecodeTransport::Recording)(void)timecode_store_.stop(id);}
+    for(unsigned n=1;n<=TimecodeStore::slot_count;++n)if(timecode_store_.clock(n)->generated)(void)timecode_store_.stop_clock(n);
+    timecode_fraction_=0;last_message_="Local Timecode paused on clock discontinuity";std::fprintf(stderr,"timecode: clock discontinuity; playback paused\n");dirty_=true;return;
+  }
+  const double ticks=elapsed*100+timecode_fraction_;const auto whole=static_cast<std::int64_t>(std::floor(ticks));timecode_fraction_=ticks-static_cast<double>(whole);
+  if(whole<=0)return;
+  timecode_dispatching_=true;
+  timecode_store_.advance(whole,[&](const TimecodeEvent& e){
+    if(!executors_)return TimecodeResult{false,"Timecode has no executor bank"};
+    const auto result=dispatch_timecode_event(*this,*executors_,programmer,e);
+    std::fprintf(stderr,"timecode-event: page=%u executor=%u action=%d ok=%d\n",e.page,e.executor,static_cast<int>(e.action),result.ok?1:0);
+    if(!result.ok)last_message_="Timecode stopped: "+result.message;
+    return result;
+  });
+  timecode_dispatching_=false;
+}
+SavedCameraProfiles Console::snapshot_camera_profiles()const{
+  SavedCameraProfiles saved;saved.active=camera_profile_;
+  for(const auto& [id,p]:camera_profiles_)saved.profiles.emplace(id,SavedCameraPool{p.objects(),p.selected(),p.pool_complete()});
+  return saved;
+}
+SavedFormPool Console::snapshot_form_pool()const{return {form_pool_.objects(),form_pool_.selected(),form_pool_.pool_complete()};}
+std::map<int,StoredEffectCurve> Console::snapshot_effect_curves()const{
+  std::map<int,StoredEffectCurve> out;
+  for(const auto& e:effects_.effects()){
+    int source=0;
+    if(const auto old=effect_curve_provenance_.find(e.number);old!=effect_curve_provenance_.end()&&old->second==StoredEffectCurve{old->second.source_form,e.curve})source=old->second.source_form;
+    out.emplace(e.number,StoredEffectCurve{source,e.curve});
+  }
+  return out;
+}
+Console::Result Console::restore_camera_forms(const std::optional<SavedCameraProfiles>& cameras,const std::optional<SavedFormPool>& forms){
+  std::map<unsigned,CameraStore> staged;FormStore staged_forms;
+  unsigned active=1;
+  if(cameras){
+    active=cameras->active;
+    if(!active||!cameras->profiles.count(active))return {false,"Camera profile unavailable"};
+    for(const auto& [id,p]:cameras->profiles){
+      if(!id||id>1024)return {false,"Invalid Camera profile"};
+      CameraStore c;auto r=c.replace(p.objects,p.selected,p.complete);if(!r.ok)return {false,r.message};staged.emplace(id,std::move(c));
+    }
+  }else{
+    CameraStore c;auto r=c.replace(camera_factory_library(),1,true);if(!r.ok)return {false,r.message};staged.emplace(1,std::move(c));
+  }
+  auto r=forms?staged_forms.replace(forms->objects,forms->selected,forms->complete):staged_forms.replace(form_factory_library(),0,true);
+  if(!r.ok)return {false,r.message};
+  camera_profiles_=std::move(staged);camera_profile_=active;form_pool_=std::move(staged_forms);
+  native_camera_baseline_.reset();native_form_baseline_.reset();
+  return {true,"Camera and Form pools restored"};
+}
+CameraResult Console::set_camera_profile(unsigned id){
+  if(!id||id>1024)return {false,"Camera profile unavailable"};
+  if(!camera_profiles_.count(id)){
+    // An absent source profile cannot inherit camera state from the other
+    // profile. In a native session expose its incomplete pool explicitly.
+    if(!native_camera_baseline_)return {false,"Camera User Profile unavailable"};
+    CameraStore unknown;(void)unknown.replace({},0,false);camera_profiles_.emplace(id,std::move(unknown));
+    native_camera_baseline_->profiles.emplace(id,SavedCameraPool{{},0,false});
+    camera_profile_=id;return {false,"Camera User Profile data unavailable"};
+  }
+  camera_profile_=id;return {true,"Camera User Profile selected"};
+}
+Console::Result Console::apply_form_to_effect(int effect,int form){
+  const auto r=form_pool_.apply_to_effect(effects_,effect,form,true);
+  if(r.ok){if(const auto* e=effects_.find(effect))effect_curve_provenance_[effect]={form,e->curve};dirty_=true;last_message_=r.message;}
+  return {r.ok,r.message};
+}
+void Console::mark_native_camera_forms_unavailable(){
+  SavedCameraProfiles cameras{1,{{1,{{},0,false}}}};
+  (void)restore_camera_forms(cameras,SavedFormPool{{},0,false});
+  native_camera_baseline_=snapshot_camera_profiles();native_form_baseline_=snapshot_form_pool();
+}
+void Console::install_native_camera_forms(const gma2::Container& data,unsigned profile){
+  auto cameras=decode_native_camera_profiles(data);auto forms=decode_native_forms(data);
+  SavedCameraProfiles saved;
+  for(auto& [id,p]:cameras.profiles)saved.profiles.emplace(id,SavedCameraPool{std::move(p.objects),p.selected,p.pool_complete});
+  if(!profile||profile>1024)profile=1;
+  if(!saved.profiles.count(profile)){
+    // No original camera metadata available for this actual selected profile.
+    saved.profiles.emplace(profile,SavedCameraPool{{},0,false});
+  }
+  saved.active=profile;
+  const auto form_count=forms.objects.size();
+  auto result=restore_camera_forms(saved,SavedFormPool{std::move(forms.objects),0,forms.pool_complete});
+  if(!result.ok){mark_native_camera_forms_unavailable();return;}
+  native_camera_baseline_=snapshot_camera_profiles();native_form_baseline_=snapshot_form_pool();
+  std::fprintf(stderr,"native-camera: profiles=%zu active=%u complete=%d; native-forms: objects=%zu complete=%d approximated=%zu unavailable=%zu\n",
+    camera_profiles_.size(),profile,cameras.complete?1:0,form_count,forms.pool_complete?1:0,forms.approximated,forms.unavailable);
+}
 void Console::new_show(Programmer& programmer) {
   Console fresh(output_);
   fresh.master_ = master_;
@@ -453,6 +584,13 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
                                             }();
   if (numbers.empty())
     return {false, "Store: no cue number"};
+  // Restricted Overwrite of an occupied cue may remove stored parameters
+  // excluded by the current Filter. The independently established examples
+  // cover new cues, Merge and Update, not that destructive edge case.
+  // Validate all addressed cues before modifying any.
+  if (!unrestricted_filter() && cmd.store_method==Command::StoreMethod::Overwrite &&
+      std::any_of(numbers.begin(),numbers.end(),[&](int n){return find_cue(sequence,n)!=nullptr;}))
+    return {false,"Restricted Filter: existing cue Overwrite not verified; use Merge or Update"};
 
   // Storing nothing would create an empty cue, which the console does not do from an
   // empty programmer either. A block cue is the exception only when the sequence
@@ -1131,6 +1269,12 @@ Console::Result Console::press_executor(std::size_t index, bool pressed, bool fo
 
 Console::Result Console::executor_action(std::size_t index, ButtonFunction function,
                                          int switch_state) {
+  const auto result=executor_action_impl(index,function,switch_state);
+  if(executors_)record_timecode_event(timecode_record_button(*executors_,index,function,result.ok,switch_state));
+  return result;
+}
+Console::Result Console::executor_action_impl(std::size_t index, ButtonFunction function,
+                                              int switch_state) {
   if (!executors_ || index >= executors_->size())
     return {false, "Executor does not exist"};
   const int seq = executors_->sequence_of(index);
@@ -1371,13 +1515,184 @@ Console::PlaybackLevels Console::playback_levels() const {
   return out;
 }
 
-Programmer::Result Console::apply_programmer(const Command& cmd, Programmer& programmer) const {
-  if(cmd.target.kind==ObjectKind::Layout||cmd.container.kind==ObjectKind::Layout)return {true,""};
-  if(cmd.kind!=CommandKind::SetAt ||
-     (cmd.at.mode!=AtMode::RelativeAdd && cmd.at.mode!=AtMode::RelativeSub))
-    return programmer.apply(cmd,&patch_);
-  const auto base=playback_levels();
-  return programmer.apply(cmd,&patch_,&base.values);
+namespace {
+bool selection_object_kind(ObjectKind k){return k==ObjectKind::Filter||k==ObjectKind::Mask||k==ObjectKind::World||k==ObjectKind::Matricks;}
+std::string encoded_selection_pools(const SavedSelectionPools& p){
+  std::ostringstream out;std::string error;return write_selection_pools(out,p,error)?out.str():std::string{};
+}
+}
+SavedSelectionPools Console::snapshot_selection_pools()const{
+  auto states=selection_states_;
+  if(selection_pools_.profiles.count(selection_state_.profile))states[selection_state_.profile]=selection_state_;
+  return {selection_pools_,std::move(states),selection_attr_names_,selection_attr_indices_};
+}
+void Console::restore_selection_pools(SavedSelectionPools saved){
+  selection_pools_=std::move(saved.pools);selection_states_=std::move(saved.states);
+  selection_attr_names_=std::move(saved.attribute_names);selection_attr_indices_=std::move(saved.attribute_indices);
+  selection_state_={};selection_state_.profile=0;selection_state_.selected_filter=selection_state_.selected_mask=selection_state_.selected_world=selection_state_.selected_matricks=0;
+  if(!selection_pools_.profiles.empty())(void)set_selection_profile(selection_pools_.profiles.begin()->first);
+  native_selection_baseline_.clear();
+}
+SelectionPoolResult Console::set_selection_profile(unsigned profile){
+  if(!selection_pools_.profiles.count(profile)){
+    if(selection_pools_.profiles.count(selection_state_.profile))selection_states_[selection_state_.profile]=selection_state_;
+    selection_state_.profile=profile;selection_state_.selected_mask=selection_state_.selected_matricks=0;
+    selection_state_.matricks={};clear_temporary_filter(selection_state_);++selection_state_.filter_revision;
+    return {false,"selection pools: User Profile unavailable"};
+  }
+  if(selection_state_.profile==profile)return {true,{}};
+  if(selection_pools_.profiles.count(selection_state_.profile))selection_states_[selection_state_.profile]=selection_state_;
+  if(auto it=selection_states_.find(profile);it!=selection_states_.end()){
+     selection_state_=it->second;selection_state_.temporary_filter.reset();selection_state_.called_filter.reset();selection_state_.keep_temporary_until_clear=false;++selection_state_.filter_revision;
+  }else
+     (void)change_selection_profile(selection_pools_,selection_state_,profile);
+  return {true,{}};
+}
+void Console::install_native_selection_pools(NativeSelectionPools decoded,std::vector<std::string> names,std::vector<std::uint32_t> ids,unsigned profile){
+  // A native source without any pool roots cannot supply a native selection
+  // profile. The existing local unrestricted programmer is a local baseline,
+  // not a claim that native objects were decoded.
+  if(decoded.status==NativeSelectionPools::State::Missing)decoded.pools=SelectionPools::factory(profile);
+  else if(decoded.status==NativeSelectionPools::State::Ok){
+    auto local=SelectionPools::factory(profile);
+    if(!decoded.filters_present)decoded.pools.filters=std::move(local.filters);
+    if(!decoded.worlds_present)decoded.pools.worlds=std::move(local.worlds);
+    if(!decoded.profiles_present)decoded.pools.profiles=std::move(local.profiles);
+  }
+  if(decoded.status!=NativeSelectionPools::State::Ok&&decoded.status!=NativeSelectionPools::State::Missing)
+    std::fprintf(stderr,"native selection pools unavailable: structural decode not verified\n");
+  SavedSelectionPools saved; saved.pools=std::move(decoded.pools);saved.attribute_names=std::move(names);saved.attribute_indices=std::move(ids);
+  for(const auto&[n,data]:saved.pools.profiles){(void)data;SelectionPoolState st;if(change_selection_profile(saved.pools,st,n).ok)saved.states.emplace(n,st);}
+  restore_selection_pools(std::move(saved));if(selection_pools_.profiles.count(profile))(void)set_selection_profile(profile);
+  native_selection_baseline_=encoded_selection_pools(snapshot_selection_pools());
+}
+ParameterIdentity Console::selection_parameter(const ProgrammerParameterKey& k)const{
+ const bool raw=k.kind==ProgrammerParameterKind::RawChannel;
+ auto name=raw?std::string{}:k.kind==ProgrammerParameterKind::Dimmer?std::string("DIM"):k.attribute;
+ return {raw?0:k.number,selection_attribute_index(selection_attr_names_,selection_attr_indices_,name),ParameterLayer::Value,std::move(name)};
+}
+bool Console::unrestricted_filter()const{
+ auto f=effective_command_filter(selection_pools_,selection_state_);
+ return f&&f->attributes.all&&f->layers==7u;
+}
+std::pair<Programmer,FilterDecision> Console::filtered_store_source(const Programmer& p)const{
+ auto snapshot=prepare_programmer_value_filter(selection_pools_,selection_state_,p,selection_attr_names_,selection_attr_indices_);
+ Programmer candidate=p;
+ if(snapshot.decision.ok){
+   std::set<ProgrammerParameterKey> keep;
+   for(const auto&[k,v]:snapshot.dimmers){(void)v;keep.insert({ProgrammerParameterKind::Dimmer,k,{}});}
+   for(const auto&[k,v]:snapshot.channels){(void)v;keep.insert({ProgrammerParameterKind::RawChannel,k,{}});}
+   for(const auto&[k,v]:snapshot.attributes){(void)v;keep.insert({ProgrammerParameterKind::Attribute,k.first,k.second});}
+   candidate.retain_active_parameters(keep);
+ }
+ return {std::move(candidate),std::move(snapshot.decision)};
+}
+std::string Console::selection_access_error()const{
+ if(selection_state_.selected_world){
+   auto w=selection_pools_.worlds.find(selection_state_.selected_world);
+   if(w==selection_pools_.worlds.end()||!w->second.definition||!w->second.definition->all_fixtures||!w->second.definition->attributes.all)
+      return "Selected World access is not available on all programming routes; select Full";
+ }
+ if(selection_state_.selected_matricks){
+   auto p=selection_pools_.profiles.find(selection_state_.profile);
+   if(p!=selection_pools_.profiles.end()){
+     auto mt=p->second.matricks.find(selection_state_.selected_matricks);
+     if(mt==p->second.matricks.end()||!mt->second.reset)return "Selected MAtricks ordered selection not yet routed; select Reset";
+   }
+ }
+ return {};
+}
+Programmer::Result Console::filter_programmer_edit(Programmer& edited,const Programmer& before){
+ if(auto error=selection_access_error();!error.empty()){edited=before;return edited.set_command_result({false,error});}
+ const auto changed=edited.parameter_edits_since(before);
+ if(changed.empty()&&unrestricted_filter())return edited.set_command_result({true,edited.last_message()});
+ std::vector<ProgrammerParameterKey> keys(changed.begin(),changed.end());std::vector<ParameterIdentity> data;
+ for(const auto& k:keys)data.push_back(selection_parameter(k));
+ auto decision=prepare_filter_use(selection_pools_,selection_state_,data,FilterUse::ProgrammerAction);
+ if(!decision.ok||decision.permitted.empty()){
+   edited=before;return edited.set_command_result({false,decision.ok?"Filter permits no values for this operation":decision.diagnostic});
+ }
+ auto denied=changed;
+ for(auto i:decision.permitted)denied.erase(keys.at(i));
+ edited.restore_parameter_keys(before,denied);
+ if(const auto error=validate_imported_levels(patch_,edited.output_values(),edited.output_attributes());!error.empty()){
+   edited=before;return edited.set_command_result({false,error});
+ }
+ finish_filter_use(selection_state_,decision,true);
+ return edited.set_command_result({true,denied.empty()?edited.last_message():"Filter permitted "+std::to_string(decision.permitted.size())+" value(s)"});
+}
+Console::Result Console::selection_object_action(const Command& cmd){
+ const auto exact=[](const Selector& s){return s.ranges.size()==1&&s.ranges.front().from==s.ranges.front().to&&s.ranges.front().from>0?static_cast<unsigned>(s.ranges.front().from):0u;};
+ const auto result=[](const SelectionPoolResult& r){return Result{r.ok,r.diagnostic};};
+ if(cmd.kind==CommandKind::Select&&exact(cmd.target)){
+   const auto slot=exact(cmd.target);
+   switch(cmd.target.kind){
+    case ObjectKind::Filter:return result(cmd.explicit_select?select_filter(selection_pools_,selection_state_,slot):call_filter(selection_pools_,selection_state_,slot));
+    case ObjectKind::Mask:return result(select_mask(selection_pools_,selection_state_,slot));
+    case ObjectKind::World:return result(select_world(selection_pools_,selection_state_,slot,false));
+    case ObjectKind::Matricks:return result(select_matricks(selection_pools_,selection_state_,slot,false));
+    default:break;
+   }
+ }
+ // The disposable original Mask copy measurement verifies ordinary pool
+ // Copy without activating either object. Keep unknown body definitions opaque.
+ const auto kind=cmd.kind==CommandKind::Copy||cmd.kind==CommandKind::Move?cmd.container.kind:cmd.target.kind;
+ const auto source=cmd.kind==CommandKind::Copy||cmd.kind==CommandKind::Move?exact(cmd.container):exact(cmd.target);
+ const auto dest=exact(cmd.target);
+ if(source&&(cmd.kind==CommandKind::Copy||cmd.kind==CommandKind::Label)){
+   if(cmd.kind==CommandKind::Copy&&(!dest||kind!=cmd.target.kind||source==dest))return {false,"Selection pool Copy: name distinct exact slots of the same pool"};
+   auto edit=[&](const auto& map,auto put)->Result{
+     auto it=map.find(source);if(it==map.end()||!it->second.definition)return {false,"Selection pool object or decoded definition unavailable"};
+     if(cmd.kind==CommandKind::Label&&it->second.locked)return {false,"Selection pool object is locked"};
+     const auto r=put(cmd.kind==CommandKind::Copy?dest:source,cmd.kind==CommandKind::Copy?it->second.label:cmd.label,*it->second.definition,cmd.kind==CommandKind::Label);
+     return {r.ok,r.ok?std::string(object_kind_name(kind))+(cmd.kind==CommandKind::Copy?" copied":" labeled"):r.diagnostic};
+   };
+   if(kind==ObjectKind::Filter)return edit(selection_pools_.filters,[&](unsigned slot,std::string name,FilterDefinition d,bool replace){return put_filter(selection_pools_,slot,std::move(name),std::move(d),replace);});
+   if(kind==ObjectKind::World)return edit(selection_pools_.worlds,[&](unsigned slot,std::string name,WorldDefinition d,bool replace){return put_world(selection_pools_,slot,std::move(name),std::move(d),replace);});
+   auto profile=selection_pools_.profiles.find(selection_state_.profile);
+   if(profile==selection_pools_.profiles.end())return {false,"User Profile unavailable"};
+   if(kind==ObjectKind::Mask)return edit(profile->second.masks,[&](unsigned slot,std::string name,MaskDefinition d,bool replace){return put_mask(selection_pools_,selection_state_.profile,slot,std::move(name),std::move(d),replace);});
+   if(kind==ObjectKind::Matricks)return edit(profile->second.matricks,[&](unsigned slot,std::string name,MatricksDefinition d,bool replace){return put_matricks(selection_pools_,selection_state_.profile,slot,std::move(name),std::move(d),replace);});
+ }
+ return {false,"Selection pool: action unavailable; use supported Select/Call, Copy, Label or editor"};
+}
+Programmer::Result Console::apply_programmer(const Command& cmd, Programmer& programmer) {
+  if(cmd.target.kind==ObjectKind::Layout||cmd.container.kind==ObjectKind::Layout||
+      selection_object_kind(cmd.target.kind)||selection_object_kind(cmd.container.kind))return programmer.set_command_result({true,""});
+  if(cmd.kind==CommandKind::Select||cmd.kind==CommandKind::SetAt||cmd.kind==CommandKind::Store){if(auto error=selection_access_error();!error.empty())return programmer.set_command_result({false,error});}
+  const bool filtered_edit=cmd.kind==CommandKind::SetAt||(cmd.kind==CommandKind::Select&&cmd.target.kind==ObjectKind::Preset);
+  if(filtered_edit){
+    Programmer before=programmer,candidate=before;
+    Programmer::Result staged;
+    if(cmd.kind==CommandKind::SetAt&&(cmd.at.mode==AtMode::RelativeAdd||cmd.at.mode==AtMode::RelativeSub)){
+      const auto base=playback_levels();staged=candidate.apply(cmd,&patch_,&base.values);
+    }else staged=candidate.apply(cmd,&patch_);
+    if(!staged.ok)return programmer.set_command_result(staged);
+    auto filtered=filter_programmer_edit(candidate,before);
+    if(!filtered.ok)return programmer.set_command_result(filtered);
+    programmer=std::move(candidate);return filtered;
+  }
+  if(cmd.kind==CommandKind::Store&&cmd.container.kind==ObjectKind::Preset){
+    auto [candidate,decision]=filtered_store_source(programmer);
+    if(!decision.ok)return programmer.set_command_result({false,decision.diagnostic});
+    if(candidate.empty())return programmer.set_command_result({false,"Filter permits no stored preset values"});
+    // Filtered overwrite of a linked existing preset can erase excluded source
+    // values. Until its native overwrite rules are measured, refuse this case.
+    if(!unrestricted_filter()){
+      if(cmd.container.ranges.size()!=1||cmd.container.ranges.front().from!=cmd.container.ranges.front().to||cmd.container.preset_addresses.size()>1)
+        return programmer.set_command_result({false,"Restricted Filter: Store one exact preset"});
+      int key=cmd.container.ranges.front().from;
+      if(!cmd.container.preset_addresses.empty()){auto [t,n]=cmd.container.preset_addresses.front();if(Programmer::preset_key_valid(t,n))key=Programmer::preset_key(t,n);}
+      if(programmer.presets().count(key))return programmer.set_command_result({false,"Restricted Filter: existing preset overwrite not verified; Update matching values or use a new slot"});
+    }
+    auto r=candidate.apply(cmd,&patch_);
+    if(r.ok){programmer.set_presets(candidate.presets());finish_filter_use(selection_state_,decision,true);}
+    return programmer.set_command_result(r);
+  }
+  auto r=programmer.apply(cmd,&patch_);
+  // The documented sticky filter survives selection-only and deactivation Clear stages.
+  if(r.ok&&cmd.kind==CommandKind::Clear&&programmer.selection().empty()&&!programmer.has_clearable_content())clear_command_filter();
+  return r;
 }
 
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
@@ -1393,6 +1708,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     dirty_ = true;
   }
   if (cmd.kind==CommandKind::Select && cmd.select_if_output) {
+    if(auto error=selection_access_error();!error.empty())return {false,error};
     std::vector<int> fixtures,channels;
     for (const auto& [id,level]:last_output_) {
       if (level>0 && (patch_.size()==0 ||
@@ -1418,6 +1734,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     }
     return {result.ok,"IfOutput: "+std::to_string(programmer.selection().size())+" selected"};
   }
+  if(selection_object_kind(cmd.target.kind)||selection_object_kind(cmd.container.kind))return selection_object_action(cmd);
   if(cmd.target.kind==ObjectKind::Layout||cmd.container.kind==ObjectKind::Layout){
     const auto exact=[](const Selector& sel){return sel.ranges.size()==1&&sel.ranges.front().from==sel.ranges.front().to?sel.ranges.front().from:0;};
     const auto result=[](const LayoutResult& r){return Result{r.ok,r.message};};
@@ -1532,18 +1849,27 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Store:
+    if(auto error=selection_access_error();!error.empty())return {false,error};
     // `Store Group n` is handled by the programmer, which owns groups; the
     // console only deals with cues.
     // Groups and presets are owned by the programmer. An empty message means "not handled here,
     // keep the programmer's answer" -- the old explicit refusal overwrote a successful Store with
     // ok=0 and the same command immediately read the object back (audit R3 §4.2).
     if (cmd.container.kind == ObjectKind::Preset) {
+      if(!programmer.last_ok())return {false,programmer.last_message()};
       refresh_cue_preset_links(programmer);
       return {true,""};
     }
     if (cmd.container.kind == ObjectKind::Group) return {true,""};
-    return store(cmd, programmer);
+    {
+      if(!unrestricted_filter()&&(cmd.block||cmd.store_method==Command::StoreMethod::Remove||cmd.store_method==Command::StoreMethod::Release||cmd.store_method==Command::StoreMethod::StatusMerge))
+        return {false,"Restricted Filter: this Store method's native layer behavior is not verified"};
+      auto [filtered,decision]=filtered_store_source(programmer);
+      if(!decision.ok)return {false,decision.diagnostic};
+      auto r=store(cmd,filtered);finish_filter_use(selection_state_,decision,r.ok&&r.message.find(" 0 cue(s)")==std::string::npos);return r;
+    }
   case CommandKind::Update:
+    if(auto error=selection_access_error();!error.empty())return {false,error};
     if (cmd.container.kind==ObjectKind::Preset) {
       if(cmd.cue_only || cmd.tracking_shield)
         return {false,"Update Preset: cue tracking mode is not applicable"};
@@ -1558,12 +1884,20 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       } else if (!Programmer::flat_preset_number_valid(key)) return {false,"Update Preset: invalid address"};
       if (const auto error=validate_imported_levels(patch_,programmer.raw_values(),programmer.attributes());!error.empty())
         return {false,error};
-      const auto count=programmer.update_preset_original(key);
+      auto [filtered,decision]=filtered_store_source(programmer);
+      if(!decision.ok)return {false,decision.diagnostic};
+      const auto count=filtered.update_preset_original(key);
       if (!count) return {false,"Update Preset: no matching original content"};
+      programmer.set_presets(filtered.presets());finish_filter_use(selection_state_,decision,true);
       refresh_cue_preset_links(programmer);
       return {true,"Updated preset "+Programmer::preset_address_text(key)};
     }
-    return update(cmd, programmer);
+    {
+      if(!unrestricted_filter()&&(cmd.cue_only||cmd.tracking_shield))return {false,"Restricted Filter: cue tracking shields not verified"};
+      auto [filtered,decision]=filtered_store_source(programmer);
+      if(!decision.ok)return {false,decision.diagnostic};
+      auto r=update(cmd,filtered);finish_filter_use(selection_state_,decision,r.ok);return r;
+    }
   case CommandKind::PlaybackFunction: {
     if (cmd.target.empty() && cmd.playback_function == ButtonFunction::Pause)
       return pause_sequence(implicit_cue_sequence(), cmd.playback_switch);
@@ -1695,7 +2029,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                            std::to_string(seq)};
       // Advancing to the next cue is GO's own behaviour and only Go can do it: a Goto that finds
       // nothing must refuse, not slide to the following cue.
-      return go(seq, next, last_now_, "Go");
+      const auto result=go(seq,next,last_now_,"Go");
+      if(executors_&&cmd.target.empty()&&cmd.container.empty()&&selected_executor_slot_&&executors_->sequence_of(*selected_executor_slot_)==seq)
+        record_timecode_event(timecode_record_button(*executors_,*selected_executor_slot_,ButtonFunction::Go,result.ok));
+      return result;
     }
     if (cmd.target.kind != ObjectKind::Cue)
       return {false, "Go: only cues can be triggered"};
@@ -1707,6 +2044,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       playback_executor_[seq]=*addressed_executor;
       last_go_executor_ = static_cast<int>(*addressed_executor);
     }
+    if(executors_){auto target=addressed_executor;if(!target&&cmd.container.empty()&&selected_executor_slot_&&executors_->sequence_of(*selected_executor_slot_)==seq)target=selected_executor_slot_;
+      if(target)record_timecode_event(timecode_record_goto(*executors_,*target,cmd.target.ranges.front().from,result.ok,cmd.goto_snap));}
     return result;
   }
   case CommandKind::Empty:
@@ -2327,6 +2666,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // put(), not add(): re-authoring Effect 1 must replace it. Two effects with
     // the same number would double the swing and look like a different effect
     // than the one asked for.
+    if(cmd.effect_has_form||existing==nullptr)effect_curve_provenance_.erase(e.number);
     effects_.put(e);
     selected_effect_ = e.number;
     dirty_ = true;
@@ -2828,6 +3168,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     SavedShow saved;
     std::string error;
     if (cmd.kind == CommandKind::Save) {
+      saved.camera_profiles=snapshot_camera_profiles();saved.forms=snapshot_form_pool();saved.effect_curves=snapshot_effect_curves();
+      saved.selection_pools=snapshot_selection_pools();saved.timecodes=timecode_store_;
       saved.layouts=layouts_.objects();saved.selected_layout=layouts_.selected();saved.layout_pool_complete=layouts_.pool_complete();
       saved.info_notes=info_notes_;saved.info_notes_complete=info_notes_complete_;saved.info_known_objects=info_known_objects_;
       // Executor levels are a UI concern and are saved by the window layer when
@@ -2974,6 +3316,20 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                            "a port show"};
       }
       const bool wants_native = has_native_suffix(cmd.path);
+      if(wants_native&&native_timecode_baseline_&&(timecode_store_.objects()!=*native_timecode_baseline_||timecode_store_.native_pool_complete()!=native_timecode_complete_))return {false,"Save: native Timecode changes cannot be written; save an independent show"};
+      if(wants_native&&native_camera_baseline_){
+        auto now=snapshot_camera_profiles();auto baseline=*native_camera_baseline_;
+        // Merely changing User Profile or selecting an existing static
+        // viewpoint is runtime UI state; authored objects cannot be written.
+        now.active=baseline.active;
+        for(auto& [id,p]:now.profiles)if(baseline.profiles.count(id))p.selected=baseline.profiles.at(id).selected;
+        if(now!=baseline)return {false,"Save: native Camera changes cannot be written; save an independent show"};
+      }
+      if(wants_native&&native_form_baseline_){
+        auto now=snapshot_form_pool();now.selected=native_form_baseline_->selected;
+        if(now!=*native_form_baseline_)return {false,"Save: native Form changes cannot be written; save an independent show"};
+      }
+      if(wants_native&&!native_selection_baseline_.empty()&&native_selection_baseline_!=encoded_selection_pools(snapshot_selection_pools()))return {false,"Save: native selection pool changes cannot be written; save an independent show"};
       if(wants_native&&info_notes_!=native_info_baseline_)return {false,"Save: native Info note changes cannot be written; save an independent show"};
       if(wants_native&&(layouts_.objects()!=native_layouts_||layouts_.pool_complete()!=native_layouts_complete_))return {false,"Save: native Layout changes cannot be written; save an independent show"};
       if (wants_native && source_show_.empty()) {
@@ -3204,13 +3560,14 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       try{notes=decode_native_info_notes(gma2::read_container(cmd.path));}
       catch(const std::exception&){std::fprintf(stderr,"native-info: source unavailable; object note data unknown\n");}
       std::fprintf(stderr,"native-info: known=%zu diagnostics=%zu\n",notes.known_objects.size(),notes.diagnostics.size());
+      NativeSelectionPools selection;try{selection=decode_native_selection_pools(gma2::read_container(cmd.path));}catch(const std::exception&){selection.status=NativeSelectionPools::State::Corrupt;}
       NativeLayouts layouts;
       try{layouts=decode_native_layouts(gma2::read_container(cmd.path),staged_patch);}
       catch(const std::exception&){std::fprintf(stderr,"native-layouts: source unavailable\n");}
       std::fprintf(stderr,"native-layouts: objects=%zu complete=%d resolved=%zu unresolved=%zu unavailable=%zu diagnostics=%zu\n",layouts.objects.size(),layouts.pool_complete?1:0,layouts.resolved_elements,layouts.unresolved_elements,layouts.unavailable_layouts,layouts.diagnostics.size());
       // Everything decoded: now swap into the live session in one step.
       cues_ = staged.cues_;
-      effects_.clear();
+      effects_.clear();effect_curve_provenance_.clear();
       patch_ = std::move(staged_patch);
       {
         std::map<int, Programmer::Preset> empty;
@@ -3222,8 +3579,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       programmer.set_group_labels(staged_prog.group_labels());
       macros_.clear();
       source_show_ = cmd.path;
+      try{const auto data=gma2::read_container(cmd.path);install_native_camera_forms(data);install_native_timecode(data);}catch(const std::exception&){mark_native_camera_forms_unavailable();mark_native_timecode_unavailable();}
       (void)install_native_layouts(std::move(layouts.objects),layouts.pool_complete);
       install_native_info_notes(std::move(notes.notes),std::move(notes.known_objects));
+      install_native_selection_pools(std::move(selection),summary.attribute_names,summary.attribute_indices);
       reset_show_playback(programmer);
       timers_.clear();
       {
@@ -3281,7 +3640,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       e.period = se.period;
       e.phase = se.phase;
       e.form = se.form.empty() ? "Lfo" : se.form;
-      e.curve = curve_for_form(e.form) != nullptr ? curve_for_form(e.form)() : default_lfo_curve();
+      if(const auto it=saved.effect_curves.find(e.number);it!=saved.effect_curves.end())e.curve=it->second.curve;
+      else if(const auto factory=curve_for_form(e.form);factory)e.curve=factory();
+      else return {false,"Load: missing exact effect curve"};
       staged_effects.add(e);if(!se.active)(void)staged_effects.set_active(e.number,false);
     }
     // Replace the patch rather than merging it: a leftover entry from the previous
@@ -3315,6 +3676,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (!registered.ok)
       return {false, "Load: " + registered.message};
     // Everything loaded and validated: now swap into the live session in one step.
+    if(const auto r=restore_camera_forms(saved.camera_profiles,saved.forms);!r.ok)return {false,"Load: "+r.message};
+    if(const auto r=restore_timecode(saved.timecodes);!r.ok)return {false,"Load: "+r.message};
+    restore_effect_curve_provenance(saved.effect_curves);
     cues_ = std::move(staged_cues);
     effects_ = std::move(staged_effects);
     patch_ = std::move(staged_patch);
@@ -3334,6 +3698,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     native_executor_assignments_.clear();native_executor_page_labels_.clear();native_executor_size_=0;
     source_show_.clear();
     restore_info_notes(std::move(saved.info_notes),saved.info_notes_complete,std::move(saved.info_known_objects));
+    restore_selection_pools(saved.selection_pools?std::move(*saved.selection_pools):SavedSelectionPools{SelectionPools::factory(),{},{},{}});
     programmer.set_groups(saved.groups,saved.channel_groups);
     programmer.set_group_labels(saved.group_labels);
     programmer.set_preset_labels(saved.preset_labels);
@@ -3466,6 +3831,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::Select:
   case CommandKind::SetAt:
   case CommandKind::Clear:
+    if(!programmer.last_ok())return {false,programmer.last_message()};
+    if(cmd.kind==CommandKind::Clear&&programmer.selection().empty()&&!programmer.has_clearable_content())clear_command_filter();
     // The programmer's own levels live in their own layer, NOT in sequence 1's fade engine.
     // Writing them into seats_[1] meant selecting another fixture or `Off Fixture 1` replaced
     // the levels cue 999 was playing from the same map, so the running sequence went dark

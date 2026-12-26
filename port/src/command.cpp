@@ -110,6 +110,10 @@ ObjectKind kind_from_word(const std::string& w) {
     return ObjectKind::Timer;
   if(w=="effect"||w=="effects")return ObjectKind::Effect;
   if(w=="layout"||w=="layouts")return ObjectKind::Layout;
+  if(w=="filter"||w=="filters")return ObjectKind::Filter;
+  if(w=="mask"||w=="masks")return ObjectKind::Mask;
+  if(w=="world"||w=="worlds")return ObjectKind::World;
+  if(w=="matricks")return ObjectKind::Matricks;
   return ObjectKind::None;
 }
 
@@ -455,6 +459,10 @@ const char* object_kind_name(ObjectKind kind) {
     return "Timer";
   case ObjectKind::Effect:return "Effect";
   case ObjectKind::Layout:return "Layout";
+  case ObjectKind::Filter:return "Filter";
+  case ObjectKind::Mask:return "Mask";
+  case ObjectKind::World:return "World";
+  case ObjectKind::Matricks:return "MAtricks";
   case ObjectKind::None:
     break;
   }
@@ -660,6 +668,14 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
     // An empty range means "the current selection"; see set_at() in programmer.cpp.
     cmd.target = Selector{};
     cmd.target.kind = ObjectKind::Fixture;
+    if (i<toks.size()&&lower(toks[i].text)=="preset"){
+      ++i;cmd.kind=CommandKind::SetAt;cmd.recall_preset.kind=ObjectKind::Preset;
+      if(!parse_number_list(toks,i,cmd.recall_preset.ranges,cmd.error,&cmd.recall_preset.preset_addresses))return cmd;
+      if(cmd.recall_preset.ranges.size()!=1||cmd.recall_preset.ranges[0].from!=cmd.recall_preset.ranges[0].to||
+         cmd.recall_preset.preset_addresses.size()!=1||cmd.recall_preset.preset_addresses[0].second<=0||i!=toks.size())
+        cmd.error="At Preset: name one typed preset address, e.g. 4.1";
+      return cmd;
+    }
     if (i < toks.size() && !toks[i].is_number && is_attribute_name(lower(toks[i].text))) {
       cmd.attribute = lower(toks[i].text);
       ++i;
@@ -1328,6 +1344,7 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
     return cmd;
   }
   if (head == "select") {
+    cmd.explicit_select=true;
     // `Select` had no parser branch at all, so `Select Executor 201` -- the documented way to choose
     // an executor, and what the Select key plus a cell means -- came back Invalid. Select chooses an
     // object to work on; it starts nothing, which is why it is not Go.
@@ -2215,6 +2232,14 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
       const std::string w = lower(toks[i].text);
       if (w == "at") {
         ++i;
+        if (i<toks.size()&&lower(toks[i].text)=="preset"){
+      ++i;cmd.kind=CommandKind::SetAt;cmd.recall_preset.kind=ObjectKind::Preset;
+      if(!parse_number_list(toks,i,cmd.recall_preset.ranges,cmd.error,&cmd.recall_preset.preset_addresses))return cmd;
+      if(cmd.recall_preset.ranges.size()!=1||cmd.recall_preset.ranges[0].from!=cmd.recall_preset.ranges[0].to||
+         cmd.recall_preset.preset_addresses.size()!=1||cmd.recall_preset.preset_addresses[0].second<=0||i!=toks.size())
+        cmd.error="At Preset: name one typed preset address, e.g. 4.1";
+      return cmd;
+    }
         // The attribute may come before or after the value: `At Red Full` and
         // `At 50 Red` are both things a user types. The attribute is consumed first
         // when it leads, because `Red` is not a number and parsing it as a value

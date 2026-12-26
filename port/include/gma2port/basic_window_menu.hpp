@@ -34,10 +34,10 @@ inline constexpr BasicWindowItem basic_sheets[] = {
     {"Channel","Channel Sheet",native_window_fourcc('C','H','A','N')},{"DMX","DMX",native_window_fourcc('D','M','X',' ')},{"Fixture","Fixture Sheet",native_window_fourcc('O','U','T','P')},
     {"Sequence\nContent","Sequence Content",native_window_fourcc('F','C','O','N')},{"Sequence\nExecutor","Cue Sheet",native_window_fourcc('E','X','E','C')},{"Sequence\nTracking","Sequence Tracking",native_window_fourcc('T','R','A','C')},{"RDM",nullptr,0x52444d56u}};
 inline constexpr BasicWindowItem basic_pools[] = {
-    {"Camera Pool",nullptr,0x43414d50u},{"Effects","Effect",native_window_fourcc('E','N','G','I')},{"Filters",nullptr,0x46494c54u},{"Forms",nullptr,0x464f524du},{"Groups","Group Grid",native_window_fourcc('G','R','O','U')},
-    {"Images",nullptr,0x494d4750u},{"Layout Pool","Layout Pool",native_window_fourcc('L','A','Y','P')},{"Macros","Macro",native_window_fourcc('M','A','C','R')},{"Masks",nullptr,0x5346494cu},{"MAtricks",nullptr,0x4d415458u},
-    {"Pages\nChannel",nullptr,0x50414743u},{"Pages\nExec",nullptr,0x50414745u},{"Sequence","Sequence",native_window_fourcc('S','E','Q','U')},{"Timecode Pool",nullptr,0x54434f44u},
-    {"Timecode Slots\nPool",nullptr,0x54435350u},{"Timer","Timer",0x54494d50u,false},{"Views","View Pool",native_window_fourcc('V','I','E','W')},{"Universes",nullptr,0x444d5850u},{"Worlds",nullptr,0x57454c54u}};
+    {"Camera Pool","Camera Pool",0x43414d50u,true},{"Effects","Effect",native_window_fourcc('E','N','G','I')},{"Filters","Filters",0x46494c54u,true},{"Forms","Forms",0x464f524du,true},{"Groups","Group Grid",native_window_fourcc('G','R','O','U')},
+    {"Images",nullptr,0x494d4750u},{"Layout Pool","Layout Pool",native_window_fourcc('L','A','Y','P')},{"Macros","Macro",native_window_fourcc('M','A','C','R')},{"Masks","Masks",0x5346494cu,true},{"MAtricks","MAtricks",0x4d415458u,true},
+    {"Pages\nChannel",nullptr,0x50414743u},{"Pages\nExec","Pages Exec",0x50414745u,true},{"Sequence","Sequence",native_window_fourcc('S','E','Q','U')},{"Timecode Pool","Timecode Pool",0x54434f44u,true},
+    {"Timecode Slots\nPool","Timecode Slots Pool",0x54435350u,true},{"Timer","Timer",0x54494d50u,false},{"Views","View Pool",native_window_fourcc('V','I','E','W')},{"Universes","Universes",0x444d5850u,true},{"Worlds","Worlds",0x57454c54u,true}};
 inline constexpr BasicWindowItem basic_presets[] = {
     {"Dynamic","Preset Dynamic",0x505245ffu},{"All","Preset All",0x50524500u},{"1 Dimmer","Preset Dimmer",0x50524501u},{"2 Position","Preset Position",0x50524502u},{"3 Gobo","Preset Gobo",0x50524503u},
     {"4 Color","Preset Color",0x50524504u},{"5 Beam","Preset Beam",0x50524505u},{"6 Focus","Preset Focus",0x50524506u},{"7 Control","Preset Control",0x50524507u},{"8 Shapers","Preset Shapers",0x50524508u},{"9 Video","Preset Video",0x50524509u}};
@@ -46,11 +46,11 @@ inline constexpr BasicWindowItem basic_playbacks[] = {
     {"Running\nEffects","Running Effects",0x52454646u},{"Running\nPlaybacks","Running Playbacks",0x454f4646u}};
 inline constexpr BasicWindowItem basic_other[] = {
     {"Agenda",nullptr,0x4147454eu},{"CITP Video\nViewer",nullptr,0x43495450u},{"Clock","Clock",native_window_fourcc('U','H','R',' ')},{"Color Picker","Color Picker",native_window_fourcc('C','O','L','W')},
-    {"Command\nFilter",nullptr,0x4346494cu},{"Command\nSection","Command Section",native_window_fourcc('C','S','E','C')},{"Command\nWing Bar","Command Wing Bar",native_window_fourcc('C','B','A','R')},{"Encoder Bar","Encoder Bar",native_window_fourcc('E','B','A','R')},
-    {"Info","Info",native_window_fourcc('S','I','N','F')},{"Layout View","Layout View",native_window_fourcc('L','A','Y','O')},{"Masters",nullptr,native_window_fourcc('E','G','R','M')},{"Sequence Info","Sequence Info",native_window_fourcc('I','N','F','O')},{"Smart",nullptr,0x534d4152u},
-    {"Stage","Stage",native_window_fourcc('S','T','G','E')},{"Timecode\nView",nullptr,0x54434456u},{"VPU Pixel\nMapper View",nullptr,0x504d4745u}};
+    {"Command\nFilter","Command Filter",0x4346494cu,true},{"Command\nSection","Command Section",native_window_fourcc('C','S','E','C')},{"Command\nWing Bar","Command Wing Bar",native_window_fourcc('C','B','A','R')},{"Encoder Bar","Encoder Bar",native_window_fourcc('E','B','A','R')},
+    {"Info","Info",native_window_fourcc('S','I','N','F')},{"Layout View","Layout View",native_window_fourcc('L','A','Y','O')},{"Masters",nullptr,native_window_fourcc('E','G','R','M')},{"Sequence Info","Sequence Info",native_window_fourcc('I','N','F','O')},{"Smart","Smart",0x534d4152u,true},
+    {"Stage","Stage",native_window_fourcc('S','T','G','E')},{"Timecode\nView","Timecode View",0x54434456u,true},{"VPU Pixel\nMapper View",nullptr,0x504d4745u}};
 inline constexpr BasicWindowItem basic_system[] = {
-    {"Command Line","Command Feedback",0x434f4e53u},{"Desk Status","Desk Status",0x53544154u},{"Help",nullptr,0x484c5056u},{"Message\nCenter","Message Center",0x53544157u},
+    {"Command Line","Command Feedback",0x434f4e53u},{"Desk Status","Desk Status",0x53544154u},{"Help","Help",0x484c5056u,true},{"Message\nCenter","Message Center",0x53544157u},
     {"Network\nDimmer",nullptr,0x454e4450u},{"Performance","Performance",0x50455246u},{"Plugins",nullptr,0x53435249u},{"Sound Input",nullptr,0x534f554eu},{"System\nMonitor","System Monitor",0x44425547u}};
 inline constexpr std::span<const BasicWindowItem> basic_window_items(BasicWindowTab tab) {
     switch(tab) {

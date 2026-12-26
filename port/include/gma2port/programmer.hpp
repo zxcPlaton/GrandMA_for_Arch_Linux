@@ -37,6 +37,13 @@ struct ProgrammerPlaybackBase {
 // used by the port's UI. It does not drive DMX, does not talk to MA-Net and does
 // not write to a show file. It exists so the command line behaves like the real
 // one (At, Clear, Off, selection feedback), not so the port can control rigs.
+enum class ProgrammerParameterKind { Dimmer, RawChannel, Attribute };
+struct ProgrammerParameterKey {
+    ProgrammerParameterKind kind=ProgrammerParameterKind::Dimmer;
+    int number=0;
+    std::string attribute;
+    auto operator<=>(const ProgrammerParameterKey&)const=default;
+};
 class Programmer {
 public:
     // Applies a parsed command and returns the console-style response line.
@@ -48,6 +55,14 @@ public:
     };
     [[nodiscard]] Result apply(const Command& cmd, const PatchTable* patch = nullptr,
                                const ProgrammerPlaybackBase* playback = nullptr);
+
+    // Console filtering uses a candidate programmer and exact edited parameter keys.
+    // Restore denied keys including active/released state and source links; do not
+    // change the selection or unrelated pool objects.
+    [[nodiscard]] std::set<ProgrammerParameterKey> parameter_edits_since(const Programmer&) const;
+    void restore_parameter_keys(const Programmer& from,const std::set<ProgrammerParameterKey>&);
+    void retain_active_parameters(const std::set<ProgrammerParameterKey>&);
+    Result set_command_result(Result result){last_ok_=result.ok;last_message_=result.message;return result;}
 
     // Current selection, as the console shows it above the command line.
     [[nodiscard]] const std::vector<int>& selection() const { return selection_; }
@@ -284,6 +299,7 @@ private:
     std::map<int, double> released_channels_;
     AttributeLevels released_attributes_;
     PresetLinks preset_links_;
+    std::set<ProgrammerParameterKey> last_parameter_edits_;
 };
 
 } // namespace gma2port

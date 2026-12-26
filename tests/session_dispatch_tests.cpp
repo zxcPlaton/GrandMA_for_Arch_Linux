@@ -35,6 +35,13 @@ int main() {
         assert(execute("Update Cue 1 /CueOnly").ok);
         assert(c.cues().front().values.at(1)==50);
     }
+    assert(session.edit_fixture == -1);
+    assert(!run("Edit Filter 7") && session.edit_fixture == -1);
+    assert(!run("Edit Mask 7") && session.edit_fixture == -1);
+    assert(!run("Edit World 7") && session.edit_fixture == -1);
+    assert(!run("Edit MAtricks 7") && session.edit_fixture == -1);
+    assert(run("Edit Fixture 7") && session.edit_fixture == 7);
+    session.edit_fixture=-1;
     assert(run("Window 1 DMX"));
     assert(session.windows[0] == SessionState::WindowType::Dmx);
     assert(!run("Window 1 bogus"));

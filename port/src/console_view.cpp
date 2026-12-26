@@ -261,6 +261,7 @@ void draw_console_layout(Surface& s, Ui& ui,
   // measured as SIGSEGV (-11). The fix is not a longer local table: it is to ask the ONE function that
   // owns the mapping, which is checked against window_type_count() by a test.
   static const char* titles[kVisibleWindows];
+  std::array<std::string,kVisibleWindows> title_notices{};
   const std::size_t shown = visible_window_count(session);
   {
     std::size_t slot = 0;
@@ -272,7 +273,15 @@ void draw_console_layout(Surface& s, Ui& ui,
       const char* name = Ui::window_type_name(idx);
       // Never a null into a std::string, and never a silent empty label: an unknown index is a
       // hard-coded table/count mismatch, so say so on screen instead of crashing.
-      titles[slot++] = name != nullptr ? name : "UNNAMED WINDOW TYPE";
+      titles[slot] = name != nullptr ? name : "UNNAMED WINDOW TYPE";
+      if(type==SessionState::WindowType::FixtureSheet||type==SessionState::WindowType::ChannelSheet){
+        const auto notice=sheet_follow_mask_notice(session,type==SessionState::WindowType::FixtureSheet);
+        if(!notice.empty()){
+          title_notices[slot]=std::string(titles[slot])+" [Mask unavailable]";
+          titles[slot]=title_notices[slot].c_str();
+        }
+      }
+      ++slot;
     }
   }
 
@@ -407,6 +416,8 @@ void draw_console_layout(Surface& s, Ui& ui,
                                                      frame_buf[slot].w,
                                                      frame_buf[slot].h - 18}
                                     : Workspace::window_body_rect(w, h, t, slot, shown);
+    const Rect full_stage5{body.x,body.y-18,body.w,body.h+18};
+    const bool stage5_rendered=!body.empty()&&render_stage5_window(s,t,full_stage5,body,type,session,i);
     if(const auto control=control_kind_of(type);control&&!body.empty()&&session.console){
       const Rect full{body.x,body.y-18,body.w,body.h+18};
       render_control_window(s,t,full,*control,*session.console,session.programmer,control_context);++slot;continue;
@@ -433,7 +444,7 @@ void draw_console_layout(Surface& s, Ui& ui,
       render_info_window(s,t,info_window_layout(full),session.info_windows[i],info_presentation(session,summary,i),session.console->info_notes());
       ++slot;continue;
     }
-    if (!body.empty()) {
+    if (!body.empty()&&!stage5_rendered) {
       // Opaque per-window background + frame, redrawn here rather than relying on the earlier pass.
       s.fill_rect(body.x, body.y, body.w, body.h, t.well);
       s.frame_rect(body.x, body.y, body.w, body.h, t.frame);
@@ -452,6 +463,10 @@ void draw_console_layout(Surface& s, Ui& ui,
                            ? static_cast<std::size_t>(std::max(0, session.dmx_scroll))
                            : 0,
                        i);
+    }
+    if(type==SessionState::WindowType::StageView&&session.camera_store&&session.stage5_windows[i].camera_menu.open){
+      render_camera_link_menu(s,t,body,stage_camera_link_anchor(body),*session.camera_store,
+                              session.stage5_windows[i].camera_link,session.stage5_windows[i].camera_menu);
     }
     // Actual resize grip corresponding to WindowLayout::corner_at(12).
     if(frames_ptr!=nullptr&&!frame_buf[slot].empty()){
@@ -520,6 +535,11 @@ void draw_console_layout(Surface& s, Ui& ui,
         session.default_keyword==ObjectKind::Fixture,command_text,
         session.command?session.command->cursor():command_text.size(),resp,session.response_ok,
         session.protocol==nullptr&&session.input==nullptr);
+
+  // Selection editors share the same workspace-host geometry as the
+  // dispatcher. Draw above command overlay/physical background, before other
+  // modal layers; dispatcher gives this editor exclusive pointer ownership.
+  if(!t.external_playback())render_stage5_editor(s,t,ConsolePanel::workspace_rect(w,h,t),session);
 
   // ---- Sheet Options dialog, drawn ON TOP of everything ----------------------------------
   //

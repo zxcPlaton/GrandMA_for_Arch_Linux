@@ -161,6 +161,12 @@ struct SavedShow {
     InfoNoteStore info_notes;
     std::set<InfoObjectKey> info_known_objects;
     bool info_notes_complete=true;
+    std::optional<SavedCameraProfiles> camera_profiles;
+    std::optional<SavedFormPool> forms;
+    std::map<int,StoredEffectCurve> effect_curves;
+    std::optional<SavedSelectionPools> selection_pools; // absent in earlier own shows
+    std::optional<TimecodeStore> timecodes; // authored definitions only in the file; restore stopped
+
 };
 
 // Compare all serialized show data, excluding patch_names (a parser scratch index already

@@ -12,6 +12,14 @@
 #include "gma2port/color_picker_window.hpp"
 #include "gma2port/control_windows.hpp"
 #include "gma2port/system_windows.hpp"
+#include "gma2port/page_windows.hpp"
+#include "gma2port/universe_window.hpp"
+#include "gma2port/smart_window.hpp"
+#include "gma2port/help_window.hpp"
+#include "gma2port/camera_pool.hpp"
+#include "gma2port/form_pool.hpp"
+#include "gma2port/selection_pool_windows.hpp"
+#include "gma2port/timecode_windows.hpp"
 #include "gma2port/layout_window.hpp"
 #include "gma2port/view_store.hpp"
 #include "gma2port/view_ui.hpp"
@@ -190,6 +198,41 @@ struct ShowSummary {
     std::vector<FixtureTypeInfo> fixture_type_infos;
 };
 
+// Grouped cell-local auxiliary state. The live object stores are separate
+// authoritative models: switching screens never copies a camera/form,
+// timecode playback, active command filter or selected world.
+struct Stage5WindowState {
+    PageWindowState page;
+    UniverseWindowState universe;
+    SmartWindowState smart;
+    HelpWindowState help;
+    CameraPoolState camera_pool;
+    CameraLinkSettings camera_link;
+    CameraLinkMenuState camera_menu;
+    // Local inspection of an immutable imported perspective. Never stored as
+    // a source-camera mutation, and never applied after changing its identity.
+    std::optional<StageCamera> camera_inspection_pose;
+    int camera_inspection_slot=0;
+    std::uint64_t camera_inspection_revision=0;
+    void clear_camera_inspection(){camera_inspection_pose.reset();camera_inspection_slot=0;camera_inspection_revision=0;}
+    FormPoolState form_pool;
+    SelectionPoolWindowState selection;
+    TimecodeWindowState timecode;
+    [[nodiscard]] Stage5PersistentOptions persistent()const{
+        return {smart.settings,help.settings,camera_link,selection.row_height,timecode.view_start,timecode.visible_ticks};
+    }
+    void restore(const Stage5PersistentOptions& options){
+        *this={};smart.settings=options.smart;help.settings=options.help;camera_link=options.camera_link;
+        selection.row_height=options.selection_row_height;timecode.view_start=options.timecode_view_start;
+        timecode.visible_ticks=options.timecode_visible_ticks;
+    }
+    void cancel_transient(){
+        smart.menu=SmartMenu::Closed;smart.notice.clear();smart.notice_ok=true;
+        help.search_focus=false;help.select_all=false;
+        camera_pool.cancel_transient();camera_menu={};form_pool.cancel_transient();
+        selection_pool_cancel_transient(selection);timecode.cancel_transient();
+    }
+};
 // Everything the window draws that is not derived from the show file itself.
 struct SessionState {
     const CommandLine* command = nullptr;
@@ -198,6 +241,14 @@ struct SessionState {
     // previous layout, so offscreen screenshots of show data alone are unaffected.
     const ExecutorBank* executors = nullptr;
     const Console* console = nullptr;
+    // Non-owning read-only renderer access to the actual live show/runtime.
+    // Main owns mutable access; passive X11 host copies cannot mutate stores.
+    const CameraStore* camera_store=nullptr;
+    const FormStore* form_store=nullptr;
+    const TimecodeStore* timecode_store=nullptr;
+    const SelectionPools* selection_pools=nullptr;
+    const SelectionPoolState* selection_pool_state=nullptr;
+    SelectionPoolWindowContext selection_pool_context;
     // Name of the active output protocol, e.g. "art-net" or "sacn". Null when the
     // console is silent; the status bar must not claim a protocol it is not using.
     const char* protocol = nullptr;
@@ -565,6 +616,9 @@ struct SessionState {
         SystemMonitor,
         MessageCenter,
         Performance,
+        PagesExec, Universes, Smart, Help, CameraPool, FormPool,
+        FilterPool, MaskPool, WorldPool, MatricksPool, CommandFilter,
+        TimecodePool, TimecodeSlots, TimecodeView,
     };
     // An internal 16×8 original grid can hold at most 128 nonoverlapping
     // one-cell widgets. Do not lose a valid imported view merely because the
@@ -859,13 +913,15 @@ struct SessionState {
     WindowAuxStates<WindowAuxStates<ColorWindowState,kWindowCells>,kScreenViewCount> screen_color_windows{};
     WindowAuxStates<SystemWindowState,kWindowCells> system_windows{};
     WindowAuxStates<WindowAuxStates<SystemWindowState,kWindowCells>,kScreenViewCount> screen_system_windows{};
-    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_data[cell].reset();window_native_data_verified[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};layout_pools[cell]={};layout_windows[cell]={};color_windows[cell]={};system_windows[cell]={};}
+    WindowAuxStates<Stage5WindowState,kWindowCells> stage5_windows{};
+    WindowAuxStates<WindowAuxStates<Stage5WindowState,kWindowCells>,kScreenViewCount> screen_stage5_windows{};
+    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_data[cell].reset();window_native_data_verified[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};layout_pools[cell]={};layout_windows[cell]={};color_windows[cell]={};system_windows[cell]={};stage5_windows[cell]={};}
     [[nodiscard]] WindowPersistentOptions window_options(std::size_t cell)const{
         if(cell>=kWindowCells)return {};
-        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings,layout_windows[cell].settings,color_windows[cell].settings,system_windows[cell].settings,window_native_data[cell],window_native_data_verified[cell]!=0};
+        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings,layout_windows[cell].settings,color_windows[cell].settings,system_windows[cell].settings,window_native_data[cell],window_native_data_verified[cell]!=0,stage5_windows[cell].persistent()};
     }
     void restore_window_options(std::size_t cell,const WindowPersistentOptions& o){if(cell>=kWindowCells)return;
-        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;layout_windows[cell].settings=o.layout;color_windows[cell].settings=o.color;system_windows[cell].settings=o.system;window_native_data[cell]=o.native_data;window_native_data_verified[cell]=o.native_data_semantics_verified?1:0;
+        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;layout_windows[cell].settings=o.layout;color_windows[cell].settings=o.color;system_windows[cell].settings=o.system;window_native_data[cell]=o.native_data;window_native_data_verified[cell]=o.native_data_semantics_verified?1:0;stage5_windows[cell].restore(o.stage5);
     }
 
     [[nodiscard]] PoolKind pool_variant_for(std::size_t cell) const {
@@ -1248,6 +1304,19 @@ private:
 [[nodiscard]] std::optional<ControlWindowKind> control_kind_of(SessionState::WindowType);
 [[nodiscard]] std::optional<SystemWindowKind> system_kind_of(SessionState::WindowType);
 [[nodiscard]] std::optional<MonitorWindowKind> monitor_kind_of(SessionState::WindowType);
+[[nodiscard]] std::optional<SelectionWindowKind> selection_kind_of(SessionState::WindowType);
+[[nodiscard]] std::optional<TimecodeWindowKind> timecode_kind_of(SessionState::WindowType);
+[[nodiscard]] bool is_stage5_grid_pool(SessionState::WindowType);
+[[nodiscard]] bool stage5_full_frame(SessionState::WindowType);
+[[nodiscard]] PageWindowContext make_page_window_context(const SessionState&);
+[[nodiscard]] UniverseWindowContext make_universe_window_context(const SessionState&);
+[[nodiscard]] std::optional<std::size_t> selection_editor_active(const SessionState&);
+[[nodiscard]] bool render_stage5_window(Surface&,const Theme&,Rect frame,Rect body,SessionState::WindowType,const SessionState&,std::size_t cell);
+void render_stage5_editor(Surface&,const Theme&,Rect host,const SessionState&);
+[[nodiscard]] Rect stage_camera_link_anchor(Rect body);
+[[nodiscard]] std::optional<StageCamera> stage_window_camera(const SessionState&,std::size_t cell);
+[[nodiscard]] bool stage_camera_inspection_set(Stage5WindowState&,const CameraStore&,const StageCamera&);
+
 [[nodiscard]] MonitorMetadata monitor_metadata(const SessionState&,const ShowSummary&);
 [[nodiscard]] InfoPresentation info_presentation(const SessionState& session,const ShowSummary& show,std::size_t cell);
 
@@ -1278,6 +1347,9 @@ struct FixtureHScrollLayout {
 // Fixture Sheet click handler, and the Vertical style all read ONE ordered list of patch-entry
 // indices (Fixture Sort -> Active/Prog Only -> Mask (Local) -> Layer Mask).
 // `show` supplies the filter table and attribute names. Indexes patch entries (console.patch()).
+// Empty on success/no true Follow Selected Mask; a nonempty notice means
+// the complete projection was refused and existing visible rows are kept.
+[[nodiscard]] std::string sheet_follow_mask_notice(const SessionState&,bool fixture);
 [[nodiscard]] std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
                                                             const ShowSummary& show);
 
