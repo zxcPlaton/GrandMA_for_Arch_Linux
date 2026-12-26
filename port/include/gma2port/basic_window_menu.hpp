@@ -3,24 +3,37 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
 namespace gma2port {
-// From the official grandMA2 3.9 Create Basic Window catalog (key_windows.html).
-// A null command is a visibly unavailable original item, never a fake popup.
+// Single catalog shared by Create Basic Window and native View import.
+// A null command remains a visibly unavailable original item, never a fake
+// popup. A nonzero native_type is an independently verified serialized
+// discriminator for this *specific* menu item, not an abbreviation guess.
 enum class BasicWindowTab : std::size_t { Sheets, Pools, Presets, Playbacks, Other, System, Count };
-struct BasicWindowItem { std::string_view label; const char* type; };
+constexpr std::uint32_t native_window_fourcc(char a,char b,char c,char d) {
+    return (std::uint32_t(static_cast<unsigned char>(a))<<24)|
+           (std::uint32_t(static_cast<unsigned char>(b))<<16)|
+           (std::uint32_t(static_cast<unsigned char>(c))<<8)|
+           std::uint32_t(static_cast<unsigned char>(d));
+}
+struct BasicWindowItem {
+    std::string_view label;
+    const char* type;
+    std::uint32_t native_type=0;
+};
 inline constexpr std::array<std::string_view,6> basic_window_tabs =
     {"Sheets","Pools","Presets","Playbacks","Other","System"};
 inline constexpr BasicWindowItem basic_sheets[] = {
-    {"Channel","Channel Sheet"},{"DMX","DMX"},{"Fixture","Fixture Sheet"},
+    {"Channel","Channel Sheet",native_window_fourcc('C','H','A','N')},{"DMX","DMX",native_window_fourcc('D','M','X',' ')},{"Fixture","Fixture Sheet"},
     {"Sequence\nContent",nullptr},{"Sequence\nExecutor","Cue Sheet"},{"Sequence\nTracking",nullptr},{"RDM",nullptr}};
 inline constexpr BasicWindowItem basic_pools[] = {
-    {"Camera",nullptr},{"Effects","Effect"},{"Filters",nullptr},{"Forms",nullptr},{"Groups","Group Grid"},
-    {"Images",nullptr},{"Layout",nullptr},{"Macros","Macro"},{"Masks",nullptr},{"MAtricks",nullptr},
-    {"Pages\nChannel",nullptr},{"Pages\nExecutor",nullptr},{"Sequence","Sequence"},{"Timecode",nullptr},
-    {"Timecode Slots",nullptr},{"Timer","Timer"},{"Views","View Pool"},{"Universes",nullptr},{"Worlds",nullptr}};
+    {"Camera",nullptr},{"Effects","Effect",native_window_fourcc('E','N','G','I')},{"Filters",nullptr},{"Forms",nullptr},{"Groups","Group Grid",native_window_fourcc('G','R','O','U')},
+    {"Images",nullptr},{"Layout",nullptr},{"Macros","Macro",native_window_fourcc('M','A','C','R')},{"Masks",nullptr},{"MAtricks",nullptr},
+    {"Pages\nChannel",nullptr},{"Pages\nExecutor",nullptr},{"Sequence","Sequence",native_window_fourcc('S','E','Q','U')},{"Timecode",nullptr},
+    {"Timecode Slots",nullptr},{"Timer","Timer"},{"Views","View Pool",native_window_fourcc('V','I','E','W')},{"Universes",nullptr},{"Worlds",nullptr}};
 inline constexpr BasicWindowItem basic_presets[] = {
     {"Dynamic","Preset Dynamic"},{"All","Preset All"},{"1 Dimmer","Preset Dimmer"},{"2 Position","Preset Position"},{"3 Gobo","Preset Gobo"},
     {"4 Color","Preset Color"},{"5 Beam","Preset Beam"},{"6 Focus","Preset Focus"},{"7 Control","Preset Control"},{"8 Shapers","Preset Shapers"},{"9 Video","Preset Video"}};
@@ -31,7 +44,7 @@ inline constexpr BasicWindowItem basic_other[] = {
     {"Agenda",nullptr},{"CITP Video\nViewer",nullptr},{"Clock",nullptr},{"Color Picker",nullptr},
     {"Command\nFilter",nullptr},{"Command\nSection",nullptr},{"Command\nWing Bar",nullptr},{"Encoder Bar",nullptr},
     {"Info",nullptr},{"Layout View",nullptr},{"Masters",nullptr},{"Sequence Info",nullptr},{"Smart",nullptr},
-    {"Stage","Stage"},{"Timecode\nView",nullptr},{"VPU Pixel\nMapper View",nullptr}};
+    {"Stage","Stage",native_window_fourcc('S','T','G','E')},{"Timecode\nView",nullptr},{"VPU Pixel\nMapper View",nullptr}};
 inline constexpr BasicWindowItem basic_system[] = {
     {"Command Line","Command Feedback"},{"Desk Status",nullptr},{"Help",nullptr},{"Message\nCenter",nullptr},
     {"Network\nDimmer",nullptr},{"Performance",nullptr},{"Plugins",nullptr},{"Sound Input",nullptr},{"System\nMonitor",nullptr}};
@@ -45,6 +58,16 @@ inline constexpr std::span<const BasicWindowItem> basic_window_items(BasicWindow
     case BasicWindowTab::System:return basic_system;
     default:return {};
     }
+}
+// Returns a catalog item even if its native identity is verified but its
+// actual renderer/backend has not been implemented yet. Unknown type words
+// remain unknown; code zero is never a native identity.
+inline constexpr const BasicWindowItem* basic_window_from_native_type(std::uint32_t code) {
+    if(code==0)return nullptr;
+    for(std::size_t tab=0;tab<static_cast<std::size_t>(BasicWindowTab::Count);++tab)
+        for(const auto& item:basic_window_items(static_cast<BasicWindowTab>(tab)))
+            if(item.native_type==code)return &item;
+    return nullptr;
 }
 struct BasicWindowMenuLayout {
     Rect box,title,clear,close,notice;
