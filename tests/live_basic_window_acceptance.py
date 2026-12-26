@@ -5,7 +5,7 @@ test. No hardware output and no vendor images or shows are used.
 """
 from live_x11_driver import Desk
 from PIL import ImageChops
-import argparse,pathlib
+import argparse,pathlib,time
 
 p=argparse.ArgumentParser()
 p.add_argument("binary",type=pathlib.Path)
@@ -30,8 +30,23 @@ try:
     s.basic_tab(4)
     other=s.grab("create_basic_window_other")
     assert differs(sheets,other,(74,300,667,538))
-    # Unsupported original Agenda remains honestly unavailable.
-    s.basic_item(0,"basic-window: unavailable 0")
+    # Stage6 implements the native Agenda route. Exercise creation and
+    # actual isolated deletion through the physical Delete key and window
+    # header; the existing three operator sheets must stay intact. The
+    # independent all-catalog and Agenda gates verify data/actions/recall.
+    s.basic_item(0,"basic-window: created cell=4 type=Agenda")
+    agenda=s.grab("command_agenda_added")
+    assert differs(initial,agenda,(575,245,751,460))
+    s.click_wait(1153,128,"console: Delete -> line='Delete ")
+    s.click_wait(650,244,"Deleted window only shown_ok=1")
+    deadline=time.monotonic()+12
+    while True:
+        deleted=s.grab("command_agenda_deleted")
+        if not differs(initial,deleted,(5,237,753,469)):break
+        assert time.monotonic()<deadline,'Deleting Agenda altered an existing sheet or left the Agenda visible'
+        time.sleep(.25)
+    s.click_wait(360,500,"basic-window: opened screen=0")
+    s.basic_tab(4)
     s.basic_item(13,"basic-window: opened Stage with native 3D")
     added=s.grab("command_stage_added")
     assert differs(initial,added,(556,250,739,467))
@@ -86,6 +101,6 @@ try:
     s.numbered_command()
     back=s.grab("command_restored")
     assert not differs(added,back,(560,319,735,460))
-    print("ok: actual mouse Create Basic Window Sheets/Other, unsupported refusal, Stage opens 3D, real Screen 2/3, Plan return, scoped Clear Screen, Store/recall View, Command Line Feedback, context, CMD Scr restore",flush=True)
+    print("ok: actual mouse Create Basic Window Sheets/Other, real Agenda creation/deletion, Stage opens 3D, real Screen 2/3, Plan return, scoped Clear Screen, Store/recall View, Command Line Feedback, context, CMD Scr restore",flush=True)
 finally:
     s.close()

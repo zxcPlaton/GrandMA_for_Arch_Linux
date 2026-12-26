@@ -64,7 +64,7 @@ try:
     s.screen(2)
     # Go, Go then GoBack address the genuine selected executor sequence.
     button((176,782),'Go cue 1');button((176,782),'Go cue 2');button((176,754),'Go cue 1')
-    button((52,737),'Selected executor master changed')
+    button((52,737),'Executor master changed shown_ok=1')
     button((974,705),'Manual XFade / Program Time / Exec Time are not implemented shown_ok=0')
     # Real external bank: the upper Empty keys must refuse instead of
     # pretending to run the selected sequence, and the fader changes its
