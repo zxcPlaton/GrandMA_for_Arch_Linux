@@ -204,6 +204,7 @@ Console::Result apply_smart_tile(Console& console,Programmer& pr,const SmartWind
     // The same active/one-use Command Filter and access guard as typed At.
     // The calculator verifies the whole selection's physical mapping first;
     // only explicitly permitted parameter edits survive the actual filter.
+    candidate.set_command_result(result);
     const auto filtered=console.filter_programmer_edit(candidate,pr);
     if(!filtered.ok)return {false,filtered.message};
     Command sync;sync.kind=CommandKind::Select;

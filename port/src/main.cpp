@@ -1774,7 +1774,7 @@ int main(int argc, char** argv) {
     if(!rgb)return;
     const auto old=programmer;
     auto result=apply_color_picker_rgb(programmer,console.patch(),session.color_picker_targets,*rgb);
-    if(result.ok){const auto f=console.filter_programmer_edit(programmer,old);if(!f.ok||!f.message.empty())result={f.ok,f.message};}
+    if(result.ok){programmer.set_command_result(result);const auto f=console.filter_programmer_edit(programmer,old);if(!f.ok||!f.message.empty())result={f.ok,f.message};}
     if(result.ok){
       Command c;c.kind=CommandKind::Select;
       const auto synced=console.apply(c,programmer);
@@ -1788,7 +1788,7 @@ int main(int argc, char** argv) {
     using namespace gma2port;
     auto old=programmer;
     auto result=apply_named_attribute_choice(programmer,console.patch(),session.attribute_calculator,row);
-    if(result.ok){const auto f=console.filter_programmer_edit(programmer,old);if(!f.ok||!f.message.empty())result={f.ok,f.message};}
+    if(result.ok){programmer.set_command_result(result);const auto f=console.filter_programmer_edit(programmer,old);if(!f.ok||!f.message.empty())result={f.ok,f.message};}
     if(result.ok){
       Command c;c.kind=CommandKind::Select;
       const auto synced=console.apply(c,programmer);

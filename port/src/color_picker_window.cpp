@@ -118,6 +118,7 @@ ColorWindowAction apply_primary(Console& c,Programmer& pr,ColorWindowState& stat
     auto candidate=pr;
     auto result=apply_color_picker_rgb(candidate,c.patch(),snapshot,*rgb);
     if(!result.ok)return answer(state,false,result.message);
+    candidate.set_command_result(result);
     const auto filtered=c.filter_programmer_edit(candidate,pr);if(!filtered.ok)return answer(state,false,filtered.message);
     Command sync;sync.kind=CommandKind::Select;
     const auto synced=c.apply(sync,candidate);
