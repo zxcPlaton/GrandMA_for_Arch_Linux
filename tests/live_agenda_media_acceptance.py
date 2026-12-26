@@ -237,8 +237,10 @@ def main():
             desk.screen(1);until=time.monotonic()+8
             while True:
                 tested=desk.grab('agenda-dmx-after-test')
-                if not same(zero,tested,image_rect(dm)):break
-                assert time.monotonic()<until,'Actual DMX glyph did not change after Agenda Test'
+                # A just-mapped X11 host can temporarily be entirely black.
+                # Wait until the known unaffected readout is rendered too.
+                if not same(zero,tested,image_rect(dm)) and same(zero,tested,image_rect(neighbor)):break
+                assert time.monotonic()<until,'Actual DMX glyph did not change after Agenda Test with unaffected neighbor'
                 time.sleep(.15)
             assert same(zero,tested,image_rect(neighbor))
             desk.cmd('Off Executor 101')
