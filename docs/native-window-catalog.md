@@ -28,7 +28,7 @@ for this version. That is not a guarantee of other versions or corrupt data.
 | Presets | All eleven typed pool variants | PRE FF and PRE 00–09 | Independently controlled slot identity, sparse holes retained; no address shift. Values are decoded only for independently verified encodings and mapped targets. |
 | Action Buttons, Playback Big, Playback Small | Existing independent real local playback controls | BUTT, PLAY, WING | Measured source fader/button/X-key namespaces imported as distinct physical positions. Local supported actions only; native authored button/fader functions and priorities are not reconstructed. |
 | Running Playbacks, Running Effects | Shared actual active local models and real local supported controls | EOFF, REFF | No fake native chasers/effects/timecode/preview outputs. Partial effect-layer operations explicitly refused. |
-| Clock | System clock and real local timer | UHR-space | Timecode clock explicitly unavailable without an actual engine; no invented clock digits. |
+| Clock | System clock, real local timer or selected actual local Timecode generator | UHR-space | Timecode clock displays a value only while the selected local source is actually running; external/native signal remains unavailable. |
 | Info | Object-owned note editor, selected/fixed/current/next/last-Go links | SINF | Strict 3.9.63.11 sequence and single-part cue native notes; exact 3.9.60.38 independently corroborated empty shapes only. Unsupported native note bodies are unknown, not empty. Own note persistence. Native note writes refused rather than destructively faked. |
 | Sequence Info | Linked real cue-note list and editor | INFO | Uses same note store as Info; distinguish known empty/unknown. |
 | Stage | Existing real decoded-fixture 2D and 3D preview | STGE | Unknown native camera fits actual known geometry, not fabricated scene. |
@@ -38,8 +38,7 @@ for this version. That is not a guarantee of other versions or corrupt data.
 
 The following registry identifiers were measured independently; they are not
 guessed from title abbreviations. A known identifier does not enable its
-native route when the actual object namespace is still missing. Existing
-timer creation stays distinct from native compatibility, and native playback
+native route when the actual object namespace is still missing. Timer Pool (TIMP) now has its own actual sparse grid, verified stock identity and controlled countdown settings; native unknown settings and alert/link semantics are not guessed. Native playback
 windows require a verified complete physical namespace instead of the
 button-only fallback.
 
@@ -56,33 +55,33 @@ button-only fallback.
 
 | Exact menu item(s) | Actual subsystem required |
 |---|---|
-| RDM | Actual discovered or imported RDM devices and operations (no fake discovered devices). |
+| RDM (RDMV) | Actual bounded typed device snapshot, filter/sort/selection and parameter/sensor presentation; no configured backend means unavailable, not fabricated zero discovered devices. No hardware discovery/write transport in this port. |
 | Camera Pool (CAMP) | Actual sparse per-profile camera objects, real perspective recall and selected/fixed Stage linkage. Local pose Store/Copy/Move/Delete/Label and analytic factory perspectives; native orthographic/controller fields unavailable, known native viewpoint inspection is local and does not mutate the source camera. |
-| Filters (FILT), Masks (SFIL), MAtricks (MATX) | Actual sparse per-profile masks and MAtricks, global filters; controlled filter attribute/layer grammar, actual Store/Update/At filtering with active values and preset links, Mask Follow evaluated on verified fixture/attribute facts. Unknown native rules and complex MAtricks remain non-executable; Reset is supported, custom transformations require verified ordered routing. |
+| Filters (FILT), Masks (SFIL), MAtricks (MATX) | Actual sparse per-profile masks and MAtricks, global filters; controlled filter attribute/layer grammar, actual Store/Update/At filtering with active values and preset links, Mask Follow evaluated on verified fixture/attribute facts. Unknown native rules and complex MAtricks remain non-executable; Reset and verified/authored Interleave ordered selection are implemented through the shared programmer, with other transforms guarded. |
 | Forms (FORM) | Actual sparse source objects/ordered raw graph point metadata, seven guarded analytic approximations of verified stock identities, genuine editable local curves applied to the selected supported scalar effect, exact own-format segment persistence. Unknown native forms are not reconstructed from names. |
-| Images (IMGP) | Actual image object data and verified format decode; no bundled proprietary media. |
-| Layout Pool (LAYP), Layout View (LAYO) | Actual sparse 2D objects, shared fixture selection, geometry editing, pan/zoom, fixed/selected linked View and own persistence now implemented. Native 3.9.63.11 fixture-layout geometry verified; unknown style/shape/old-version objects remain explicit partial/unavailable and cannot be overwritten. |
+| Images (IMGP) | Actual sparse native class290/291 PNG objects, strict bounded 8-bit noninterlaced PNG decode with CRC and real pixels, explicit local PNG import, unlocked local Copy/Label/Delete and Lock/Unlock. Immutable native source identities. Local Layout Image reference and missing asset identity preserved; no vendor media bundled. |
+| Layout Pool (LAYP), Layout View (LAYO) | Actual sparse 2D objects, shared fixture selection, geometry editing, pan/zoom, fixed/selected linked View and own persistence now implemented. Native 3.9.63.11 fixture-layout geometry and paired class237 Selected/Fixed1 link measured; unknown/missing native links explicitly unbound. Actual authored local Image object reference is independent; unknown native style/shape/old-version objects remain explicit partial/unavailable and cannot be overwritten. |
 | Pages Exec (PAGE) | Actual sparse source page names/positions and real physical Fader/Button page selection from shared executor bank. Null pages remain absent; native page mutations not inferred. |
-| Pages Channel (PAGC) | Separate source collection suspected but identity and programming semantics not yet independently proven; no executor-page alias. |
+| Pages Channel (PAGC) | Independently controlled direct root103 class104 named positional pages: exact 30 raw refs per page, independent selection and authored logical Channel→ChannelFader assignment, native raw ref owner unresolved where not uniquely verified. No executor-page alias or invented native fader routing. |
 | Timecode Pool (TCOD), Timecode Slots Pool (TCSP), Timecode View (TCDV) | Actual authorable local typed physical-executor events, explicit local Record/Go/Pause/Stop, eight local generator slots and read-only timeline; own persistence restores stopped. Native pool framing and sparse identity retained where verified; native event bodies, external LTC/MTC and MA session distribution unimplemented. Never play imported unknown events. |
 | Universes (DMXP) | Actual unique occupied DMX addresses and fixture counts from shared patch; choosing a universe updates the monitor only. Native authored per-universe routing and licensing unverified, live protocol displayed separately, no sender activation. |
-| Worlds (WELT) | Actual source slot inventory and decoded definitions, genuine Full selection; restricted World activation explicitly guarded until every programming/visibility route enforces membership. |
-| Agenda | Actual event model and safe command scheduling; no invented events. |
-| CITP Video Viewer, VPU Pixel Mapper View | Real local media data/mapping and optional authorized service connection; no fabricated video or network devices. |
+| Worlds (WELT) | Actual source slot inventory and decoded definitions, genuine Full and authored fixture-only/all-attribute scope in the integrated test candidate. Shared selection/edit/Store/Clear/Mask/Fixture/Channel/Sequence parameter/Stage/Layout paths enforce scope; exact end-to-end gates required before release. Unknown or attribute-restricted worlds remain guarded, not reconstructed. |
+| Agenda (AGEN) | Actual local civil calendar, typed supported physical executor event Edit/Test/explicit schedule start; safe clock observation with no catch-up/replay. Own restore stopped. Unknown native schedule bodies retained inert; no arbitrary script/action reconstruction. |
+| CITP Video Viewer (CITP), VPU Pixel Mapper View (PMGE) | Explicit selected decoded Image source or typed receive-only frame cache; genuine local preview/freshness/FPS and authored area/output geometry sampled from actual pixels. No claimed MSEX/VPU proprietary transport, hardware or physical DMX mapping. Runtime source disconnected on show load; native mapping unknown. |
 | Color Picker (COLW) | Real permanent window using shared declared fixture color engine, HSB/Faders/Raw/Predefined and linked encoder turns. Vendor calibration/gel/Q/wheel mappings not inferred; unavailable modes explicitly refuse. |
 | Command Filter (CFIL) | Real temporary/called/permanent filter state, actual attribute and layer controls, Store Filter and Select creates a validated local object; unsupported layer/operation semantics refused, previous programmer values preserved. |
 | Command Section (CSEC) | Actual selected-executor cue strip, shared master, and local supported Go/Back/Off commands. Manual XFade/time controls still unavailable, explicitly identified; not the physical keyboard or Command Overlay. |
 | Command Wing Bar (CBAR) | Implemented assigned physical faders/buttons 1–6 / 101–106 using shared hardware command/backend and exact native position identity. Native authored function controls remain unverified. |
 | Encoder Bar (EBAR) | Implemented actual selected feature/layer/encoder values and shared encoder actions, linked permanent Color Picker and shared selection. Unsupported special controls explicitly refuse. |
-| Masters (EGRM) | Group/Speed/Rate/Playback master families, underlying control model required. |
+| Masters (EGRM) | Genuine local Group Master on actual independent physical fader, Positive/Negative/Additive, Full/Zero, Locate noncurrent page, real intensity arbitration before grand master; native Group/Special target identities and raw controls preserved but source modes unavailable. Speed/Rate/Playback families display actual measured/native inventory; proprietary links and individual/bulk special-master runtime unavailable. |
 | Smart (SMAR) | Actual selected fixture's declared feature/attribute/subattribute channel sets using shared calculator and Command Filter; mixed, ambiguous or unknown fixture mappings refused without mutation. Vendor symbols/type editing not replicated. |
 | Desk Status (STAT) | Implemented actual local process memory/disk/CPU and shared executor/output status. Proprietary MA network/session hardware counters not fabricated. |
 | Help (HLPV) | Original project-written local command reference, searchable/navigation/history, contextual Help keyword and own View persistence; no proprietary manual or assets bundled. |
 | Message Center (STAW) | Implemented bounded runtime command/result journal, selectable detail and per-window filters. No fabricated native network messages. |
-| Network Dimmer | Real discovered/authorized dimmer devices and settings, explicit unavailable network state. |
+| Network Dimmer (ENDP) | Actual typed hierarchy/status/error/property/consumption presentation from authorized snapshots, honest no configured/disconnected backend; hardware/network commands explicitly unavailable. |
 | Performance (PERF), System Monitor (DBUG) | Implemented measured app frame/tick timings, local process sample and timestamped shared diagnostic journal; Pause is view-local. Not a replica of unavailable MA hardware telemetry. |
-| Plugins | Actual plugin object/runtime and explicit execution safety; never execute imported unknown code on render/import. |
-| Sound Input | Actual input device/engine with explicit authorization and unavailable state if no enabled input. |
+| Plugins (SCRI) | Measured locked LUA factory identity or actual sparse native plugin metadata. Explicit local bounded inert Lua text import, copy/delete/select, own persistence. No isolated Lua/MA runtime; no imported or local code is automatically executed. |
+| Sound Input (SOUN) | Explicit chosen local PCM WAV source, actual bounded sample analysis, gain/fade/RMS/spectrum/learned or measured tempo, real Start/Stop. No microphone, speaker playback, hardware/session input transport, automatic file access or fake signal. |
 
 Each route needs verified native identity (where applicable),
 real data and interaction, responsive common rendering/hit geometry,
@@ -125,3 +124,24 @@ minimum of the controlled baseline and all occupied extents; this is a geometry
 notice, not an unsupported-window-content diagnostic. Explicit independently
 known source sizes may be supplied per external screen. A malformed display
 must not discard other valid physical screens in the same View.
+
+## Integrated Stage6 candidate status
+
+All 67 exact observed Widget IDs now have distinct native and manual creation
+routes in the local development checkpoint, and all remaining families above
+use independent actual models or clearly labelled unavailable hardware/source
+semantics. The exact integrated build and real X11 catalog/interaction gates
+are still in progress at the time of this source checkpoint, so this is not a
+release, a pixel-identical claim, or certification of original hardware.
+
+Per-window presentation now persists in version 9 of the local View store,
+retaining old versions and verified/opaque native settings; live external
+provider identities, media frames, waveforms, device telemetry, editor drafts
+and transport state are not persisted in Views. The local show format
+contains checked Stage6 object sections, source provenance and sparse holes;
+load/new resets runtime providers and Agenda/Timecode to stopped. Native
+changes outside the existing native writer's verified scope refuse native
+Save rather than silently destroying source data; independent local Save is
+explicit. Actual original-author canvas size on ambiguous external profiles,
+undecoded native event/assignment bodies, proprietary hardware/network
+services, and unsupported future IDs remain explicit limitations.
