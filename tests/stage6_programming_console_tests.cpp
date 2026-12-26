@@ -157,5 +157,12 @@ int main(){
  assert(edit.consumed&&!edit.ok&&!content.editing);
  content.editing=denied_target;content.edit_buffer="0";
  assert(!sequence_window_edit_key(sc,content,SequenceEditKey::Enter).ok&&!content.editing&&sc.find_cue(1,1)->values.at(22)==72);
+ // New Show resets authored objects, selected IDs, cursor and programmer,
+ // not process capability readiness. Follow the actual new Console route.
+ sc.new_show(sp);const auto ready=sc.programming_access_readiness();
+ assert(ready.matricks&&ready.fixture_world&&!ready.attribute_world&&sc.patch().size()==0&&sc.cues().empty());
+ assert(sc.selection_pool_state().selected_world==1&&sc.selection_pool_state().selected_matricks==1&&!sc.matricks_router().cursor());
+ yes(sc,sp,"Patch Fixture 11 At Universe 1 Address 1 Type Dimmer");yes(sc,sp,"Patch Fixture 22 At Universe 1 Address 2 Type Dimmer");
+ yes(sc,sp,"Fixture 22 + 11");yes(sc,sp,"MAtricksInterleave 2");yes(sc,sp,"Next");expect(sp,{22});
  std::cout<<"Console typed entry: explicit ordered MAtricks/Store/Next/Prev/Rows/Toggle, authored World, real combined Filter/World Store/Update, safe direct guard and scoped Clear pass\n";
 }
