@@ -96,6 +96,18 @@ def wait_empty(n,name):
 
 def same(a,b,area):return ImageChops.difference(a.crop(area),b.crop(area)).getbbox() is None
 
+def wait_same(expected,name,area):
+    # The command/profile receipt can arrive before this host's next X11
+    # repaint. Preserve the exact pixel equality requirement; no action is
+    # repeated, and an unchanged pre-load image never satisfies the check.
+    deadline=time.monotonic()+12
+    while True:
+        image=grab(name)
+        if same(expected,image,area):return image
+        if time.monotonic()>=deadline:
+            raise AssertionError(f'Expected workspace was not rendered: {name}')
+        time.sleep(.25)
+
 def named_new(name,clear):
     s.click_wait(1054,34,'backup: opened');s.backup_menu('new');s.type(name)
     if clear:s.click(652,558)
@@ -134,7 +146,7 @@ try:
         wait_empty(n,f'new-reset-{n}')
     s.numbered_command()
     s.cmd('Load '+('"/root/Factory Keep.show"' if a.arch_root else '"'+str(kept)+'"'))
-    assert same(changed,grab('own-kept-layout-loaded'),workspace(1))
+    wait_same(changed,'own-kept-layout-loaded',workspace(1))
     s.cmd('Load '+('"/root/Factory Reset.show"' if a.arch_root else '"'+str(cleared)+'"'))
     wait_empty(1,'own-reset-layout-loaded')
     output={'tested':results,'no_args':True,'fresh_HOME':True,'new_keep_and_reset':True,'restart_working_layout':True,'own_show_layout_scope':True,'no_fake_executor_assignment':True,'arch_xvfb':a.arch_native_server,'source_binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest()}
