@@ -96,8 +96,9 @@ mutation was performed.
   simulated, and exact comparison/assertions remain. Full synthetic native
   view A/B/multi picker/direct profile2, right-half geometry, real Stage
   controls, failed/missing/malformed/Skip isolation and own conversion PASS.
-  First factory and factory-executor repeats PASS; remaining canonical
-  receipts are being collected separately.
+  All eight canonical actual X11 gates now PASS on the first exact product,
+  including factory, factory executor, six-host multiwindow, numbered
+  chrome, native import, sequence, executor navigation and overlay.
 
 ## Pending at this checkpoint
 
@@ -109,8 +110,21 @@ mutation was performed.
   The new exact product ELF is
   `8d07e9b6d041d3fe86be9b9355e9fa2b204a3b1822165536288fe07d15aa0c76`,
   140/140 CTest PASS, clean target build; only main.cpp 11 additions and 2
-  deletions from the first product. Sequential same-conditions six-host A/B
-  actual UI CPU/command latency and full visible Agenda/media action gate,
-  final all67 fresh catalogue and further exact per-ID action checks pending.
+  deletions from the first product. Optimized private binary-only archive
+  3,738,552 bytes SHA256 `3aaf41be03da71cb270a2786159986336e31d996b07ffda25886ad63e19b061c`
+  extracts exact ELF. Sequential actual six mapped 1280×800 clients A/B
+  with identical generated PNG and five actual Clear commands per phase:
+  no source median 1.0114→0.6867 s; static image 2.1169→1.5916 s; worst
+  static 4.206→1.9673 s. Both actual preview colors/zero output verified.
+  CPU unavailable in test namespace, no CPU claim; wall times measured
+  under shared cloud load, not a desktop guarantee. Full visible Agenda/
+  media, final all67 fresh catalogue, canonical/legacy repeat and further
+  exact per-ID action checks pending.
+- Remaining Playback Big/Small pane-specific gap: visible level reflects
+  actual shared physical executor fader, but pointer presses on the pane
+  fader body currently refuse/ignore; direct mouse track drag needs an
+  exact shared hit geometry and lifetime-safe physical fader gesture.
+  Actual Go/Action Buttons are independently testable. Do not equate
+  window route support with every authored native control.
 - No publication or installation authorized for this broad window task.
   No further workstation operations until the user reconnects/requests.
