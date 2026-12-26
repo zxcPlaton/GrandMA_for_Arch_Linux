@@ -18,7 +18,7 @@ try:
     s.basic_tab(2)
     s.basic_item(5,"type=Preset Color")
     s.wing(True);start=len(s.logs())
-    s.motion(794,385)
+    s.motion(*s.overlay_point("Store"))
     s.xt.XTestFakeButtonEvent(s.d,1,1,0);s.x.XFlush(s.d);time.sleep(.65)
     s.xt.XTestFakeButtonEvent(s.d,1,0,0);s.x.XFlush(s.d)
     s.wait_log("preset-scope: store options opened",start)

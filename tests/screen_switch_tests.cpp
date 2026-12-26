@@ -89,16 +89,17 @@ int main() {
     }
     std::printf("ok: per-client executor bank mode toggles independently from page and workspace\n");
 
-    // --- 4. the overlay returns to where it was opened ------------------------------
-    // The overlay is a temporary look at the command section, so closing it must restore the
-    // previous view rather than falling back to Command.
-    s.screen_view = SessionState::ScreenView::Masters;
-    s.return_view = s.screen_view;              // what the handler records on open
-    s.screen_view = SessionState::ScreenView::Overlay;
-    assert(s.screen_view == SessionState::ScreenView::Overlay);
-    s.screen_view = s.return_view;              // what the handler does on close
-    assert(s.screen_view == SessionState::ScreenView::Masters);
-    std::printf("ok: the command overlay returns to the view it was opened from\n");
+    // --- 4. the overlay is a presentation in the same physical host ---------
+    // Do not switch to the historical special Overlay enum, retile the
+    // workspace, clear a pending command, or change the full bank/page.
+    s.screen_view=SessionState::ScreenView::Screen3;s.external_banks[3]=2;
+    const auto work=s.windows;const auto view=s.screen_view;const auto focus=s.focus_window;
+    const auto page=s.executor_page;
+    s.command_wing_open=true;s.command_overlay_placement={true,.25,.5};
+    assert(s.screen_view==view&&s.windows==work&&s.focus_window==focus&&s.external_playback_bank()==2&&s.executor_page==page);
+    s.command_wing_open=false;s.command_overlay_placement={};
+    assert(s.screen_view==view&&s.windows==work&&s.focus_window==focus&&!s.command_overlay_placement.moved);
+    std::printf("ok: command overlay leaves physical host, workspace, bank and page untouched\n");
 
     // --- 5. every view is a distinct value -----------------------------------------
     const SessionState::ScreenView views[] = {

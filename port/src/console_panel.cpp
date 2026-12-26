@@ -149,6 +149,61 @@ constexpr ConsolePanel::Key kKeys[] = {
 
 constexpr std::size_t kKeyCount = sizeof(kKeys) / sizeof(kKeys[0]);
 
+// Logical measured client-relative Command Overlay on grandMA2 3.9.63.11:
+// 616x649 in a 789-high host. Positions are top-left of each actual key,
+// independent of the right-hand physical console's geometry. This is a
+// subset of the SAME hardware dispatcher, not a second command language.
+struct OverlayKey { const char* label; int x,y,w=51,h=51; };
+constexpr OverlayKey kOverlayKeys[] = {
+    {"Blind",91,91},{"Freeze",145,91},{"Prvw",199,91},
+    {"Assign",269,91},{"Align",322,91},{"Help",376,91},
+    {"Tools",447,91},{"Setup",500,91},{"Backup",553,91},
+    {"Fix",91,152},{"Select",145,152},{"Off",199,152},
+    {"View",269,152},{"Effect",322,152},{"Goto",376,152},{"Delete",447,152},
+    {"Temp",91,206},{"Top",145,206},{"On",199,206},
+    {"Page",269,206},{"Macro",322,206},{"Preset",376,206},{"Copy",447,231},
+    {"<<<",91,260},{"Learn",145,260},{">>>",199,260},
+    {"Sequ",269,260},{"Cue",322,260},{"Exec",376,260},
+    {"Go -",91,313},{"Pause",145,313},{"Go +",199,313},
+    {"Channel",269,313},{"Fixture",322,313},{"Group",376,313},{"Move",447,313},
+    {"Backg",11,378},{"Time",91,378},{"Esc",145,378},
+    {"7",216,378},{"8",269,378},{"9",322,378},{"+",376,378},
+    {"Full",447,378},{"Highlt",500,378},{"Solo",553,378},
+    {"4",216,431},{"5",269,431},{"6",322,431},{"Thru",376,431},
+    {"User 1",11,452},{"Edit",91,444},{"Oops",145,444},
+    {"1",216,485},{"2",269,485},{"3",322,485},{"-",376,485},{"Up",500,485},
+    {"User 2",11,506},{"Update",91,507},{"Clear",145,507},
+    {"0",216,538},{".",269,538},{"If",322,538},{"At",376,538},
+    {"Prev",447,538},{"Set",500,538},{"Next",553,538},
+    {"List",11,591},{"Store",91,591},{"MA",216,591},
+    {"Please",322,591,105,51},{"Down",500,591},
+};
+constexpr OverlayKey kOverlayUserKeys[] = {
+    {"U1",11,152},{"U2",11,206},{"U3",11,260},{"U4",11,313},
+};
+
+struct OverlayTravel { int left,default_right,full_right,top,bottom,w,h; };
+OverlayTravel overlay_travel(int width,int height,const Theme& t) {
+    const int top=t.title_bar,bottom=height-t.status_bar;
+    const int left=width>2?1:0,full_right=std::max(left,width-(width>2?1:0));
+    const int right=std::min(full_right,t.view_rail_right(t.active_width(width,height)));
+    const int available=std::max(0,bottom-top);
+    if(right<=left||available<=0)return {0,0,0,0,0,0,0};
+    // Actual size follows height across measured hosts, constrained only to
+    // keep the entire floating panel in a genuinely smaller client.
+    const double scale=std::min(available/789.0,(right-left)/616.0);
+    return {left,right,full_right,top,bottom,std::clamp(int(std::lround(616*scale)),1,right-left),
+                                            std::clamp(int(std::lround(649*scale)),1,available)};
+}
+double clamped_fraction(double x) {return std::isfinite(x)?std::clamp(x,0.,1.):1.;}
+Rect overlay_relative(Rect panel,int x,int y,int w,int h) {
+    if(panel.empty())return {};
+    const auto at=[](int v,int base,int ref){return int((static_cast<long long>(v)*base+ref/2)/ref);};
+    return {panel.x+at(x,panel.w,616),panel.y+at(y,panel.h,649),
+            at(x+w,panel.w,616)-at(x,panel.w,616),at(y+h,panel.h,649)-at(y,panel.h,649)};
+}
+
+
 // Block placement, as fractions of the console content rectangle. Taken from the operator's
 // coordinates at 1600x950, normalised so the structure survives any window size.
 struct BlockBox {
@@ -215,9 +270,7 @@ Rect ConsolePanel::workspace_rect(int width, int height, const Theme& t) {
 
 Rect ConsolePanel::console_rect(int width, int height, const Theme& t) {
     const int active=t.active_width(width,height);
-    Theme face=t;
-    if(t.command_wing_open)face.expanded_workspace=false;
-    const int x=workspace_rect(width,height,face).w;
+    const int x=workspace_rect(width,height,t).w;
     return {x,t.title_bar,std::max(0,active-x),std::max(0,height-t.title_bar-t.status_bar)};
 }
 
@@ -232,7 +285,7 @@ Rect ConsolePanel::block_rect(int width, int height, const Theme& t, Block b) {
     const auto* box = box_for(b);
     if (box == nullptr)
         return Rect{};
-    if(t.expanded_workspace&&!t.command_wing_open){
+    if(t.expanded_workspace){
         if(b!=B::Far)return {};
         // Preserve the familiar vertical order/centres of every screen key,
         // while giving the compact strip its own full horizontal width.
@@ -245,6 +298,58 @@ Rect ConsolePanel::block_rect(int width, int height, const Theme& t, Block b) {
                 c.y + static_cast<int>(std::lround(c.h * box->y)),
                 static_cast<int>(std::lround(c.w * box->w)),
                 static_cast<int>(std::lround(c.h * box->h))};
+}
+
+Rect ConsolePanel::overlay_rect(int width,int height,const Theme& t) {
+    const auto b=overlay_travel(width,height,t);
+    if(b.w<=0||b.h<=0)return {};
+    // Open/reopen defaults just left of navigation. A deliberate drag can
+    // cover the navigation strip, bounded by the entire physical client.
+    if(!t.command_overlay_placement.moved)return {b.default_right-b.w,b.bottom-b.h,b.w,b.h};
+    const int dx=std::max(0,b.full_right-b.left-b.w),dy=std::max(0,b.bottom-b.top-b.h);
+    return {b.left+int(std::lround(dx*clamped_fraction(t.command_overlay_placement.x))),
+            b.top+int(std::lround(dy*clamped_fraction(t.command_overlay_placement.y))),b.w,b.h};
+}
+CommandOverlayPlacement ConsolePanel::overlay_placement_at(int width,int height,const Theme& t,int desired_x,int desired_y) {
+    const auto b=overlay_travel(width,height,t);
+    const int dx=b.full_right-b.left-b.w,dy=b.bottom-b.top-b.h;
+    return {true,dx>0?clamped_fraction(double(desired_x-b.left)/dx):0.,
+                 dy>0?clamped_fraction(double(desired_y-b.top)/dy):0.};
+}
+Rect ConsolePanel::overlay_title_rect(int w,int h,const Theme& t) {
+    return overlay_relative(overlay_rect(w,h,t),0,0,546,35);
+}
+Rect ConsolePanel::overlay_close_rect(int w,int h,const Theme& t) {
+    return overlay_relative(overlay_rect(w,h,t),548,0,68,35);
+}
+Rect ConsolePanel::overlay_command_rect(int w,int h,const Theme& t) {
+    return overlay_relative(overlay_rect(w,h,t),92,52,510,31);
+}
+Rect ConsolePanel::overlay_plus_rect(int w,int h,const Theme& t) {
+    return overlay_relative(overlay_rect(w,h,t),550,53,51,29);
+}
+Rect ConsolePanel::overlay_key_rect(int w,int h,const Theme& t,std::size_t index) {
+    if(index>=kKeyCount)return {};
+    const auto panel=overlay_rect(w,h,t);
+    for(const auto& key:kOverlayKeys)if(std::string_view(key.label)==kKeys[index].label)
+        return overlay_relative(panel,key.x,key.y,key.w,key.h);
+    return {};
+}
+std::size_t ConsolePanel::overlay_key_at(int w,int h,const Theme& t,int px,int py) {
+    const auto panel=overlay_rect(w,h,t);
+    if(panel.empty()||!panel.contains(px,py))return kNoKey;
+    for(const auto& key:kOverlayKeys)
+        if(overlay_relative(panel,key.x,key.y,key.w,key.h).contains(px,py))return find(key.label);
+    return kNoKey;
+}
+int ConsolePanel::overlay_user_key_at(int w,int h,const Theme& t,int px,int py) {
+    const auto panel=overlay_rect(w,h,t);
+    if(panel.empty()||!panel.contains(px,py))return 0;
+    for(std::size_t i=0;i<sizeof(kOverlayUserKeys)/sizeof(kOverlayUserKeys[0]);++i){
+        const auto& key=kOverlayUserKeys[i];
+        if(overlay_relative(panel,key.x,key.y,key.w,key.h).contains(px,py))return int(i+1);
+    }
+    return 0;
 }
 
 Rect ConsolePanel::window_move_rect(int width,int height,const Theme& t) {
@@ -261,8 +366,8 @@ Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t i
     if (index >= kKeyCount)
         return Rect{};
     const auto& k = kKeys[index];
-    if((t.external_screen()||t.command_hosted_bank())&&!t.command_wing_open&&(index==find("CMD")||index==find("Shortcut")))return {};
-    if(t.reference_chrome && t.expanded_workspace && !t.command_wing_open &&
+    if((t.external_screen()||t.command_hosted_bank())&&(index==find("CMD")||index==find("Shortcut")))return {};
+    if(t.reference_chrome && t.expanded_workspace &&
        (index==find("CMD") || index==find("Shortcut"))){
         // Below the ten View slots, on their rail (not over the Command
         // Overlay key on the neighbouring navigation strip).
@@ -271,7 +376,7 @@ Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t i
         const int y=host.y+host.h*(index==find("CMD")?90:95)/100;
         return {x+2,y+2,std::max(0,host.w-x-4),std::max(0,host.h/20-4)};
     }
-    if(t.expanded_workspace&&!t.command_wing_open&&index==find("CMD")){
+    if(t.expanded_workspace&&index==find("CMD")){
         const Rect strip=console_content_rect(width,height,t),far=block_rect(width,height,t,B::Far);
         const int y=far.y+far.h+1;
         return {strip.x+1,y,strip.w-2,std::max(0,strip.y+strip.h-y)};
@@ -641,7 +746,7 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
         else if (label == "Solo")
             lit = solo;
         else if (label == "Command Overlay")
-            lit = t.command_wing_open;
+            lit = false; // original stays grey while its floating panel is open
         if(t.reference_chrome){
             if(label=="Channel")lit=!fixture_keyword;
             if(label=="Fixture")lit=fixture_keyword;
@@ -659,15 +764,15 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
         const bool state_lamp=label=="Executor 1-15\n101-115"||label=="Executor 16-30\n116-130"||
             (label=="Command Overlay"&&t.workspace_screen>=1&&t.workspace_screen<=6);
         const bool is_pressed = (i == pressed) && !state_lamp;
-        const char* caption=(t.expanded_workspace&&!t.command_wing_open&&i==find("CMD"))?"CMD Scr":k.label;
-        if(t.reference_chrome&&(k.block==B::Far||(t.expanded_workspace&&!t.command_wing_open&&
+        const char* caption=(t.expanded_workspace&&i==find("CMD"))?"CMD Scr":k.label;
+        if(t.reference_chrome&&(k.block==B::Far||(t.expanded_workspace&&
              (i==find("CMD")||i==find("Shortcut")))))
             draw_reference_nav(s,r,t,i==find("CMD")?"CMD":k.label,lit||is_pressed);
         else draw_key(s,r,t,caption,is_pressed,lit,false);
     }
     if(t.reference_chrome)draw_window_move(s,window_move_rect(width,height,t));
 
-    if(t.reference_chrome||(t.expanded_workspace&&!t.command_wing_open))return;
+    if(t.reference_chrome||(t.expanded_workspace))return;
     // A small ops strip at the bottom of the console: these are the states an operator glances at,
     // and drawing them here means the panel is not only decoration.
     const int sy = console.y + console.h - 16;
@@ -683,6 +788,127 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
     state += "   PRVW ";
     state += preview ? "ON" : "OFF";
     stroke_text(s, console.x + 8, sy + 3, state, t.text_dim, 10);
+}
+
+void ConsolePanel::render_overlay(Surface& s,int width,int height,const Theme& t,std::size_t pressed,
+                                  bool blind,bool freeze,bool highlight,bool preview,bool solo,
+                                  bool fixture_keyword,const std::string& command_text,std::size_t caret,
+                                  const std::string& response,bool response_ok,bool offline_status) {
+    const auto panel=overlay_rect(width,height,t);
+    if(panel.empty())return;
+    // Render a separate panel and composite every pixel over the existing
+    // desk. Both the grey backdrop AND the black key faces/translucent blue
+    // title preserve the actual underlying UI; neither changes its geometry.
+    Surface over(panel.w,panel.h);over.clear(0x444444);
+    const auto local=[&](Rect r){return Rect{r.x-panel.x,r.y-panel.y,r.w,r.h};};
+    const auto rel=[&](int x,int y,int w,int h){return overlay_relative(Rect{0,0,panel.w,panel.h},x,y,w,h);};
+    over.frame_rect(0,0,panel.w,panel.h,0xAE8000);
+    const auto title=local(overlay_title_rect(width,height,t));
+    const auto close=local(overlay_close_rect(width,height,t));
+    const int radius=std::min(5,std::max(1,title.h/6));
+    over.rounded_rect(title.x,title.y,title.w,title.h,radius,0x000080);
+    over.rounded_frame(title.x,title.y,title.w,title.h,radius,0x3246D0,1);
+    const int title_font=std::max(4,std::min(18,title.h*39/100));
+    stroke_text_centered(over,title.x,title.y+(title.h-title_font)/2,title.w,"Command Overlay",0xFFFFFF,title_font);
+    over.rounded_rect(close.x,close.y,close.w,close.h,radius,0x000000);
+    over.rounded_frame(close.x,close.y,close.w,close.h,radius,0x3046F0,1);
+    const float cx=close.x+close.w*.5f,cy=close.y+close.h*.5f;
+    const float d=std::min(close.w,close.h)*.23f;
+    if(d>1) {
+        over.thick_line(cx-d,cy-d,cx+d,cy+d,std::max(1.f,d*.37f),0xE7AA00);
+        over.thick_line(cx+d,cy-d,cx-d,cy+d,std::max(1.f,d*.37f),0xE7AA00);
+    }
+
+    Theme overlay_theme=t;overlay_theme.key_face_lit=overlay_theme.key_face;
+    for(const auto& key:kOverlayKeys) {
+        const auto i=find(key.label);
+        if(i==kNoKey)continue; // a catalogue spelling is not an extra command
+        const auto q=local(overlay_key_rect(width,height,t,i));
+        const std::string_view label=key.label;
+        const bool lit=(label=="Blind"&&blind)||(label=="Freeze"&&freeze)||
+                       (label=="Prvw"&&preview)||(label=="Highlt"&&highlight)||
+                       (label=="Solo"&&solo)||(label=="Channel"&&!fixture_keyword)||
+                       (label=="Fixture"&&fixture_keyword);
+        const char* caption=label=="Go -"?"Go-":label=="Go +"?"Go+":
+                            label=="If"?"IF":label=="At"?"AT":key.label;
+        draw_key(over,q,overlay_theme,caption,i==pressed,lit,false);
+    }
+    for(const auto& key:kOverlayUserKeys) {
+        const auto q=rel(key.x,key.y,key.w,key.h);
+        // These observed U keys retain their actual distinct captions.
+        // Their unsupported action is refused by the application's hit path.
+        draw_key(over,q,overlay_theme,key.label,false,false,false);
+    }
+
+    // One command buffer and cursor, shared with the underlying desk. Fit
+    // text around the actual cursor rather than producing a second input.
+    const Rect cmd=local(overlay_command_rect(width,height,t));
+    const Rect plus=local(overlay_plus_rect(width,height,t));
+    if(!cmd.empty()) {
+        over.gradient_rect(cmd.x,cmd.y,cmd.w,cmd.h,0x015049,0x006159);
+        over.frame_rect(cmd.x,cmd.y,cmd.w,cmd.h,0xB68C00);
+        int fs=std::max(5,std::min(15,cmd.h*48/100));
+        const std::string prompt=fixture_keyword?"[Fixture]> ":"[Channel]> ";
+        const int pad=std::max(2,cmd.h/8);
+        const int text_x=cmd.x+pad+stroke_text_width(prompt,fs);
+        const int status_w=offline_status?cmd.h*2:0;
+        const int text_right=std::max(text_x+1,plus.x-status_w-pad);
+        const int room=std::max(0,text_right-text_x-2);
+        stroke_text(over,cmd.x+pad,cmd.y+(cmd.h-fs)/2,prompt,0x9A9A9A,fs);
+        caret=std::min(caret,command_text.size());
+        std::size_t start=0,end=caret;
+        while(start<caret&&stroke_text_width(command_text.substr(start,caret-start),fs)>room)++start;
+        while(end<command_text.size()&&stroke_text_width(command_text.substr(start,end-start+1),fs)<=room)++end;
+        const auto shown=command_text.substr(start,end-start);
+        stroke_text(over,text_x,cmd.y+(cmd.h-fs)/2,shown,0xEDEDED,fs);
+        const int cursor_x=text_x+stroke_text_width(command_text.substr(start,caret-start),fs);
+        if(cursor_x<text_right)over.fill_rect(cursor_x,cmd.y+3,std::max(1,cmd.h/21),
+                                              std::max(1,cmd.h-6),0xFFFF00);
+        if(!response.empty()) {
+            const int font=std::max(5,std::min(12,fs));
+            const int rw=stroke_text_width(response,font);
+            const int rx=text_right-rw;
+            const int shown_end=text_x+stroke_text_width(shown,fs);
+            const auto ink=response_ok?0x8EC78A:0xF5A645;
+            if(rx>std::max(cursor_x,shown_end)+pad)stroke_text(over,rx,cmd.y+(cmd.h-font)/2,response,ink,font);
+            else {
+                // Do not conceal a longer command error behind another key.
+                // The blank strip immediately below the title is reserved
+                // only while feedback needs more room than the input line.
+                const auto q=rel(5,37,606,13);
+                std::string text=response;
+                while(text.size()>1&&stroke_text_width(text+"...",font)>q.w-4)text.pop_back();
+                if(text.size()<response.size())text+="...";
+                stroke_text(over,q.x+2,q.y+(q.h-font)/2,text,ink,font);
+            }
+        }
+        if(offline_status){
+            const int u=std::max(1,cmd.h/11),x=plus.x-6*u,y=cmd.y+cmd.h/2;
+            if(x-10*u>cmd.x){
+                // Small disconnected/network and broken-heart indicators
+                // only for an actually unconfigured local session.
+                over.frame_rect(x-10*u,y-4*u,3*u,2*u,0xDF221D);
+                over.fill_rect(x-9*u,y-2*u,u,3*u,0xDF221D);
+                over.fill_rect(x-12*u,y,7*u,u,0xDF221D);
+                over.frame_rect(x-13*u,y+u,3*u,2*u,0xDF221D);
+                over.frame_rect(x-7*u,y+u,3*u,2*u,0xDF221D);
+                over.thick_line(x-2*u,y-2*u,x+u,y+2*u,u*1.6f,0xDF221D);
+                over.thick_line(x+3*u,y-2*u,x+u,y+2*u,u*1.6f,0xDF221D);
+            }
+        }
+    }
+    if(!plus.empty()){
+        over.rounded_rect(plus.x,plus.y,plus.w,plus.h,radius,0x000000);
+        over.rounded_frame(plus.x,plus.y,plus.w,plus.h,radius,0xE8A901,1);
+        const int d=std::max(1,std::min(plus.w,plus.h)*31/100);
+        const int b=std::max(1,d/2),x=plus.x+plus.w/2,y=plus.y+plus.h/2;
+        over.fill_rect(x-d,y-b/2,2*d,b,0xFFCE29);
+        over.fill_rect(x-b/2,y-d,b,2*d,0xFFCE29);
+    }
+    constexpr int alpha=194; // Approximate measured original transparency
+    const auto* pixels=over.data();
+    for(int y=0;y<panel.h;++y)for(int x=0;x<panel.w;++x)
+        s.put_blended(panel.x+x,panel.y+y,pixels[static_cast<std::size_t>(y)*panel.w+x],alpha);
 }
 
 } // namespace gma2port

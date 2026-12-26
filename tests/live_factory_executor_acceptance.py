@@ -40,9 +40,9 @@ def snap_state(screen,expected,tag):
         x,y=title[n];pixel=image.getpixel((x+10,y))
         assert (pixel[0]<15 and pixel[1]>190 and pixel[2]<15)==(n==expected),(n,expected,tag,pixel)
 def choose(screen,n):
-    if screen!=1:s.wing(True)
-    s.click_wait(843,91,"console: Select -> line='Select ")
-    if screen!=1:s.wing(False)
+    if screen!=1:
+        s.wing(True);s.overlay_key("Select","console: Select -> line='Select ");s.wing(False)
+    else:s.click_wait(843,91,"console: Select -> line='Select ")
     s.click_wait(*title[n],f'workspace: select executor {n} (no Go)')
 def store():
     start=len(s.logs());s.click_wait(794,385,"console: Store -> line='Store ")

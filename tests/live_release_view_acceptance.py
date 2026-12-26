@@ -167,7 +167,7 @@ def main():
         s.basic_item(13,"basic-window: opened Stage with native 3D")
         stage = s.grab("08-screen2-stage")
         assert not same(empty2, stage, panel), "Stage did not appear on Screen 2"
-        s.wing(True);s.click_wait(794, 385, "console: Store -> line='Store ");s.wing(False)
+        s.wing(True);s.overlay_key("Store","console: Store -> line='Store ");s.wing(False)
         before_store=s.grab("08a-actual-view-pixels")
         s.numbered_view(1, "view-button: store dialog screen=2 slot=1")
         s.type("Stage view")  # Name editor only, not a command line submission.
@@ -179,14 +179,14 @@ def main():
         s.click_wait(55, 44, "stage-3d: control=0 enabled=0 ok=1")
         plan = s.grab("09a-screen2-plan")
         assert not same(stage, plan, panel), "Plan view had no visible effect"
-        s.wing(True);s.click_wait(794, 385, "console: Store -> line='Store ");s.wing(False)
+        s.wing(True);s.overlay_key("Store","console: Store -> line='Store ");s.wing(False)
         s.numbered_view(2, "view-button: store dialog screen=2 slot=2")
         # Accept the proposed default name, then label the saved View via the
         # actual Assign key twice and the same view button, like chapter 3.
         start = len(s.logs())
         s.click_wait(668, 565, "view-button: stored screen=2 slot=2 id=2")
         assert 'view 2 "View 2" ' in profile.read_text(), "Default View name not saved"
-        s.wing(True);s.click(952,77);s.click(952,77);s.wing(False)
+        s.wing(True);s.overlay_key("Assign");s.overlay_key("Assign");s.wing(False)
         s.numbered_view(2,"view-button: rename dialog id=2")
         s.type("Plan view");s.click_wait(668,565,"view-button: renamed id=2")
         assert 'view 2 "Plan view" ' in profile.read_text(), "Rename must replace, not append"

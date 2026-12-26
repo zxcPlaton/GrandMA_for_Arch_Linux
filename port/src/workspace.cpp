@@ -1329,7 +1329,7 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
                        const std::string& response, bool response_ok,
                        const ExecutorView* executors, std::size_t exec_count,
                        const char* const* window_titles, std::size_t window_count,
-                       std::size_t focused_window, const Rect* window_frames, bool show_layers,const char* command_prompt, bool attribute_context, bool offline_status) {
+                       std::size_t focused_window, const Rect* window_frames, bool show_layers,const char* command_prompt, bool attribute_context, bool offline_status,std::size_t command_caret) {
     // A window draws at its own frame when one was supplied, so a window the user dragged stays
     // where it was put. With no frames the even grid is used, which keeps every existing offscreen
     // screenshot byte-identical.
@@ -1470,13 +1470,19 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         std::string shown = command_text;
         while (th > 9 && stroke_text_width(shown, th) > avail)
             --th;
-        // If it still does not fit, show the TAIL, because the cursor is at the end of a command.
-        while (shown.size() > 1 && stroke_text_width(shown, th) > avail)
-            shown.erase(shown.begin());
+        // Keep the shared cursor visible even when the editor has moved away
+        // from the tail. The floating command overlay reads the same byte index.
+        const auto cursor=std::min(command_caret,command_text.size());
+        std::size_t shown_start=0;
+        while (shown.size() > 1 && stroke_text_width(shown, th) > avail) {
+            if(shown_start<cursor){shown.erase(shown.begin());++shown_start;}
+            else shown.pop_back();
+        }
         stroke_text(s, x, cmd.y + (cmd.h - th) / 2, shown, t.text, th);
 
-        // The cursor.
-        const int caret_x = x + stroke_text_width(shown, th) + 1;
+        // The cursor and rendered right edge are distinct while editing.
+        const int caret_x = x + stroke_text_width(shown.substr(0,std::min(cursor-shown_start,shown.size())), th) + 1;
+        const int text_end_x=x+stroke_text_width(shown,th)+1;
         if (caret_x < cmd.x + cmd.w - plus_w - 2)
             s.fill_rect(caret_x, cmd.y + 4, 2, cmd.h - 8,t.reference_chrome?t.accent:t.text);
 
@@ -1494,7 +1500,7 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         if (!response.empty()) {
             const int rw = stroke_text_width(response, kRespH);
             const int rx = cmd.x + cmd.w - plus_w - 8 - rw;
-            if (rx > caret_x + 6) {
+            if (rx > text_end_x + 6) {
                 stroke_text(s, rx, cmd.y + (cmd.h - kRespH) / 2, response, resp_colour, kRespH);
                 drew_inline = true;
             }

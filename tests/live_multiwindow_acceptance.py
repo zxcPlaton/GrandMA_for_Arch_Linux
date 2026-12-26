@@ -161,7 +161,7 @@ try:
     s.select_window(1,raise_window=False,focus=True)
     start=len(s.logs());s.type('Fixture 71 At 42');s.wait_log('cmd="Fixture 71 At 42"',start)
     activate(2,1246,690,'command-wing: open=1')
-    s.click_wait(1040,570,'cmd: "Fixture 71 At 42" -> ok=1')
+    s.overlay_key("Please",'cmd: "Fixture 71 At 42" -> ok=1')
     s.wing(False)
     fixture_lit=snap(2,'07-fixture-shared-programmer')
     dmx_lit=snap(3,'08-dmx-live-while-inactive')
@@ -225,7 +225,7 @@ try:
     # a hidden modal nor an unconfirmed file write may leak into Command.
     prior=snap(2,'child-before-backup')
     activate(2,1246,690,'command-wing: open=1')
-    s.click_wait(1054,34,'backup: opened')
+    s.overlay_key("Backup",'backup: opened')
     menu=snap(2,'child-backup-menu')
     s.backup_menu('save')
     path_editor=snap(2,'child-backup-path')
@@ -245,7 +245,7 @@ try:
     # One named View belongs to S4. Clearing and recalling it cannot erase
     # the independent Cue or Fixture screens.
     activate(4,1246,690,'command-wing: open=1')
-    s.click_wait(794,385,"console: Store -> line='Store ");s.wing(False)
+    s.overlay_key("Store","console: Store -> line='Store ");s.wing(False)
     s.numbered_view(1,'view-button: store dialog screen=4 slot=1')
     s.type('S4 group');s.key('Return');s.wait_log('view-button: stored screen=4 slot=1')
     group=snap(4,'14-group-before-clear');fixture=snap(2,'14-fixture-before-clear')

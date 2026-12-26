@@ -97,12 +97,62 @@ void test_numbered_screen_chrome_and_temporary_wing() {
     const Rect expanded=Workspace::window_area_rect(w,h,t),rail2=Workspace::view_button_rect(w,h,t,1);
     assert(expanded.x==work.x&&expanded.y==work.y&&expanded.w==work.w&&expanded.h==work.h);
     assert(rail2.x==rail.x&&rail2.y==rail.y&&rail2.w==rail.w&&rail2.h==rail.h);
-    const auto store_rect=ConsolePanel::key_rect(w,h,t,store);assert(!store_rect.empty());
-    assert(ConsolePanel::key_at(w,h,t,store_rect.x+store_rect.w/2,store_rect.y+store_rect.h/2)==store);
-    Theme command;const auto legacy=ConsolePanel::key_rect(w,h,command,store);
-    assert(legacy.x==store_rect.x&&legacy.y==store_rect.y&&legacy.w==store_rect.w&&legacy.h==store_rect.h);
+    // Floating overlay never turns the compact base into hidden hardware.
+    assert(ConsolePanel::key_rect(w,h,t,store).empty());
+    const auto store_rect=ConsolePanel::overlay_key_rect(w,h,t,store);assert(!store_rect.empty());
+    assert(ConsolePanel::overlay_key_at(w,h,t,store_rect.x+store_rect.w/2,store_rect.y+store_rect.h/2)==store);
+    const auto compact2=ConsolePanel::console_rect(w,h,t);
+    assert(compact.x==compact2.x&&compact.y==compact2.y&&compact.w==compact2.w&&compact.h==compact2.h);
   }
-  std::cout << "ok: numbered workspace spans 84% responsive width, separate rail, real temporary Wing keeps layout" << std::endl;
+  std::cout << "ok: numbered workspace spans 84% responsive width, separate rail, floating overlay keeps underlying layout" << std::endl;
+}
+
+void test_command_overlay_geometry_and_transparency() {
+  const auto same=[](Rect a,Rect b){return a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h;};
+  for(const auto& [w,h]:{std::pair{1280,800},std::pair{1920,1111},std::pair{1692,1001},std::pair{1350,791},std::pair{1276,789},std::pair{640,420}}){
+    for(int host=1;host<=6;++host){
+      Theme t;t.set_reference_chrome(true);t.set_workspace_screen(host);
+      const auto base=Workspace::window_area_rect(w,h,t),desk=ConsolePanel::console_rect(w,h,t);
+      t.command_wing_open=true;
+      assert(same(base,Workspace::window_area_rect(w,h,t))&&same(desk,ConsolePanel::console_rect(w,h,t)));
+      const auto panel=ConsolePanel::overlay_rect(w,h,t);
+      assert(!panel.empty()&&panel.x>=0&&panel.y>=t.title_bar&&panel.x+panel.w<=w&&panel.y+panel.h<=h);
+      assert(std::abs(panel.h*616-panel.w*649)<=std::max(616,649)*2);
+      assert(panel.x+panel.w<=t.view_rail_right(t.active_width(w,h))+2);
+      const auto title=ConsolePanel::overlay_title_rect(w,h,t),close=ConsolePanel::overlay_close_rect(w,h,t),cmd=ConsolePanel::overlay_command_rect(w,h,t);
+      assert(!title.empty()&&!close.empty()&&!cmd.empty());assert(title.x+title.w<=close.x+1);
+      std::size_t count=0;
+      for(std::size_t i=0;i<ConsolePanel::key_count();++i){
+        const auto key=ConsolePanel::overlay_key_rect(w,h,t,i);
+        if(key.empty())continue;
+        ++count;assert(panel.contains(key.x,key.y)&&panel.contains(key.x+key.w-1,key.y+key.h-1));
+        assert(ConsolePanel::overlay_key_at(w,h,t,key.x+key.w/2,key.y+key.h/2)==i);
+        assert(ConsolePanel::overlay_user_key_at(w,h,t,key.x+key.w/2,key.y+key.h/2)==0);
+        assert(!ConsolePanel::key_is_grand_master(i)&&!ConsolePanel::key_is_trackball(i));
+        assert(ConsolePanel::keys()[i].block!=ConsolePanel::Block::Far);
+      }
+      assert(count==73);
+      for(const char* label:{"Fixture","Channel","Group","At","Full","Clear","Please","Store","Select","Assign","Setup","Backup","Esc"}){
+        const auto i=ConsolePanel::find(label);assert(i!=ConsolePanel::kNoKey&&!ConsolePanel::overlay_key_rect(w,h,t,i).empty());
+      }
+      t.command_overlay_placement=ConsolePanel::overlay_placement_at(w,h,t,-100000,-100000);
+      const auto left=ConsolePanel::overlay_rect(w,h,t);assert(left.x<=2&&left.y<=t.title_bar+2);
+      t.command_overlay_placement=ConsolePanel::overlay_placement_at(w,h,t,100000,100000);
+      const auto right=ConsolePanel::overlay_rect(w,h,t);assert(right.x+right.w>=w-2&&right.y+right.h>=h-2);
+      assert(same(base,Workspace::window_area_rect(w,h,t)));
+      t.command_overlay_placement={};assert(same(panel,ConsolePanel::overlay_rect(w,h,t)));
+    }
+  }
+  Theme t;t.set_reference_chrome(true);t.set_workspace_screen(2);t.command_wing_open=true;
+  Surface a(1280,800),b(1280,800);a.clear(0x1A1A1A);b.clear(0x8A8A8A);
+  ConsolePanel::render_overlay(a,1280,800,t,ConsolePanel::kNoKey,false,false,false,false,false,false,"Fixture 1 At 50",5,"",true,true);
+  ConsolePanel::render_overlay(b,1280,800,t,ConsolePanel::kNoKey,false,false,false,false,false,false,"Fixture 1 At 50",5,"",true,true);
+  const auto r=ConsolePanel::overlay_rect(1280,800,t);
+  const auto idx=static_cast<std::size_t>(r.y+r.h/12)*1280+static_cast<std::size_t>(r.x+r.w/20);
+  assert(a.data()[idx]!=b.data()[idx]); // underlay remains visible
+  assert(a.data()[idx]!=0x1A1A1A&&b.data()[idx]!=0x8A8A8A); // actual overlay is painted
+  assert(a.data()[0]==0x1A1A1A&&b.data()[0]==0x8A8A8A);
+  std::cout << "ok: measured floating overlay controls, full-client drag, alpha compositing, default anchor and isolated geometry" << std::endl;
 }
 
 void test_console_keys_do_not_overlap_except_the_special_controls() {
@@ -1081,6 +1131,7 @@ int main() {
   test_every_console_key_is_reachable_and_inside_the_panel();
   test_console_keys_do_not_overlap_except_the_special_controls();
   test_numbered_screen_chrome_and_temporary_wing();
+  test_command_overlay_geometry_and_transparency();
   test_reference_chrome_reclaims_its_bands();
   test_workspace_controls_are_reachable();
   test_command_band_and_long_response();

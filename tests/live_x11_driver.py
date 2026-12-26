@@ -286,8 +286,51 @@ class Desk:
         if self.screen_size==(1280,800) and self.geometry()!=(0,0,1280,800):
             self.move_resize(n,0,0,1280,800)
         return self.win
+    def overlay_rect(self,screen=None,offset=(0,0)):
+        # Measured 616x649 floating panel in a 789px-high client, initially
+        # lower-right of the workspace before the far navigation. Positions
+        # are client-relative, never taken from an application debug hook.
+        n=self.active_screen if screen is None else screen
+        _,_,w,h=self.geometry(screen)
+        aw=min(w,h*1266//789 if n>=5 else h*1877//1111)
+        right=min(w-1,aw*1195//1266 if n>=5 else aw*1778//1877)
+        scale=min(h/789,(right-1)/616)
+        pw,ph=round(616*scale),round(649*scale)
+        return right-pw+offset[0],h-ph+offset[1],pw,ph
+    def overlay_box(self,logical,screen=None,offset=(0,0)):
+        x,y,w,h=self.overlay_rect(screen,offset);lx,ly,lw,lh=logical
+        return (x+round(lx*w/616),y+round(ly*h/649),
+                x+round((lx+lw)*w/616),y+round((ly+lh)*h/649))
+    def overlay_point(self,label,offset=(0,0)):
+        # Measured logical top-left key rectangles. Use safe interior
+        # centres, not the unrelated bare Command keyboard coordinates.
+        keys={
+            'Blind':(91,91),'Freeze':(145,91),'Prvw':(199,91),
+            'Assign':(269,91),'Align':(322,91),'Help':(376,91),'Tools':(447,91),'Setup':(500,91),'Backup':(553,91),
+            'Fix':(91,152),'Select':(145,152),'Off':(199,152),'View':(269,152),'Effect':(322,152),'Goto':(376,152),'Delete':(447,152),
+            'Temp':(91,206),'Top':(145,206),'On':(199,206),'Page':(269,206),'Macro':(322,206),'Preset':(376,206),'Copy':(447,231),
+            '<<<':(91,260),'Learn':(145,260),'>>>':(199,260),'Sequ':(269,260),'Cue':(322,260),'Exec':(376,260),
+            'Go -':(91,313),'Pause':(145,313),'Go +':(199,313),'Channel':(269,313),'Fixture':(322,313),'Group':(376,313),'Move':(447,313),
+            'Backg':(11,378),'Time':(91,378),'Esc':(145,378),'7':(216,378),'8':(269,378),'9':(322,378),'+':(376,378),
+            'Full':(447,378),'Highlt':(500,378),'Solo':(553,378),'4':(216,431),'5':(269,431),'6':(322,431),'Thru':(376,431),
+            'User 1':(11,452),'Edit':(91,444),'Oops':(145,444),'1':(216,485),'2':(269,485),'3':(322,485),'-':(376,485),'Up':(500,485),
+            'User 2':(11,506),'Update':(91,507),'Clear':(145,507),'0':(216,538),'.':(269,538),'If':(322,538),'At':(376,538),
+            'Prev':(447,538),'Set':(500,538),'Next':(553,538),'List':(11,591),'Store':(91,591),'MA':(216,591),'Down':(500,591),
+            'U1':(11,152),'U2':(11,206),'U3':(11,260),'U4':(11,313)}
+        specials={'Please':(322,591,105,51),'X':(548,0,68,35),'Title':(0,0,546,35),
+                  'Field':(92,52,510,31),'Field Plus':(550,53,51,29),'Background':(72,182,6,6)}
+        logical=specials[label] if label in specials else (*keys[label],51,51)
+        x0,y0,x1,y1=self.overlay_box(logical,offset=offset)
+        return (x0+x1)//2,(y0+y1)//2
+    def overlay_key(self,label,needle=None,button=1,wait=.15,offset=(0,0)):
+        point=self.overlay_point(label,offset)
+        if needle is not None:return self.click_wait(*point,needle,button=button)
+        return self.click(*point,button=button,wait=wait)
     def wing(self, open):
-        return self.click_wait(1246,690,'command-wing: open='+str(int(open)))
+        _,_,w,h=self.geometry();n=self.active_screen
+        aw=min(w,h*1266//789 if n>=5 else h*1877//1111)
+        return self.click_wait(round(aw*(1244 if n>=5 else 1246)/1280),round(h*690/800),
+                               f'command-overlay: open={int(open)} screen={n}')
     def numbered_menu(self,x,y,needle):
         return self.click_wait(x+235,y-2,needle)
     def numbered_view(self,slot,needle):

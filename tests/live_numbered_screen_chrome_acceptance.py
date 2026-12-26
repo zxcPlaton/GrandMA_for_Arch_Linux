@@ -22,21 +22,36 @@ try:
     command=s.grab('01-command-wing')
     s.screen(2)
     empty=s.grab('02-wide-empty')
-    assert not same(command,empty,(790,60,1060,450)), 'Original Command Wing still occupies numbered workspace'
+    assert not same(command,empty,(790,60,1060,450)), 'Physical Command key area still occupies numbered workspace'
+    s.wing(True)
+    empty_overlay=s.grab('02a-overlay-over-empty')
+    s.wing(False);assert same(empty,s.grab('02b-empty-restored'),panel)
     s.click_wait(360,340,'basic-window: opened screen=4')
     s.basic_tab(4)
     s.basic_item(13,'basic-window: opened Stage with native 3D')
     stage=s.grab('03-wide-stage')
     assert not same(empty,stage,(855,45,1055,450)), 'Stage did not occupy the reclaimed right-hand workspace'
     s.wing(True)
-    over=s.grab('04-temporary-command-wing')
-    assert same(stage,over,(20,45,730,450));assert not same(stage,over,(790,60,1060,450))
-    # Deliberately click empty chrome: the covered Stage must not see the
-    # press/wheel, and the same working framebuffer must return after close.
-    mark=len(s.logs());s.click(760,100);s.click(760,100,button=4)
-    assert not any(k in s.logs()[mark:] for k in ('stage-3d:','workspace: focus window','window-drag:','basic-window: opened')), 'Covered window received a Wing chrome click'
-    s.wing(False);assert same(stage,s.grab('05-wing-dismissed'),panel)
-    s.wing(True);s.click_wait(794,385,"console: Store -> line='Store ");s.wing(False)
+    over=s.grab('04-floating-command-overlay')
+    left,top,w,h=s.overlay_rect()
+    assert same(stage,over,(20,45,left-4,450))
+    assert same(stage,over,(left+4,45,1060,top-4))
+    assert not same(stage,over,(left+4,top+4,1060,450))
+    # The same floating panel over two genuinely different workspaces must
+    # preserve an attenuated image of the background in its measured gap.
+    gap=s.overlay_box((66,145,22,195))
+    def distance(a,b,region):
+        d=ImageChops.difference(a.crop(region).convert('RGB'),b.crop(region).convert('RGB'))
+        return sum(sum(pixel) for pixel in d.getdata())
+    underlying=distance(empty,stage,gap)
+    composite=distance(empty_overlay,over,gap)
+    assert underlying>0 and 0<composite<underlying,(underlying,composite)
+    # A *transparent* blank gap still owns its press and wheel. The Stage
+    # underneath must not receive the event or lose its exact saved layout.
+    mark=len(s.logs());s.overlay_key("Background");s.overlay_key("Background",button=4)
+    assert not any(k in s.logs()[mark:] for k in ('stage-3d:','workspace: focus window','window-drag:','basic-window: opened')), 'Covered window received a transparent overlay click'
+    s.wing(False);assert same(stage,s.grab('05-overlay-dismissed'),panel)
+    s.wing(True);s.overlay_key("Store","console: Store -> line='Store ");s.wing(False)
     s.numbered_view(1,'view-button: store dialog screen=2 slot=1')
     s.type('Expanded Stage');s.key('Return');s.wait_log('view-button: stored screen=2 slot=1')
     s.screen(3)
@@ -55,5 +70,5 @@ try:
     assert same(command,returned,(760,50,1110,600))
     assert same(command,returned,(1110,85,1150,600))
     assert 'cmd: "' not in s.logs()
-    print('PASS: actual responsive numbered workspace, compact View rail, temporary Wing, inert covered chrome, Store/Recall and independent screens; no typed desk commands or lighting output',flush=True)
+    print('PASS: actual responsive numbered workspace, compact View rail, translucent floating Overlay, inert covered chrome, Store/Recall and independent screens; no typed desk commands or lighting output',flush=True)
 finally:s.close()

@@ -3,6 +3,12 @@
 #include <algorithm>
 #include <array>
 namespace gma2port {
+// Same modal rectangle for rendering and hardware hit exclusion.
+inline Rect pool_label_rect(Rect host){
+  const int w=std::min(420,host.w-12),h=100;
+  if(w<=100||host.h<=h)return {};
+  return {host.x+(host.w-w)/2,host.y+(host.h-h)/2,w,h};
+}
 struct StoreViewLayout {
   Rect box,title,close,name,all,please;
   std::array<Rect,6> screen{};

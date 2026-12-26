@@ -219,7 +219,8 @@ public:
                        // Layer Control: false hides the attribute/layer strip row.
                        bool show_layers = true,
                        const char* command_prompt = "[Channel]> ",
-                       bool attribute_context=true, bool offline_status=false);
+                       bool attribute_context=true, bool offline_status=false,
+                       std::size_t command_caret=std::string::npos);
     // Draw the two real numbered-screen playback strips using the same physical
     // slot-to-model binding used by executor_hit. Missing assignments stay blank.
     static void render_numbered_executors(Surface& s, int w,int h,const Theme& t,

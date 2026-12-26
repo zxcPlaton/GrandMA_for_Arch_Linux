@@ -73,6 +73,21 @@ public:
     static Rect window_move_rect(int width,int height,const Theme& t);
     static std::size_t key_at(int width, int height, const Theme& t, int px, int py);
     static constexpr std::size_t kNoKey = static_cast<std::size_t>(-1);
+    // Command Overlay is a floating, independently placed presentation of
+    // selected physical keys. The ordinary desk and workspace geometry never
+    // depend on whether it is open. The same rectangles drive paint and hits.
+    static Rect overlay_rect(int width,int height,const Theme& t);
+    static CommandOverlayPlacement overlay_placement_at(int width,int height,const Theme& t,int desired_x,int desired_y);
+    static Rect overlay_title_rect(int width,int height,const Theme& t);
+    static Rect overlay_close_rect(int width,int height,const Theme& t);
+    static Rect overlay_command_rect(int width,int height,const Theme& t);
+    static Rect overlay_plus_rect(int width,int height,const Theme& t);
+    static Rect overlay_key_rect(int width,int height,const Theme& t,std::size_t key);
+    static std::size_t overlay_key_at(int width,int height,const Theme& t,int px,int py);
+    // U1..U4 are visible on the original but their assignment/action is not
+    // decoded. Return 1..4 for a named refusal, never alias a User 1/2 key.
+    static int overlay_user_key_at(int width,int height,const Theme& t,int px,int py);
+
 
     static bool key_is_trackball(std::size_t index);
     static bool key_is_grand_master(std::size_t index);
@@ -101,6 +116,10 @@ public:
                        bool shift_layer, bool blind, bool freeze, bool highlight,
                        int grand_master = 100, bool preview = false, bool solo = false,
                        bool fixture_keyword = false);
+    static void render_overlay(Surface& s,int width,int height,const Theme& t,std::size_t pressed,
+                               bool blind,bool freeze,bool highlight,bool preview,bool solo,
+                               bool fixture_keyword,const std::string& command_text,std::size_t caret,
+                               const std::string& response,bool response_ok,bool offline_status);
 };
 
 } // namespace gma2port

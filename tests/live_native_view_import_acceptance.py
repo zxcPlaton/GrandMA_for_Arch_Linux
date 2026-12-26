@@ -75,7 +75,7 @@ def empty_button(n,slot,label):
     assert same(before,s.grab(label+'-after')), 'Empty view changed the workspace'
 
 def load(name,ok=True,profile=None,path=None,skip_layout=False):
-    s.wing(True);s.click_wait(1054,34,'backup: opened'); s.backup_menu('load')
+    s.wing(True);s.overlay_key("Backup",'backup: opened'); s.backup_menu('load')
     s.type(path or f'{app_root}/shows/{name}.show.gz');s.click(981,610)
     mark=len(s.logs());s.click_wait(966,610,f'backup: load ok={int(ok)}')
     if profile is not None:
@@ -100,7 +100,7 @@ try:
     s.basic_tab(4)
     s.basic_item(13,'basic-window: opened Stage with native 3D')
     stage=s.grab('02-local-stage'); assert not same(stage,empty)
-    s.wing(True);s.click_wait(794,385,"console: Store -> line='Store ");s.wing(False)
+    s.wing(True);s.overlay_key("Store","console: Store -> line='Store ");s.wing(False)
     s.numbered_view(1,'view-button: store dialog screen=2 slot=1')
     s.type('Local sentinel');s.click_wait(668,565,'view-button: stored screen=2 slot=1')
     local_profile=session/'config/gma2port/views-v1.txt'
@@ -167,7 +167,7 @@ try:
         # Save As native content into independent .show, keeping imported
         # ViewStore in its own local scope rather than the native source.
         own_path=('/root' if a.arch_root else str(session))+'/converted.show'
-        s.wing(True);s.click_wait(1054,34,'backup: opened');s.backup_menu('save')
+        s.wing(True);s.overlay_key("Backup",'backup: opened');s.backup_menu('save')
         s.type(own_path);s.click_wait(981,610,'backup: save ok=1');s.backup_menu('close')
         own=(session/'converted.show').read_text()
         assert 'patch 1 universe=1 address=366 footprint=2' in own and 'cue 1 1' in own

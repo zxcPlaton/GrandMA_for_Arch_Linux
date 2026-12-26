@@ -20,6 +20,7 @@
 #include "gma2port/ui.hpp"
 #include "gma2port/window_layout.hpp"
 #include "gma2port/workspace.hpp"
+#include "gma2port/view_ui.hpp"
 
 namespace gma2port {
 
@@ -60,6 +61,7 @@ void draw_console_layout(Surface& s, Ui& ui,
       (session.programmer&&!session.programmer->selection().empty()) || session.console->effects().size()!=0;
   ui.set_attribute_context(attribute_context);
   ui.set_command_wing_open(session.command_wing_open);
+  ui.set_command_overlay_placement(session.command_overlay_placement);
   Theme t=ui.theme();t.button_page_number=static_cast<int>(session.button_page)+1;
   const int w = s.width();
   const int h = s.height();
@@ -262,7 +264,8 @@ void draw_console_layout(Surface& s, Ui& ui,
                               session.response_ok, execs.data(), execs.size(), titles, shown,
                               visible_slot_of(session, focused_window), frames_ptr,
                               show_layers,session.default_keyword==ObjectKind::Fixture?"[Fixture]> ":"[Channel]> ",
-                              attribute_context,session.protocol==nullptr&&session.input==nullptr);
+                              attribute_context,session.protocol==nullptr&&session.input==nullptr,
+                              session.command?session.command->cursor():command_text.size());
   if(t.numbered_playback())Workspace::render_numbered_executors(s,w,h,t,numbered.data(),
                                           static_cast<int>(session.fader_page),static_cast<int>(session.button_page));
   if(t.encoder_screen()){
@@ -456,6 +459,15 @@ void draw_console_layout(Surface& s, Ui& ui,
                                  session.grand_master, session.preview_on,
                                  session.console != nullptr && session.console->solo_on(),
                                  session.default_keyword==ObjectKind::Fixture);
+  // Separate child presentation, above the true workspace and the fixed
+  // hardware deck, but below actual modal dialogs. Sheet Options retains
+  // exclusive precedence over its late hardware handler while it is open.
+  if(session.command_wing_open&&session.sheet_options_window==SessionState::kNoWindow)
+    ConsolePanel::render_overlay(s,w,h,t,session.pressed_console_key,session.blind,session.freeze,
+        session.highlight_on,session.preview_on,session.console&&session.console->solo_on(),
+        session.default_keyword==ObjectKind::Fixture,command_text,
+        session.command?session.command->cursor():command_text.size(),resp,session.response_ok,
+        session.protocol==nullptr&&session.input==nullptr);
 
   // ---- Sheet Options dialog, drawn ON TOP of everything ----------------------------------
   //
@@ -922,9 +934,8 @@ void draw_console_layout(Surface& s, Ui& ui,
   }
   if(session.pool_edit_row>=0){
     const auto area=ConsolePanel::workspace_rect(w,h,t);
-    const int ww=std::min(420,area.w-12),hh=100;
-    if(ww>100&&area.h>hh){
-      Rect box{area.x+(area.w-ww)/2,area.y+(area.h-hh)/2,ww,hh};
+    const auto box=pool_label_rect(area);
+    if(!box.empty()){
       s.fill_rect(box.x,box.y,box.w,box.h,t.panel_dark);
       s.fill_rect(box.x,box.y,box.w,24,0x000075);
       s.stroke_text_line(box.x+4,box.y+6,"Label pool object",t.text,12);

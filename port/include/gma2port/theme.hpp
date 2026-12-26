@@ -2,6 +2,10 @@
 #include <cstdint>
 
 namespace gma2port {
+// Default anchor is before the navigation rail. A user-dragged panel may
+// travel over the ENTIRE physical client, as measured in the original.
+// Normalized moved position is independent of the stored working workspace.
+struct CommandOverlayPlacement { bool moved=false; double x=0.0, y=0.0; };
 
 // The console's colours, measured rather than chosen.
 //
@@ -146,9 +150,10 @@ struct Theme {
     // screens 2–4 (15x10 vs 16x8 cells).
     [[nodiscard]] int user_grid_width(int active) const {return command_hosted_bank()?view_rail_right(active):(external_screen()?active*1083/1266:active*1622/1877);}
     [[nodiscard]] int view_rail_right(int active) const {return external_screen()?active*1195/1266:active*1778/1877;}
-    // Numbered workspace keeps its full dimensions while the optional
-    // hardware Command Wing covers it temporarily.
+    // Floating Command Overlay is independent of all base geometry and the
+    // host's temporary full executor bank. The flag is presentation-only.
     bool command_wing_open=false;
+    CommandOverlayPlacement command_overlay_placement{};
     int title_bar = 26;
     int status_bar = 22;
 

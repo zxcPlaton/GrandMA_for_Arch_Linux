@@ -361,6 +361,7 @@ int main(int argc, char** argv) {
   std::array<AppWindow,7> parked_windows{};
   std::array<std::optional<gma2port::Surface>,7> parked_surfaces{};
   std::array<bool,7> screen_wings{};
+  std::array<gma2port::CommandOverlayPlacement,7> screen_overlay_placements{};
   int active_physical=1;
   unsigned open_mask=1u<<1;
   Display* const display=win.dpy;
@@ -442,9 +443,26 @@ int main(int argc, char** argv) {
   // frame bookkeeping/resize/persistence uses the underlying normal geometry,
   // never the larger full-bank drawing/hit area.
   const auto working_area=[&](){auto th=ui.theme();th.set_executor_bank(0);return gma2port::Workspace::window_area_rect(win.width,win.height,th);};
+  const auto set_command_overlay=[&](bool open,const char* reason){
+    if(open!=session.command_wing_open){
+      session.command_wing_open=open;
+      // A freshly opened overlay always starts at the measured default anchor.
+      session.command_overlay_placement={};
+      std::fprintf(stderr,"command-overlay: open=%d screen=%d reason=%s\n",open?1:0,active_physical,reason);
+      std::fprintf(stderr,"command-wing: open=%d\n",open?1:0); // acceptance trace compatibility
+    }
+  };
+  const auto overlay_visible=[&](){return session.command_wing_open&&session.sheet_options_window==gma2port::SessionState::kNoWindow;};
+  const auto console_key_at=[&](const gma2port::Theme& th,int x,int y,gma2port::Rect top_modal={})->std::size_t {
+    using gma2port::ConsolePanel;
+    if(top_modal.contains(x,y))return ConsolePanel::kNoKey;
+    if(overlay_visible()&&ConsolePanel::overlay_rect(win.width,win.height,th).contains(x,y))
+      return ConsolePanel::overlay_key_at(win.width,win.height,th,x,y);
+    return ConsolePanel::key_at(win.width,win.height,th,x,y);
+  };
   const auto reset_active_frames=[&](){
     frame_screen=session.screen_view;const auto idx=static_cast<std::size_t>(frame_screen);
-    ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(session.external_playback_bank());ui.set_open_numbered_mask(open_mask);ui.set_command_wing_open(session.command_wing_open);
+    ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(session.external_playback_bank());ui.set_open_numbered_mask(open_mask);ui.set_command_wing_open(session.command_wing_open);ui.set_command_overlay_placement(session.command_overlay_placement);
     const auto area=working_area();
     const auto count=gma2port::visible_window_count(session);
     if(screen_frames_ready[idx]){window_frames=screen_frames[idx];window_frames.recontain(screen_frame_areas[idx],area);}
@@ -461,6 +479,7 @@ int main(int argc, char** argv) {
       window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);
       screen_frames[old]=window_frames;screen_frame_areas[old]=working_area();screen_frames_ready[old]=true;
       screen_wings[static_cast<std::size_t>(active_physical)]=session.command_wing_open;
+      screen_overlay_placements[static_cast<std::size_t>(active_physical)]=session.command_overlay_placement;
       auto& oldwindow=parked_windows[static_cast<std::size_t>(active_physical)];oldwindow=win;
       parked_surfaces[static_cast<std::size_t>(active_physical)]=std::move(surface);
       win=target;target={};active_physical=n;
@@ -471,7 +490,8 @@ int main(int argc, char** argv) {
       auto& pixels=parked_surfaces[static_cast<std::size_t>(n)];
       if(pixels){surface=std::move(*pixels);pixels.reset();}else surface=gma2port::Surface(win.width,win.height);
       gma2port::switch_screen_view(session,gma2port::SessionState::view_for_public_screen(n));
-      session.command_wing_open=screen_wings[static_cast<std::size_t>(n)];reset_active_frames();
+      session.command_wing_open=screen_wings[static_cast<std::size_t>(n)];
+      session.command_overlay_placement=screen_overlay_placements[static_cast<std::size_t>(n)];reset_active_frames();
       std::fprintf(stderr,"screen-window: activated screen=%d xid=0x%lx\n",n,static_cast<unsigned long>(win.win));
     }else if(session.screen_view!=gma2port::SessionState::view_for_public_screen(n)){
       gma2port::switch_screen_view(session,gma2port::SessionState::view_for_public_screen(n));reset_active_frames();
@@ -629,6 +649,7 @@ int main(int argc, char** argv) {
   std::string response_text;
   int dragging_executor = -1;
   struct ClientDrag {bool active=false;int root_x=0,root_y=0,start_x=0,start_y=0;} client_drag;
+  struct OverlayDrag {bool active=false;int press_x=0,press_y=0,start_x=0,start_y=0;} overlay_drag;
   // §E: the Masters row whose fader is being dragged, or -1. Clicking a master already set a value
   // at the click point; without this a fader could only be jumped, not pulled, which is exactly the
   // "clickable but not draggable" gap the spec's fader requirement leaves open.
@@ -821,10 +842,10 @@ int main(int argc, char** argv) {
     const auto defaults=std::make_unique<SessionState>();
     session.windows=defaults->windows;session.focus_window=defaults->focus_window;
     session.window_pool_kind=defaults->window_pool_kind;session.screen_view=SessionState::view_for_public_screen(active_physical);
-    session.external_banks={};screen_wings.fill(false);
-    session.return_view=defaults->return_view;session.command_wing_open=false;session.active_view_page=1;
+    session.external_banks={};screen_wings.fill(false);screen_overlay_placements.fill({});
+    session.return_view=defaults->return_view;session.command_wing_open=false;session.command_overlay_placement={};session.active_view_page=1;
     session.layer_control=true;session.multi_control=false;
-    ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(0);ui.set_command_wing_open(false);
+    ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(0);ui.set_command_wing_open(false);ui.set_command_overlay_placement({});
     session.window_pool_grids={};session.screen_pool_grids={};
     session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
     session.screen_stage_settings={};session.set_stage_settings({});
@@ -1137,11 +1158,11 @@ int main(int argc, char** argv) {
     // deleted one changes the count, and the default layout is a grid over that count.
     {
       const auto previous_area=working_area();
-      if(frame_screen!=session.screen_view)session.command_wing_open=false;
       ui.set_workspace_screen(session.public_screen_number());
       ui.set_extern_playback_bank(session.external_playback_bank());ui.set_open_numbered_mask(open_mask);
       ui.set_attribute_context(!console.patch().entries().empty()||!programmer.selection().empty()||console.effects().size()!=0);
       ui.set_command_wing_open(session.command_wing_open);
+      ui.set_command_overlay_placement(session.command_overlay_placement);
       const std::size_t shown_now = visible_window_count(session);
       const auto area=working_area();
       if(frame_screen==session.screen_view)for(std::size_t i=0;i<session.windows.size();++i)if(frame_cells[i]!=session.windows[i])session.window_pool_grids[i]={};
@@ -1206,11 +1227,11 @@ int main(int argc, char** argv) {
     const std::string current_response=session.response?session.response:"";
     if(current_response!=last_numbered_response){
       last_numbered_response=current_response;
-      if(ui.theme().numbered_playback()&&!session.response_ok&&!current_response.empty()){
+      if(ui.theme().numbered_playback()&&!overlay_visible()&&!session.response_ok&&!current_response.empty()){
         numbered_notice=current_response;numbered_notice_until=now_seconds()+3.;
       }else numbered_notice_until=0;
     }
-    if(!ui.theme().numbered_playback())numbered_notice_until=0;
+    if(!ui.theme().numbered_playback()||overlay_visible())numbered_notice_until=0;
     if(numbered_notice_until>now_seconds()&&!numbered_notice.empty()){
       const auto area=gma2port::Workspace::numbered_strip_rect(win.width,win.height,ui.theme());
       const int h=22,w=std::min(area.w-8,600),x=area.x+4,y=area.y+4;
@@ -1235,6 +1256,8 @@ int main(int argc, char** argv) {
         auto& dst=parked_windows[static_cast<std::size_t>(n)];if(!dst.win)continue;
         auto& ps=parked_surfaces[static_cast<std::size_t>(n)];if(!ps||ps->width()!=dst.width||ps->height()!=dst.height)ps.emplace(dst.width,dst.height);
         const auto sv=gma2port::SessionState::view_for_public_screen(n);gma2port::switch_screen_view(*copy,sv);copy->command_wing_open=screen_wings[static_cast<std::size_t>(n)];
+        copy->command_overlay_placement=screen_overlay_placements[static_cast<std::size_t>(n)];
+        copy->pressed_console_key=gma2port::SessionState::kNoConsoleKey; // own host only
         if(std::find(copy->windows.begin(),copy->windows.end(),gma2port::SessionState::WindowType::ChannelSheet)!=copy->windows.end())gma2port::refresh_channel_rows(*copy,summary,false);
         gma2port::Ui render_ui(ui.theme());render_ui.set_workspace_screen(n);render_ui.set_extern_playback_bank(copy->external_playback_bank());render_ui.set_open_numbered_mask(open_mask);
         const auto idx=static_cast<std::size_t>(sv);auto area=area_for(n);gma2port::WindowLayout layout;
@@ -2004,14 +2027,15 @@ int main(int argc, char** argv) {
   double last_log = 0.0;
   std::optional<double> clear_hold_started;
   std::optional<Time> store_press_time;
+  bool store_press_overlay=false,pressed_overlay_key=false;
   int pointer_owner=0;
   const auto cancel_mouse_gesture=[&](){
     // In a desk with several X clients, a momentary Flash/hold/drag is
     // owned by its press window. Focus loss and unmap must release it, not
     // allow a later event in a different window to latch/retarget output.
     if(flashing_executor>=0){(void)console.press_executor(static_cast<std::size_t>(flashing_executor),false);flashing_executor=-1;}
-    clear_hold_started.reset();store_press_time.reset();dragging_executor=-1;dragging_master=-1;
-    stage_drag.active=false;client_drag.active=false;session.color_picker_drag=-1;
+    clear_hold_started.reset();store_press_time.reset();store_press_overlay=false;pressed_overlay_key=false;dragging_executor=-1;dragging_master=-1;
+    stage_drag.active=false;client_drag.active=false;overlay_drag.active=false;session.color_picker_drag=-1;
     session.scrollbar_dragging=false;session.scrollbar_drag_window=-1;session.scrollbar_drag_horizontal=false;
     session.drag_window=-1;session.drag_mode=gma2port::DragMode::Idle;
     window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);
@@ -2425,6 +2449,14 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
+        // A visible floating command field owns Esc before the old desk-wide
+        // Clear fallback. Cancel its shared pending input, not the programmer
+        // or the overlay itself (the latter closes only by X or navigation).
+        if(overlay_visible()){
+          if(!line.empty()){line.clear();session.set_response("Command cancelled",true);}
+          std::fprintf(stderr,"command-overlay: Esc screen=%d (kept open)\n",active_physical);
+          redraw();break;
+        }
         // Esc is the Clear key on a grandMA, not an exit. Until this change it quit the
         // program outright -- an operator clearing the programmer lost the whole show,
         // which is the single most expensive way this port could differ from the real
@@ -2615,7 +2647,7 @@ int main(int argc, char** argv) {
         if(ev.xbutton.button==Button1){
           const int mx=ev.xbutton.x,my=ev.xbutton.y;
           const auto lay=fixture_wizard_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
-          const auto key=ConsolePanel::key_at(win.width,win.height,ui.theme(),mx,my);
+          const auto key=console_key_at(ui.theme(),mx,my,lay.box);
           std::string_view hardware=key==ConsolePanel::kNoKey?"":ConsolePanel::keys()[key].label;
           if(lay.cancel.contains(mx,my)||hardware=="Esc"){session.fixture_wizard_open=false;session.fixture_wizard_focus=-1;session.setup_tab=SessionState::SetupTab::Schedule;}
           else if(lay.apply.contains(mx,my)||hardware=="Please")apply_fixture_wizard();
@@ -2646,11 +2678,12 @@ int main(int argc, char** argv) {
         redraw();break;
       }
       if(session.pool_edit_row>=0){
-        const auto key=gma2port::ConsolePanel::key_at(win.width,win.height,ui.theme(),ev.xbutton.x,ev.xbutton.y);
+        const auto box=gma2port::pool_label_rect(gma2port::ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
+        const auto key=console_key_at(ui.theme(),ev.xbutton.x,ev.xbutton.y,box);
         if(key!=gma2port::ConsolePanel::kNoKey && ev.xbutton.button==Button1){
           const std::string_view hardware=gma2port::ConsolePanel::keys()[key].label;
           if(hardware=="Please")enter_action();
-          else if(hardware=="Command Overlay"&&ui.theme().expanded_workspace){session.command_wing_open=!session.command_wing_open;std::fprintf(stderr,"command-wing: open=%d\n",session.command_wing_open?1:0);}
+          else if(hardware=="Command Overlay")set_command_overlay(!session.command_wing_open,"nav");
           else if(hardware=="Esc"){session.pool_edit_row=-1;session.pool_edit_buffer.clear();}
         }
         redraw();break;
@@ -2712,7 +2745,7 @@ int main(int argc, char** argv) {
         if(ev.xbutton.button==Button4||ev.xbutton.button==Button5)
           session.attribute_calculator_scroll=std::clamp(session.attribute_calculator_scroll+(ev.xbutton.button==Button4?-1:1),0,max_scroll);
         else if(ev.xbutton.button==Button1){
-          const auto key=ConsolePanel::key_at(win.width,win.height,ui.theme(),mx,my);
+          const auto key=console_key_at(ui.theme(),mx,my,lay.box);
           std::string_view hardware=key==ConsolePanel::kNoKey?"":ConsolePanel::keys()[key].label;
           if(lay.close.contains(mx,my)||hardware=="Esc")session.attribute_calculator_open=false;
           else if(lay.please.contains(mx,my)||hardware=="Please")calculator_apply_numeric();
@@ -2733,7 +2766,7 @@ int main(int argc, char** argv) {
         if(ev.xbutton.button==Button1){
           const int mx=ev.xbutton.x,my=ev.xbutton.y;
           const auto lay=store_view_layout(ConsolePanel::workspace_rect(win.width,win.height,ui.theme()));
-          const auto key=ConsolePanel::key_at(win.width,win.height,ui.theme(),mx,my);
+          const auto key=console_key_at(ui.theme(),mx,my,lay.box);
           const std::string_view hardware=key==ConsolePanel::kNoKey?"":ConsolePanel::keys()[key].label;
           if(lay.close.contains(mx,my)||hardware=="Esc"){session.store_view_dialog=false;session.rename_view_id=0;}
           else if(lay.please.contains(mx,my)||hardware=="Please")apply_store_view();
@@ -2816,8 +2849,8 @@ int main(int argc, char** argv) {
         }
         break;
       }
-      const bool wing_hit=ui.theme().expanded_workspace&&ui.theme().command_wing_open&&
-        gma2port::ConsolePanel::console_rect(win.width,win.height,ui.theme()).contains(ev.xbutton.x,ev.xbutton.y);
+      const bool wing_hit=overlay_visible()&&
+        gma2port::ConsolePanel::overlay_rect(win.width,win.height,ui.theme()).contains(ev.xbutton.x,ev.xbutton.y);
       if(wing_hit&&ev.xbutton.button!=Button1)break;
       if (!wing_hit&&session.view == gma2port::SessionState::View::Setup) {
         auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
@@ -3350,15 +3383,43 @@ int main(int argc, char** argv) {
           break;
         }
 
-        // A click in the hardware panel.
-        const std::size_t key = ConsolePanel::key_at(win.width, win.height, th, mx, my);
+        // Top modal dialogs above have precedence. Within the floating panel,
+        // only its actual tiles may act; the translucent body is not click-through.
+        if(wing_hit){
+          if(ConsolePanel::overlay_close_rect(win.width,win.height,th).contains(mx,my)){
+            set_command_overlay(false,"X");overlay_drag.active=false;redraw();break;
+          }
+          if(ConsolePanel::overlay_title_rect(win.width,win.height,th).contains(mx,my)){
+            const auto r=ConsolePanel::overlay_rect(win.width,win.height,th);
+            overlay_drag={true,mx,my,r.x,r.y};
+            std::fprintf(stderr,"command-overlay: drag begin screen=%d\n",active_physical);break;
+          }
+          if(ConsolePanel::overlay_plus_rect(win.width,win.height,th).contains(mx,my)){
+            session.set_response("Command status menu is not implemented",false);redraw();break;
+          }
+          if(ConsolePanel::overlay_command_rect(win.width,win.height,th).contains(mx,my)){
+            std::fprintf(stderr,"command-overlay: command focus screen=%d\n",active_physical);redraw();break;
+          }
+          const int user=ConsolePanel::overlay_user_key_at(win.width,win.height,th,mx,my);
+          if(user){session.set_response("U"+std::to_string(user)+": not implemented",false);
+            std::fprintf(stderr,"command-overlay: U%d unsupported screen=%d\n",user,active_physical);redraw();break;}
+        }
+        // The real overlay's hardware indices enter the SAME dispatcher as
+        // ordinary physical keys, preserving shared selection/command/programmer.
+        const std::size_t key = console_key_at(th,mx,my);
+        if(wing_hit&&key==ConsolePanel::kNoKey)break;
         if (key != ConsolePanel::kNoKey) {
           const auto& k = ConsolePanel::keys()[key];
           session.pressed_console_key = key;
+          pressed_overlay_key=wing_hit;
           const std::string label = k.label != nullptr ? k.label : "";
           const std::string text = k.text != nullptr ? k.text : "";
-          if(label=="Store"&&ev.xbutton.button==Button1&&line.empty())store_press_time=ev.xbutton.time;
-          if (label == "TRACKBALL") {
+          if(wing_hit)std::fprintf(stderr,"command-overlay: key screen=%d label=%s\n",active_physical,label.c_str());
+          if(label=="Store"&&ev.xbutton.button==Button1&&line.empty()){store_press_time=ev.xbutton.time;store_press_overlay=wing_hit;}
+          if(label=="Esc"&&wing_hit){
+            if(!line.empty()){line.clear();session.set_response("Command cancelled",true);}
+            std::fprintf(stderr,"command-overlay: Esc screen=%d (kept open)\n",active_physical);
+          } else if (label == "TRACKBALL") {
             std::fprintf(stderr, "console: TRACKBALL (no pointer control in this port)\n");
           } else if (label == "Setup") {
             // Setup is immediate, not text appended to a pending command.
@@ -3437,7 +3498,7 @@ int main(int argc, char** argv) {
             }
             if (label == "Backup") {
               session.view = gma2port::SessionState::View::Cues;
-              session.command_wing_open=false; // modal supersedes the Wing
+              set_command_overlay(false,"backup"); // existing modal supersedes the Wing
               backup.open();
               redraw();
               break;
@@ -3477,22 +3538,9 @@ int main(int argc, char** argv) {
               break;
             }
             else if (label == "Command Overlay") {
-              // On a numbered screen, show the Command Wing over the
-              // same workspace. Closing it retains focus and pending verbs.
-              if(th.expanded_workspace||session.command_wing_open){
-                session.command_wing_open=!session.command_wing_open;
-                std::fprintf(stderr,"command-wing: open=%d\n",session.command_wing_open?1:0);
-                redraw();break;
-              }
-              // Preserve the dedicated Command screen overlay behaviour.
-              if (session.screen_view == SV::Overlay) {
-                // Closing restores the view the overlay was opened from, THROUGH the same switch,
-                // so that screen's arrangement comes back rather than its default.
-                switch_screen_view(session, session.return_view);
-              } else {
-                session.return_view = session.screen_view;
-                switch_screen_view(session, SV::Overlay);
-              }
+              set_command_overlay(!session.command_wing_open,"nav");
+              overlay_drag.active=false;
+              redraw();break;
             } else if (label == "Executor 1-15\n101-115") {
               navigate_executor_bank(1);
             } else if (label == "Executor 16-30\n116-130") {
@@ -3906,8 +3954,23 @@ int main(int argc, char** argv) {
               session.store_view_dialog=true;session.store_view_screen=screen;session.store_view_slot=view_slot;
               session.store_view_replace=id!=0;session.rename_view_id=0;
               session.store_view_name="View "+std::to_string(session.user_views.next_free_id());session.store_name_selected=true;
-              const auto preview_area=Workspace::window_area_rect(win.width,win.height,th);
-              session.pending_view_thumbnail=ViewThumbnail::capture(surface,preview_area);
+              // A View stores the ordinary workspace, not a transient bank or
+              // floating hardware panel. Capture that same workspace even
+              // when Store was pressed on the overlay and this slot is exposed.
+              const auto preview_area=working_area();
+              if(session.command_wing_open||session.external_playback_bank()!=0){
+                auto preview_session=std::make_unique<SessionState>(session);
+                preview_session->command_wing_open=false;
+                preview_session->store_view_dialog=false;
+                preview_session->external_banks[static_cast<std::size_t>(screen)]=0;
+                Ui preview_ui(ui.theme());
+                Surface preview_surface(win.width,win.height);
+                draw_console_layout(preview_surface,preview_ui,summary,browser,*preview_session,line.text(),
+                                    preview_session->focus_window,preview_session->active_attribute_tab,
+                                    preview_session->active_value_layer,&window_frames,
+                                    preview_session->layer_control&&!preview_session->multi_control);
+                session.pending_view_thumbnail=ViewThumbnail::capture(preview_surface,preview_area);
+              }else session.pending_view_thumbnail=ViewThumbnail::capture(surface,preview_area);
               std::fprintf(stderr,"view-button: thumbnail area=%d,%d,%d,%d\n",preview_area.x,preview_area.y,preview_area.w,preview_area.h);
               session.store_view_screens.fill(false);if(screen>0)session.store_view_screens[screen-1]=true;
               session.store_view_notice=id?"Replace button assignment? Please confirms":"Select screens and name";
@@ -7162,14 +7225,18 @@ int main(int argc, char** argv) {
       }
       break;
     }
-    case ButtonRelease:
+    case ButtonRelease: {
+      const bool released_overlay_key=pressed_overlay_key&&ev.xbutton.button==Button1;
+      if(released_overlay_key){pressed_overlay_key=false;session.pressed_console_key=gma2port::ConsolePanel::kNoKey;}
+      if(overlay_drag.active){overlay_drag.active=false;std::fprintf(stderr,"command-overlay: drag end screen=%d\n",active_physical);redraw();break;}
       if(client_drag.active){client_drag.active=false;std::fprintf(stderr,"screen-window: move end screen=%d\n",active_physical);break;}
       if (ev.xbutton.button == Button1) clear_hold_started.reset();
       if(session.color_picker_open&&ev.xbutton.button==Button1){session.color_picker_drag=-1;break;}
       if(store_press_time&&ev.xbutton.button==Button1){
         const auto held=ev.xbutton.time-*store_press_time;store_press_time.reset();
-        const auto key=gma2port::ConsolePanel::key_at(win.width,win.height,ui.theme(),ev.xbutton.x,ev.xbutton.y);
-        if(held>=500&&key!=gma2port::ConsolePanel::kNoKey&&std::string_view(gma2port::ConsolePanel::keys()[key].label)=="Store"&&line.text()=="Store "){
+        const bool released_on_overlay=overlay_visible()&&gma2port::ConsolePanel::overlay_rect(win.width,win.height,ui.theme()).contains(ev.xbutton.x,ev.xbutton.y);
+        const auto key=console_key_at(ui.theme(),ev.xbutton.x,ev.xbutton.y);
+        if(held>=500&&released_on_overlay==store_press_overlay&&key!=gma2port::ConsolePanel::kNoKey&&std::string_view(gma2port::ConsolePanel::keys()[key].label)=="Store"&&line.text()=="Store "){
           session.preset_scope_open=true;session.pressed_console_key=gma2port::ConsolePanel::kNoKey;
           std::fprintf(stderr,"preset-scope: store options opened\n");redraw();break;
         }
@@ -7246,8 +7313,18 @@ int main(int argc, char** argv) {
         flashing_executor = -1;
         redraw();
       }
+      if(released_overlay_key)redraw();
       break;
+    }
     case MotionNotify:
+      if(overlay_drag.active){
+        if(ev.xmotion.state&Button1Mask){
+          session.command_overlay_placement=gma2port::ConsolePanel::overlay_placement_at(win.width,win.height,ui.theme(),
+              overlay_drag.start_x+ev.xmotion.x-overlay_drag.press_x,overlay_drag.start_y+ev.xmotion.y-overlay_drag.press_y);
+          redraw();
+        }else overlay_drag.active=false;
+        break;
+      }
       if(client_drag.active){XMoveWindow(display,win.win,client_drag.start_x+ev.xmotion.x_root-client_drag.root_x,client_drag.start_y+ev.xmotion.y_root-client_drag.root_y);XFlush(display);break;}
       if(session.color_picker_open){
         using namespace gma2port;

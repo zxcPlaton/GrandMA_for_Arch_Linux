@@ -208,19 +208,26 @@ def synthetic():
     bank_lamps(5,1,'extern5-active-lamp-reopened')
     route(5,1,0,ALL)
     assert same(arranged[5],snap(5,'extern5-original-grid-after-reopen'),body(5))
-    # The existing (opaque) native Wing is not a pixel reproduction of the
-    # original translucent overlay. Its *state* and physical nav must survive
-    # both changing banks and returning to normal Command.
+    # The measured floating Command Overlay has a translucent blue title
+    # and a grey navigation label, not a latched gold Wing lamp. Verify
+    # actual panel visibility through both banks and the return to Command.
+    def overlay_visible(image):
+        crop=image.crop(s.overlay_box((10,5,500,24))).convert('RGB')
+        colors=list(crop.getdata())
+        return sum(b>r+35 and b>g+35 for r,g,b in colors)>len(colors)//4
     route(1,1,1,ALL);select(1);s.wing(True)
-    assert yellow_label(snap(1,'command-wing-open-in-bank1'),690)>8
+    wing=snap(1,'command-overlay-open-in-bank1')
+    assert overlay_visible(wing) and yellow_label(wing,690)<=8
     route(1,2,2,ALL)
-    assert yellow_label(snap(1,'command-wing-retained-in-bank2'),690)>8
+    wing=snap(1,'command-overlay-retained-in-bank2')
+    assert overlay_visible(wing) and yellow_label(wing,690)<=8
     route(1,2,0,ALL)
-    wing=snap(1,'command-wing-retained-after-bank-repeat')
-    assert yellow_label(wing,690)>8
-    bank_lamps(1,0,'command-no-bank-with-wing',wing)
+    wing=snap(1,'command-overlay-retained-after-bank-repeat')
+    assert overlay_visible(wing) and yellow_label(wing,690)<=8
+    bank_lamps(1,0,'command-no-bank-with-overlay',wing)
     select(1);s.wing(False)
-    assert yellow_label(snap(1,'command-wing-closed'),690)<=8
+    closed=snap(1,'command-overlay-closed')
+    assert not overlay_visible(closed) and yellow_label(closed,690)<=8
     # Resize a physical client while temporary bank is active; leave bank at
     # the new viewport, then return to the original size without layout drift.
     route(2,1,1,ALL)

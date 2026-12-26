@@ -16,7 +16,8 @@ def press(*labels):
     if numbered:s.wing(True)
     for key in labels:
         offset=len(s.logs())
-        s.click(*keys[key],wait=.15)
+        if numbered:s.overlay_key(key,wait=.15)
+        else:s.click(*keys[key],wait=.15)
         # Dispatch must finish before the next physical key or wing control.
         # The Please key commits via the command path, not a keypad echo.
         s.wait_log('cmd: "' if key=="Please" else f"console: {key} ",offset)
@@ -86,12 +87,12 @@ try:
     # Hold the actual physical Clear button: it must complete all stages
     # before release, not rely on a synthetic command or three fake taps.
     start=press("1","At","At");s.wait_log('cmd: "1 At At " -> ok=1',start)
-    s.wing(True);start=len(s.logs());s.motion(*keys["Clear"])
+    s.wing(True);start=len(s.logs());s.motion(*s.overlay_point("Clear"))
     s.x.XSync(s.d,0);time.sleep(.35)
     s.xt.XTestFakeButtonEvent(s.d,1,1,0);s.x.XSync(s.d,0)
     s.wait_log("console: Clear hold -> programmer cleared",start,timeout=4)
     held=capture("07e_clear_held")
-    assert not diff(zero,held,(10,45,730,445)),"hold Clear did not remove output"
+    assert not diff(zero,held,(10,45,s.overlay_rect()[0]-7,445)),"hold Clear did not remove output"
     s.xt.XTestFakeButtonEvent(s.d,1,0,0);s.x.XSync(s.d,0);time.sleep(.2);s.wing(False)
     # Actual numeric key sequence and operator order; Store + empty Group button.
     s.screen(2);numbered=True
@@ -126,7 +127,7 @@ try:
     s.click_wait(46,310,"pool-edit: group 1")
     for _ in range(24):s.key("BackSpace")
     s.type("FOH Warm")
-    s.wing(True);s.click_wait(*keys["Please"],"pool-edit-commit: ok=1 Group 1");s.wing(False)
+    s.wing(True);s.overlay_key("Please","pool-edit-commit: ok=1 Group 1");s.wing(False)
     press("Clear")
     s.click_wait(46,310,"pool-click: row 0 (group 1)")
     capture("09_foh_group_recalled")
@@ -154,7 +155,7 @@ try:
     s.screen(3);numbered=True
     cue2=capture("13_cue2_output")
     assert diff(cue1,cue2,(10,45,1060,445))
-    s.wing(True);s.click_wait(1054,34,"backup: opened")
+    s.wing(True);s.overlay_key("Backup","backup: opened")
     s.backup_menu("save")
     s.click_wait(981,610,"backup: save ok=1")
     saved=(s.root/"Untitled.show").read_text()

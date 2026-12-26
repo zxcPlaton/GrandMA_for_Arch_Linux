@@ -596,9 +596,10 @@ struct SessionState {
 
     BasicWindowTab basic_window_tab = BasicWindowTab::Sheets;
     std::string basic_window_notice;
-    // Masters and Command Overlay are specialised panels; all numbered and
-    // external screens have their own editable user-defined workspace.
+    // Command Overlay is a separate floating presentation owned by the
+    // physical client, never a new workspace or independent programmer.
     bool command_wing_open=false;
+    CommandOverlayPlacement command_overlay_placement{};
     bool has_workspace() const {
         return screen_view != ScreenView::Masters && screen_view != ScreenView::Overlay && external_playback_bank()==0;
     }
@@ -848,6 +849,7 @@ public:
     void set_open_numbered_mask(unsigned mask){t_.open_numbered_mask=mask;}
     void set_attribute_context(bool on) { t_.attribute_context=on; }
     void set_command_wing_open(bool b) { t_.command_wing_open=b; }
+    void set_command_overlay_placement(CommandOverlayPlacement p){t_.command_overlay_placement=p;}
 
     // Sets which view the geometry describes. The window calls this before both rendering and
     // hit-testing, so a click always lands on the pixels that were drawn for that view. Default

@@ -49,7 +49,7 @@ try:
     s.click_wait(55,44,"stage-3d: control=0 enabled=1 ok=1")
     # Official Store -> View button -> naming and selected screen; current
     # state is captured, not a fake screenshot or a hard-coded preset.
-    s.wing(True);s.click_wait(794,385,"console: Store -> line='Store ");s.wing(False)
+    s.wing(True);s.overlay_key("Store","console: Store -> line='Store ");s.wing(False)
     s.numbered_view(1,"view-button: store dialog screen=2 slot=1")
     s.grab("store_view_dialog")
     s.type("Stage view")

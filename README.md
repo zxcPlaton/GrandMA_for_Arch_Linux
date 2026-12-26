@@ -6,26 +6,26 @@ x86-64, независимая реализация поддержанного �
 части формата grandMA2. **Без Wine, Windows, исполняемых файлов MA Lighting и
 исходного шоу.**
 
-> Версия этой сборки — [v1.40.0 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.40.0).
+> Версия этой сборки — [v1.41.2 (предварительный релиз)](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/tag/v1.41.2).
 > Это работающая независимая реконструкция, а не оригинальная программа или
 > доказанная полная замена onPC. Совместимость с реальным оборудованием ещё не проверена.
 
 ## Скачать и запустить
 
-**[Скачать v1.40.0 — Linux x86_64](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.40.0/gma2port-v1.40.0-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
+**[Скачать v1.41.2 — Linux x86_64](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases/download/v1.41.2/gma2port-v1.41.2-linux-x86_64.tar.gz)** · [Все релизы](https://github.com/zxcPlaton/GrandMA_for_Arch_Linux/releases)
 
 В терминале Arch Linux, в каталоге со скачанным архивом:
 
 ```bash
 sudo pacman -S --needed libx11 zlib gcc-libs expat
-tar -xzf gma2port-v1.40.0-linux-x86_64.tar.gz
-cd gma2port-v1.40.0-linux-x86_64
+tar -xzf gma2port-v1.41.2-linux-x86_64.tar.gz
+cd gma2port-v1.41.2-linux-x86_64
 ./bin/gma2-port
 ```
 
 Откроется пустое шоу. Физический пульт не нужен. **Stage открывается мышью**:
 щелчок по свободному рабочему полю → **Other → Stage**. Чтобы сохранить вид
-отдельно: **Screen 2 → Other → Stage → Command Overlay → Store → Command Overlay → V1 → Please**. Панель Command Overlay временная; CMD возвращает полный командный экран.
+отдельно: **Screen 2 → Other → Stage → Command Overlay → Store → Command Overlay → V1 → Please**. Command Overlay — временная полупрозрачная панель с реальными клавишами общей командной строки; CMD поднимает полное окно Command.
 После очистки вызови **V1**. [Сквозная проверка и границы по всем 14 главам](docs/official-quickstart-acceptance.md). [Отчёт, 17 GUI-сценариев и два снимка v1.38.0](docs/quickstart-v1.38-verification.md).
 
 ### Fixtures и shows
@@ -85,8 +85,18 @@ Screen 2/3/4 и Extern 1/2 открывают **настоящие отдель�
 рабочую сетку; у Screen 2–6 остаётся View rail, у Command его нет. Эти правила
 проверены в живом onPC 3.9.63.11. Пропорции сверены с предоставленными PNG. Это **не**
 заявление о попиксельном совпадении: различаются шрифт, точное оформление
-элементов, ОС chrome и пока не все прозрачные overlays/диалоги.
-[Результаты нового multiwindow gate](docs/multiwindow-verification-2026-12-26.md).
+элементов, ОС chrome и некоторые панели/диалоги.
+[Результаты multiwindow gate](docs/multiwindow-verification-2026-12-26.md).
+
+**Command Overlay** теперь открывает полупрозрачную аппаратную панель поверх
+текущего workspace или Executor в том же окне. Панель можно перетаскивать за
+синий заголовок; повтор кнопки или X закрывает её, а повторное открытие
+возвращает её к правому нижнему краю. В каждом из шести окон она независима,
+но клавиши Fixture, Channel, Group, At, цифры, Please, Full и Clear используют
+одну общую модель света и командную строку. Рабочая раскладка не подменяется.
+Наличие клавиши в эталонной раскладке не гарантирует ещё не реализованную
+аппаратную функцию. U1–U4 и статусное меню явно помечены как неподдержанные.
+[Отчёт по Overlay](docs/command-overlay-verification-2026-12-26.md).
 
 Рабочая раскладка хранится отдельно от сохранённых Views, с раздельными
 профилями для анонимного и для именованных независимых шоу. Backup → New →
