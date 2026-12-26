@@ -58,6 +58,22 @@ std::optional<Screens> arrange(const NativeView& v,const NativeProfile& p,const 
             const auto [type,pool]=kind(w.type,physical);
             a.windows[i]=type;a.pools[i]=pool;a.options[i].native_type=w.type;
             a.options[i].native_data=w.data_words;a.options[i].native_data_semantics_verified=w.data_semantics_verified&&w.data_words.has_value();
+            const auto stage6_authority=stage6_native_settings_authority(w.type,w.data_words);
+            if(stage6_authority!=Stage6NativeSettingsAuthority::NotStage6){
+                // Data words retained verbatim; no controlled paired stage6
+                // instance options mapping is established.
+                a.options[i].native_data_semantics_verified=false;
+                local.push_back(prefix+code(w.type)+": "+std::string(stage6_native_settings_notice(stage6_authority)));
+            }
+            if(type==WT::LayoutView){
+                auto provenance=native_layout_presentation(w.layout_settings);
+                a.options[i].stage6.native_layout=provenance;
+                a.options[i].layout.linked_layout=provenance.initial_native_link();
+                // The raw 4 Data words are different from class237 settings;
+                // retain them, never infer an alternate link from them.
+                a.options[i].native_data_semantics_verified=false;
+                if(a.options[i].layout.linked_layout<0)local.push_back(prefix+"LAYO native link unavailable; explicitly choose a Layout");
+            }
             if(type==WT::Info&&w.data_words&&w.data_semantics_verified){
                 const auto& d=*w.data_words;
                 // Controlled SINF Selected=(5,0,12,0), Fixed=(5,1,12,0),
@@ -72,7 +88,7 @@ std::optional<Screens> arrange(const NativeView& v,const NativeProfile& p,const 
             }
 
             a.options[i].native_geometry={w.x,w.y,w.cols,w.rows,cols,rows,canvas.authority};
-            if(type==WT::ViewPool||type==WT::LayoutPool||is_stage5_grid_pool(type)||(type==WT::Pool&&is_grid_pool(pool)))a.pool_grids[i]={w.cols,w.rows};
+            if(type==WT::ViewPool||type==WT::LayoutPool||is_stage5_grid_pool(type)||is_stage6_grid_pool(type)||(type==WT::Pool&&(is_grid_pool(pool)||pool==PoolKind::Timer)))a.pool_grids[i]={w.cols,w.rows};
             if(!a.pool_grids[i].valid()){d.push_back(prefix+"display "+std::to_string(display)+" pool grid exceeds bounded capacity");valid=false;break;}
             if(type==WT::StageView&&p.camera_collection_present){a.stage_3d=true;a.stage_scenery_visible=true;a.stage_wireframe=true;a.stage_camera=p.default_camera;}
             a.frames[i]={double(w.x)/cols,double(w.y)/rows,double(w.cols)/cols,double(w.rows)/rows};

@@ -46,6 +46,15 @@ def layout(name,refs,items,unknown_shapes=False):
     return 75,group,[(236,data,styles)]
 
 
+def layout_widget(display,x,y,rows,cols,target=0xffffffff):
+    """Independent synthetic widget with the actually controlled class237
+    Selected vs fixed Layout1 field pattern; sibling bodies opaque.
+    Short/other variants intentionally use widget() to exercise unknown."""
+    kind,base,_=widget('LAYO',display,x,y,rows,cols)
+    body=bytes(base)+bytes(28)  # counted child block begins at +92
+    measured=bytes(24)+u32(24,63536,0,target,191,2,0,0,0)
+    return kind,body,[(237,measured,None),(61,bytes(116),None),(256,bytes(28),None)]
+
 def build(path: Path):
     data=bytearray(b'MA DATA\0'+u32(0x03093f0b))
     # Synthetic order intentionally differs from canonical allocation order:
@@ -69,11 +78,11 @@ def build(path: Path):
     # Actual native profile that projects both measured widget type codes
     # onto independent hosts and stores their corresponding View buttons.
     pool=widget('LAYP',1,0,0,8,16)
-    lay=widget('LAYO',2,0,0,8,16)
+    lay=layout_widget(2,0,0,8,16)
     working=[None,view('Working layout pool',1,[pool]),view('Working layout view',2,[lay])]
-    stored=[view('Native layout pool',1,[pool]),None,view('Native layout view',2,[lay])]
-    buttons=[None]*11
-    buttons[0]=button(0);buttons[10]=button(2)
+    stored=[view('Native layout pool',1,[pool]),None,view('Native layout view',2,[lay]),view('Unknown native link',2,[widget('LAYO',2,0,0,8,16)])]
+    buttons=[None]*12
+    buttons[0]=button(0);buttons[10]=button(2);buttons[11]=button(3)
     page=(136,bytes(24)+lp('Native layout page')+bytes(8),buttons)
     children=[None]*27
     children[4]=collection(126,working);children[5]=collection(126,stored);children[9]=collection(135,[page])

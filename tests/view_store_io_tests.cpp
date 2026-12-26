@@ -18,10 +18,16 @@ int main(){
     a.options[1].stage5.smart.symbols=SmartSymbols::Big;a.options[1].stage5.help.topic="assign";
     a.options[1].stage5.camera_link.fixed_slot=7;a.options[1].stage5.selection_row_height=40;
     a.options[1].stage5.timecode_view_start=150;a.options[1].stage5.timecode_visible_ticks=2000;
+    a.options[1].stage6.rdm.filter=RdmFilter::AlertsWarnings;
+    a.options[1].stage6.rdm.dynamic_sort=RdmDynamicColumn{RdmDynamicColumn::Kind::Sensor,19,0};
+    a.options[1].stage6.agenda_date=AgendaDate{2028,2,29};a.options[1].stage6.citp_requested_fps=30;
+    a.options[1].stage6.pixel_area=3;a.options[1].stage6.pixel_output=7;a.options[1].stage6.master_tab=MasterWindowTab::Speed;a.options[1].stage6.timer_start_stop=true;
     a.stage_3d=true;a.stage_scenery_visible=true;a.stage_wireframe=true;StageCamera camera;camera.wireframe=true;camera.fov_radians=1.0f;a.stage_camera=camera;
     b.windows[5]=Kind::Pool;
     b.pools[5]=Pool::Macro;
     b.frames[5]={0.5,0.5,0.5,0.5};b.pool_grids[5]={8,4};
+    b.options[5].native_type=0x4c41594fu;b.options[5].layout.linked_layout=1;
+    b.options[5].stage6.native_layout={NativeLayoutAuthority::Fixed,std::array<std::uint32_t,9>{24,63536,0,0,191,2,0,0,0}};
     assert(store.store_view(1,"Quoted \"view\" \\ name",{{2,a},{6,b}}));
     assert(store.store_view(9999,"Unassigned",{{5,b}}));
     Surface pixels(72,40);pixels.clear(0xff0000);
@@ -50,11 +56,21 @@ int main(){
         auto invalid=text.str(); auto n=invalid.find(before);assert(n!=std::string::npos);
         invalid.replace(n,before.size(),after);refuse(invalid);
     };
-    change("GMA2PORT_VIEWS 8","GMA2PORT_VIEWS 9");
+    change("GMA2PORT_VIEWS 9","GMA2PORT_VIEWS 10");
+    change(" s6 3 "," s6 4 ");
+    auto v8=text.str();v8.replace(v8.find("VIEWS 9"),7,"VIEWS 8");
+    std::istringstream v8_src(v8);std::ostringstream v8_dst;
+    for(std::string row;std::getline(v8_src,row);){
+        if(row.starts_with("cell ")){const auto suffix=row.rfind(" s6 3 ");assert(suffix!=std::string::npos);row.resize(suffix);}
+        v8_dst<<row<<'\n';
+    }
+    Store migrated8;std::istringstream v8_input(v8_dst.str());assert(read_view_store(v8_input,migrated8,window,pool).ok);
+    auto expected8=a;expected8.options[1].stage6={};assert(migrated8.find(1)->screens.at(2)==expected8);
+    auto expected8b=b;expected8b.options[5].stage6={};assert(migrated8.find(1)->screens.at(6)==expected8b);
     change("screen 2 1 1","screen 2 1 2");
     // V7 cell records did not yet have the grouped stage5 suffix; genuine
     // old snapshots restore default options without losing prior metadata.
-    auto v7=text.str();v7.replace(v7.find("VIEWS 8"),7,"VIEWS 7");
+    auto v7=v8_dst.str();v7.replace(v7.find("VIEWS 8"),7,"VIEWS 7");
     std::ostringstream special;
     const auto& aux=a.options[1].stage5;
     special<<' '<<std::quoted(aux.smart.preferred.feature)<<' '<<std::quoted(aux.smart.preferred.attribute)
@@ -69,7 +85,7 @@ int main(){
         v7_dst<<row<<'\n';
     }
     Store migrated7;std::istringstream v7_input(v7_dst.str());assert(read_view_store(v7_input,migrated7,window,pool).ok);
-    auto expected7=a;expected7.options[1].stage5={};assert(migrated7.find(1)->screens.at(2)==expected7);
+    auto expected7=expected8;expected7.options[1].stage5={};assert(migrated7.find(1)->screens.at(2)==expected7);
     change(" 2 \"assign\" 7 40 150 2000"," 9 \"assign\" 7 40 150 2000");
     change(" 2 \"assign\" 7 40 150 2000"," 2 \"unknown-topic\" 7 40 150 2000");
     change(" 2 \"assign\" 7 40 150 2000"," 2 \"assign\" 7 49 150 2000");

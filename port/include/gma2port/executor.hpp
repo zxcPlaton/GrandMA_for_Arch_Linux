@@ -45,6 +45,7 @@ struct Executor {
     bool native_record_present=false,native_occupied=false;
     std::uint32_t native_target_class=0,native_target_id=0;
     bool native_controls_verified=false;
+    int group_master=0; // local authored group-master reservation, never a sequence/native target
 };
 
 // A bank of independently assignable physical or imported executors.
@@ -102,6 +103,9 @@ public:
     // executors on the same sequence or leave any physical position unassigned. Returns false for an
     // out-of-range index or a non-positive sequence rather than doing nothing quietly.
     [[nodiscard]] bool assign_sequence(std::size_t index, int sequence);
+    [[nodiscard]] bool reserve_group_master(std::size_t index,int group,std::string label,double level);
+    [[nodiscard]] bool clear_group_master(std::size_t index);
+
     // Empties executor `index`, so it drives nothing. Separate from assign_sequence() because that one
     // refuses a non-positive sequence -- which made `Move Executor 2 At Executor 4` unable to clear its
     // source, so the bank ended with TWO executors on one sequence and the reply still said "Moved".

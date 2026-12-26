@@ -927,6 +927,7 @@ Programmer::Result Programmer::apply(const Command& original, const PatchTable* 
     r = {true, ""};
     break;
   case CommandKind::Clear:
+    if(cmd.clear_all){r=clear_all();break;}
     // A/B measured against real grandMA2 onPC (evidence/ab-function-test.md row 5): the FIRST Clear
     // only drops the SELECTION and leaves the programmed values staged. On the desk, after
     // `Fixture 1 At 37` then `Clear`, the fixture cell still reads 37.0 and keeps its 200 red pixels;
@@ -956,6 +957,10 @@ Programmer::Result Programmer::apply(const Command& original, const PatchTable* 
       r = clear_all();
     }
     break;
+  case CommandKind::Stage6ObjectAction:
+    r={true,""};break; // actual show-owned objects are dispatched by Console
+  case CommandKind::MatricksAction:
+    r={false,"MAtricks ordered selection needs the Console"};break;
   case CommandKind::Highlight:
   case CommandKind::Solo:
     // Highlight is a view of the rig, so it belongs to the console and not to the

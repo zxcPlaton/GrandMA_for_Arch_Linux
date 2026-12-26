@@ -1,0 +1,5 @@
+#include "gma2port/local_pcm_source.hpp"
+#include <cassert>
+#include <iostream>
+using namespace gma2port;
+int main(){std::vector<std::byte> wav;auto tag=[&](const char*s){for(int i=0;i<4;i++)wav.push_back(std::byte(static_cast<unsigned char>(s[i])));};auto le=[&](unsigned x,unsigned n){for(unsigned i=0;i<n;i++)wav.push_back(std::byte((x>>(8*i))&255));};tag("RIFF");le(36+4,4);tag("WAVE");tag("fmt ");le(16,4);le(1,2);le(1,2);le(8000,4);le(16000,4);le(2,2);le(16,2);tag("data");le(4,4);le(0x8000,2);le(0x7fff,2);auto decoded=decode_local_pcm_wav(wav);assert(decoded.data&&decoded.data->samples.size()==2&&decoded.data->samples[0]==-1&&decoded.data->samples[1]>.99f);wav.pop_back();assert(!decode_local_pcm_wav(wav).data);SoundInputModel model;LocalPcmSource source;assert(source.configure(std::move(*decoded.data),"Synthetic nonmusical PCM",model).ok&&!source.running()&&model.source_state()==SoundSourceState::Stopped);assert(source.start().ok&&source.advance(.00025,model).ok&&!source.running()&&model.source_state()==SoundSourceState::Stopped);std::cout<<"Actual bounded WAV sample analysis, truncation refusal and explicit start no audio output PASS\n";}

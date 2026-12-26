@@ -8,6 +8,7 @@ using Rec=gma2::RootRecord;
 struct Decoder {
  const std::vector<std::byte>& b;
  const gma2::Version& version;
+ const gma2::Container& source;
  void require(bool ok,const char* why) const { if(!ok) throw std::runtime_error(why); }
  std::uint32_t val(std::size_t p,std::size_t n,std::size_t limit) const {
   require(p<=limit&&limit<=b.size()&&n<=limit-p,"truncated view field");std::uint32_t v=0;
@@ -51,6 +52,7 @@ struct Decoder {
      x.data_semantics_verified=controlled;
     }catch(const std::runtime_error&){ /* Optional metadata unavailable. */ }
    }
+   if(x.type==0x4c41594fU)x.layout_settings=decode_native_layout_widget_settings(source,ch);
    v.widgets.push_back(std::move(x));
   }return v;
  }
@@ -84,7 +86,7 @@ NativeViewImport decode_native_views(const gma2::Container& c){
   auto roots=gma2::index_show_roots(c);const Rec* root=nullptr;for(auto&r:roots)if(r.class_id==116){if(root)throw std::runtime_error("duplicate user profile root");root=&r;}
   if(!root){result.diagnostic="No stored user profiles";return result;}
   if(c.version.major!=3||c.version.minor!=9||(c.version.patch!=63&&c.version.patch!=60)){result.status=NativeViewImport::DecodeState::Unsupported;result.diagnostic="User profile encoding not verified for this show version";return result;}
-  Decoder d{c.bytes,c.version};auto children=d.children(*root,28,1024);for(unsigned i=0;i<children.size();++i)if(children[i].class_id)result.profiles.emplace(i+1,d.profile(children[i],i+1));
+  Decoder d{c.bytes,c.version,c};auto children=d.children(*root,28,1024);for(unsigned i=0;i<children.size();++i)if(children[i].class_id)result.profiles.emplace(i+1,d.profile(children[i],i+1));
   result.status=NativeViewImport::DecodeState::Ok;result.diagnostic="Stored profile records decoded; active profile and grid geometry require independent selection and mapping";
  }catch(const std::exception&e){result.profiles.clear();result.status=NativeViewImport::DecodeState::Corrupt;result.diagnostic=e.what();}return result;
 }

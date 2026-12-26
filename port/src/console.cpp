@@ -174,6 +174,7 @@ CameraResult Console::set_camera_profile(unsigned id){
   camera_profile_=id;return {true,"Camera User Profile selected"};
 }
 Console::Result Console::apply_form_to_effect(int effect,int form){
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::FormEffectEdit);!error.empty())return {false,error};
   const auto r=form_pool_.apply_to_effect(effects_,effect,form,true);
   if(r.ok){if(const auto* e=effects_.find(effect))effect_curve_provenance_[effect]={form,e->curve};dirty_=true;last_message_=r.message;}
   return {r.ok,r.message};
@@ -203,6 +204,7 @@ void Console::install_native_camera_forms(const gma2::Container& data,unsigned p
 void Console::new_show(Programmer& programmer) {
   Console fresh(output_);
   fresh.master_ = master_;
+  fresh.set_programming_access_readiness(programming_access_readiness());
   fresh.executors_ = executors_;
   fresh.load_revision_ = load_revision_ + 1;
   // An empty path denotes a genuinely unsaved show, not a file named Untitled.show.
@@ -216,6 +218,7 @@ void Console::new_show(Programmer& programmer) {
 // Shared by both Load formats. A successful show change must release ALL previous
 // programmer, playback, tester and timing contributions, not just the Programmer UI.
 void Console::reset_show_playback(Programmer& programmer) {
+  reset_programming_access_runtime();
   programmer.clear_all();
   programmer_values_.clear();
   channels_.clear();
@@ -348,6 +351,7 @@ std::size_t Console::release_sequence(int sequence) {
 
 // §A5 DMX Tester: a manual level parked on an address, layered over the show and independent of it.
 void Console::set_tester_level(int address, double percent) {
+  if(!programming_access_guard(ProgrammingAccessRoute::DmxTesterWrite).empty())return;
   if (address <= 0)
     return;
   tester_[address] = std::clamp(percent, 0.0, 100.0);
@@ -370,7 +374,9 @@ bool Console::sequence_active(int sequence) const {
           attr_seats_.count(sequence) != 0);
 }
 
-std::size_t Console::delete_cue(int sequence, int number) {  const auto before = cues_.size();
+std::size_t Console::delete_cue(int sequence, int number) {
+  if(!programming_access_guard(ProgrammingAccessRoute::WholeCueEdit).empty())return 0;
+  const auto before = cues_.size();
   cues_.erase(std::remove_if(cues_.begin(), cues_.end(),
                              [&](const StoredCue& c) {
                                return c.sequence == sequence && c.number == number;
@@ -380,6 +386,7 @@ std::size_t Console::delete_cue(int sequence, int number) {  const auto before =
 }
 
 std::size_t Console::copy_cue(int sequence, int from, int to, bool move) {
+  if(!programming_access_guard(ProgrammingAccessRoute::WholeCueEdit).empty())return 0;
   // Same cue on both sides is not "missing": it is a no-op the operator should hear about, because
   // the old code returned 0 and the caller turned that into "no such cue" -- a false statement
   // about a cue that exists.
@@ -415,6 +422,7 @@ std::size_t Console::copy_cue(int sequence, int from, int to, bool move) {
 }
 
 bool Console::label_cue(int sequence, int number, const std::string& label) {
+  if(!programming_access_guard(ProgrammingAccessRoute::WholeCueEdit).empty())return false;
   const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
     return c.sequence == sequence && c.number == number;
   });
@@ -425,6 +433,7 @@ bool Console::label_cue(int sequence, int number, const std::string& label) {
 }
 
 bool Console::set_cue_timing(int sequence, int number, const std::string& field, double seconds) {
+  if(!programming_access_guard(ProgrammingAccessRoute::WholeCueEdit).empty())return false;
   if (!std::isfinite(seconds) || seconds<0.0) return false;
   const auto it = std::find_if(cues_.begin(), cues_.end(), [&](const StoredCue& c) {
     return c.sequence == sequence && c.number == number;
@@ -448,6 +457,7 @@ bool Console::set_cue_timing(int sequence, int number, const std::string& field,
 }
 
 bool Console::set_cue_trigger(int sequence,int number,CueTrigger trigger){
+  if(!programming_access_guard(ProgrammingAccessRoute::WholeCueEdit).empty())return false;
   if(trigger!=CueTrigger::Go&&trigger!=CueTrigger::Time&&trigger!=CueTrigger::Follow)return false;
   auto it=std::find_if(cues_.begin(),cues_.end(),[&](const StoredCue& c){return c.sequence==sequence&&c.number==number;});
   if(it==cues_.end())return false;
@@ -542,6 +552,7 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
   if (cmd.target.empty() && selected_executor_slot_ && executors_) {
     const auto slot=*selected_executor_slot_;
     if (slot>=executors_->size()) return {false,"Store: selected executor no longer exists"};
+    if(executors_->executors()[slot].group_master>0)return {false,"Store: selected executor is a Group Master; select a sequence executor"};
     const int assigned=executors_->sequence_of(slot);
     if (assigned>0) sequence=assigned;
     else {
@@ -881,6 +892,7 @@ int Console::previous_cue_of(int sequence) const {
   return found==previous_playheads_.end()?0:found->second;
 }
 Console::Result Console::edit_cue_parameter(int sequence,int cue,const CueParameterKey& parameter,double percent,bool cue_only) {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::DirectCueParameterEdit);!error.empty())return {false,error};
   if(sequence<=0||cue<=0||parameter.id<=0||!std::isfinite(percent)||percent<0||percent>100)
     return {false,"Cue cell edit: invalid target or percent"};
   std::map<int,double> values,channels;
@@ -1027,6 +1039,7 @@ Console::Result Console::plan_cue_actions(int sequence,int cue,std::vector<CuePl
 }
 
 Console::Result Console::set_cue_command(int sequence,int number,const std::string& text) {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::WholeCueEdit);!error.empty())return {false,error};
   if(!source_show_.empty()) return {false,"Cue CMD: native-container edits are not supported"};
   auto source=std::find_if(cues_.begin(),cues_.end(),[&](const auto& c){
       return c.sequence==sequence && c.number==number;
@@ -1368,6 +1381,7 @@ Console::Result Console::executor_action_impl(std::size_t index, ButtonFunction 
 }
 
 Console::Result Console::unpatch_selected(const Programmer& programmer) {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::PatchMutation);!error.empty())return {false,error};
   if (programmer.selection_kind() != ObjectKind::Fixture || programmer.selection().empty())
     return {false, "Unpatch: select fixtures, not raw channels"};
   const auto& selection = programmer.selection();
@@ -1460,6 +1474,7 @@ Console::Result Console::unpatch_selected(const Programmer& programmer) {
   for (const auto* entry : removing)
     if (!candidate.erase(entry->fixture))
       return {false, "Unpatch: patch changed during validation"};
+  if(!group_master_patch_change_allowed(candidate))return {false,"Unpatch: Group Master membership patch is bound; release assignment first"};
   patch_ = std::move(candidate);
   dirty_ = true;
   last_message_ = "Unpatched " + std::to_string(removing.size()) + " fixture(s)";
@@ -1538,6 +1553,7 @@ void Console::restore_selection_pools(SavedSelectionPools saved){
   native_selection_baseline_.clear();
 }
 SelectionPoolResult Console::set_selection_profile(unsigned profile){
+  if(selection_state_.profile!=profile)reset_programming_access_runtime();
   if(!selection_pools_.profiles.count(profile)){
     if(selection_pools_.profiles.count(selection_state_.profile))selection_states_[selection_state_.profile]=selection_state_;
     selection_state_.profile=profile;selection_state_.selected_mask=selection_state_.selected_matricks=0;
@@ -1570,62 +1586,21 @@ void Console::install_native_selection_pools(NativeSelectionPools decoded,std::v
   restore_selection_pools(std::move(saved));if(selection_pools_.profiles.count(profile))(void)set_selection_profile(profile);
   native_selection_baseline_=encoded_selection_pools(snapshot_selection_pools());
 }
-ParameterIdentity Console::selection_parameter(const ProgrammerParameterKey& k)const{
- const bool raw=k.kind==ProgrammerParameterKind::RawChannel;
- auto name=raw?std::string{}:k.kind==ProgrammerParameterKind::Dimmer?std::string("DIM"):k.attribute;
- return {raw?0:k.number,selection_attribute_index(selection_attr_names_,selection_attr_indices_,name),ParameterLayer::Value,std::move(name)};
-}
-bool Console::unrestricted_filter()const{
- auto f=effective_command_filter(selection_pools_,selection_state_);
- return f&&f->attributes.all&&f->layers==7u;
-}
+void Console::note_public_selection_namespace(ObjectKind kind){access_.note_public_selection_namespace(kind);}
+bool Console::unrestricted_filter()const{return access_.unrestricted_scope(programming_access_view());}
 std::pair<Programmer,FilterDecision> Console::filtered_store_source(const Programmer& p)const{
- auto snapshot=prepare_programmer_value_filter(selection_pools_,selection_state_,p,selection_attr_names_,selection_attr_indices_);
- Programmer candidate=p;
- if(snapshot.decision.ok){
-   std::set<ProgrammerParameterKey> keep;
-   for(const auto&[k,v]:snapshot.dimmers){(void)v;keep.insert({ProgrammerParameterKind::Dimmer,k,{}});}
-   for(const auto&[k,v]:snapshot.channels){(void)v;keep.insert({ProgrammerParameterKind::RawChannel,k,{}});}
-   for(const auto&[k,v]:snapshot.attributes){(void)v;keep.insert({ProgrammerParameterKind::Attribute,k.first,k.second});}
-   candidate.retain_active_parameters(keep);
- }
- return {std::move(candidate),std::move(snapshot.decision)};
+ auto prepared=access_.prepare_store(programming_access_view(),p,true);
+ if(!prepared.ok){prepared.filter.ok=false;prepared.filter.diagnostic=prepared.diagnostic;}
+ return {std::move(prepared.programmer),std::move(prepared.filter)};
 }
-std::string Console::selection_access_error()const{
- if(selection_state_.selected_world){
-   auto w=selection_pools_.worlds.find(selection_state_.selected_world);
-   if(w==selection_pools_.worlds.end()||!w->second.definition||!w->second.definition->all_fixtures||!w->second.definition->attributes.all)
-      return "Selected World access is not available on all programming routes; select Full";
- }
- if(selection_state_.selected_matricks){
-   auto p=selection_pools_.profiles.find(selection_state_.profile);
-   if(p!=selection_pools_.profiles.end()){
-     auto mt=p->second.matricks.find(selection_state_.selected_matricks);
-     if(mt==p->second.matricks.end()||!mt->second.reset)return "Selected MAtricks ordered selection not yet routed; select Reset";
-   }
- }
- return {};
-}
+std::string Console::selection_access_error()const{return access_.guard(programming_access_view(),ProgrammingAccessRoute::Selection);}
 Programmer::Result Console::filter_programmer_edit(Programmer& edited,const Programmer& before){
- if(auto error=selection_access_error();!error.empty()){edited=before;return edited.set_command_result({false,error});}
- const auto changed=edited.parameter_edits_since(before);
- if(changed.empty()&&unrestricted_filter())return edited.set_command_result({true,edited.last_message()});
- std::vector<ProgrammerParameterKey> keys(changed.begin(),changed.end());std::vector<ParameterIdentity> data;
- for(const auto& k:keys)data.push_back(selection_parameter(k));
- auto decision=prepare_filter_use(selection_pools_,selection_state_,data,FilterUse::ProgrammerAction);
- if(!decision.ok||decision.permitted.empty()){
-   edited=before;return edited.set_command_result({false,decision.ok?"Filter permits no values for this operation":decision.diagnostic});
- }
- auto denied=changed;
- for(auto i:decision.permitted)denied.erase(keys.at(i));
- edited.restore_parameter_keys(before,denied);
- if(const auto error=validate_imported_levels(patch_,edited.output_values(),edited.output_attributes());!error.empty()){
-   edited=before;return edited.set_command_result({false,error});
- }
- finish_filter_use(selection_state_,decision,true);
- return edited.set_command_result({true,denied.empty()?edited.last_message():"Filter permitted "+std::to_string(decision.permitted.size())+" value(s)"});
+ return access_.commit_value_edit(programming_access_context(),edited,before);
 }
-Console::Result Console::selection_object_action(const Command& cmd){
+void Console::sync_access_selection(const Programmer& programmer){
+ if(highlight_on_||solo_on_){view_selection_=programmer.selection();view_selection_kind_=programmer.selection_kind();dirty_=true;}
+}
+Console::Result Console::selection_object_action(const Command& cmd,Programmer& programmer){
  const auto exact=[](const Selector& s){return s.ranges.size()==1&&s.ranges.front().from==s.ranges.front().to&&s.ranges.front().from>0?static_cast<unsigned>(s.ranges.front().from):0u;};
  const auto result=[](const SelectionPoolResult& r){return Result{r.ok,r.diagnostic};};
  if(cmd.kind==CommandKind::Select&&exact(cmd.target)){
@@ -1633,10 +1608,21 @@ Console::Result Console::selection_object_action(const Command& cmd){
    switch(cmd.target.kind){
     case ObjectKind::Filter:return result(cmd.explicit_select?select_filter(selection_pools_,selection_state_,slot):call_filter(selection_pools_,selection_state_,slot));
     case ObjectKind::Mask:return result(select_mask(selection_pools_,selection_state_,slot));
-    case ObjectKind::World:return result(select_world(selection_pools_,selection_state_,slot,false));
-    case ObjectKind::Matricks:return result(select_matricks(selection_pools_,selection_state_,slot,false));
+    case ObjectKind::World:{
+      const auto w=selection_pools_.worlds.find(slot);
+      if(w!=selection_pools_.worlds.end()&&w->second.definition&&(!w->second.definition->all_fixtures||!w->second.definition->attributes.all)&&(solo_on_||preview_edit_))
+        return {false,"Switch off Solo/Preview Edit before activating a restricted World"};
+      auto r=access_.activate_world(programming_access_context(),slot,programmer);if(r.ok)sync_access_selection(programmer);return {r.ok,r.message};
+    }
+    case ObjectKind::Matricks:{auto r=access_.select_matricks_pool(programming_access_context(),slot,programmer);if(r.ok)sync_access_selection(programmer);return {r.ok,r.message};}
     default:break;
    }
+ }
+ if(cmd.kind==CommandKind::Store&&cmd.target.empty()&&exact(cmd.container)&&!cmd.block&&!cmd.cue_only&&!cmd.tracking_shield&&
+    cmd.store_method==Command::StoreMethod::Overwrite){
+   const auto slot=exact(cmd.container);
+   if(cmd.container.kind==ObjectKind::World){auto r=access_.store_world(programming_access_context(),programmer,slot,{});return {r.ok,r.message};}
+   if(cmd.container.kind==ObjectKind::Matricks){auto r=access_.store_matricks(programming_access_context(),slot,{});return {r.ok,r.message};}
  }
  // The disposable original Mask copy measurement verifies ordinary pool
  // Copy without activating either object. Keep unknown body definitions opaque.
@@ -1662,8 +1648,19 @@ Console::Result Console::selection_object_action(const Command& cmd){
 }
 Programmer::Result Console::apply_programmer(const Command& cmd, Programmer& programmer) {
   if(cmd.target.kind==ObjectKind::Layout||cmd.container.kind==ObjectKind::Layout||
-      selection_object_kind(cmd.target.kind)||selection_object_kind(cmd.container.kind))return programmer.set_command_result({true,""});
-  if(cmd.kind==CommandKind::Select||cmd.kind==CommandKind::SetAt||cmd.kind==CommandKind::Store){if(auto error=selection_access_error();!error.empty())return programmer.set_command_result({false,error});}
+      selection_object_kind(cmd.target.kind)||selection_object_kind(cmd.container.kind)||cmd.kind==CommandKind::MatricksAction||cmd.select_if_output)
+    return programmer.set_command_result({true,""});
+  if(cmd.kind==CommandKind::Clear)return access_.clear(programming_access_context(),programmer,cmd.clear_all);
+  if(cmd.kind==CommandKind::Off&&(cmd.target.empty()||cmd.target.kind==ObjectKind::Fixture||cmd.target.kind==ObjectKind::Channel))
+    return access_.off(programming_access_context(),programmer,cmd);
+  const auto explicit_selection=[](ObjectKind k){return k==ObjectKind::Fixture||k==ObjectKind::Channel||k==ObjectKind::Group;};
+  if(cmd.kind==CommandKind::Select&&explicit_selection(cmd.target.kind)){
+    Programmer candidate=programmer;
+    auto staged=candidate.apply(cmd,&patch_);if(!staged.ok)return programmer.set_command_result(staged);
+    auto result=access_.commit_external_selection(programming_access_context(),candidate,programmer,cmd.target.kind);
+    if(result.ok)programmer=std::move(candidate);
+    return programmer.set_command_result(result);
+  }
   const bool filtered_edit=cmd.kind==CommandKind::SetAt||(cmd.kind==CommandKind::Select&&cmd.target.kind==ObjectKind::Preset);
   if(filtered_edit){
     Programmer before=programmer,candidate=before;
@@ -1672,7 +1669,8 @@ Programmer::Result Console::apply_programmer(const Command& cmd, Programmer& pro
       const auto base=playback_levels();staged=candidate.apply(cmd,&patch_,&base.values);
     }else staged=candidate.apply(cmd,&patch_);
     if(!staged.ok)return programmer.set_command_result(staged);
-    auto filtered=filter_programmer_edit(candidate,before);
+    const auto target=cmd.kind==CommandKind::SetAt&&explicit_selection(cmd.target.kind)&&!cmd.target.ranges.empty()?std::optional<ObjectKind>{cmd.target.kind}:std::nullopt;
+    auto filtered=access_.commit_value_edit(programming_access_context(),candidate,before,target);
     if(!filtered.ok)return programmer.set_command_result(filtered);
     programmer=std::move(candidate);return filtered;
   }
@@ -1693,15 +1691,26 @@ Programmer::Result Console::apply_programmer(const Command& cmd, Programmer& pro
     if(r.ok){programmer.set_presets(candidate.presets());finish_filter_use(selection_state_,decision,true);}
     return programmer.set_command_result(r);
   }
-  auto r=programmer.apply(cmd,&patch_);
-  // The documented sticky filter survives selection-only and deactivation Clear stages.
-  if(r.ok&&cmd.kind==CommandKind::Clear&&programmer.selection().empty()&&!programmer.has_clearable_content())clear_command_filter();
-  return r;
+  if(cmd.kind==CommandKind::Store&&cmd.container.kind==ObjectKind::Group){
+    auto prepared=access_.prepare_store(programming_access_view(),programmer,false);
+    if(!prepared.ok)return programmer.set_command_result({false,prepared.diagnostic});
+    if(const auto world=programming_world_policy();world&&!world->unrestricted())
+      for(int n:cmd.container.numbers())if(programmer.groups().count(n))return programmer.set_command_result({false,"Restricted World: replacing an existing Group is not scoped; select Full"});
+    auto result=prepared.programmer.apply(cmd,&patch_);
+    if(result.ok){
+      if(!group_master_group_change_allowed(programmer,prepared.programmer))return programmer.set_command_result({false,"Store Group: active Group Master membership is bound; release assignment before changing members"});
+      programmer.set_groups(prepared.programmer.groups(),prepared.programmer.channel_groups());programmer.set_group_labels(prepared.programmer.group_labels());
+      group_master_sync_programmer(programmer);
+    }
+    return programmer.set_command_result(result);
+  }
+  return programmer.apply(cmd,&patch_);
 }
 
 Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   if (!cmd.error.empty() && cmd.kind != CommandKind::Incomplete)
     return {false, cmd.error};
+  if(cmd.kind==CommandKind::Stage6ObjectAction)return stage6_object_action(cmd,programmer);
   // The caller has applied the command to the programmer. Both view modes
   // follow changes in the current selection without modifying its values.
   if ((highlight_on_ || solo_on_) &&
@@ -1730,18 +1739,24 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     selection.kind=CommandKind::Select;
     selection.target.kind=channels.empty()?ObjectKind::Fixture:ObjectKind::Channel;
     for (int id:channels.empty()?fixtures:channels) selection.target.ranges.push_back({id,id});
-    const auto result=programmer.apply(selection,&patch_);
-    if (highlight_on_ || solo_on_) {
-      view_selection_=programmer.selection();
-      view_selection_kind_=programmer.selection_kind();
-      dirty_=true;
-    }
-    return {result.ok,"IfOutput: "+std::to_string(programmer.selection().size())+" selected"};
+    Programmer candidate=programmer;
+    const auto staged=candidate.apply(selection,&patch_);if(!staged.ok)return {false,staged.message};
+    const auto result=access_.commit_external_selection(programming_access_context(),candidate,programmer,selection.target.kind);
+    if(!result.ok)return {false,result.message};
+    programmer=std::move(candidate);sync_access_selection(programmer);
+    return {true,"IfOutput: "+std::to_string(programmer.selection().size())+" selected"};
   }
-  if(selection_object_kind(cmd.target.kind)||selection_object_kind(cmd.container.kind))return selection_object_action(cmd);
+  if(cmd.kind==CommandKind::MatricksAction){
+    if(!cmd.matricks_action)return {false,"MAtricks command unavailable"};
+    auto r=access_.matricks_action(programming_access_context(),*cmd.matricks_action,programmer,cmd.matricks_default_keyword);
+    if(r.ok)sync_access_selection(programmer);
+    return {r.ok,r.message};
+  }
+  if(selection_object_kind(cmd.target.kind)||selection_object_kind(cmd.container.kind))return selection_object_action(cmd,programmer);
   if(cmd.target.kind==ObjectKind::Layout||cmd.container.kind==ObjectKind::Layout){
     const auto exact=[](const Selector& sel){return sel.ranges.size()==1&&sel.ranges.front().from==sel.ranges.front().to?sel.ranges.front().from:0;};
     const auto result=[](const LayoutResult& r){return Result{r.ok,r.message};};
+    if(cmd.kind!=CommandKind::Select){if(auto error=programming_access_guard(ProgrammingAccessRoute::LayoutMutation);!error.empty())return {false,error};}
     if(cmd.kind==CommandKind::Select&&cmd.target.kind==ObjectKind::Layout&&exact(cmd.target))return result(layouts_.select(exact(cmd.target)));
     if(cmd.kind==CommandKind::Store&&cmd.container.kind==ObjectKind::Layout&&exact(cmd.container)&&cmd.target.empty()&&!cmd.block){
       if(cmd.store_method_explicit&&cmd.store_method!=Command::StoreMethod::Merge&&cmd.store_method!=Command::StoreMethod::Overwrite)return {false,"Layout Store supports Create, Merge or Overwrite"};
@@ -1763,6 +1778,12 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     if (!select_executor_slot(index)) return {false,"Select Executor: no such slot"};
     return {true,"Selected Executor "+std::to_string(n)};
   }
+  if(cmd.kind==CommandKind::Delete||cmd.kind==CommandKind::Label||cmd.kind==CommandKind::Copy||cmd.kind==CommandKind::Move){
+    const auto k=cmd.target.kind;
+    if(k==ObjectKind::Group||k==ObjectKind::Preset){if(auto e=programming_access_guard(ProgrammingAccessRoute::WholePresetGroupEdit);!e.empty())return {false,e};}
+    if(k==ObjectKind::Cue||k==ObjectKind::Sequence){if(auto e=programming_access_guard(ProgrammingAccessRoute::WholeCueEdit);!e.empty())return {false,e};}
+    if(k==ObjectKind::Effect){if(auto e=programming_access_guard(ProgrammingAccessRoute::EffectAuthoring);!e.empty())return {false,e};}
+  }
   switch (cmd.kind) {
   case CommandKind::Timing: {
     // The command carries which timing it is in `label`.
@@ -1772,6 +1793,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // silently re-set the pending timing for the *next* Store instead -- the cue
     // the user named was never touched while the answer said it was set.
     if (cmd.target.kind == ObjectKind::Cue) {
+      if(auto error=programming_access_guard(ProgrammingAccessRoute::WholeCueEdit);!error.empty())return {false,error};
       if (cmd.target.ranges.empty())
         return {false, "Timing: no cue number"};
       Selector s;
@@ -1819,6 +1841,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Trigger: {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::WholeCueEdit);!error.empty())return {false,error};
     // How each cue starts. A trigger with no interval fires as soon as its condition
     // holds; with an interval it waits that long. Go clears any interval, because a
     // left-over number would look like a Time that is not being used.
@@ -1864,7 +1887,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       refresh_cue_preset_links(programmer);
       return {true,""};
     }
-    if (cmd.container.kind == ObjectKind::Group) return {true,""};
+    if (cmd.container.kind == ObjectKind::Group) return {programmer.last_ok(),programmer.last_ok()?std::string{}:programmer.last_message()};
     {
       if(!unrestricted_filter()&&(cmd.block||cmd.store_method==Command::StoreMethod::Remove||cmd.store_method==Command::StoreMethod::Release||cmd.store_method==Command::StoreMethod::StatusMerge))
         return {false,"Restricted Filter: this Store method's native layer behavior is not verified"};
@@ -1875,6 +1898,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::Update:
     if(auto error=selection_access_error();!error.empty())return {false,error};
     if (cmd.container.kind==ObjectKind::Preset) {
+      if(const auto world=programming_world_policy();world&&!world->unrestricted())return {false,"Restricted World: Update Preset may change links outside World; select Full"};
       if(cmd.cue_only || cmd.tracking_shield)
         return {false,"Update Preset: cue tracking mode is not applicable"};
       if (!cmd.target.empty() || cmd.container.ranges.size()!=1 ||
@@ -2059,9 +2083,11 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // and never be rid of it. Each branch names the object it deleted, so a success is not inferred from
     // the absence of an error.
     if(cmd.target.kind==ObjectKind::Group){
-      std::size_t removed=0;
-      for(int n:cmd.target.numbers())removed+=programmer.delete_group(n);
+      Programmer candidate=programmer;std::size_t removed=0;
+      for(int n:cmd.target.numbers())removed+=candidate.delete_group(n);
       if(!removed)return {false,"Delete Group: no stored group"};
+      if(!group_master_group_change_allowed(programmer,candidate))return {false,"Delete Group: active Group Master membership is bound; release assignment first"};
+      programmer=std::move(candidate);group_master_sync_programmer(programmer);
       last_message_="Deleted "+std::to_string(removed)+" group(s)";
       return {true,last_message_};
     }
@@ -2161,7 +2187,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const int number = cmd.target.ranges.front().from;
       if (programmer.group_members(number).empty())
         return {false, "Label: group " + std::to_string(number) + " does not exist"};
-      programmer.label_group(number, cmd.label);
+      programmer.label_group(number, cmd.label);group_master_sync_programmer(programmer);
       last_message_ = "Labelled group " + std::to_string(number);
       return {true, last_message_};
     }
@@ -2217,7 +2243,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         return {false, std::string(verb) + " Group: needs a source and a destination group"};
       const int from = cmd.container.ranges.front().from;
       const int to = cmd.target.ranges.front().from;
-      const std::size_t outcome = programmer.copy_group(from, to, move);
+      Programmer candidate=programmer;
+      const std::size_t outcome = candidate.copy_group(from, to, move);
       if (outcome == 0)
         return {false, std::string(verb) + " Group: no such group " + std::to_string(from)};
       if (outcome == 2) {
@@ -2225,6 +2252,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
             std::string(verb) + " Group " + std::to_string(from) + " -> itself: nothing to do";
         return {true, last_message_};
       }
+      if(!group_master_group_change_allowed(programmer,candidate))return {false,"Copy/Move Group: active Group Master membership is bound; release assignment first"};
+      programmer=std::move(candidate);group_master_sync_programmer(programmer);
       last_message_ = std::string(move ? "Moved" : "Copied") + " group " +
                       std::to_string(from) + " -> " + std::to_string(to);
       // C6: an occupied destination is replaced and the operator is TOLD.
@@ -2428,6 +2457,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::StagePosition: {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::PatchMutation);!error.empty())return {false,error};
     const PatchEntry* found = nullptr;
     for (const auto& entry : patch_.entries()) {
       if ((entry.fixture_id ? entry.fixture_id : static_cast<unsigned>(entry.fixture)) !=
@@ -2443,6 +2473,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true,cmd.stage_auto?"StagePosition: automatic preview layout":"StagePosition: preview placement saved"};
   }
   case CommandKind::Patch: {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::PatchMutation);!error.empty())return {false,error};
     if (!cmd.error.empty())
       return {false, cmd.error};
     if (cmd.target.kind != ObjectKind::Fixture || cmd.target.ranges.size() != 1 ||
@@ -2599,6 +2630,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       if (raw)
         return {false, "Patch: affected span has absolute raw channel levels; no safe remap is available"};
     }
+    if(!group_master_patch_change_allowed(candidate))return {false,"Patch: Group Master membership patch is bound; release assignment first"};
     patch_ = std::move(candidate);
     dirty_ = true;
     last_message_ = "Patched fixture " + std::to_string(fixture) + " to universe " +
@@ -2618,6 +2650,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Effect: {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::EffectAuthoring);!error.empty())return {false,error};
     // §A2 Effect Layers (row 56): a parameter-only command (`Effect n Low ..`, `Effect n Form ..`)
     // edits an EXISTING effect in place. A new effect still requires fixtures, because one with
     // nothing to move would appear in the list and look like it works.
@@ -2680,6 +2713,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Invert: {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::PatchMutation);!error.empty())return {false,error};
     // Named fixtures win; otherwise the programmer's selection is used, which is what
     // `Fixture 1 Thru 4` then `Invert Pan` means on a console. An unpatched fixture is
     // refused rather than remembered for later: inversion is a property of a patched
@@ -2869,6 +2903,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // the output frame is unchanged by a preview (measured in console_tests).
     if (cmd.kind == CommandKind::PreviewEdit) {
       const bool target = cmd.preview_edit_explicit ? cmd.preview_edit_on : !preview_edit_;
+      if(target){if(auto e=programming_access_guard(ProgrammingAccessRoute::PreviewEdit);!e.empty())return {false,e};}
       if (target && !preview_loaded_)
         return {false, "PreviewEdit: no cue loaded in Preview"};
       preview_edit_ = target;
@@ -2938,6 +2973,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // MA2 3.9 Highlight applies highlight values to the current selection;
     // Solo is the separate function that darkens unselected intensities.
     const bool target = cmd.highlight_explicit ? cmd.highlight_on : !highlight_on_;
+    if(target){if(auto e=programming_access_guard(ProgrammingAccessRoute::Selection);!e.empty())return {false,e};}
     highlight_on_ = target;
     view_selection_ = programmer.selection();
     view_selection_kind_ = programmer.selection_kind();
@@ -2946,7 +2982,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Solo: {
-    solo_on_ = cmd.highlight_explicit ? cmd.highlight_on : !solo_on_;
+    const bool target=cmd.highlight_explicit ? cmd.highlight_on : !solo_on_;
+    if(target){if(auto e=programming_access_guard(ProgrammingAccessRoute::Solo);!e.empty())return {false,e};}
+    solo_on_=target;
     view_selection_ = programmer.selection();
     view_selection_kind_ = programmer.selection_kind();
     dirty_ = true;
@@ -3026,6 +3064,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         return {false, "Timer 1 is a predefined stopwatch and not editable"};
       if (number < 1 || number > 9999)
         return {false, "Timer " + std::to_string(number) + ": pool number out of range (1..9999)"};
+      const auto& native_timers=stage6_.auxiliary.native_timers;
+      if(const auto src=native_timers.objects.find(static_cast<unsigned>(number));src!=native_timers.objects.end()&&!src->second.supported())
+        return {false,"Timer source settings unavailable; cannot overwrite native identity"};
+      if(!stage6_.local_factory_stopwatch&&native_timers.state!=NativeTimerInventory::State::Ok)return {false,"Timer source pool availability unverified"};
       TimerState candidate;
       auto found = timers_.find(number);
       if (found != timers_.end())
@@ -3121,11 +3163,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           return {false, "Assign: no executor " + std::to_string(n)};
         if (executors_->flashing(i))
           return {false, "Assign: release Flash before changing the executor"};
+        if(!cmd.assign_empty&&executors_->executors()[i].group_master>0)return {false,"Assign: remove local Group Master first"};
         if (std::find(indices.begin(), indices.end(), i) == indices.end())
           indices.push_back(i);
       }
       for (const auto i : indices) {
         if (cmd.assign_empty) {
+          if(executors_->executors()[i].group_master>0){const GroupMasterAddress a{static_cast<unsigned>(i/ExecutorBank::kPhysicalPageSize+1),static_cast<unsigned>(i%ExecutorBank::kPhysicalPageSize+1)};(void)stage6_.group_masters.erase(a);(void)executors_->clear_group_master(i);}
           const auto old = executors_->sequence_of(i);
           static_cast<void>(executors_->clear_assignment(i));
           const auto& all = executors_->executors();
@@ -3144,6 +3188,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     }
     if (cmd.assign_sequence <= 0)
       return {false, "Assign: needs a sequence"};
+    for(int number:numbers){const auto slot=executor_slot(number);if(slot<executors_->size()&&executors_->executors()[slot].group_master>0)return {false,"Assign: remove local Group Master first"};}
     int moved = 0;
     for (const int n : numbers) {
       if (n <= 0)
@@ -3151,6 +3196,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const auto idx = executor_slot(n);
       if (idx >= executors_->size() || executors_->flashing(idx))
         continue;
+      if(executors_->executors()[idx].group_master>0)return {false,"Assign: remove local Group Master first"};
       const auto old = executors_->sequence_of(idx);
       if (executors_->assign_sequence(idx, cmd.assign_sequence)) {
         ++moved;
@@ -3173,7 +3219,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     std::string error;
     if (cmd.kind == CommandKind::Save) {
       saved.camera_profiles=snapshot_camera_profiles();saved.forms=snapshot_form_pool();saved.effect_curves=snapshot_effect_curves();
-      saved.selection_pools=snapshot_selection_pools();saved.timecodes=timecode_store_;
+      saved.selection_pools=snapshot_selection_pools();saved.timecodes=timecode_store_;saved.stage6=stage6_.snapshot();
       saved.layouts=layouts_.objects();saved.selected_layout=layouts_.selected();saved.layout_pool_complete=layouts_.pool_complete();
       saved.info_notes=info_notes_;saved.info_notes_complete=info_notes_complete_;saved.info_known_objects=info_known_objects_;
       // Executor levels are a UI concern and are saved by the window layer when
@@ -3320,6 +3366,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                            "a port show"};
       }
       const bool wants_native = has_native_suffix(cmd.path);
+      if(wants_native){const auto issue=stage6_.native_save_error();if(!issue.empty())return {false,"Save: "+issue};}
       if(wants_native&&native_timecode_baseline_&&(timecode_store_.objects()!=*native_timecode_baseline_||timecode_store_.native_pool_complete()!=native_timecode_complete_))return {false,"Save: native Timecode changes cannot be written; save an independent show"};
       if(wants_native&&native_camera_baseline_){
         auto now=snapshot_camera_profiles();auto baseline=*native_camera_baseline_;
@@ -3542,12 +3589,29 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       } catch (const std::exception& e) {
         return {false, "Load: " + cmd.path + ": " + e.what()};
       }
-      if (summary.hierarchy.empty())
-        return {false, "Load: " + cmd.path + " carries no readable sequence hierarchy"};
       Console staged;
       const std::size_t installed = load_cues_into(staged, summary);
-      if (installed == 0)
-        return {false, "Load: " + cmd.path + " has a hierarchy but no cues were installed"};
+      if(installed==0){
+        // A genuine empty native show can still contain many stored Views and
+        // pools. Do not equate absence of cues with a damaged show. Permit
+        // only exact modern counted sequence framing known independently;
+        // any unreadable occupied sequence or undecoded cue still refuses.
+        bool verified_empty=false;
+        try{
+          using namespace native_executor_detail;
+          const auto data=gma2::read_container(cmd.path);const auto version=gma2::parse_header(data.bytes);
+          if(!version.legacy_encoding&&version.major==3&&version.minor==9&&((version.patch==63&&version.build==11)||(version.patch==60&&version.build==38))){
+            const auto roots=gma2::index_show_roots(data);Reader rd(data);const Record* seq_root=nullptr;bool duplicate=false;
+            for(const auto& r:roots)if(r.class_id==91){if(seq_root)duplicate=true;seq_root=&r;}
+            if(seq_root&&!duplicate)if(auto pools=rd.children(*seq_root,24,92,32)){
+              bool complete=true;std::size_t occupied=0;
+              for(const auto& pool:*pools)if(pool.class_id){auto slots=rd.children(pool,32,93,10000);if(!slots){complete=false;break;}for(const auto& r:*slots)occupied+=r.class_id!=0;}
+              verified_empty=complete&&occupied==summary.hierarchy.size()&&std::all_of(summary.hierarchy.begin(),summary.hierarchy.end(),[](const auto& seq){return seq.cues.empty();})&&summary.cues.empty();
+            }
+          }
+        }catch(const std::exception&){}
+        if(!verified_empty)return {false,"Load: "+cmd.path+" empty sequence inventory not independently verified; no show replaced"};
+      }
       PatchTable staged_patch;
       const std::size_t patched = load_patch_from(summary, staged_patch);
       // Channel attribute map: rebuild from the new show's own table, keyed by the new patch.
@@ -3583,18 +3647,12 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       programmer.set_group_labels(staged_prog.group_labels());
       macros_.clear();
       source_show_ = cmd.path;
-      try{const auto data=gma2::read_container(cmd.path);install_native_camera_forms(data);install_native_timecode(data);}catch(const std::exception&){mark_native_camera_forms_unavailable();mark_native_timecode_unavailable();}
+      try{const auto data=gma2::read_container(cmd.path);install_native_camera_forms(data);install_native_timecode(data);install_native_stage6(data);}catch(const std::exception&){mark_native_camera_forms_unavailable();mark_native_timecode_unavailable();mark_native_stage6_unavailable();}
       (void)install_native_layouts(std::move(layouts.objects),layouts.pool_complete);
       install_native_info_notes(std::move(notes.notes),std::move(notes.known_objects));
       install_native_selection_pools(std::move(selection),summary.attribute_names,summary.attribute_indices);
       reset_show_playback(programmer);
-      timers_.clear();
-      {
-        TimerState t;
-        t.number = 1;
-        t.name = "Stopwatch";
-        timers_[1] = t;
-      }
+      install_native_timer_states();
       if (executors_ != nullptr) {
         const auto imported=install_native_executors(*executors_,cmd.path,summary.hierarchy);
         std::fprintf(stderr,"native-executors: state=%d imported=%zu unresolved=%zu addressing=%s declared_pages=%zu present_pages=%zu unassigned_records=%zu omitted=%zu (native control functions unverified; port local defaults)\n",
@@ -3679,9 +3737,22 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     const auto registered = register_fixture_profiles(saved.fixture_profiles);
     if (!registered.ok)
       return {false, "Load: " + registered.message};
+    // Stage6 restore validates before the live session is replaced.
+    Stage6ShowState staged_stage6;
+    if(saved.stage6){const auto r=staged_stage6.restore(*saved.stage6);if(!r.ok)return {false,"Load: "+r.message};}
+    auto staged_bank=make_saved_bank(saved);
+    Programmer staged_group_programmer;staged_group_programmer.set_groups(saved.groups,saved.channel_groups);staged_group_programmer.set_group_labels(saved.group_labels);
+    if(!staged_stage6.group_masters.bindings().empty()&&!executors_)return {false,"Load: Group Masters require a physical executor bank"};
+    for(const auto&[address,binding]:staged_stage6.group_masters.bindings()){
+      if(!staged_bank.make_physical_page_available(address.page-1))return {false,"Load: Group Master page unavailable"};
+      const auto i=staged_bank.display_slot(address.page-1,static_cast<int>(address.executor));const auto card=staged_stage6.group_masters.card(staged_bank,staged_group_programmer,address);
+      if(!i||!card.available||!staged_bank.reserve_group_master(*i,binding.group,card.label,binding.level))return {false,"Load: invalid Group Master physical binding"};
+      for(int fixture:card.members)if(!staged_patch.find(fixture)||resolve_dimmer(staged_patch,fixture).kind==DimmerKind::Unavailable)return {false,"Load: Group Master fixture dimmer unavailable"};
+    }
     // Everything loaded and validated: now swap into the live session in one step.
     if(const auto r=restore_camera_forms(saved.camera_profiles,saved.forms);!r.ok)return {false,"Load: "+r.message};
     if(const auto r=restore_timecode(saved.timecodes);!r.ok)return {false,"Load: "+r.message};
+    stage6_=std::move(staged_stage6);
     restore_effect_curve_provenance(saved.effect_curves);
     cues_ = std::move(staged_cues);
     effects_ = std::move(staged_effects);
@@ -3709,11 +3780,13 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     programmer.set_presets(std::move(staged_presets));
     reset_show_playback(programmer);
     if (executors_ != nullptr) {
-      *executors_ = make_saved_bank(saved);
+      *executors_ = std::move(staged_bank);
       restore_saved_executor_masters();
     }
+    group_master_sync_programmer(programmer);
     timers_.clear();
-    {
+    const auto timer1=stage6_.auxiliary.native_timers.objects.find(1);
+    if(!saved.stage6||stage6_.local_factory_stopwatch||(timer1!=stage6_.auxiliary.native_timers.objects.end()&&timer1->second.factory_stopwatch)){
       TimerState t;
       t.number = 1;
       t.name = "Stopwatch";
@@ -3799,6 +3872,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     // requested address list, then release only those named sequences/executor assignments.
     std::vector<int> sequences;
     if (cmd.target.empty()) {
+      if(!programmer.last_ok())return {false,programmer.last_message()};
       sequences.push_back(playhead_sequence_);
       // Bare Off retains the port's documented action (last playhead and programmer).
       channels_ = programmer.output_channels();
@@ -3836,7 +3910,6 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   case CommandKind::SetAt:
   case CommandKind::Clear:
     if(!programmer.last_ok())return {false,programmer.last_message()};
-    if(cmd.kind==CommandKind::Clear&&programmer.selection().empty()&&!programmer.has_clearable_content())clear_command_filter();
     // The programmer's own levels live in their own layer, NOT in sequence 1's fade engine.
     // Writing them into seats_[1] meant selecting another fixture or `Off Fixture 1` replaced
     // the levels cue 999 was playing from the same map, so the running sequence went dark
@@ -4076,6 +4149,39 @@ std::map<int, double> Console::tick(double now, bool emit) {
         merged_view[fixture] = 0.0;
     }
   }
+  // Local authored Group Masters act on actual fixture intensity after
+  // Highlight/Solo, before the grand master. Unknown native masters never
+  // enter this calculation. For virtual dimmers, the renderer's implicit
+  // default is 100; materialize only the limited fixture master, not a
+  // fabricated colour. Preserve raw multi-byte intensity conflict safety.
+  GroupMasterPicture group_picture;
+  if(!stage6_.group_masters.bindings().empty()){
+    std::map<int,double> reference=merged_view;
+    bool invalid=!executors_||!group_master_patch_change_allowed(patch_);
+    for(const auto&[address,binding]:stage6_.group_masters.bindings()){
+      (void)address;
+      for(int fixture:group_master_programmer_.group_fixtures(binding.group)){
+        const auto mapping=resolve_dimmer(patch_,fixture);
+        if(mapping.kind==DimmerKind::Unavailable){invalid=true;continue;}
+        const bool suppressed=solo_on_&&!selected_fixture(fixture);
+        reference.try_emplace(fixture,mapping.kind==DimmerKind::Virtual&&!suppressed?100.:0.);
+        const auto address_in_u1=dimmer_address(fixture);
+        if(address_in_u1&&(mapping.fine_offset>=0||mapping.ultra_offset>=0)){
+          const auto* entry=patch_.find(fixture);
+          for(int offset:{mapping.offset,mapping.fine_offset,mapping.ultra_offset})if(offset>=0&&entry&&(playback.values.channels.count(entry->address+offset)||channels_.count(entry->address+offset)))invalid=true;
+        }
+      }
+    }
+    if(invalid){last_message_="Group Master: unresolved dimmer binding or raw multi-byte intensity conflict; previous frame retained";dirty_=true;return last_output_;}
+    group_picture=stage6_.group_masters.apply(*executors_,group_master_programmer_,reference);
+    if(!group_picture.ok()){last_message_="Group Master: invalid binding; previous frame retained";dirty_=true;return last_output_;}
+    for(const auto&[fixture,level]:group_picture.intensities){
+      const bool suppressed=solo_on_&&!selected_fixture(fixture);
+      if(merged_view.count(fixture)||group_picture.factors.count(fixture)||group_picture.additive.count(fixture))
+        merged_view[fixture]=suppressed?0.:level;
+    }
+  }
+  const auto group_level=[&](int fixture,double level){const auto f=group_picture.factors.find(fixture),a=group_picture.additive.find(fixture);return std::clamp(std::max(level,a==group_picture.additive.end()?0.:a->second)*(f==group_picture.factors.end()?1.:f->second),0.,100.);};
   // Explicit intensity attributes use the same view and grand master as the
   // fixture dimmer map; non-intensity attributes remain untouched.
   for (auto& [key, level] : attrs) {
@@ -4083,6 +4189,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
       continue;
     if (highlight_on_ && selected_fixture(key.first))
       level = 100.0;
+    if(!solo_on_||selected_fixture(key.first))level=group_level(key.first,level);
     level = std::clamp(level * master_, 0.0, 100.0);
   }
   // The grand master scales the whole rig. Applying it before the sink is what
@@ -4102,17 +4209,17 @@ std::map<int, double> Console::tick(double now, bool emit) {
     const auto old=raw.find(key);
     if(old==raw.end()||playback.explicit_channels.count(key)||level>old->second)raw[key]=level;
   }
-  for(auto& [key,level]:raw)level=std::clamp(level*master_,0.0,100.0);
+  for(auto& [key,level]:raw){if(!stage6_.group_masters.bindings().empty())for(const auto& entry:patch_.entries())if(entry.universe==1&&dimmer_address(entry.fixture)==key){level=group_level(entry.fixture,level);break;}level=std::clamp(level*master_,0.0,100.0);}
   // Raw channels remain distinct. A fixture selection can address a raw
   // contributor only where the patch maps that fixture's physical dimmer.
   if (highlight_on_) {
     for (const int id : view_selection_) {
       if (view_selection_kind_ == ObjectKind::Channel && id >= 1 && id <= 512) {
-        raw[id] = 100.0 * master_;
+        {double level=100.;for(const auto& entry:patch_.entries())if(entry.universe==1&&dimmer_address(entry.fixture)==id){level=group_level(entry.fixture,level);break;}raw[id]=level*master_;}
       } else if (view_selection_kind_ == ObjectKind::Fixture) {
         const int address = dimmer_address(id);
         if (address != 0 && raw.count(address))
-          raw[address] = 100.0 * master_;
+          raw[address] = group_level(id,100.)*master_;
       }
     }
   }
@@ -4170,6 +4277,7 @@ std::map<int, double> Console::tick(double now, bool emit) {
 }
 
 PatchBatchResult Console::add_patch_batch(const PatchBatchRequest& request,const Programmer& programmer) {
+  if(auto error=programming_access_guard(ProgrammingAccessRoute::PatchMutation);!error.empty())return {false,{},error};
   const auto refuse=[](std::string reason){return PatchBatchResult{false,{},std::move(reason)};};
   if(!source_show_.empty())
     return refuse("Patch wizard: native source patch cannot be rewritten; reopen a saved port-format copy first");
@@ -4237,6 +4345,7 @@ PatchBatchResult Console::add_patch_batch(const PatchBatchRequest& request,const
   for(const auto& [seq,seat]:seats_)if(values(seat.values()))return refuse("Patch wizard: affected fixture has active fade levels");
   for(const auto& [seq,seat]:attr_seats_)if(attrs(seat.values()))return refuse("Patch wizard: affected fixture has active attribute fades");
   for(const auto& [seq,seat]:channel_seats_)if(raw_span(seat.values()))return refuse("Patch wizard: affected span has active raw fades");
+  if(!group_master_patch_change_allowed(candidate))return refuse("Patch wizard: Group Master membership patch is bound; release assignment first");
   patch_=std::move(candidate);
   dirty_=true;
   last_message_=result.message;

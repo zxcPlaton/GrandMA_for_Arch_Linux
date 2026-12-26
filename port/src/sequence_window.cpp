@@ -54,6 +54,17 @@ DisplayParameter display_parameter(const Console& console,const CueParameterKey&
     if(matches!=1)attr+=" [U1."+std::to_string(key.id)+"]";
     return {false,owner->fixture,std::move(attr)};
 }
+// Raw stored U1 values may be displayed in a fixture's World only when the
+// existing exact patch attribution proved the owner. Never re-key the cue or
+// invent a membership for a raw/ambiguous channel. Unknown/attribute scope is
+// deliberately unavailable until attribute-level display paths are ready.
+bool sequence_world_visible(const Console& console,const std::optional<WorldAccessPolicy>& world,const CueParameterKey& key){
+    if(!world)return false;
+    if(world->unrestricted())return true;
+    if(!world->definition.attributes.all)return false;
+    const auto shown=display_parameter(console,key);
+    return !shown.raw&&console.patch().find(shown.id)&&world->fixture_visible(shown.id).value_or(false);
+}
 bool selected(const Console& console,const Programmer* prog,const CueParameterKey& key){
     if(!prog)return false;
     const auto includes=[&](ObjectKind k,int id){return prog->selection_kind()==k&&std::find(prog->selection().begin(),prog->selection().end(),id)!=prog->selection().end();};
@@ -110,12 +121,14 @@ SequenceMatrix sequence_matrix(const Console& console,const Programmer* prog,con
     m.title="E: "+std::to_string(console.executors()->command_number(static_cast<std::size_t>(m.executor)))+"  S: "+std::to_string(m.sequence)+(exec.label.empty()?"":" "+exec.label);
     m.active_cue=console.current_cue_of(m.sequence);
     const auto cues=sequence_cues(console,m.sequence);
+    const auto world=console.programming_world_policy();const bool scoped=!world||!world->unrestricted();
+    const std::string world_notice=!world||!world->definition.attributes.all?"World fixture/attribute access unavailable":"No stored values in selected World";
     if(kind==SequenceWindowKind::Tracking){
         std::set<CueParameterKey> parameters;
-        for(const auto* c:cues){const auto ks=keys(*c);bool has_selected=false;for(const auto& k:ks){if(!st.settings.selection_only||selected(console,prog,k)){parameters.insert(k);has_selected=true;}}
+        for(const auto* c:cues){const auto ks=keys(*c);bool has_selected=false;for(const auto& k:ks){if(sequence_world_visible(console,world,k)&&(!st.settings.selection_only||selected(console,prog,k))){parameters.insert(k);has_selected=true;}}
             if(!st.settings.selection_only||has_selected){SequenceAxis row;row.cue=c->number;row.label=std::to_string(c->number)+" "+c->label;m.rows.push_back(std::move(row));}}
         for(const auto& k:parameters){SequenceAxis col;col.parameter=k;const auto shown=display_parameter(console,k);col.label=fixture_label(console,shown.id,shown.raw)+" / "+shown.attribute;if(k.kind==K::RawDmx&&!shown.raw)col.label+=" [U1."+std::to_string(k.id)+"]";m.columns.push_back(std::move(col));}
-        if(m.rows.empty()||m.columns.empty())m.notice=st.settings.selection_only?"No stored values for selection":"No cue values in linked sequence";
+        if(m.rows.empty()||m.columns.empty())m.notice=scoped?world_notice:st.settings.selection_only?"No stored values for selection":"No cue values in linked sequence";
         return m;
     }
     switch(st.settings.cue_mode){
@@ -133,6 +146,7 @@ SequenceMatrix sequence_matrix(const Console& console,const Programmer* prog,con
     using DisplayKey=std::tuple<bool,int,std::string>;
     std::map<DisplayKey,CueParameterKey> targets;
     for(const auto& k:ks){
+        if(!sequence_world_visible(console,world,k))continue;
         auto shown=display_parameter(console,k);
         // Keep two genuinely different stored parameters distinct even if a
         // raw and an explicit attribute share a displayed fixture/attribute.
@@ -142,7 +156,7 @@ SequenceMatrix sequence_matrix(const Console& console,const Programmer* prog,con
         targets.emplace(label,k);fixtures.emplace(shown.raw,shown.id);attributes.insert(shown.attribute);
         if(k.kind==K::RawDmx)m.content_exact_only=true;
     }
-    m.content_exact_only=m.content_exact_only||!console.source_show().empty();
+    m.content_exact_only=m.content_exact_only||scoped||!console.source_show().empty();
     std::vector<SequenceAxis> fixture_axes,attr_axes;
     std::map<std::pair<bool,int>,std::size_t> fixture_index;
     std::map<std::string,std::size_t> attr_index;
@@ -152,10 +166,11 @@ SequenceMatrix sequence_matrix(const Console& console,const Programmer* prog,con
     for(const auto& attr:attributes)add_attr(attr);
     for(const auto& [shown,key]:targets){const auto& [raw,id,attr]=shown;const auto fi=fixture_index.at({raw,id}),ai=attr_index.at(attr);m.content_targets.emplace(m.vertical?std::pair{ai,fi}:std::pair{fi,ai},key);}
     if(m.vertical){m.rows=std::move(attr_axes);m.columns=std::move(fixture_axes);}else{m.rows=std::move(fixture_axes);m.columns=std::move(attr_axes);}
-    if(m.rows.empty()||m.columns.empty())m.notice="No stored values in cue";
+    if(m.rows.empty()||m.columns.empty())m.notice=scoped?world_notice:"No stored values in cue";
     return m;
 }
 SequenceCellValue sequence_cell_value(const Console& console,const SequenceMatrix& matrix,const SequenceCellTarget& target,const CuePicture& pic){
+    if(!sequence_world_visible(console,console.programming_world_policy(),target.parameter))return {};
     const auto* c=find(console,target.sequence,target.cue);if(!c)return {};
     const auto d=lookup(*c,target.parameter);if(d)return {d,c->block?SequenceValueOrigin::Blocked:SequenceValueOrigin::Stored};
     if(matrix.include_tracking)if(auto v=lookup(pic,target.parameter))return {v,SequenceValueOrigin::Tracked};
@@ -196,7 +211,7 @@ void render_sequence_window(Surface& s,const Theme& t,Rect body,const Console& c
         for(int c=0;c<g.visible_columns&&col+static_cast<std::size_t>(c)<m.columns.size();++c){auto q=g.cell(r,c);const auto target=m.target(ri,col+c);if(!target)continue;
             const bool sel=st.selected&&*target==*st.selected;if(sel)s.fill_rect(q.x,q.y,q.w,q.h,t.tab_selected);
             s.frame_rect(q.x,q.y,q.w,q.h,t.frame);const auto value=sequence_cell_value(console,m,*target,kind==SequenceWindowKind::Tracking?tracked:content);
-            if(st.editing&&*target==*st.editing){s.fill_rect(q.x+1,q.y+1,std::max(1,q.w-2),q.h-2,t.panel);s.frame_rect(q.x,q.y,q.w,q.h,t.warn);text(s,q,st.edit_buffer,t.accent,11);}
+            if(st.editing&&*target==*st.editing&&console.programming_access_guard(ProgrammingAccessRoute::DirectCueParameterEdit).empty()){s.fill_rect(q.x+1,q.y+1,std::max(1,q.w-2),q.h-2,t.panel);s.frame_rect(q.x,q.y,q.w,q.h,t.warn);text(s,q,st.edit_buffer,t.accent,11);}
             else if(value.percent){const auto color=value.origin==SequenceValueOrigin::Tracked?0xc571d9u:value.origin==SequenceValueOrigin::Blocked?0xffffffu:t.text;text(s,q,value_text(*value.percent),color,11);}}
         if(kind==SequenceWindowKind::Tracking&&m.rows[ri].cue==m.active_cue)s.frame_rect(g.rows.x,y,g.rows.w,g.row_height,t.warn);
         if(kind==SequenceWindowKind::Tracking&&console.preview_loaded()&&console.preview_sequence()==m.sequence&&console.preview_cue()==m.rows[ri].cue)s.frame_rect(g.rows.x,y,g.rows.w,g.row_height,0xe64635);
@@ -228,12 +243,13 @@ SequenceSheetAction sequence_window_click(Console& console,const Programmer* pro
     auto target=m.target(ri,ci);if(!target)return ok;
     const bool double_click=st.selected&&*target==*st.selected&&stamp>=st.previous_click&&stamp-st.previous_click<400;
     st.selected=target;st.previous_click=stamp;
-    if(button==3||double_click){const auto picture=tracked_picture(console.cues(),target->sequence,target->cue);const auto v=sequence_cell_value(console,m,*target,picture);st.editing=target;st.edit_buffer=v.percent?value_text(*v.percent):"";st.replace_edit=true;}
+    if(button==3||double_click){if(auto error=console.programming_access_guard(ProgrammingAccessRoute::DirectCueParameterEdit);!error.empty()){st.editing.reset();st.edit_buffer.clear();return {true,false,error};}const auto picture=tracked_picture(console.cues(),target->sequence,target->cue);const auto v=sequence_cell_value(console,m,*target,picture);st.editing=target;st.edit_buffer=v.percent?value_text(*v.percent):"";st.replace_edit=true;}
     return ok;
 }
 SequenceSheetAction sequence_window_edit_key(Console& console,SequenceSheetState& st,SequenceEditKey key,std::string_view text_){
     if(!st.editing)return {};
     if(key==SequenceEditKey::Escape){st.editing.reset();st.edit_buffer.clear();return {true,true,"Cue cell edit cancelled"};}
+    if(auto error=console.programming_access_guard(ProgrammingAccessRoute::DirectCueParameterEdit);!error.empty()){st.editing.reset();st.edit_buffer.clear();return {true,false,error};}
     if(key==SequenceEditKey::Enter){double value=0;const char* first=st.edit_buffer.data();const char* last=first+st.edit_buffer.size();const auto p=std::from_chars(first,last,value);if(p.ec!=std::errc{}||p.ptr!=last||!std::isfinite(value)||value<0||value>100)return {true,false,"Cue cell edit: enter percent 0..100"};
         const auto& target=*st.editing;const auto result=console.edit_cue_parameter(target.sequence,target.cue,target.parameter,value,st.settings.cue_only);if(result.ok){st.editing.reset();st.edit_buffer.clear();}return {true,result.ok,result.message};}
     if(key==SequenceEditKey::Delete){st.edit_buffer.clear();st.replace_edit=false;return {true,true,{}};}

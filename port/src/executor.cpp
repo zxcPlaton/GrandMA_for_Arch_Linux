@@ -1,6 +1,7 @@
 #include "gma2port/executor.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <limits>
 #include <utility>
@@ -50,13 +51,13 @@ std::optional<ExecutorPriority> parse_executor_priority(std::string_view word) {
   return {};
 }
 bool ExecutorBank::assign_priority(std::size_t index,ExecutorPriority priority) {
-  if(index>=executors_.size() || !*executor_priority_name(priority))return false;
+  if(index>=executors_.size()||executors_[index].group_master>0||!*executor_priority_name(priority))return false;
   executors_[index].priority=priority;
   return true;
 }
 
 bool ExecutorBank::assign_button(std::size_t index, ButtonFunction function) {
-  if (index >= executors_.size())
+  if (index >= executors_.size()||executors_[index].group_master>0)
     return false;
   executors_[index].button_function = function;
   return true;
@@ -139,7 +140,7 @@ bool ExecutorBank::has_saved_slot(std::size_t i) const {
   if (i>=size()) return false;
   if (!physical_addressing()) return true;
   const auto& e=executors_[i];
-  return e.native_record_present||e.native_occupied||e.sequence!=0 || !e.label.empty() || authored_fader(i)!=1.0 ||
+  return e.group_master>0||e.native_record_present||e.native_occupied||e.sequence!=0 || !e.label.empty() || authored_fader(i)!=1.0 ||
          e.button_function!=ButtonFunction::Go || e.priority!=ExecutorPriority::LegacyMax;
 }
 
@@ -190,6 +191,7 @@ bool ExecutorBank::assign_sequence(std::size_t index, int sequence) {
   if (index >= executors_.size() || sequence <= 0)
     return false;
   auto& slot=executors_[index];
+  if(slot.group_master>0)return false;
   // Update this port's generated fallback on reassignment; authored names
   // are not overwritten. A title saying "SEQ 2" cannot drive sequence 1.
   const bool fallback = slot.native_occupied||slot.label.empty() ||
@@ -200,8 +202,14 @@ bool ExecutorBank::assign_sequence(std::size_t index, int sequence) {
   return true;
 }
 
+bool ExecutorBank::reserve_group_master(std::size_t index,int group,std::string label,double level){
+  if(index>=executors_.size()||!physical_addressing()||native_addressing()||index%kPhysicalPageSize>=30||group<=0||!std::isfinite(level)||level<0||level>1||flashing(index))return false;
+  auto& e=executors_[index];if(e.sequence>0||e.native_record_present||e.native_occupied||(e.group_master!=0&&e.group_master!=group))return false;
+  e.group_master=group;e.label=std::move(label);set_fader(index,level);return true;
+}
+bool ExecutorBank::clear_group_master(std::size_t index){if(index>=executors_.size()||executors_[index].group_master<=0)return false;executors_[index].group_master=0;executors_[index].label.clear();set_fader(index,1.);return true;}
 bool ExecutorBank::clear_assignment(std::size_t index) {
-  if (index >= executors_.size())
+  if (index >= executors_.size()||executors_[index].group_master>0)
     return false;
   // 0 is the bank's own "drives nothing" value (sequence_of() returns 0 for it), so clearing needs no
   // second sentinel. Out of range is refused rather than silently ignored.

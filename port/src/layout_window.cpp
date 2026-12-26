@@ -1,5 +1,6 @@
 #include "gma2port/layout_window.hpp"
 #include "gma2port/console.hpp"
+#include "gma2port/image_pool.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,23 @@ LayoutResult yes(std::string why={}){return {true,std::move(why)};}
 LayoutWindowAction action(const LayoutResult& result){return {true,result.ok,result.message};}
 bool editable(const LayoutObject& o){return o.completeness==LayoutCompleteness::Complete;}
 bool member(const LayoutElement& e){return e.kind==LayoutElementKind::Fixture||e.kind==LayoutElementKind::RawChannel;}
+// A World is a programmer access scope, not a destructive Layout edit.
+// Keep the original transform/decoration geometry; only resolved permitted
+// fixture members participate in rendering, hit and lasso. Unresolved/raw
+// references cannot be guessed under a restricted or unavailable scope.
+bool world_layout_visible(const std::optional<WorldAccessPolicy>& world,const LayoutElement& e){
+    if(world&&world->unrestricted())return true;
+    if(e.kind==LayoutElementKind::RawChannel||e.kind==LayoutElementKind::Unresolved)return false;
+    if(e.kind!=LayoutElementKind::Fixture)return true;
+    return world&&world->definition.attributes.all&&world->fixture_visible(e.target).value_or(false);
+}
+std::optional<std::uint32_t> world_layout_hit(const LayoutObject& o,const LayoutTransform& tr,int x,int y,const std::optional<WorldAccessPolicy>& world){
+    if(!tr.canvas.contains(x,y))return {};
+    for(auto it=o.elements.rbegin();it!=o.elements.rend();++it)
+        if(world_layout_visible(world,*it)&&tr.project(*it).contains(x,y))return it->element_id;
+    return {};
+}
+
 const LayoutElement* element(const LayoutObject& o,std::uint32_t id){
     auto it=std::find_if(o.elements.begin(),o.elements.end(),[&](const auto& e){return e.element_id==id;});
     return it==o.elements.end()?nullptr:&*it;
@@ -42,6 +60,12 @@ Rect intersect(Rect a,Rect b){
 }
 Rect drag_box(int x1,int y1,int x2,int y2){return {std::min(x1,x2),std::min(y1,y2),std::abs(x2-x1)+1,std::abs(y2-y1)+1};}
 bool overlaps(Rect a,Rect b){return !intersect(a,b).empty();}
+std::vector<std::uint32_t> world_layout_lasso(const LayoutObject& o,const LayoutTransform& tr,Rect box,const std::optional<WorldAccessPolicy>& world){
+    std::vector<std::uint32_t> ids;box=intersect(box,tr.canvas);if(box.empty())return ids;
+    for(const auto& e:o.elements)if(world_layout_visible(world,e)&&overlaps(tr.project(e),box))ids.push_back(e.element_id);
+    return ids;
+}
+
 int px(double n){return static_cast<int>(std::lround(std::clamp(n,-100000000.0,100000000.0)));}
 void tile(Surface& s,const Theme& t,Rect r,const std::string& label,bool active=false){
     if(r.empty())return;
@@ -118,8 +142,8 @@ std::optional<double> level(const Console& c,const LayoutElement& e,DmxCache& ca
 }
 void sync_layout(LayoutViewState& st,const LayoutStore& store){
     const int n=layout_view_number(store,st);
-    if(n!=st.bound_layout){if(st.bound_layout!=0)st.settings.auto_fit=true;st.bound_layout=n;st.setup_selection.clear();st.drag=LayoutDragMode::None;}
-    if(st.bound_revision!=store.revision()){st.setup_selection.clear();st.bound_revision=store.revision();}
+    if(n!=st.bound_layout){if(st.bound_layout!=0)st.settings.auto_fit=true;st.bound_layout=n;st.setup_selection.clear();st.drag=LayoutDragMode::None;st.pending_image_slot=0;st.pending_image_asset.reset();}
+    if(st.bound_revision!=store.revision()){st.setup_selection.clear();st.bound_revision=store.revision();st.pending_image_slot=0;st.pending_image_asset.reset();}
     if(const auto* o=store.find(n)){
         std::erase_if(st.setup_selection,[&](auto id){return !element(*o,id);});
         if(!editable(*o))st.setup=false;
@@ -210,6 +234,34 @@ StoreDialog store_dialog(Rect body){
     l.cancel={l.box.x+2*w/3+1,row,w-w*2/3-5,h/2-4};
     return l;
 }
+enum class LayoutImagePaint {Unavailable,Painted,Reduced,Budget};
+LayoutImagePaint draw_layout_image(Surface& s,Rect projected,Rect clip,const ImageAsset& image,std::size_t& budget){
+    if(!image.width||!image.height||image.width>kImageMaxDimension||image.height>kImageMaxDimension||
+       static_cast<std::size_t>(image.width)*image.height>kImageMaxPixels||
+       image.rgba.size()!=static_cast<std::size_t>(image.width)*image.height*4||projected.empty())return LayoutImagePaint::Unavailable;
+    const double scale=std::min(static_cast<double>(projected.w)/image.width,static_cast<double>(projected.h)/image.height);
+    const int w=std::max(1,px(image.width*scale)),h=std::max(1,px(image.height*scale));
+    const Rect dest{projected.x+(projected.w-w)/2,projected.y+(projected.h-h)/2,w,h};
+    const auto visible=intersect(dest,clip);
+    if(visible.empty())return LayoutImagePaint::Painted;
+    if(!budget)return LayoutImagePaint::Budget;
+    const auto area=static_cast<std::size_t>(visible.w)*static_cast<std::size_t>(visible.h);
+    int step=1;
+    if(area>budget)step=std::max(2,static_cast<int>(std::ceil(std::sqrt(static_cast<double>(area)/budget))));
+    const auto samples=[&](){return static_cast<std::size_t>((visible.w+step-1)/step)*static_cast<std::size_t>((visible.h+step-1)/step);};
+    while(samples()>budget)++step;
+    budget-=samples();
+    for(int y=visible.y;y<visible.y+visible.h;y+=step)for(int x=visible.x;x<visible.x+visible.w;x+=step){
+        const auto sx=std::min(image.width-1,static_cast<unsigned>((static_cast<std::int64_t>(x-dest.x)*image.width)/w));
+        const auto sy=std::min(image.height-1,static_cast<unsigned>((static_cast<std::int64_t>(y-dest.y)*image.height)/h));
+        const auto i=(static_cast<std::size_t>(sy)*image.width+sx)*4;
+        const auto alpha=static_cast<unsigned>(image.rgba[i+3]);const auto r=static_cast<unsigned>(image.rgba[i])*alpha/255,g=static_cast<unsigned>(image.rgba[i+1])*alpha/255,b=static_cast<unsigned>(image.rgba[i+2])*alpha/255;
+        const auto color=(r<<16)|(g<<8)|b;
+        if(step==1)s.set(x,y,color);else s.fill_rect(x,y,std::min(step,visible.x+visible.w-x),std::min(step,visible.y+visible.h-y),color);
+    }
+    return step==1?LayoutImagePaint::Painted:LayoutImagePaint::Reduced;
+}
+
 }
 
 bool LayoutElement::valid()const{
@@ -220,6 +272,7 @@ bool LayoutElement::valid()const{
         case LayoutElementKind::RawChannel:return target>=1&&target<=512;
         case LayoutElementKind::Rectangle:case LayoutElementKind::Text:return target==0;
         case LayoutElementKind::Unresolved:return target==0&&!label.empty();
+        case LayoutElementKind::Image:return target>0&&target<=static_cast<int>(ImagePoolStore::max_objects)&&display_id==0;
     }
     return false;
 }
@@ -347,11 +400,11 @@ LayoutResult LayoutStore::erase_elements(int n,const std::vector<std::uint32_t>&
 }
 
 bool LayoutViewSettings::valid()const{
-    return linked_layout>=0&&linked_layout<=LayoutStore::kMaxLayouts&&coord(center_x)&&coord(center_y)&&
+    return linked_layout>=-1&&linked_layout<=LayoutStore::kMaxLayouts&&coord(center_x)&&coord(center_y)&&
         std::isfinite(zoom)&&zoom>=kMinZoom&&zoom<=kMaxZoom&&(tool==LayoutTool::Select||tool==LayoutTool::Move);
 }
 void LayoutViewState::cancel_transient(){
-    setup=false;link_menu=false;link_scroll=0;bound_layout=0;bound_revision=0;setup_selection.clear();drag=LayoutDragMode::None;hit_at_press.reset();
+    setup=false;link_menu=false;link_scroll=0;bound_layout=0;bound_revision=0;setup_selection.clear();drag=LayoutDragMode::None;hit_at_press.reset();pending_image_slot=0;pending_image_asset.reset();
 }
 LayoutWindowGeometry layout_window_geometry(Rect frame,const LayoutViewState& st){
     LayoutWindowGeometry g;g.frame=frame;if(frame.w<20||frame.h<28)return g;
@@ -384,6 +437,7 @@ LayoutWindowGeometry layout_window_geometry(Rect frame,const LayoutViewState& st
     return g;
 }
 int layout_view_number(const LayoutStore& store,const LayoutViewState& st){
+    if(st.settings.linked_layout<0)return 0;
     return st.settings.linked_layout>0?st.settings.linked_layout:store.selected();
 }
 std::pair<double,double> LayoutTransform::world(int x,int y)const{
@@ -432,20 +486,29 @@ std::vector<std::uint32_t> layout_lasso(const LayoutObject& o,const LayoutTransf
     return ids;
 }
 std::optional<double> layout_element_intensity(const Console& c,const LayoutElement& e){
+    if(!world_layout_visible(c.programming_world_policy(),e))return {};
     DmxCache cache;return level(c,e,cache);
 }
 
 LayoutWindowAction layout_view_pointer(LayoutStore& store,Console& console,Programmer& p,LayoutViewState& st,Rect frame,
-                                       LayoutPointerPhase phase,int x,int y,int button,bool additive){
+                                       LayoutPointerPhase phase,int x,int y,int button,bool additive,const ImagePoolStore* images){
     const auto g=layout_window_geometry(frame,st);
     const int n=layout_view_number(store,st);
+    const auto world=console.programming_world_policy();
+    const auto mutation_error=console.programming_access_guard(ProgrammingAccessRoute::LayoutMutation);
+    if(!mutation_error.empty()&&(st.setup||st.pending_image_slot||st.drag==LayoutDragMode::SetupMove)){
+        st.cancel_transient();
+        if(phase==LayoutPointerPhase::Motion||phase==LayoutPointerPhase::Release)return {true,false,mutation_error};
+    }
     // Stale cross-host edit (selection changed, object replaced, etc.): cancel
     // captured gesture rather than applying it to a different object.
     if(st.drag!=LayoutDragMode::None&&(st.drag_layout!=n||st.drag_revision!=store.revision())){
         st.drag=LayoutDragMode::None;sync_layout(st,store);
         return {true,false,"Layout changed during gesture; no edit applied"};
     }
+    const bool stale_image=st.pending_image_slot&&(st.bound_layout!=n||st.bound_revision!=store.revision());
     sync_layout(st,store);
+    if(stale_image&&phase==LayoutPointerPhase::Press)return {true,false,"Layout changed; image placement canceled"};
     const auto* o=store.find(n);
     const auto tr=layout_transform(g.canvas,o,st.settings);
     const LayoutWindowAction consumed{true,true,{}};
@@ -479,8 +542,8 @@ LayoutWindowAction layout_view_pointer(LayoutStore& store,Console& console,Progr
             return action(r);
         }
         std::vector<std::uint32_t> ids;
-        if(dragged)ids=layout_lasso(*o,tr,drag_box(st.start_x,st.start_y,x,y));
-        else if(st.hit_at_press)ids.push_back(*st.hit_at_press);
+        if(dragged)ids=world_layout_lasso(*o,tr,drag_box(st.start_x,st.start_y,x,y),world);
+        else if(st.hit_at_press){const auto* pressed=element(*o,*st.hit_at_press);if(pressed&&world_layout_visible(world,*pressed))ids.push_back(*st.hit_at_press);}
         if(st.setup){
             // A setup press on an already-selected element keeps the group
             // until the release proves it was only a click (not a move).
@@ -519,10 +582,11 @@ LayoutWindowAction layout_view_pointer(LayoutStore& store,Console& console,Progr
     }
     if(phase!=LayoutPointerPhase::Press)return {};
     if(button==1){
-        if(g.link.contains(x,y)){st.link_menu=true;st.link_scroll=0;return consumed;}
+        if(g.link.contains(x,y)){st.pending_image_slot=0;st.pending_image_asset.reset();st.link_menu=true;st.link_scroll=0;return consumed;}
         if(g.setup.contains(x,y)){
+            if(!mutation_error.empty())return {true,false,mutation_error};
             if(!o||!editable(*o))return {true,false,"Layout unavailable or incomplete; Setup refused"};
-            st.setup=!st.setup;st.setup_selection.clear();return consumed;
+            st.setup=!st.setup;st.setup_selection.clear();st.pending_image_slot=0;st.pending_image_asset.reset();return consumed;
         }
         if(g.move_select.contains(x,y)){st.settings.tool=st.settings.tool==LayoutTool::Move?LayoutTool::Select:LayoutTool::Move;return consumed;}
         if(g.zoom_fit.contains(x,y)){st.settings.auto_fit=true;return consumed;}
@@ -530,12 +594,35 @@ LayoutWindowAction layout_view_pointer(LayoutStore& store,Console& console,Progr
             zoom(g.zoom_in.contains(x,y)?1.25:.8,g.canvas.x+g.canvas.w/2,g.canvas.y+g.canvas.h/2);return consumed;
         }
         if(g.layer_label.contains(x,y))return {true,false,"Layout: only live DMX/intensity visualization is implemented"};
-        if(g.edit.contains(x,y)||g.frame_tool.contains(x,y))return {true,false,"Layout: original Edit/Frame dialogs are not implemented"};
+        if(g.edit.contains(x,y)){
+            if(!mutation_error.empty())return {true,false,mutation_error};
+            if(!st.setup||!o||!editable(*o))return {true,false,"Enable Setup and select an editable Layout to place an Image"};
+            if(st.pending_image_slot){st.pending_image_slot=0;st.pending_image_asset.reset();return {true,true,"Image placement canceled"};}
+            const auto* im=images?images->find(images->selected()):nullptr;
+            if(!im||!im->asset||!im->asset->width||!im->asset->height)return {true,false,"Select an available Image Pool object first"};
+            st.pending_image_slot=im->slot;st.pending_image_asset=im->asset;
+            return {true,true,"Place selected Image "+std::to_string(im->slot)+" on the Layout canvas"};
+        }
+        if(g.frame_tool.contains(x,y))return {true,false,"Layout: original Frame dialog is not implemented"};
     }
     if(!g.canvas.contains(x,y)||(button!=1&&button!=2))return {};
+    if(st.settings.linked_layout<0)return {true,false,"Native Layout link unavailable; explicitly choose a Layout"};
+    if(st.pending_image_slot&&button==1){
+        const unsigned id=st.pending_image_slot;const auto asset=st.pending_image_asset;
+        st.pending_image_slot=0;st.pending_image_asset.reset();
+        const auto* im=images?images->find(id):nullptr;
+        if(!st.setup||!o||!editable(*o)||!im||!asset||im->asset!=asset)return {true,false,"Selected Image or Layout changed; placement canceled"};
+        const auto [wx,wy]=tr.world(x,y);
+        LayoutElement image;image.kind=LayoutElementKind::Image;image.target=static_cast<int>(id);image.show_id=false;image.fill=0;
+        image.x=o->snap?snapped(wx,o->snap_x):wx;image.y=o->snap?snapped(wy,o->snap_y):wy;
+        const double ratio=static_cast<double>(asset->width)/asset->height;
+        image.width=std::max(kMinExtent,std::min(1.0,ratio));image.height=std::max(kMinExtent,std::min(1.0,1.0/ratio));
+        auto r=store.insert_element(n,std::move(image));if(r.ok){st.bound_revision=store.revision();st.setup_selection={store.find(n)->elements.back().element_id};commit_camera(st,tr);}
+        return action(r);
+    }
     st.start_x=st.last_x=x;st.start_y=st.last_y=y;st.drag_center_x=tr.center_x;st.drag_center_y=tr.center_y;
     st.drag_scale=tr.pixels_per_unit;st.drag_layout=n;st.drag_revision=store.revision();st.additive=additive;
-    st.hit_at_press=o?layout_hit(*o,tr,x,y):std::nullopt;
+    st.hit_at_press=o?world_layout_hit(*o,tr,x,y,world):std::nullopt;
     if(button==2||st.settings.tool==LayoutTool::Move){st.drag=LayoutDragMode::Pan;return consumed;}
     if(!o)return {true,false,store.pool_complete()?"No Layout selected":"Native Layout data unavailable"};
     if(st.setup&&st.hit_at_press&&!additive){
@@ -548,20 +635,24 @@ LayoutWindowAction layout_view_pointer(LayoutStore& store,Console& console,Progr
 }
 
 void render_layout_view(Surface& s,const Theme& t,Rect frame,const LayoutStore& store,const Console& console,
-                        const Programmer* p,const LayoutViewState& st){
+                        const Programmer* p,const LayoutViewState& st,const ImagePoolStore* images){
     const auto g=layout_window_geometry(frame,st);
     if(frame.empty()||g.title.empty())return;
     s.fill_rect(frame.x,frame.y,frame.w,frame.h,t.well);s.frame_rect(frame.x,frame.y,frame.w,frame.h,t.frame);
     s.fill_rect(g.title.x,g.title.y,g.title.w,g.title.h,t.title_blue);
     const int n=layout_view_number(store,st);const auto* o=store.find(n);
+    const auto world=console.programming_world_policy();
+    const bool may_edit=console.programming_access_guard(ProgrammingAccessRoute::LayoutMutation).empty();
+    const bool scoped=(!world||!world->unrestricted());
     Rect label={g.title.x+3,g.title.y,std::max(1,g.layer_label.x-g.title.x-5),g.title.h};
     clipped_text(s,label,o?("Layout "+std::to_string(n)+" "+o->name):"Layout View",t.title_blue_text);
-    tile(s,t,g.layer_label,"DMX Layer");tile(s,t,g.edit,"Edit");tile(s,t,g.frame_tool,"Frame");
+    tile(s,t,g.layer_label,"DMX Layer");tile(s,t,g.edit,st.setup&&may_edit?"Place Image":"Edit",may_edit&&st.pending_image_slot!=0);tile(s,t,g.frame_tool,"Frame");
     tile(s,t,g.move_select,st.settings.tool==LayoutTool::Move?"Move":"Select");
-    tile(s,t,g.zoom_fit,"Zoom Fit");tile(s,t,g.setup,"Setup",st.setup&&o&&editable(*o));
-    tile(s,t,g.link,st.settings.linked_layout?"Layout "+std::to_string(st.settings.linked_layout):"Link Selected");
+    tile(s,t,g.zoom_fit,"Zoom Fit");tile(s,t,g.setup,"Setup",may_edit&&st.setup&&o&&editable(*o));
+    tile(s,t,g.link,st.settings.linked_layout<0?"Link unavailable":st.settings.linked_layout>0?"Layout "+std::to_string(st.settings.linked_layout):"Link Selected");
     s.fill_rect(g.zoom_bar.x,g.zoom_bar.y,g.zoom_bar.w,g.zoom_bar.h,t.panel_dark);
     tile(s,t,g.zoom_in,"+");tile(s,t,g.zoom_out,"-");
+    bool image_budget_limited=false;
     if(o&&!g.canvas.empty()){
         auto settings=st.settings;if(st.bound_layout!=0&&st.bound_layout!=n)settings.auto_fit=true;
         const auto tr=layout_transform(g.canvas,o,settings);
@@ -583,12 +674,24 @@ void render_layout_view(Surface& s,const Theme& t,Rect frame,const LayoutStore& 
                 }
         }
         DmxCache dmx;
-        const bool setup_bound=st.bound_layout==n&&st.bound_revision==store.revision()&&st.setup;
+        std::size_t image_budget=4u*1024u*1024u;
+        const bool setup_bound=may_edit&&st.bound_layout==n&&st.bound_revision==store.revision()&&st.setup;
         for(const auto& e:o->elements){
+            if(!world_layout_visible(world,e))continue;
             const Rect projected=tr.project(e),r=intersect(projected,g.canvas);if(r.empty())continue;
             const bool sel=setup_bound?std::find(st.setup_selection.begin(),st.setup_selection.end(),e.element_id)!=st.setup_selection.end():programmer_selected(p,e);
             if(e.kind!=LayoutElementKind::Text)s.fill_rect(r.x,r.y,r.w,r.h,member(e)?0:e.fill);
-            const auto border=sel?t.accent:(e.kind==LayoutElementKind::Unresolved?t.accent_dark:e.outline);
+            bool image_available=false,image_budget_skipped=false;
+            if(e.kind==LayoutElementKind::Image){
+                const auto* source=images?images->find(static_cast<unsigned>(e.target)):nullptr;
+                if(source&&source->asset){
+                    const auto painted=draw_layout_image(s,projected,g.canvas,*source->asset,image_budget);
+                    image_available=painted==LayoutImagePaint::Painted||painted==LayoutImagePaint::Reduced;
+                    image_budget_skipped=painted==LayoutImagePaint::Budget;
+                    image_budget_limited|=image_budget_skipped||painted==LayoutImagePaint::Reduced;
+                }
+            }
+            const auto border=sel?t.accent:((e.kind==LayoutElementKind::Unresolved||(e.kind==LayoutElementKind::Image&&!image_available))?t.accent_dark:e.outline);
             // Clip each actual edge, not the bounding intersection's outline:
             // a panned object must not acquire a false border at the viewport edge.
             for(const Rect edge:std::array<Rect,4>{{{projected.x,projected.y,projected.w,1},{projected.x,projected.y+projected.h-1,projected.w,1},{projected.x,projected.y,1,projected.h},{projected.x+projected.w-1,projected.y,1,projected.h}}}){
@@ -610,12 +713,13 @@ void render_layout_view(Surface& s,const Theme& t,Rect frame,const LayoutStore& 
                     const std::string pct=intensity?std::to_string(static_cast<int>(std::lround(*intensity))):"?";
                     clipped_text(s,intersect({projected.x+1,projected.y+projected.h-11,projected.w-2,9},g.canvas),pct,e.text_color);
                 }else if(e.show_id)clipped_text(s,r,member_label(e,console.patch()),sel?t.accent:e.text_color);
-            }else if(e.kind==LayoutElementKind::Text||e.kind==LayoutElementKind::Unresolved)clipped_text(s,r,e.label,e.kind==LayoutElementKind::Unresolved?t.accent_dark:e.text_color);
+            }else if(e.kind==LayoutElementKind::Image&&!image_available)clipped_text(s,r,"Image "+std::to_string(e.target)+(image_budget_skipped?" preview budget":" unavailable"),t.accent_dark);
+            else if(e.kind==LayoutElementKind::Text||e.kind==LayoutElementKind::Unresolved)clipped_text(s,r,e.label,e.kind==LayoutElementKind::Unresolved?t.accent_dark:e.text_color);
         }
         if(st.drag==LayoutDragMode::SelectBox&&st.drag_layout==n){
             auto r=intersect(drag_box(st.start_x,st.start_y,st.last_x,st.last_y),g.canvas);s.frame_rect(r.x,r.y,r.w,r.h,t.accent);
         }
-        if(st.drag==LayoutDragMode::SetupMove&&st.drag_layout==n){
+        if(may_edit&&st.drag==LayoutDragMode::SetupMove&&st.drag_layout==n){
             for(auto id:st.setup_selection)if(auto e=element(*o,id)){
                 auto r=tr.project(*e);r.x+=st.last_x-st.start_x;r.y+=st.last_y-st.start_y;
                 r=intersect(r,g.canvas);s.frame_rect(r.x,r.y,r.w,r.h,t.accent);
@@ -623,11 +727,16 @@ void render_layout_view(Surface& s,const Theme& t,Rect frame,const LayoutStore& 
         }
     }
     std::string notice;
-    if(!o)notice=store.pool_complete()?"No Layout selected":"Native Layout pool unavailable";
+    if(st.settings.linked_layout<0)notice="Native Layout link unavailable; choose Layout";
+    else if(!o)notice=store.pool_complete()?"No Layout selected":"Native Layout pool unavailable";
     else if(o->completeness!=LayoutCompleteness::Complete)notice=o->diagnostic;
+    else if(!world||!world->definition.attributes.all)notice="World fixture/attribute access unavailable";
+    else if(scoped)notice="Selected World: visible members only; Setup unavailable";
+    else if(st.pending_image_slot)notice="Click canvas to place selected Image; Place Image again cancels";
+    else if(image_budget_limited)notice="Local Image preview render budget; some pixels reduced";
     else if(st.setup)notice="Setup: select and drag elements; programmer unchanged";
     else if(o->elements.empty())notice="Empty Layout";
-    clipped_text(s,g.notice,notice,o&&o->completeness!=LayoutCompleteness::Complete?t.accent_dark:t.text_dim);
+    clipped_text(s,g.notice,notice,(st.settings.linked_layout<0||(o&&o->completeness!=LayoutCompleteness::Complete))?t.accent_dark:t.text_dim);
     if(st.link_menu&&!g.menu.empty()){
         s.fill_rect(g.menu.x,g.menu.y,g.menu.w,g.menu.h,t.panel);s.frame_rect(g.menu.x,g.menu.y,g.menu.w,g.menu.h,t.accent_dark);
         auto ids=link_ids(store);const int rows=g.menu_rows.h/g.menu_row_height;
@@ -670,8 +779,13 @@ void render_layout_pool(Surface& s,const Theme& t,Rect body,const LayoutStore& s
     }
 }
 LayoutPoolAction layout_pool_click(LayoutStore& store,const Programmer& p,const PatchTable& patch,LayoutPoolState& st,
-                                   Rect body,PoolGridShape shape,int x,int y,int button,PendingVerb verb){
+                                   Rect body,PoolGridShape shape,int x,int y,int button,PendingVerb verb,const Console* access){
     if(!body.contains(x,y))return {};
+    if(access){
+        const auto error=access->programming_access_guard(ProgrammingAccessRoute::LayoutMutation);
+        const bool editing=st.pending_store.has_value()||st.copy_source.has_value()||(button==1&&verb!=PendingVerb::None&&verb!=PendingVerb::Select);
+        if(!error.empty()&&editing){st.cancel_transient();return {true,false,false,error};}
+    }
     auto respond=[](LayoutResult r,bool keep=false,bool setup=false){return LayoutPoolAction{true,r.ok,keep,std::move(r.message),setup};};
     if(st.pending_store){
         if(st.pending_revision!=store.revision()||st.pending_kind!=p.selection_kind()||st.pending_selection!=p.selection()){st.cancel_transient();return {true,false,false,"Layout or programmer selection changed; Store canceled"};}

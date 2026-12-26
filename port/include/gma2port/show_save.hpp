@@ -166,6 +166,7 @@ struct SavedShow {
     std::map<int,StoredEffectCurve> effect_curves;
     std::optional<SavedSelectionPools> selection_pools; // absent in earlier own shows
     std::optional<TimecodeStore> timecodes; // authored definitions only in the file; restore stopped
+    std::optional<SavedStage6Show> stage6; // definitions/opaque source metadata only; no external runtime
 
 };
 

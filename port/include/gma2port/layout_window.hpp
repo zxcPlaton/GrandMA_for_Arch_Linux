@@ -5,6 +5,7 @@
 #include "gma2port/surface.hpp"
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,12 +13,14 @@
 namespace gma2port {
 
 class Console;
+class ImagePoolStore;
+struct ImageAsset;
 
 // Layout is an authored 2D object, independent of Stage (3D), patch positions,
 // programmer values, and the saved screen arrangement. This model does not
 // interpret any raw MA binary fields; only a verified native decoder may
 // supply resolved references/geometry. See LayoutCompleteness below.
-enum class LayoutElementKind { Fixture, RawChannel, Text, Rectangle, Unresolved };
+enum class LayoutElementKind { Fixture, RawChannel, Text, Rectangle, Unresolved, Image };
 enum class LayoutCompleteness { Complete, Partial, Unavailable };
 
 struct LayoutElement {
@@ -25,6 +28,7 @@ struct LayoutElement {
     LayoutElementKind kind=LayoutElementKind::Fixture;
     // Fixture is a resolved internal fixture key. RawChannel is U1 raw DMX,
     // ONLY when that namespace is actually in use by the programmer.
+    // Image is a local authored Image Pool slot, no programmer target.
     // Unknown native references must be Unresolved, never a guessed ID.
     int target=0;
     int display_id=0; // optional confirmed author-facing ID
@@ -89,7 +93,7 @@ private:
 
 enum class LayoutTool { Select, Move };
 struct LayoutViewSettings {
-    int linked_layout=0; // 0=Link Selected, >0 fixed specific pool slot
+    int linked_layout=0; // -1=unknown native link, 0=Link Selected, >0 fixed slot
     bool auto_fit=true;
     // Camera center in layout coordinates; zoom is pixels/unit per shorter
     // canvas extent, so resizing a screen preserves the same world view.
@@ -115,6 +119,8 @@ struct LayoutViewState {
     std::uint64_t drag_revision=0;
     bool additive=false;
     std::optional<std::uint32_t> hit_at_press;
+    unsigned pending_image_slot=0;
+    std::shared_ptr<const ImageAsset> pending_image_asset; // transient explicit captured selection
     void cancel_transient();
 };
 
@@ -146,8 +152,8 @@ struct LayoutWindowAction {bool consumed=false,ok=true;std::string message;};
 // window until drag==None; this is ordinary pointer capture, not a separate
 // hardware or output path. Ctrl/additive preserves selection order.
 LayoutWindowAction layout_view_pointer(LayoutStore&,Console&,Programmer&,LayoutViewState&,Rect frame,
-                                       LayoutPointerPhase,int x,int y,int button=1,bool additive=false);
-void render_layout_view(Surface&,const Theme&,Rect frame,const LayoutStore&,const Console&,const Programmer*,const LayoutViewState&);
+                                       LayoutPointerPhase,int x,int y,int button=1,bool additive=false,const ImagePoolStore* images=nullptr);
+void render_layout_view(Surface&,const Theme&,Rect frame,const LayoutStore&,const Console&,const Programmer*,const LayoutViewState&,const ImagePoolStore* images=nullptr);
 
 struct LayoutPoolState {
     int first_slot=1;
@@ -169,6 +175,6 @@ struct LayoutPoolAction {
 [[nodiscard]] int layout_pool_slot_at(Rect body,PoolGridShape,const LayoutPoolState&,int x,int y);
 void render_layout_pool(Surface&,const Theme&,Rect body,const LayoutStore&,const LayoutPoolState&,PoolGridShape={});
 LayoutPoolAction layout_pool_click(LayoutStore&,const Programmer&,const PatchTable&,LayoutPoolState&,Rect body,
-                                   PoolGridShape,int x,int y,int button,PendingVerb);
+                                   PoolGridShape,int x,int y,int button,PendingVerb,const Console* access=nullptr);
 
 } // namespace gma2port

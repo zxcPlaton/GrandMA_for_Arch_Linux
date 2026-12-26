@@ -1648,7 +1648,7 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_windows[v].fill(SessionState::WindowType::Empty);
       session.view_focus[v] = SessionState::kNoWindow;
       session.screen_pool_kinds[v].fill(PoolKind::Preset);
-      session.screen_pool_grids[v]={};session.screen_native_types[v]={};session.screen_native_data[v]={};session.screen_native_data_verified[v]={};session.screen_native_geometry[v]={};session.screen_sequence_windows[v]={};session.screen_info_windows[v]={};session.screen_monitor_windows[v]={};session.screen_layout_pools[v]={};session.screen_layout_windows[v]={};session.screen_color_windows[v]={};session.screen_system_windows[v]={};session.screen_stage5_windows[v]={};
+      session.screen_pool_grids[v]={};session.screen_native_types[v]={};session.screen_native_data[v]={};session.screen_native_data_verified[v]={};session.screen_native_geometry[v]={};session.screen_sequence_windows[v]={};session.screen_info_windows[v]={};session.screen_monitor_windows[v]={};session.screen_layout_pools[v]={};session.screen_layout_windows[v]={};session.screen_color_windows[v]={};session.screen_system_windows[v]={};session.screen_stage5_windows[v]={};session.screen_stage6_windows[v]={};
     }
     session.view_windows[idx(session.screen_view)] = session.windows;
     session.view_focus[idx(session.screen_view)] = session.focus_window;
@@ -1656,7 +1656,7 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
     session.screen_pool_grids[idx(session.screen_view)]=session.window_pool_grids;
     session.screen_native_types[idx(session.screen_view)]=session.window_native_types;session.screen_native_data[idx(session.screen_view)]=session.window_native_data;session.screen_native_data_verified[idx(session.screen_view)]=session.window_native_data_verified;session.screen_native_geometry[idx(session.screen_view)]=session.window_native_geometry;
     session.screen_sequence_windows[idx(session.screen_view)]=session.sequence_windows;
-    session.screen_info_windows[idx(session.screen_view)]=session.info_windows;session.screen_monitor_windows[idx(session.screen_view)]=session.monitor_windows;session.screen_layout_pools[idx(session.screen_view)]=session.layout_pools;session.screen_layout_windows[idx(session.screen_view)]=session.layout_windows;session.screen_color_windows[idx(session.screen_view)]=session.color_windows;session.screen_system_windows[idx(session.screen_view)]=session.system_windows;session.screen_stage5_windows[idx(session.screen_view)]=session.stage5_windows;
+    session.screen_info_windows[idx(session.screen_view)]=session.info_windows;session.screen_monitor_windows[idx(session.screen_view)]=session.monitor_windows;session.screen_layout_pools[idx(session.screen_view)]=session.layout_pools;session.screen_layout_windows[idx(session.screen_view)]=session.layout_windows;session.screen_color_windows[idx(session.screen_view)]=session.color_windows;session.screen_system_windows[idx(session.screen_view)]=session.system_windows;session.screen_stage5_windows[idx(session.screen_view)]=session.stage5_windows;session.screen_stage6_windows[idx(session.screen_view)]=session.stage6_windows;
     session.screen_sheet_options[idx(session.screen_view)]=session.sheet_options;
     session.screen_stage_settings[idx(session.screen_view)]=session.stage_settings();
     session.view_windows_ready = true;
@@ -1685,6 +1685,8 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.screen_system_windows[from]=session.system_windows;
       for(auto& state:session.stage5_windows)state.cancel_transient();
       session.screen_stage5_windows[from]=session.stage5_windows;
+      for(auto& state:session.stage6_windows)state.cancel_transient();
+      session.screen_stage6_windows[from]=session.stage6_windows;
       session.screen_sheet_options[from]=session.sheet_options;
       session.screen_stage_settings[from]=session.stage_settings();
     }
@@ -1699,7 +1701,7 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
   session.window_pool_grids=session.screen_pool_grids[idx(to)];
   session.window_native_types=session.screen_native_types[idx(to)];session.window_native_data=session.screen_native_data[idx(to)];session.window_native_data_verified=session.screen_native_data_verified[idx(to)];session.window_native_geometry=session.screen_native_geometry[idx(to)];
   session.sequence_windows=session.screen_sequence_windows[idx(to)];
-  session.info_windows=session.screen_info_windows[idx(to)];session.monitor_windows=session.screen_monitor_windows[idx(to)];session.layout_pools=session.screen_layout_pools[idx(to)];session.layout_windows=session.screen_layout_windows[idx(to)];session.color_windows=session.screen_color_windows[idx(to)];session.system_windows=session.screen_system_windows[idx(to)];session.stage5_windows=session.screen_stage5_windows[idx(to)];
+  session.info_windows=session.screen_info_windows[idx(to)];session.monitor_windows=session.screen_monitor_windows[idx(to)];session.layout_pools=session.screen_layout_pools[idx(to)];session.layout_windows=session.screen_layout_windows[idx(to)];session.color_windows=session.screen_color_windows[idx(to)];session.system_windows=session.screen_system_windows[idx(to)];session.stage5_windows=session.screen_stage5_windows[idx(to)];session.stage6_windows=session.screen_stage6_windows[idx(to)];
   session.sheet_options=session.screen_sheet_options[idx(to)];
   session.set_stage_settings(session.screen_stage_settings[idx(to)]);
   session.window_pool_scroll.fill(0);

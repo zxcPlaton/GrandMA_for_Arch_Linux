@@ -33,6 +33,8 @@
 #include "gma2port/executor.hpp"
 #include "gma2port/input.hpp"
 #include "gma2port/pool.hpp"
+#include "gma2port/sound_input_window.hpp"
+#include "gma2port/native_master_assignments.hpp"
 #include "gma2port/patch_layers.hpp"
 #include "gma2port/playback_window.hpp"
 #include "gma2port/programmer.hpp"
@@ -249,6 +251,22 @@ struct SessionState {
     const SelectionPools* selection_pools=nullptr;
     const SelectionPoolState* selection_pool_state=nullptr;
     SelectionPoolWindowContext selection_pool_context;
+    // Stage6 caches and actual show models are externally owned. Passive
+    // renderers only observe these pointers; no provider is opened or polled.
+    const DeviceSnapshotStore* device_store=nullptr;
+    const SoundInputModel* sound_input=nullptr;
+    const PluginPoolStore* plugin_store=nullptr;
+    const AgendaStore* agenda_store=nullptr;
+    std::optional<AgendaClock> agenda_clock;
+    const MediaFrameHub* media_hub=nullptr;
+    std::int64_t media_now_ms=0;
+    const PixelMapperStore* pixel_mapper_store=nullptr;
+    const ImagePoolStore* image_store=nullptr;
+    const ChannelPageStore* channel_page_store=nullptr;
+    const GroupMasterStore* group_master_store=nullptr;
+    const SpecialMasterInventory* special_master_inventory=nullptr;
+    const NativeMasterAssignments* native_master_assignments=nullptr;
+    RdmSelectionContext rdm_context;
     // Name of the active output protocol, e.g. "art-net" or "sacn". Null when the
     // console is silent; the status bar must not claim a protocol it is not using.
     const char* protocol = nullptr;
@@ -619,6 +637,8 @@ struct SessionState {
         PagesExec, Universes, Smart, Help, CameraPool, FormPool,
         FilterPool, MaskPool, WorldPool, MatricksPool, CommandFilter,
         TimecodePool, TimecodeSlots, TimecodeView,
+        Rdm, NetworkDimmer, SoundInput, PluginPool, Agenda, CitpViewer,
+        PixelMapper, Masters, ImagePool, ChannelPages,
     };
     // An internal 16×8 original grid can hold at most 128 nonoverlapping
     // one-cell widgets. Do not lose a valid imported view merely because the
@@ -915,13 +935,15 @@ struct SessionState {
     WindowAuxStates<WindowAuxStates<SystemWindowState,kWindowCells>,kScreenViewCount> screen_system_windows{};
     WindowAuxStates<Stage5WindowState,kWindowCells> stage5_windows{};
     WindowAuxStates<WindowAuxStates<Stage5WindowState,kWindowCells>,kScreenViewCount> screen_stage5_windows{};
-    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_data[cell].reset();window_native_data_verified[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};layout_pools[cell]={};layout_windows[cell]={};color_windows[cell]={};system_windows[cell]={};stage5_windows[cell]={};}
+    WindowAuxStates<Stage6WindowState,kWindowCells> stage6_windows{};
+    WindowAuxStates<WindowAuxStates<Stage6WindowState,kWindowCells>,kScreenViewCount> screen_stage6_windows{};
+    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_data[cell].reset();window_native_data_verified[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};layout_pools[cell]={};layout_windows[cell]={};color_windows[cell]={};system_windows[cell]={};stage5_windows[cell]={};stage6_windows[cell]={};}
     [[nodiscard]] WindowPersistentOptions window_options(std::size_t cell)const{
         if(cell>=kWindowCells)return {};
-        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings,layout_windows[cell].settings,color_windows[cell].settings,system_windows[cell].settings,window_native_data[cell],window_native_data_verified[cell]!=0,stage5_windows[cell].persistent()};
+        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings,layout_windows[cell].settings,color_windows[cell].settings,system_windows[cell].settings,window_native_data[cell],window_native_data_verified[cell]!=0,stage5_windows[cell].persistent(),stage6_windows[cell].persistent()};
     }
     void restore_window_options(std::size_t cell,const WindowPersistentOptions& o){if(cell>=kWindowCells)return;
-        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;layout_windows[cell].settings=o.layout;color_windows[cell].settings=o.color;system_windows[cell].settings=o.system;window_native_data[cell]=o.native_data;window_native_data_verified[cell]=o.native_data_semantics_verified?1:0;stage5_windows[cell].restore(o.stage5);
+        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;layout_windows[cell].settings=o.layout;color_windows[cell].settings=o.color;system_windows[cell].settings=o.system;window_native_data[cell]=o.native_data;window_native_data_verified[cell]=o.native_data_semantics_verified?1:0;stage5_windows[cell].restore(o.stage5);stage6_windows[cell].restore(o.stage6);if(pixel_mapper_store)stage6_windows[cell].resolve_authored_pixel_references(*pixel_mapper_store);
     }
 
     [[nodiscard]] PoolKind pool_variant_for(std::size_t cell) const {
@@ -1308,6 +1330,13 @@ private:
 [[nodiscard]] std::optional<TimecodeWindowKind> timecode_kind_of(SessionState::WindowType);
 [[nodiscard]] bool is_stage5_grid_pool(SessionState::WindowType);
 [[nodiscard]] bool stage5_full_frame(SessionState::WindowType);
+[[nodiscard]] bool is_stage6_grid_pool(SessionState::WindowType);
+[[nodiscard]] bool stage6_full_frame(SessionState::WindowType);
+[[nodiscard]] bool stage6_external_preview_sensitive(SessionState::WindowType);
+[[nodiscard]] bool timer_pool_inventory_known(const SessionState&);
+[[nodiscard]] std::vector<PoolItem> timer_pool_items(const SessionState&);
+[[nodiscard]] std::optional<std::size_t> timer_editor_active(const SessionState&);
+[[nodiscard]] bool render_stage6_window(Surface&,const Theme&,Rect frame,Rect body,SessionState::WindowType,const SessionState&,std::size_t cell,bool thumbnail=false);
 [[nodiscard]] PageWindowContext make_page_window_context(const SessionState&);
 [[nodiscard]] UniverseWindowContext make_universe_window_context(const SessionState&);
 [[nodiscard]] std::optional<std::size_t> selection_editor_active(const SessionState&);

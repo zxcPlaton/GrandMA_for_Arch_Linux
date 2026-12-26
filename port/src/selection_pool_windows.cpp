@@ -422,14 +422,24 @@ void render_selection_pool_window(Surface&s,const Theme&t,Rect body,SelectionWin
    int top=std::min(q.h,std::max(9,q.h/3)),bottom=std::max(1,q.h-top);
    text(s,{q.x+1,q.y,q.w-2,top},std::to_string(cell.slot),t.text_dim,9);
    if(!present||q.h<15)continue;
+   bool available=it->available;
+   if(kind==SelectionObjectKind::World){
+      const auto object=p.worlds.find(cell.slot);
+      if(object!=p.worlds.end()&&object->second.definition){const auto& d=*object->second.definition;
+        available=available&&(d.all_fixtures||c.world_routes_enforced)&&(d.attributes.all||c.world_attribute_routes_enforced);}
+   }else if(kind==SelectionObjectKind::Matricks){
+      const auto profile=p.profiles.find(st.profile);
+      if(profile!=p.profiles.end()){const auto object=profile->second.matricks.find(cell.slot);
+        if(object!=profile->second.matricks.end())available=available&&(object->second.reset||c.matricks_routes_enforced);}
+   }
    const bool applied=kind==SelectionObjectKind::Filter&&!st.temporary_filter&&
        st.called_filter.value_or(st.selected_filter)==cell.slot;
-   fill(s,{q.x+1,q.y+top,q.w-2,bottom-1},it->selected?kSelected:t.panel);
+   fill(s,{q.x+1,q.y+top,q.w-2,bottom-1},it->selected&&available?kSelected:t.panel);
    if(applied)fill(s,{q.x+1,q.y+top-3,q.w-2,3},kCalled);
    text(s,{q.x+1,q.y+top,q.w-2,bottom-1},it->label.empty()?"(unnamed)":it->label,
-       it->available?t.text:t.text_dim,10);
+       available?t.text:t.text_dim,10);
    if(it->locked)lock(s,q);
-   if(!it->available&&q.w>24)text(s,{q.x+q.w-14,q.y,13,top},"?",t.warn,9);
+   if(!available&&q.w>24)text(s,{q.x+q.w-14,q.y,13,top},"?",t.warn,9);
    if(kind==SelectionObjectKind::Filter){
       auto f=p.filters.find(cell.slot);
       if(f!=p.filters.end()&&f->second.definition&&f->second.definition->layers&&*f->second.definition->layers!=7u){
@@ -503,8 +513,9 @@ SelectionWindowAction selection_pool_window_click(SelectionPools&p,SelectionPool
  if(kind==SelectionObjectKind::Filter)
     return result(w,pending==PendingVerb::Select?select_filter(p,st,slot):call_filter(p,st,slot));
  if(kind==SelectionObjectKind::Mask)return result(w,select_mask(p,st,slot));
- if(kind==SelectionObjectKind::World)return result(w,select_world(p,st,slot,c.world_routes_enforced));
- return result(w,select_matricks(p,st,slot,c.matricks_routes_enforced));
+ // World and MAtricks change the real programmer/ordered cursor, not merely
+ // the selected tile. Route both through the Console transaction.
+ return {true,true,true,kind,slot,pending,{}};
 }
 SelectionWindowAction selection_pool_window_edit_key(SelectionPools&p,SelectionPoolState&s,SelectionPoolWindowState&w,
  SelectionEditKey key,std::string_view value){

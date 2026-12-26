@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/view_store.hpp"
+#include "gma2port/stage6_window_state_io.hpp"
 #include <iomanip>
 #include <istream>
 #include <locale>
@@ -86,7 +87,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data << std::setprecision(std::numeric_limits<double>::max_digits10);
-    data << "GMA2PORT_VIEWS 8 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
+    data << "GMA2PORT_VIEWS 9 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
     for (const auto& [id,view]:store.views()) {
         if(id<=0||id>Store::kMaxViews||id!=view.id||!valid_label(view.name)||
            view.screens.empty()||view.screens.size()>S)return {false,"Invalid stored view"};
@@ -136,6 +137,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
                      << ' ' << std::quoted(aux.smart.preferred.subattribute) << ' ' << static_cast<int>(aux.smart.symbols)
                      << ' ' << std::quoted(aux.help.topic) << ' ' << aux.camera_link.fixed_slot << ' ' << aux.selection_row_height
                      << ' ' << aux.timecode_view_start << ' ' << aux.timecode_visible_ticks;
+                if(!write_stage6_window_options(data,option.stage6))return {false,"Invalid stage6 window settings"};
                 data << '\n';
             }
         }
@@ -180,7 +182,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
         int version=0,buttons=0;
         std::size_t cells=0,screens=0;
         if(!(header>>tag>>version>>cells>>screens>>buttons)||!finished(header)||
-           tag!="GMA2PORT_VIEWS"||(version<1||version>8)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
+           tag!="GMA2PORT_VIEWS"||(version<1||version>9)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
             return reader.error("unsupported format or layout dimensions");
         std::set<std::pair<int,int>> assignments;
         bool seen_button=false;
@@ -284,6 +286,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                                 return reader.error("invalid stage5 window settings");
                             aux.smart.symbols=static_cast<SmartSymbols>(symbols);
                         }
+                        if(version>=9&&!read_stage6_window_options(row,opt.stage6))return reader.error("invalid stage6 window settings");
                         if(!opt.valid())return reader.error("invalid window options");
                     }
                     if(!finished(row))return reader.error("trailing cell data");

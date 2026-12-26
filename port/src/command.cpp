@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <set>
 
 namespace gma2port {
@@ -636,6 +637,29 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
   }
   const std::string head = lower(toks[0].text);
   std::size_t i = 0;
+  if(!toks[0].is_quoted){
+    auto matrix=parse_matricks_route(line);
+    if(matrix.recognized){
+      if(!matrix.command){cmd.error=matrix.diagnostic;return cmd;}
+      cmd.kind=CommandKind::MatricksAction;cmd.matricks_action=matrix.command;
+      cmd.matricks_default_keyword=default_keyword;return cmd;
+    }
+  }
+
+  // Observed channel-page and group assignment syntax. Preserve the two
+  // physical address components, never parse them as a decimal or raw DMX.
+  const auto integer=[](const Token& token,unsigned max)->unsigned{if(token.is_quoted||token.text.empty())return 0;unsigned v=0;const char* start=token.text.data();const auto end=start+token.text.size();auto r=std::from_chars(start,end,v);return r.ec==std::errc{}&&r.ptr==end&&v>0&&v<=max?v:0u;};
+  const auto address=[](const Token& token)->std::pair<unsigned,unsigned>{if(token.is_quoted)return {};const auto& text=token.text;const auto dot=text.find('.');unsigned p=1,v=0;const char* start=text.data(),*end=start+text.size();if(dot!=std::string::npos){auto r=std::from_chars(start,start+dot,p);if(r.ec!=std::errc{}||r.ptr!=start+dot||!p||p>999)return {};start+=dot+1;}auto r=std::from_chars(start,end,v);if(r.ec!=std::errc{}||r.ptr!=end||!v||v>30)return {};return {p,v};};
+  if(!toks[0].is_quoted){
+    auto object_at=[&](std::size_t at,std::string_view word){return at<toks.size()&&!toks[at].is_quoted&&lower(toks[at].text)==word;};
+    std::optional<Stage6ObjectCommand> local;bool recognized=false;using V=Stage6ObjectVerb;
+    if(head=="channelpage"){recognized=true;if(toks.size()==2)if(auto id=integer(toks[1],9999))local=Stage6ObjectCommand{V::ChannelPageSelect,id,0,0,{}};}
+    else if((head=="store"||head=="label")&&object_at(1,"channelpage")){recognized=true;if(toks.size()==(head=="store"?3u:4u))if(auto id=integer(toks[2],9999))local=Stage6ObjectCommand{head=="store"?V::ChannelPageStore:V::ChannelPageLabel,id,0,0,head=="label"?toks[3].text:std::string{}};}
+    else if((head=="lock"||head=="unlock")&&object_at(1,"image")){recognized=true;if(toks.size()==3)if(auto id=integer(toks[2],9999))local=Stage6ObjectCommand{head=="lock"?V::ImageLock:V::ImageUnlock,id,0,0,{}};}
+    else if(head=="assign"&&object_at(1,"channel")&&object_at(3,"at")&&object_at(4,"channelfader")){recognized=true;if(toks.size()==6){const auto [p,v]=address(toks[5]);if(auto id=integer(toks[2],std::numeric_limits<int>::max());id&&p&&v)local=Stage6ObjectCommand{V::ChannelAssign,id,p,v,{}};}}
+    else if(head=="assign"&&object_at(1,"group")&&object_at(3,"at")&&object_at(4,"executor")){recognized=true;if(toks.size()==6){const auto [p,v]=address(toks[5]);if(auto id=integer(toks[2],9999);id&&p&&v)local=Stage6ObjectCommand{V::GroupMasterAssign,id,p,v,{}};}}
+    if(recognized){if(!local){cmd.error="Expected exact local object and physical slot (page.slot)";return cmd;}cmd.kind=CommandKind::Stage6ObjectAction;cmd.stage6_object=std::move(local);return cmd;}
+  }
 
   if ((head==".." && toks.size()==1) ||
       (head=="." && toks.size()==2 && toks[1].text=="." && !toks[1].is_quoted)) {
@@ -650,8 +674,9 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
     cmd.select_if_output=true;
     return cmd;
   }
-  if (head == "clear" || head == "clr") {
-    cmd.kind = CommandKind::Clear;
+  if (head == "clear" || head == "clr" || head=="clearall") {
+    if(head=="clearall"&&toks.size()!=1){cmd.error="ClearAll takes no operand";return cmd;}
+    cmd.kind = CommandKind::Clear;cmd.clear_all=head=="clearall";
     return cmd;
   }
   // A bare `At ...` acts on the CURRENT SELECTION, which is what the Full key and the

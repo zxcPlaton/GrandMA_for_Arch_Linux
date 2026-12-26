@@ -39,7 +39,7 @@ struct ControlCue {
 };
 struct SelectedControlModel {
     std::optional<std::size_t> slot;
-    int sequence=0;
+    int sequence=0,group_master=0;
     std::string caption;
     std::optional<double> master;
     bool active=false,paused=false;
@@ -49,7 +49,7 @@ struct SelectedControlModel {
 struct WingExecutorPresentation {
     int number=0;
     std::optional<std::size_t> slot;
-    int sequence=0,cue=0;
+    int sequence=0,cue=0,group_master=0;
     std::string name,cue_label,key_label;
     std::optional<double> fader;
     bool selected=false,running=false,paused=false;

@@ -119,8 +119,16 @@ Stage3DScene stage_3d_scene(const Console& console,const std::vector<int>& selec
     const auto& patch=console.patch();
     std::map<std::uint16_t,std::vector<std::uint8_t>> frames;
     const std::set<int> selection(selected.begin(),selected.end());
+    const auto world=console.programming_world_policy();
     constexpr std::size_t limit=256;
+    std::size_t automatic_index=0;
     for(const auto& e:patch.entries()){
+        // Reserve stable auto placement indices for all physical fixtures,
+        // but never draw/hit a denied or unresolved identity. A restricted
+        // attribute World cannot display complete light/position attributes.
+        const auto n=automatic_index;
+        if(!e.stage_position)++automatic_index;
+        if(!world||!world->definition.attributes.all||!world->fixture_visible(e.fixture).value_or(false))continue;
         if(scene.fixtures.size()>=limit){++scene.omitted_count;continue;}
         Stage3DFixture f;
         f.fixture=e.fixture; f.selected=selection.count(e.fixture)!=0;
@@ -133,7 +141,7 @@ Stage3DScene stage_3d_scene(const Console& console,const std::vector<int>& selec
             f.native_position=pos.native_xyz;
             if(f.native_position){++scene.native_count;f.approximate=true;}
         }else{
-            const auto n=scene.automatic_count++;
+            ++scene.automatic_count;
             f.position={static_cast<float>(static_cast<int>(n%16)-7)*1.5f,
                         static_cast<float>(n/16)*1.5f,5};
         }

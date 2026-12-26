@@ -25,6 +25,9 @@
 #include <cstring>
 #include <cctype>
 #include <cmath>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <algorithm>
 #include <vector>
@@ -77,7 +80,12 @@ bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
   if (!stage_preview_output_safe(session.protocol)) return false;
   if (!state.enabled) return false;
   const auto rev = session.console ? session.console->load_revision() : 0;
-  const auto& geo = state.visible_geometry(state.cached_geometry(show.file,rev));
+  const auto world=session.console?session.console->programming_world_policy():std::optional<WorldAccessPolicy>{};
+  const bool world_scoped=session.console&&(!world||!world->unrestricted());
+  const StageGeometry hidden_geometry{};
+  // Native scenery has no verified fixture-ID binding. A scoped fixture
+  // preview uses only resolved proxies from the separately constrained scene.
+  const auto& geo=world_scoped?hidden_geometry:state.visible_geometry(state.cached_geometry(show.file,rev));
   Stage3DScene scene;
   if (session.console) {
     const auto selection = session.programmer && session.programmer->selection_kind()==ObjectKind::Fixture
@@ -95,7 +103,7 @@ bool stage_preview(Surface& s, Rect body, const ShowSummary& show,
   if(!pose){caption(0,"Linked camera pose unavailable");caption(1,"Choose a known camera or Link Selected");return true;}
   Stage3DRenderStats stats;
   if (!layout.viewport.empty()) stats=render_stage_3d(s,layout.viewport,geo,scene,*pose);
-  std::string mode="3D preview (approximate)";
+  std::string mode=world_scoped?(!world||!world->definition.attributes.all?"World access unavailable":"World fixtures only (scenery unbound)"):"3D preview (approximate)";
   if (geo.limited || stats.geometry_limited || stats.budget_limited) mode+=" - limits";
   if (stats.reduced_resolution) mode+=" - reduced quality";
   caption(0,mode);
@@ -590,6 +598,18 @@ struct SheetMaskFacts {
     return f;
   }
 };
+bool sheet_world_fixture(const SessionState& session,const std::optional<WorldAccessPolicy>& world,int internal_fixture){
+  if(!session.console)return true; // standalone summary-only sheet harness
+  if(!world)return false;
+  if(world->unrestricted())return true;
+  return world->definition.attributes.all&&internal_fixture>0&&session.console->patch().find(internal_fixture)&&world->fixture_visible(internal_fixture).value_or(false);
+}
+bool sheet_world_channel(const SessionState& session,const std::optional<WorldAccessPolicy>& world,const ChannelRow& row){
+  if(!session.console||(world&&world->unrestricted()))return true;
+  if(!sheet_world_fixture(session,world,row.fixture))return false;
+  const auto* entry=session.console->patch().find(row.fixture);
+  return entry&&entry->universe==session.universe&&row.address>=entry->address&&row.address<static_cast<int>(entry->address)+entry->footprint;
+}
 struct FixtureFollowMask {
   bool attempted=false,ok=true,restrict_attrs=false;
   std::set<int> fixtures;
@@ -604,12 +624,13 @@ FixtureFollowMask fixture_follow_mask(const SessionState& session){
   const auto* d=active_mask_definition(session);
   if(!d){view.ok=false;view.diagnostic="Selected Mask rules unavailable";return view;}
   const auto& patch=session.console->patch();const auto& entries=patch.entries();
+  const auto world=session.console->programming_world_policy();
   SheetMaskFacts facts(session,*d);
   std::vector<MaskFacts> rows;rows.reserve(entries.size());
-  for(const auto& e:entries)rows.push_back(facts.fixture(e));
+  for(const auto& e:entries)if(sheet_world_fixture(session,world,e.fixture))rows.push_back(facts.fixture(e));
   const auto visible=apply_selected_mask(*session.selection_pools,*session.selection_pool_state,true,rows);
   if(!visible.ok){view.ok=false;view.diagnostic=visible.diagnostic;return view;}
-  for(auto i:visible.visible)view.fixtures.insert(entries[i].fixture);
+  for(auto i:visible.visible)view.fixtures.insert(rows[i].fixture);
   view.restrict_attrs=std::any_of(d->attributes.begin(),d->attributes.end(),[](const auto& r){return r.predicate!=MaskPredicate::None;});
   if(!view.restrict_attrs)return view;
   std::vector<MaskFacts> attributes;
@@ -654,12 +675,14 @@ ChannelFollowMask channel_follow_mask(const SessionState& session,const std::vec
 }
 } // namespace
 std::string sheet_follow_mask_notice(const SessionState& session,bool fixture){
+  const auto world=session.console?session.console->programming_world_policy():std::optional<WorldAccessPolicy>{};
+  if(session.console&&(!world||!world->definition.attributes.all))return "World fixture/attribute access unavailable";
   if(fixture){
     const auto view=fixture_follow_mask(session);
     return view.attempted&&!view.ok?view.diagnostic:std::string{};
   }
   std::vector<std::size_t> rows;
-  for(std::size_t i=0;i<session.channel_rows.size();++i)rows.push_back(i);
+  for(std::size_t i=0;i<session.channel_rows.size();++i)if(sheet_world_channel(session,world,session.channel_rows[i]))rows.push_back(i);
   const auto view=channel_follow_mask(session,rows);
   return view.attempted&&!view.ok?view.diagnostic:std::string{};
 }
@@ -689,6 +712,10 @@ std::vector<std::size_t> fixture_visible_rows(const SessionState& session,
   if (sort_on && session.programmer != nullptr &&
       session.programmer->selection_kind() == ObjectKind::Fixture)
     order = fixture_sort_order(count, session.programmer->selection(), nums);
+  // The actual World scope is always the outer membership, independent of
+  // local/follow Mask success/failure, sort and title-button switches.
+  const auto world=session.console->programming_world_policy();
+  std::erase_if(order,[&](std::size_t i){return !sheet_world_fixture(session,world,entries[i].fixture);});
   // Feature Sort does NOT reorder rows: the manual says it moves the attributes of the CURRENT
   // feature next to the name. That is a column permutation applied where the columns are drawn
   // (see the Fixture Sheet renderer). Fixture Sort above remains the row ordering.
@@ -869,10 +896,16 @@ std::vector<std::size_t> channel_visible_rows(const SessionState& session,
   // The legacy channel selection-only rule is not a real Follow Selected
   // Mask. For the new numeric MaskPool route start with the actual base rows.
   if(actual_follow_mask(session,false))display.enable_mask=false;
-  std::vector<std::size_t> visible_rows = channel_visible_indices(
-      display, session.channel_rows,
-      session.programmer != nullptr && (!raw || session.universe == 1)
-          ? session.programmer->selection() : std::vector<int>{}, raw);
+  const auto world=session.console?session.console->programming_world_policy():std::optional<WorldAccessPolicy>{};
+  const auto selection=session.programmer!=nullptr&&(!raw||session.universe==1)?session.programmer->selection():std::vector<int>{};
+  std::vector<std::size_t> visible_rows;
+  if(session.console&&(!world||!world->unrestricted())){
+    std::vector<ChannelRow> scoped;std::vector<std::size_t> indices;
+    for(std::size_t i=0;i<session.channel_rows.size();++i)if(sheet_world_channel(session,world,session.channel_rows[i])){
+      scoped.push_back(session.channel_rows[i]);indices.push_back(i);
+    }
+    for(auto at:channel_visible_indices(display,scoped,selection,raw))visible_rows.push_back(indices[at]);
+  }else visible_rows=channel_visible_indices(display,session.channel_rows,selection,raw);
   const std::string local_name = !session.local_mask_filter_name.empty()
                                      ? session.local_mask_filter_name
                                      : session.mask_filter_name;
@@ -958,9 +991,12 @@ std::vector<std::size_t> channel_visible_rows(const SessionState& session,
 }
 
 // Use the same mapped-or-declared inventory for both the scrollbar geometry and sheet rows.
-static std::vector<std::string> fixture_attribute_inventory(const PatchTable& patch) {
+static std::vector<std::string> fixture_attribute_inventory(const SessionState& session) {
   std::vector<std::string> inventory;
+  if(!session.console)return inventory;
+  const auto& patch=session.console->patch();const auto world=session.console->programming_world_policy();
   for (const auto& e : patch.entries()) {
+    if(!sheet_world_fixture(session,world,e.fixture))continue;
     bool mapped=false;
     for (int off=0; off<static_cast<int>(e.footprint); ++off) {
       auto name=patch.channel_attribute_of(e.fixture,off);
@@ -981,7 +1017,7 @@ FixtureHScrollLayout fixture_hscroll_layout(const SessionState& session, int bod
   if (session.console != nullptr) {
     const auto follow=fixture_follow_mask(session);
     l.total = build_attribute_columns(follow.attempted&&follow.ok&&follow.restrict_attrs?
-        follow.inventory:fixture_attribute_inventory(session.console->patch())).size();
+        follow.inventory:fixture_attribute_inventory(session)).size();
   }
   // Same layout rule the renderer applies: the Dimmer column narrows to 96 px when the preferred
   // offset would leave less than one 34 px cell. With the horizontal bar on, attribute cells keep
@@ -1146,7 +1182,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 48; }
+std::size_t Ui::window_type_count() { return 58; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -1204,6 +1240,16 @@ const char* Ui::window_type_name(std::size_t index) {
   case 45: return "Timecode Pool";
   case 46: return "Timecode Slots Pool";
   case 47: return "Timecode View";
+  case 48: return "RDM";
+  case 49: return "Network Dimmer";
+  case 50: return "Sound Input";
+  case 51: return "Plugins";
+  case 52: return "Agenda";
+  case 53: return "CITP Video Viewer";
+  case 54: return "VPU Pixel Mapper View";
+  case 55: return "Masters";
+  case 56: return "Images";
+  case 57: return "Pages Channel";
   default: return nullptr;
   }
 }
@@ -1251,6 +1297,23 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if(key=="timecodepool"||key=="timecodes"){out=SessionState::WindowType::TimecodePool;return true;}
   if(key=="timecodeslots"||key=="timecodeslotspool"){out=SessionState::WindowType::TimecodeSlots;return true;}
   if(key=="timecodeview"||key=="timecodetimeline"){out=SessionState::WindowType::TimecodeView;return true;}
+  if(key=="rdm"){out=SessionState::WindowType::Rdm;return true;}
+  if(key=="networkdimmer"){out=SessionState::WindowType::NetworkDimmer;return true;}
+  if(key=="soundinput"){out=SessionState::WindowType::SoundInput;return true;}
+  if(key=="plugins"){out=SessionState::WindowType::PluginPool;return true;}
+  if(key=="agenda"){out=SessionState::WindowType::Agenda;return true;}
+  if(key=="citpvideoviewer"){out=SessionState::WindowType::CitpViewer;return true;}
+  if(key=="vpupixelmapperview"){out=SessionState::WindowType::PixelMapper;return true;}
+  if(key=="masters"){out=SessionState::WindowType::Masters;return true;}
+  if(key=="images"){out=SessionState::WindowType::ImagePool;return true;}
+  if(key=="pageschannel"){out=SessionState::WindowType::ChannelPages;return true;}
+  if(key=="rdmsheet"){out=SessionState::WindowType::Rdm;return true;}
+  if(key=="madimmernetwork"){out=SessionState::WindowType::NetworkDimmer;return true;}
+  if(key=="pluginpool"){out=SessionState::WindowType::PluginPool;return true;}
+  if(key=="citpviewer"){out=SessionState::WindowType::CitpViewer;return true;}
+  if(key=="pixelmapper"||key=="pixelmapperview"){out=SessionState::WindowType::PixelMapper;return true;}
+  if(key=="imagepool"){out=SessionState::WindowType::ImagePool;return true;}
+  if(key=="channelpages"||key=="channelpagepool"){out=SessionState::WindowType::ChannelPages;return true;}
 
   if(key=="colorpicker"){out=SessionState::WindowType::ColorPicker;return true;}
   if(key=="sequenceinfo"){out=SessionState::WindowType::SequenceInfo;return true;}
@@ -2550,6 +2613,9 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     case SessionState::WindowType::Empty:
       break;
     case SessionState::WindowType::FixtureSheet: {
+      if(session.console){const auto world=session.console->programming_world_policy();if(!world||!world->unrestricted()){
+        render_window(s,bx,by,bw,bh,type,show,browser,session,0,i);break;
+      }}
       // Fixture number, patch address and live level: the answer to "what is this fixture doing",
       // which is the question the Fixture Sheet exists for.
       int line = 0;
@@ -2595,6 +2661,9 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       break;
     }
     case SessionState::WindowType::ChannelSheet: {
+      if(session.console){const auto world=session.console->programming_world_policy();if(!world||!world->unrestricted()){
+        render_window(s,bx,by,bw,bh,type,show,browser,session,0,i);break;
+      }}
       // DMX channel -> level, read from the console's own last frame. This is the sheet a
       // programmer watches while focusing.
       int line = 0;
@@ -2703,6 +2772,16 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     case SessionState::WindowType::TimecodePool:
     case SessionState::WindowType::TimecodeSlots:
     case SessionState::WindowType::TimecodeView:
+    case SessionState::WindowType::Rdm:
+    case SessionState::WindowType::NetworkDimmer:
+    case SessionState::WindowType::SoundInput:
+    case SessionState::WindowType::PluginPool:
+    case SessionState::WindowType::Agenda:
+    case SessionState::WindowType::CitpViewer:
+    case SessionState::WindowType::PixelMapper:
+    case SessionState::WindowType::Masters:
+    case SessionState::WindowType::ImagePool:
+    case SessionState::WindowType::ChannelPages:
       render_window(s,bx,by,bw,bh,type,show,browser,session,0,i);
       break;
     case SessionState::WindowType::CommandFeedback:
@@ -2715,6 +2794,9 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       stage_bar(s, bx, by, bw, session, t_,i);
       if (stage_preview(s, {bx, by, bw, bh}, show, session, t_,i)) break;
       const int bar_h = stage_preview_layout({bx,by,bw,bh}).content.y - by;
+      if(session.console){const auto world=session.console->programming_world_policy();if(!world||!world->unrestricted()){
+        s.text(bx+4,by+bar_h+4,"World: unbound native plan unavailable",t_.text_dim,1);break;
+      }}
       // FIX-15: draw the show's REAL 3D items as a stage plan.
       //
       // The geometry is decoded from class-57 records (payload +96/+100/+104 = x/y/z in metres), not
@@ -3265,6 +3347,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   if (w <= 4 || h <= 4)
     return;
   if(render_stage5_window(s,t_,{x,y,w,h},{x,y,w,h},type,session,window_cell))return;
+  if(render_stage6_window(s,t_,{x,y,w,h},{x,y,w,h},type,session,window_cell))return;
 
   // §A2/A3 Tools: the Fixture/Channel sheet bottom bars (Preset Control, Mask Control, Multi
   // Control) take the last rows of the body. Shrinking `h` handed to the contents keeps the table
@@ -3380,6 +3463,16 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   case SessionState::WindowType::TimecodePool:
   case SessionState::WindowType::TimecodeSlots:
   case SessionState::WindowType::TimecodeView:
+  case SessionState::WindowType::Rdm:
+  case SessionState::WindowType::NetworkDimmer:
+  case SessionState::WindowType::SoundInput:
+  case SessionState::WindowType::PluginPool:
+  case SessionState::WindowType::Agenda:
+  case SessionState::WindowType::CitpViewer:
+  case SessionState::WindowType::PixelMapper:
+  case SessionState::WindowType::Masters:
+  case SessionState::WindowType::ImagePool:
+  case SessionState::WindowType::ChannelPages:
     break;
   case SessionState::WindowType::ViewPool: {
     const auto grid=pool_grid_layout({x,y,w,h},session.pool_grid_for(window_cell));
@@ -3423,7 +3516,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     if(session.console&&window_cell<SessionState::kWindowCells)render_layout_pool(s,t_,{x,y,w,h},session.console->layouts(),session.layout_pools[window_cell],session.pool_grid_for(window_cell));
     break;
   case SessionState::WindowType::LayoutView:
-    if(session.console&&window_cell<SessionState::kWindowCells)render_layout_view(s,t_,{x,y,w,h},session.console->layouts(),*session.console,session.programmer,session.layout_windows[window_cell]);
+    if(session.console&&window_cell<SessionState::kWindowCells)render_layout_view(s,t_,{x,y,w,h},session.console->layouts(),*session.console,session.programmer,session.layout_windows[window_cell],session.image_store);
     break;
   case SessionState::WindowType::ColorPicker:
     if(session.console&&session.programmer&&window_cell<SessionState::kWindowCells)render_color_picker_window(s,t_,{x,y,w,h},*session.console,*session.programmer,session.color_windows[window_cell]);
@@ -3644,7 +3737,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       if (bank_i < bank_size) {
         const auto& ex = session.executors->executors()[bank_i];
         button_on = session.console ? session.console->sequence_active(ex.sequence) : ex.button_on;
-        level = ex.sequence>0?session.executors->fader(bank_i):0.0;
+        level = ex.sequence>0||ex.group_master>0?session.executors->fader(bank_i):0.0;
       }
       if (kind != gma2port::PlaybackWindowKind::ActionButtons) {
         // Top strip = the Go button; below it the fader track fills to the real level. The old
@@ -3677,7 +3770,8 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
             caption(16+th,label,t_.text_dim);
           }
           if(kind==PlaybackWindowKind::ActionButtons)caption(std::max(16+th*2,cr.h-th-3),(e.native_record_present&&!e.native_controls_verified)?"Local Go":button_function_name(e.button_function),t_.text_dim);
-        }else if(e.native_occupied){caption(16,"Native unavailable",t_.warn);caption(16+th,"Class "+std::to_string(e.native_target_class),t_.text_dim);}
+        }else if(e.group_master>0){caption(16,e.label.empty()?"Group "+std::to_string(e.group_master):e.label,t_.text);caption(16+th,"Group Master",t_.text_dim);}
+        else if(e.native_occupied){caption(16,"Native unavailable",t_.warn);caption(16+th,"Class "+std::to_string(e.native_target_class),t_.text_dim);}
         else if(kind==PlaybackWindowKind::ActionButtons||e.native_record_present)caption(16,"Empty",t_.text_dim);
       }else if(kind==PlaybackWindowKind::ActionButtons)s.stroke_text_line(cx+4,cy+16,"Unavailable",t_.text_dim,th);
       ++drawn;
@@ -3731,7 +3825,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     std::vector<gma2port::AttributeColumn> attr_cols;
     if (session.console != nullptr) {
       attr_cols = gma2port::build_attribute_columns(follow.attempted&&follow.ok&&follow.restrict_attrs?
-          follow.inventory:fixture_attribute_inventory(session.console->patch()));
+          follow.inventory:fixture_attribute_inventory(session));
     }
     // Feature Sort (manual key_of_sheet_options_display): move the current feature's attribute
     // columns next to the name (right after Dimmer) instead of reordering fixture rows.
@@ -4861,37 +4955,21 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
       pool_prefix = "E ";
       break;
     case gma2port::PoolKind::Timer:
-      // DB_TIMER is class 297 (DB_TIMER_POOL is 296). The pool shows BOTH the timers decoded from
-      // the show (class 297) and the ones created in this session (`Assign Timer`, console.timers()).
-      // The session timers used to be invisible here: a timer the operator created never appeared.
-      pool_items = &show.timers;
+      // Actual supported runtime timers and the exact native class297
+      // positional inventory. A partial native body is never a stopwatch.
       pool_title = "TIMER POOL";
       pool_prefix = "T ";
       break;
     default:break;
     }
-    // Session timers (`Assign Timer N`) have no class-297 record, so they are appended to the
-    // visible list the renderer walks.
     std::vector<gma2port::PoolItem> timer_merged;
-    if (pool_kind == gma2port::PoolKind::Timer && session.console != nullptr &&
-        !session.console->timers().empty()) {
-      timer_merged = *pool_items;
-      for (const auto& [num, ts] : session.console->timers()) {
-        const std::string key = std::to_string(num);
-        bool in_show = false;
-        for (const auto& it : timer_merged)
-          if (it.number == key) {
-            in_show = true;
-            break;
-          }
-        if (!in_show) {
-          gma2port::PoolItem extra;
-          extra.number = key;
-          extra.name = ts.name.empty() ? ("Timer " + key) : ts.name;
-          timer_merged.push_back(extra);
-        }
+    if(pool_kind==gma2port::PoolKind::Timer){
+      timer_merged=timer_pool_items(session);pool_items=&timer_merged;
+      if(!timer_pool_inventory_known(session)){
+        s.stroke_text_line(x+6,y+2,"TIMER POOL (inventory unavailable)",t_.warn,9);
+        if(timer_merged.empty()){s.stroke_text_line(x+6,y+18,"Native Timer inventory unavailable",t_.text_dim,9);break;}
+        pool_title="TIMER POOL (partial inventory)";
       }
-      pool_items = &timer_merged;
     }
     if(is_grid_pool(session.pool_variant_for(window_cell))){
       const auto variant=session.pool_variant_for(window_cell);
@@ -5000,6 +5078,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (!relabelled.empty())
           shown_name = relabelled;
       }
+      if(pool_kind==gma2port::PoolKind::Timer&&session.console){
+        const int number=std::atoi(entry.number.c_str());
+        if(const auto* timer=session.console->timer(number)){
+          std::ostringstream value;value.imbue(std::locale::classic());value<<std::fixed<<std::setprecision(1)<<session.console->timer_value(number)<<"s";
+          shown_name+="  "+std::string(timer->countdown?"CD ":"SW ")+value.str();
+        }
+      }
       const std::string text = pool_prefix + entry.number + "  " + shown_name;
       s.text(x + 4, ry + (layout.row_h - 9) / 2, text, entry.active ? t_.text : t_.text_muted, 1);
     }
@@ -5028,6 +5113,9 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     stage_bar(s, x, y, w, session, t_,window_cell);
     if (stage_preview(s, {x,y,w,h}, show, session, t_,window_cell)) break;
     const int bar_h = stage_preview_layout({x,y,w,h}).content.y - y;
+    if(session.console){const auto world=session.console->programming_world_policy();if(!world||!world->unrestricted()){
+      s.stroke_text_line(x+6,y+bar_h+4,"World: unbound native plan unavailable",t_.text_dim,9);break;
+    }}
     if (show.file.empty()) {
       s.stroke_text_line(x + 6, y + bar_h + 4, "no show loaded", t_.text_dim, 9);
       break;
@@ -5790,4 +5878,114 @@ bool gma2port::render_stage5_window(Surface& s,const Theme& t,Rect frame,Rect bo
         return true;
     }
     return true;
+}
+
+bool gma2port::is_stage6_grid_pool(SessionState::WindowType type){
+    using W=SessionState::WindowType;
+    return type==W::ImagePool||type==W::PluginPool||type==W::ChannelPages;
+}
+bool gma2port::stage6_full_frame(SessionState::WindowType type){
+    using W=SessionState::WindowType;
+    return type==W::Rdm||type==W::NetworkDimmer||type==W::SoundInput||type==W::Agenda||
+        type==W::CitpViewer||type==W::PixelMapper||type==W::Masters;
+}
+bool gma2port::stage6_external_preview_sensitive(SessionState::WindowType type){
+    using W=SessionState::WindowType;
+    // Never persist a screenshot of a live external provider or responder in
+    // a View thumbnail. Pixel Mapper can display real provider frames too.
+    return type==W::Rdm||type==W::NetworkDimmer||type==W::SoundInput||type==W::CitpViewer||type==W::PixelMapper;
+}
+bool gma2port::render_stage6_window(Surface& s,const Theme& t,Rect frame,Rect body,SessionState::WindowType type,
+                                    const SessionState& session,std::size_t cell,bool thumbnail){
+    using W=SessionState::WindowType;
+    const bool timer=type==W::Pool&&cell<session.windows.size()&&session.pool_kind_for(cell)==PoolKind::Timer;
+    if(!timer&&!is_stage6_grid_pool(type)&&!stage6_full_frame(type))return false;
+    const Rect r=stage6_full_frame(type)?frame:body;
+    if(r.empty())return true;
+    auto unavailable=[&](std::string message){s.fill_rect(r.x,r.y,r.w,r.h,t.well);s.frame_rect(r.x,r.y,r.w,r.h,t.frame);
+        while(!message.empty()&&stroke_text_width(message,10)>r.w-6)message.pop_back();
+        if(r.h>=14)s.stroke_text_line(r.x+3,r.y+3,message,t.warn,10);};
+    if(cell>=session.windows.size()){unavailable("Window state unavailable");return true;}
+    const auto& state=session.stage6_windows[cell];const auto shape=session.pool_grid_for(cell);
+    if(timer){
+        if(thumbnail){TimerPoolWindowState neutral;neutral.start_stop=state.timer.start_stop;render_timer_pool(s,t,r,session,neutral,shape);}
+        else render_timer_pool(s,t,r,session,state.timer,shape);
+        return true;
+    }
+    // Saved thumbnails do not capture live device UID/telemetry, waveform
+    // data, provider frames or source identities. Local authored geometry
+    // and images are still genuine content of the show being previewed.
+    static const DeviceSnapshotStore no_devices;
+    static const SoundInputModel no_sound;
+    static const MediaFrameHub no_media;
+    const auto& devices=!thumbnail&&session.device_store?*session.device_store:no_devices;
+    const auto& media=!thumbnail&&session.media_hub?*session.media_hub:no_media;
+    switch(type){
+    case W::Rdm:render_rdm_window(s,t,r,devices,state.rdm,thumbnail?RdmSelectionContext{}:session.rdm_context);return true;
+    case W::NetworkDimmer:render_ndp_window(s,t,r,devices,state.ndp);return true;
+    case W::SoundInput:render_sound_input_window(s,t,r,!thumbnail&&session.sound_input?*session.sound_input:no_sound);return true;
+    case W::PluginPool:
+        if(session.plugin_store)render_plugin_pool(s,t,r,*session.plugin_store,state.plugin,shape);else unavailable("Plugin pool inventory unavailable");
+        return true;
+    case W::Agenda:
+        if(session.agenda_store&&session.agenda_clock)render_agenda_window(s,t,r,*session.agenda_store,state.agenda,*session.agenda_clock);else unavailable("Agenda objects/local clock unavailable");
+        return true;
+    case W::CitpViewer:
+        if(thumbnail){CitpViewerState neutral;neutral.requested_fps=state.citp.requested_fps;render_citp_viewer(s,t,r,media,neutral,0);}
+        else render_citp_viewer(s,t,r,media,state.citp,session.media_now_ms);
+        return true;
+    case W::PixelMapper:
+        if(session.pixel_mapper_store){if(thumbnail){PixelMapperWindowState neutral;neutral.area=state.pixel.area;neutral.output=state.pixel.output;
+            neutral.grid=state.pixel.grid;neutral.areas_outputs=state.pixel.areas_outputs;neutral.move=state.pixel.move;render_pixel_mapper(s,t,r,*session.pixel_mapper_store,neutral,media,0);}
+            else render_pixel_mapper(s,t,r,*session.pixel_mapper_store,state.pixel,media,session.media_now_ms);}
+        else unavailable("Pixel Mapper authored geometry unavailable");
+        return true;
+    case W::Masters:
+        if(session.group_master_store&&session.executors&&session.programmer&&session.special_master_inventory)
+            render_master_window(s,t,r,*session.group_master_store,*session.executors,*session.programmer,*session.special_master_inventory,state.master,session.native_master_assignments);
+        else unavailable("Master inventory unavailable");
+        return true;
+    case W::ImagePool:
+        if(session.image_store)render_image_pool(s,t,r,*session.image_store,state.image,shape);else unavailable("Image pool inventory unavailable");
+        return true;
+    case W::ChannelPages:
+        if(session.channel_page_store)render_channel_pages(s,t,r,*session.channel_page_store,state.channel_page,shape);else unavailable("Channel Page inventory unavailable");
+        return true;
+    default:return false;
+    }
+}
+
+bool gma2port::timer_pool_inventory_known(const SessionState& session){
+    if(!session.console)return false;
+    const auto& stage=session.console->stage6();const auto& native=stage.auxiliary.native_timers;
+    if(native.state==NativeTimerInventory::State::Ok)return true;
+    // Ordinary local shows have no native inventory and actual Console
+    // timers are authoritative. An absent/unreadable native collection or a
+    // converted show carrying its diagnostic cannot prove empty positions.
+    return stage.local_factory_stopwatch&&native.state==NativeTimerInventory::State::Missing&&native.diagnostic.empty();
+}
+std::vector<gma2port::PoolItem> gma2port::timer_pool_items(const SessionState& session){
+    std::vector<PoolItem> out;if(!session.console)return out;
+    const auto& native=session.console->stage6().auxiliary.native_timers;
+    std::map<unsigned,PoolItem> items;
+    for(const auto& [slot,timer]:native.objects){
+        const std::string number=std::to_string(slot);
+        const auto name=timer.name.empty()?"Native Timer "+number:timer.name;
+        // Missing executable state is explicit even if the native scalar
+        // decoder understood configuration; only actual runtime is control.
+        items.emplace(slot,PoolItem{number,name+" [unavailable]",false});
+    }
+    for(const auto& [id,timer]:session.console->timers())if(id>0){
+        const auto slot=static_cast<unsigned>(id);const std::string number=std::to_string(id);
+        items[slot]={number,timer.name.empty()?"Timer "+number:timer.name,true};
+    }
+    out.reserve(items.size());for(auto& [slot,item]:items){(void)slot;out.push_back(std::move(item));}
+    return out;
+}
+
+std::optional<std::size_t> gma2port::timer_editor_active(const SessionState& session){
+    for(std::size_t cell=0;cell<session.windows.size();++cell)if(session.windows[cell]==SessionState::WindowType::Pool&&session.pool_kind_for(cell)==PoolKind::Timer){
+        const auto& state=session.stage6_windows[cell].timer;if(state.editor||state.options)return cell;
+    }
+    return {};
 }

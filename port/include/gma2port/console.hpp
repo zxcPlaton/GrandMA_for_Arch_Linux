@@ -2,6 +2,7 @@
 #include "gma2port/output.hpp"
 #include "gma2port/command.hpp"
 #include "gma2port/selection_pools_io.hpp"
+#include "gma2port/console_programming_access.hpp"
 #include "gma2port/effect.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/fade.hpp"
@@ -11,6 +12,7 @@
 #include "gma2port/layout_window.hpp"
 #include "gma2port/camera_form_io.hpp"
 #include "gma2port/timecode_store.hpp"
+#include "gma2port/stage6_show_state.hpp"
 
 #include <cstdint>
 #include <map>
@@ -138,6 +140,26 @@ public:
     void install_native_timecode(const gma2::Container&);
     void mark_native_timecode_unavailable();
     [[nodiscard]] Result restore_timecode(const std::optional<TimecodeStore>&);
+    [[nodiscard]] Stage6ShowState& stage6(){return stage6_;}
+    [[nodiscard]] const Stage6ShowState& stage6()const{return stage6_;}
+    [[nodiscard]] AgendaMediaState& agenda_media(){return stage6_.agenda_media;}
+    [[nodiscard]] const AgendaMediaState& agenda_media()const{return stage6_.agenda_media;}
+    void advance_agenda(AgendaClock,Programmer&);
+    [[nodiscard]] Result agenda_test(unsigned,Programmer&);
+    void install_native_stage6(const gma2::Container&);
+    void mark_native_stage6_unavailable();
+    [[nodiscard]] Result restore_stage6(const std::optional<SavedStage6Show>&);
+    void install_native_timer_states();
+    [[nodiscard]] bool group_master_group_change_allowed(const Programmer&,const Programmer&)const;
+    [[nodiscard]] bool group_master_patch_change_allowed(const PatchTable&)const;
+    void group_master_sync_programmer(const Programmer&);
+    [[nodiscard]] Result assign_group_master(GroupMasterAddress,int,Programmer&);
+    [[nodiscard]] Result set_physical_fader(std::size_t,double);
+    void sync_group_master_bank();
+    [[nodiscard]] bool restore_group_master_bank(const Programmer&);
+    [[nodiscard]] Result stage6_object_action(const Command&,Programmer&);
+
+
     void advance_timecode(double now,Programmer&);
     [[nodiscard]] bool timecode_active()const;
     void record_timecode_fader(std::size_t actual_slot);
@@ -151,6 +173,16 @@ public:
     // Use after compound UI edits performed by a tested real programmer helper.
     // On refusal the previous programmer is restored with exact selection and links.
     [[nodiscard]] Programmer::Result filter_programmer_edit(Programmer&,const Programmer& before);
+    void set_programming_access_readiness(ProgrammingAccessReadiness r){access_.set_readiness(r);}
+    [[nodiscard]] ProgrammingAccessReadiness programming_access_readiness()const{return access_.readiness();}
+    [[nodiscard]] std::optional<WorldAccessPolicy> programming_world_policy()const{return access_.policy(programming_access_view());}
+    [[nodiscard]] std::string programming_access_guard(ProgrammingAccessRoute route)const{return access_.guard(programming_access_view(),route);}
+    [[nodiscard]] const MatricksRouter& matricks_router()const{return access_.router();}
+    void reset_programming_access_runtime(){access_.discard_runtime();}
+    // Explicit actual public selection source for a resolved logical Channel
+    // sheet click which the existing compatibility path expresses as Fixture.
+    void note_public_selection_namespace(ObjectKind);
+
 
 
     // Advances the fade to `now` and emits one frame. Call this from the UI loop.
@@ -493,6 +525,8 @@ public:
 private:
     [[nodiscard]] Result executor_action_impl(std::size_t,ButtonFunction,int);
     void record_timecode_event(const std::optional<TimecodeEvent>&);
+    Stage6ShowState stage6_;
+    Programmer group_master_programmer_; // actual group membership snapshot, no live programmer values
     TimecodeStore timecode_store_;
     std::optional<std::map<unsigned,TimecodeObject>> native_timecode_baseline_;
     bool native_timecode_complete_=false,timecode_dispatching_=false;
@@ -504,11 +538,14 @@ private:
     std::vector<std::string> selection_attr_names_;
     std::vector<std::uint32_t> selection_attr_indices_;
     std::string native_selection_baseline_;
+    ConsoleProgrammingAccess access_;
+    [[nodiscard]] ProgrammingAccessContext programming_access_context(){return {selection_pools_,selection_state_,patch_,selection_attr_names_,selection_attr_indices_};}
+    [[nodiscard]] ProgrammingAccessView programming_access_view()const{return {selection_pools_,selection_state_,patch_,selection_attr_names_,selection_attr_indices_};}
     [[nodiscard]] std::pair<Programmer,FilterDecision> filtered_store_source(const Programmer&)const;
-    [[nodiscard]] ParameterIdentity selection_parameter(const ProgrammerParameterKey&)const;
     [[nodiscard]] bool unrestricted_filter()const;
     [[nodiscard]] std::string selection_access_error()const;
-    [[nodiscard]] Result selection_object_action(const Command&);
+    void sync_access_selection(const Programmer&);
+    [[nodiscard]] Result selection_object_action(const Command&,Programmer&);
     [[nodiscard]] std::size_t executor_slot(int number) const {
         return executors_ ? executors_->command_slot(number) : ExecutorBank::kInvalidSlot;
     }

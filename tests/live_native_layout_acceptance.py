@@ -13,7 +13,7 @@ import shutil
 
 from live_x11_driver import Desk
 from live_release_view_acceptance import launch_command, arch_server_command
-from live_layout_acceptance import workspace, layout_geometry, fit, same, image_rect, view_click, click_button
+from live_layout_acceptance import workspace, layout_geometry, fit, same, image_rect, view_click, click_button, link_choice
 from native_layout_entrypoint import build, layout_records
 
 
@@ -50,7 +50,7 @@ def main():
         s.wait_log('native-layouts: objects=3 complete=1 resolved=3 unresolved=0 unavailable=1')
         s.wait_log('native-view: imported profile=1 page=1')
         assert 'unsupported widget type LAY' not in s.logs()
-        s.screen(3);canvas,buttons,_=layout_geometry(workspace(s))
+        s.screen(3);canvas,buttons,menu=layout_geometry(workspace(s))
         blank=s.grab('native-layout-blank')
         s.screen(2);s.grab('native-layout-sparse-pool')
         s.click_wait(*native_pool_point(workspace(s),1),'layout-pool: cell=0 ok=1 selected=1')
@@ -66,6 +66,16 @@ def main():
         s.numbered_view(1,'view-button: recalled screen=3 slot=1')
         # Native stored View restores the real widget, not a fake panel.
         s.grab('native-layout-recall')
+        # A geometrically valid short LAYO widget without independently
+        # verified settings must not silently follow the selected Layout.
+        s.numbered_view(2,'view-button: recalled screen=3 slot=2')
+        unbound=s.grab('native-layout-link-unavailable')
+        assert not same(filled,unbound,image_rect(canvas))
+        click_button(s,buttons,'Setup',ok=False)
+        link_choice(s,buttons,menu,0) # explicit Link Selected, never silent retarget
+        rebound=s.grab('native-layout-explicitly-rebound')
+        assert not same(unbound,rebound,image_rect(canvas))
+        s.numbered_view(1,'view-button: recalled screen=3 slot=1')
         s.screen(2)
         s.click_wait(*native_pool_point(workspace(s),4),'layout-pool: cell=0 ok=1 selected=4')
         s.screen(3);unavailable=s.grab('native-layout-unavailable-shapes')

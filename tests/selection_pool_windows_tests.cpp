@@ -124,5 +124,17 @@ void mask_edit_and_paint(){
  assert(rows.ok&&rows.visible==std::vector<std::size_t>({0,2}));
  assert(cols.ok&&cols.visible==std::vector<std::size_t>({1}));
 }
+void world_matricks_central_dispatch(){
+ Harness h;
+ assert(put_world(h.p,7,"Only 5",{false,{5},AttributeMembership{true}}).ok);
+ assert(put_matricks(h.p,1,8,"Two",{2}).ok);
+ const auto world=h.click(SelectionWindowKind::WorldPool,h.slot(7));
+ assert(world.consumed&&world.ok&&world.central_action&&world.kind==SelectionObjectKind::World&&world.slot==7&&h.s.selected_world==1);
+ const auto mt=h.click(SelectionWindowKind::MatricksPool,h.slot(8));
+ assert(mt.consumed&&mt.ok&&mt.central_action&&mt.kind==SelectionObjectKind::Matricks&&mt.slot==8&&h.s.selected_matricks==1);
+ const auto store=h.click(SelectionWindowKind::MatricksPool,h.slot(9),1,PendingVerb::Store);
+ assert(store.central_action&&store.kind==SelectionObjectKind::Matricks&&store.pending==PendingVerb::Store&&store.slot==9);
 }
-int main(){filter_tiles_and_commands();command_filter();mask_edit_and_paint();std::cout<<"Selection window paint/hit: real Filter call/select/edit, Command Filter, Mask draft and exact visibility passed\n";}
+
+}
+int main(){filter_tiles_and_commands();command_filter();mask_edit_and_paint();world_matricks_central_dispatch();std::cout<<"Selection window paint/hit: real Filter call/select/edit, Command Filter, Mask draft and exact visibility passed\n";}

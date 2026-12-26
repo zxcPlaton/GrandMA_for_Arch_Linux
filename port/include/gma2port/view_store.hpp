@@ -13,6 +13,7 @@
 #include "gma2port/help_window.hpp"
 #include "gma2port/camera_pool.hpp"
 #include "gma2port/timecode_store.hpp"
+#include "gma2port/stage6_window_state.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -105,10 +106,12 @@ struct WindowPersistentOptions {
     std::optional<std::array<std::uint32_t,4>> native_data;
     bool native_data_semantics_verified=false;
     Stage5PersistentOptions stage5;
+    Stage6PersistentOptions stage6;
     bool operator==(const WindowPersistentOptions&)const=default;
     [[nodiscard]] bool valid()const{
         return sequence.valid()&&static_cast<int>(info_link)>=0&&static_cast<int>(info_link)<=4&&
-            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid()&&layout.valid()&&color.valid()&&system.valid()&&(!native_data||native_type!=0)&&(!native_data_semantics_verified||native_data.has_value())&&stage5.valid();
+            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid()&&layout.valid()&&color.valid()&&system.valid()&&(!native_data||native_type!=0)&&(!native_data_semantics_verified||native_data.has_value())&&stage5.valid()&&stage6.valid()&&
+            (stage6.native_layout.authority==NativeLayoutAuthority::None||native_type==0x4c41594fu);
     }
 };
 // The UI chooses its existing enum types and stable screen-number mapping.

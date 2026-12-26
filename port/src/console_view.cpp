@@ -230,7 +230,8 @@ void draw_console_layout(Surface& s, Ui& ui,
     if(session.editor_executor==idx)view.state=Workspace::ExecutorState::EditorOpen;
     const auto& e=session.executors->executors()[*index];
     if(e.sequence<=0){
-      if(e.native_occupied){dst.label="Native target unavailable";dst.cue="Class "+std::to_string(e.native_target_class);view.label=dst.label.c_str();view.cue=dst.cue.c_str();view.button_label="Unavailable";}
+      if(e.group_master>0){dst.label=e.label.empty()?"Group "+std::to_string(e.group_master):e.label;dst.cue="Group Master";view.label=dst.label.c_str();view.cue=dst.cue.c_str();view.level=fader?static_cast<int>(e.fader*100.0+.5):0;view.button_label="Master";}
+      else if(e.native_occupied){dst.label="Native target unavailable";dst.cue="Class "+std::to_string(e.native_target_class);view.label=dst.label.c_str();view.cue=dst.cue.c_str();view.button_label="Unavailable";}
       else if(e.native_record_present){dst.label="Unassigned";view.label=dst.label.c_str();view.button_label="Local controls";}
       return;
     }
@@ -307,7 +308,7 @@ void draw_console_layout(Surface& s, Ui& ui,
     double master=0.;
     const auto n=session.selected_executor;
     if(session.executors && n>=0 && static_cast<std::size_t>(n)<session.executors->size() &&
-       session.executors->sequence_of(n)>0)master=session.executors->fader(n);
+       (session.executors->sequence_of(n)>0||session.executors->executors()[static_cast<std::size_t>(n)].group_master>0))master=session.executors->fader(n);
     const bool own_times=!session.executors||!session.executors->native_addressing();
     Workspace::render_screen2_status(s,w,h,t,master,own_times);
   }
@@ -418,6 +419,7 @@ void draw_console_layout(Surface& s, Ui& ui,
                                     : Workspace::window_body_rect(w, h, t, slot, shown);
     const Rect full_stage5{body.x,body.y-18,body.w,body.h+18};
     const bool stage5_rendered=!body.empty()&&render_stage5_window(s,t,full_stage5,body,type,session,i);
+    const bool stage6_rendered=!body.empty()&&render_stage6_window(s,t,full_stage5,body,type,session,i);
     if(const auto control=control_kind_of(type);control&&!body.empty()&&session.console){
       const Rect full{body.x,body.y-18,body.w,body.h+18};
       render_control_window(s,t,full,*control,*session.console,session.programmer,control_context);++slot;continue;
@@ -428,7 +430,7 @@ void draw_console_layout(Surface& s, Ui& ui,
     }
     if(!body.empty()&&session.console&&type==SessionState::WindowType::LayoutView){
       const Rect full{body.x,body.y-18,body.w,body.h+18};
-      render_layout_view(s,t,full,session.console->layouts(),*session.console,session.programmer,session.layout_windows[i]);++slot;continue;
+      render_layout_view(s,t,full,session.console->layouts(),*session.console,session.programmer,session.layout_windows[i],session.image_store);++slot;continue;
     }
     if(!body.empty()&&session.console&&session.programmer&&type==SessionState::WindowType::ColorPicker){
       const Rect full{body.x,body.y-18,body.w,body.h+18};
@@ -444,7 +446,7 @@ void draw_console_layout(Surface& s, Ui& ui,
       render_info_window(s,t,info_window_layout(full),session.info_windows[i],info_presentation(session,summary,i),session.console->info_notes());
       ++slot;continue;
     }
-    if (!body.empty()&&!stage5_rendered) {
+    if (!body.empty()&&!stage5_rendered&&!stage6_rendered) {
       // Opaque per-window background + frame, redrawn here rather than relying on the earlier pass.
       s.fill_rect(body.x, body.y, body.w, body.h, t.well);
       s.frame_rect(body.x, body.y, body.w, body.h, t.frame);

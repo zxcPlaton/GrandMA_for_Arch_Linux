@@ -1,5 +1,6 @@
 #pragma once
 #include "gma2port/fade.hpp"
+#include "gma2port/matricks_command.hpp"
 #include "gma2port/executor.hpp"
 
 #include <cstddef>
@@ -168,11 +169,20 @@ enum class CommandKind {
     // Restart: `Restart Timer N` restarts the timer, honouring WhenRestarting.
     Restart,
     Solo, // Solo [On|Off]: suppress unselected intensity, independent of Highlight.
+    MatricksAction, // documented ordered-selection action; separate from pool object selection
+    Stage6ObjectAction, // typed local channel-page, image-lock and group-master actions
 };
 
 enum class PresetScope { Legacy, Selective, Global };
+enum class Stage6ObjectVerb {ChannelPageSelect,ChannelPageStore,ChannelPageLabel,ChannelAssign,ImageLock,ImageUnlock,GroupMasterAssign};
+struct Stage6ObjectCommand {Stage6ObjectVerb verb;unsigned slot=0,page=0,position=0;std::string label;};
+
 struct Command {
     CommandKind kind = CommandKind::Invalid;
+    std::optional<MatricksRouteCommand> matricks_action;
+    std::optional<Stage6ObjectCommand> stage6_object;
+    ObjectKind matricks_default_keyword=ObjectKind::Fixture;
+    bool clear_all=false; // full release, distinct from one Clear step
 
     Selector target;    // the object being acted on
     Selector container; // outer object for `Store Sequence 1 Cue 2`

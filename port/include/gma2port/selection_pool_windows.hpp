@@ -20,7 +20,7 @@ struct SelectionPoolWindowContext {
     bool complete_attribute_catalog=false;
     std::optional<std::vector<int>> selected_fixtures;
     std::optional<std::set<MaskPredicate>> mask_capabilities;
-    bool world_routes_enforced=false,matricks_routes_enforced=false;
+    bool world_routes_enforced=false,world_attribute_routes_enforced=false,matricks_routes_enforced=false;
 };
 enum class SelectionWindowKind { FilterPool, MaskPool, WorldPool, MatricksPool, CommandFilter };
 enum class SelectionEditKey { Text, Backspace, Delete, Left, Right, Home, End, Accept, Escape };

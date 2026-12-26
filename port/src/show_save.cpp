@@ -335,6 +335,7 @@ bool valid_camera_form_state(const SavedShow& show,std::string& error){
 } // namespace
 
 bool same_show_data(const SavedShow& a, const SavedShow& b) {
+  if(a.stage6!=b.stage6)return false;
   if(bool(a.timecodes)!=bool(b.timecodes))return false;
   if(a.timecodes){std::ostringstream x,y;std::string error;if(!write_timecode_store(x,*a.timecodes,error)||!write_timecode_store(y,*b.timecodes,error)||x.str()!=y.str())return false;}
   if(a.camera_profiles!=b.camera_profiles||a.forms!=b.forms||a.effect_curves!=b.effect_curves)return false;
@@ -401,6 +402,7 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   std::ostringstream selection_data;
   if(show.selection_pools&&!write_selection_pools(selection_data,*show.selection_pools,error))return false;
   std::ostringstream timecode_data;if(show.timecodes&&!write_timecode_store(timecode_data,*show.timecodes,error))return false;
+  std::ostringstream stage6_data;if(show.stage6&&!write_stage6_show(stage6_data,*show.stage6,error))return false;
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
   if (!f) {
     error = "cannot open " + path + " for writing";
@@ -626,7 +628,7 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   if(show.info_known_objects.size()>100000)return (error="too many decoded Info object references"),false;
   for(const auto& key:show.info_known_objects){if(!key.valid())return (error="invalid known Info object"),false;f<<"info-known "<<info_object_kind_name(key.kind)<<' '<<key.primary<<' '<<key.secondary<<'\n';}
   if(!write_info_notes(f,show.info_notes,error))return false;
-  f<<selection_data.str()<<camera_form_data.str()<<timecode_data.str();
+  f<<selection_data.str()<<camera_form_data.str()<<timecode_data.str()<<stage6_data.str();
   f.close();
   if (!f) {
     error = "write failed";
@@ -708,7 +710,11 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     const auto effect_record=effect_curves.read(line,error);
     if(effect_record==PoolRecordStatus::Rejected)return false;
     if(effect_record==PoolRecordStatus::Accepted)continue;
-    if(kind=="TIMECODE_STORE"){
+    if(kind=="STAGE6_SHOW"){
+      if(result.stage6)return (error="duplicate Stage6 show section"),false;
+      SavedStage6Show data;if(!read_stage6_show_after_header(f,line,data,error))return false;
+      result.stage6=std::move(data);
+    }else if(kind=="TIMECODE_STORE"){
       if(result.timecodes)return (error="duplicate Timecode store section"),false;
       TimecodeStore data;if(!read_timecode_store_after_header(f,line,data,error))return false;
       result.timecodes=std::move(data);
@@ -730,7 +736,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       layout_counts.emplace(o.number,count);result.layouts.emplace(o.number,std::move(o));
     }else if(kind=="layout-element"){
       LayoutElement e;int layout=0,kind_num=0,show_id=0;std::string extra;
-      if(!(is>>layout>>e.element_id>>kind_num>>e.target>>e.display_id>>e.x>>e.y>>e.width>>e.height>>std::quoted(e.label)>>e.fill>>e.outline>>e.text_color>>show_id)||(is>>extra)||kind_num<0||kind_num>4||(show_id!=0&&show_id!=1)||!result.layouts.count(layout)||total_layout_elements>=262144)return (error="invalid Layout element record"),false;
+      if(!(is>>layout>>e.element_id>>kind_num>>e.target>>e.display_id>>e.x>>e.y>>e.width>>e.height>>std::quoted(e.label)>>e.fill>>e.outline>>e.text_color>>show_id)||(is>>extra)||kind_num<0||kind_num>5||(show_id!=0&&show_id!=1)||!result.layouts.count(layout)||total_layout_elements>=262144)return (error="invalid Layout element record"),false;
       e.kind=static_cast<LayoutElementKind>(kind_num);e.show_id=show_id!=0;
       auto& elements=result.layouts.at(layout).elements;
       if(elements.size()>=layout_counts.at(layout)||!e.valid())return (error="invalid Layout element fields"),false;
@@ -1548,7 +1554,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
 SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   SavedShow s;
   s.camera_profiles=console.snapshot_camera_profiles();s.forms=console.snapshot_form_pool();s.effect_curves=console.snapshot_effect_curves();
-  s.selection_pools=console.snapshot_selection_pools();s.timecodes=console.timecode_store();
+  s.selection_pools=console.snapshot_selection_pools();s.timecodes=console.timecode_store();s.stage6=console.stage6().snapshot();
   s.layouts=console.layouts().objects();s.selected_layout=console.layouts().selected();s.layout_pool_complete=console.layouts().pool_complete();
   s.info_notes=console.info_notes();s.info_notes_complete=console.info_notes_complete();s.info_known_objects=console.info_known_objects();
   s.executor_addressing=bank.addressing();

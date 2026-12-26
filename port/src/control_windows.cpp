@@ -119,7 +119,7 @@ void mini(Surface& s,const WingExecutorLayout& l,const WingExecutorPresentation&
     auto t=l.title;s.fill_rect(t.x,t.y,t.w,t.h,bg);
     caption(s,t,std::to_string(m.number)+(!m.name.empty()?" "+m.name:""),font,fg,false);
     if(!m.slot){caption(s,l.middle,"Unavailable",font,0x969696);return;}
-    if(m.sequence>0){
+    if(m.sequence>0||m.group_master>0){
         caption(s,l.middle,m.cue?("Cue "+std::to_string(m.cue)+" "+m.cue_label):m.name,font,m.running?0xFFFF00:0xDDDDDD);
         if(m.fader){
             const int h=static_cast<int>(std::lround(*m.fader*l.fader.h));
@@ -200,8 +200,8 @@ SelectedControlModel control_selected_model(const Console& c){
     auto* bank=c.executors();
     const auto slot=c.selected_executor_slot();
     if(!bank||!slot||*slot>=bank->size())return m;
-    m.slot=slot;m.sequence=bank->sequence_of(*slot);if(m.sequence<=0)return m;
-    const auto& e=bank->executors()[*slot];
+    m.slot=slot;m.sequence=bank->sequence_of(*slot);const auto& e=bank->executors()[*slot];
+    if(m.sequence<=0){if(e.group_master>0){m.group_master=e.group_master;m.caption="Local Group Master / "+e.label;m.master=bank->fader(*slot);}return m;}
     m.caption="Exec "+std::to_string(bank->command_number(*slot))+" / "+(e.label.empty()?"Sequence "+std::to_string(m.sequence):e.label);
     m.master=bank->fader(*slot);m.active=c.sequence_active(m.sequence);m.paused=c.sequence_paused(m.sequence);
     const int current=m.active?c.current_cue_of(m.sequence):0;
@@ -219,7 +219,8 @@ WingExecutorPresentation wing_executor_model(const Console& c,std::size_t page,i
     m.native_controls_verified=e.native_controls_verified;m.native_target_class=e.native_target_class;
     m.native_target_id=e.native_target_id;
     if(m.sequence<=0){
-        if(m.native_occupied){
+        if(e.group_master>0){m.group_master=e.group_master;m.name=e.label.empty()?"Group "+std::to_string(e.group_master):e.label;m.key_label="Master";m.fader=bank->fader(*m.slot);}
+        else if(m.native_occupied){
             m.name="Native target unavailable";
             m.cue_label="Class "+std::to_string(e.native_target_class)+" #"+std::to_string(e.native_target_id);
             m.key_label="Unavailable";
@@ -364,12 +365,12 @@ void render_control_window(Surface& target,const Theme& theme,Rect frame,Control
             s.fill_rect(cell.x,cell.y,cell.w,cell.h,cue.active?0x0000A3:0x303030);
             if(cue.number>0)caption(s,cell,std::to_string(cue.number)+" "+cue.label,l.font,cue.active?0xFFFF00:0xDDDDDD,false);
         }
-        if(selected.sequence<=0)caption(s,r,"No assigned sequence",l.font,0x999999);
+        if(selected.sequence<=0)caption(s,r,selected.group_master>0?selected.caption:"No assigned sequence",l.font,0x999999);
     }
     if(!l.selected_master.empty())fader(s,l.selected_master,l.font,"Master",selected.master);
     if(!l.selected_xfade.empty())fader(s,l.selected_xfade,l.font,"XFade",{});
     for(std::size_t i=0;i<l.selected_keys.size();++i)if(!l.selected_keys[i].empty())
-        button(s,l.selected_keys[i],kSelectedNames[i],l.font,i==1&&selected.active,i!=3&&!selected.slot.has_value());
+        button(s,l.selected_keys[i],kSelectedNames[i],l.font,i==1&&selected.active,i!=3&&(!selected.slot.has_value()||selected.group_master>0));
     const auto timing=[&](Rect r,const char* name){
         if(r.empty())return;
         const int th=std::min(r.h/3,l.font+8);
@@ -459,13 +460,13 @@ ControlResult apply_control_window_action(Console& console,Programmer& pr,Comman
     }
     auto* bank=console.executors();auto slot=console.selected_executor_slot();
     if(!bank||!slot||*slot>=bank->size())return {true,false,"Selected executor unavailable"};
-    const auto seq=bank->sequence_of(*slot);if(seq<=0)return {true,false,"Selected executor has no assigned sequence"};
+    const auto seq=bank->sequence_of(*slot);
     if(hit.action==A::SelectedMaster){
         double level=hit.direction?bank->authored_fader(*slot)+hit.direction*.05:hit.level;
         if(!std::isfinite(level))return {true,false,"Invalid master level"};
-        level=std::clamp(level,0.,1.);bank->set_fader(*slot,level);
-        console.set_sequence_master(seq,bank->fader(*slot));console.record_timecode_fader(*slot);return {true,true,"Selected executor master changed"};
+        const auto result=console.set_physical_fader(*slot,std::clamp(level,0.,1.));return {true,result.ok,result.message};
     }
+    if(seq<=0)return {true,false,"Selected executor has no assigned sequence"};
     ButtonFunction function=ButtonFunction::Go;
     int switch_state=-1;
     if(hit.action==A::SelectedGoBack)function=ButtonFunction::GoBack;
