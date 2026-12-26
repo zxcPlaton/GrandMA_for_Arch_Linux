@@ -11,6 +11,7 @@ import gzip
 import json
 from pathlib import Path
 import shutil
+import time
 
 from PIL import ImageChops
 from live_x11_driver import Desk
@@ -64,6 +65,17 @@ def same(i,j,region=panel):
 def screen(n):
     s.screen(n)
 
+def wait_image(label,predicate):
+    # The receipt is emitted before the X server necessarily presents the
+    # resulting frame. In particular never use the still-open create menu
+    # as a reference Stage. Keep the actual target pixels as the assertion.
+    deadline=time.monotonic()+12
+    while True:
+        image=s.grab(label).convert('RGB')
+        if predicate(image):return image
+        assert time.monotonic()<deadline,f'Expected live frame not rendered: {label}'
+        time.sleep(.25)
+
 def recall(n,slot,label):
     screen(n);s.numbered_view(slot,f'view-button: recalled screen={n} slot={slot}')
     return s.grab(label)
@@ -99,14 +111,14 @@ try:
     s.click_wait(360,340,'basic-window: opened screen=4')
     s.basic_tab(4)
     s.basic_item(13,'basic-window: opened Stage with native 3D')
-    stage=s.grab('02-local-stage'); assert not same(stage,empty)
+    stage=wait_image('02-local-stage',lambda im: im.getpixel((200,8))==(0,0,127) and im.getpixel((300,300))!=(26,26,26)); assert not same(stage,empty)
     s.wing(True);s.overlay_key("Store","console: Store -> line='Store ");s.wing(False)
     s.numbered_view(1,'view-button: store dialog screen=2 slot=1')
     s.type('Local sentinel');s.click_wait(668,565,'view-button: stored screen=2 slot=1')
     local_profile=session/'config/gma2port/views-v1.txt'
     old_local=local_profile.read_bytes()
     load('broken',False)
-    kept=recall(2,1,'03-refused-load-kept-local-stage'); assert same(kept,stage)
+    recall(2,1,'03-refused-load-kept-local-stage'); kept=wait_image('03-refused-load-kept-local-stage',lambda im:same(im,stage)); assert same(kept,stage)
     mark=len(s.logs());load('absent');s.wait_log('native-view: profile missing',mark)
     empty_button(2,1,'04-no-profile-no-local-view')
     assert same(empty,s.grab('04-absent-layout-reset')), 'Previous working Stage layout leaked into profileless show'
