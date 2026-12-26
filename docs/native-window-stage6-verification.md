@@ -76,26 +76,41 @@ mutation was performed.
   focused completion on its saved synthetic state closed that subcase.
   Attribute-restricted or unknown World remains explicitly unavailable.
 
+## Completed route/legacy verification for exact first product
+
+- All **67 of 67** actual distinct original window IDs created by real
+  mouse Basic Window menu, Store→named View→Clear→Recall with typed exact
+  normalized geometry, in 35 batches across four isolated synthetic profiles.
+  Every captured ELF rehashed. All 26 batches of the first 50 types were
+  independently re-opened and recalled on the actual named own profile,
+  closing a test path-scope issue; final 17 passed the full corrected fresh
+  gate. Zero physical output. Strict merger verifies full set of raw IDs,
+  not just count. Creation/identity/geometry is distinct from full action
+  parity or external proprietary subsystem support.
+- All **17/17** prior legacy actual X11 gates passed, combined initial
+  14 and strict repeat of three. Old unsupported-Agenda expectation
+  replaced with real Agenda create/delete and unchanged materialized neighbor
+  frames; selected fader feedback unified with shared actual fader behavior.
+  Cue-command retry followed X server startup refusal; fixture Clear capture
+  waits for the actual changed row. The original action is not repeated or
+  simulated, and exact comparison/assertions remain. Full synthetic native
+  view A/B/multi picker/direct profile2, right-half geometry, real Stage
+  controls, failed/missing/malformed/Skip isolation and own conversion PASS.
+  First factory and factory-executor repeats PASS; remaining canonical
+  receipts are being collected separately.
+
 ## Pending at this checkpoint
 
-- All67 GUI catalogue shards are in progress. First 50/50 actual unique
-  Create→named View→Clear→Recall arrangements verified; strict own-profile
-  scope recovery and last 17 are still being checked. Distinguish creation,
-  decoded native identity, actual action and external proprietary limits.
-- Prior canonical/legacy GUI suites: asynchronous X11 captures and input
-  queue delays under concurrent tests found several valid operations with
-  stale frames. Old tests that expected Agenda unavailable and selected
-  fader response text were updated to verify real Agenda create/delete,
-  unchanged adjacent frame geometry, exact active fader behavior and
-  actual post-action repaint. No simulated test pass or retry of operator
-  actions; repeat strict tests and preserve exact receipts.
 - Performance issue: with all six hosts mapped and static/empty media
   previews, unconditional idle 10 Hz refresh of all hosts caused slow
   queued input under heavy concurrent X11 load. Follow-up product
   `51e00dd` restricts periodic media refresh to actual dynamic providers,
   retaining explicit action redraw, active PCM and timers/clock/scheduler.
-  This new product is not yet verified. Sequential same-conditions
-  six-host A/B actual UI CPU/command latency benchmark and full visible
-  Agenda/media action gate prepared; repeat full CTest and relevant GUI.
+  The new exact product ELF is
+  `8d07e9b6d041d3fe86be9b9355e9fa2b204a3b1822165536288fe07d15aa0c76`,
+  140/140 CTest PASS, clean target build; only main.cpp 11 additions and 2
+  deletions from the first product. Sequential same-conditions six-host A/B
+  actual UI CPU/command latency and full visible Agenda/media action gate,
+  final all67 fresh catalogue and further exact per-ID action checks pending.
 - No publication or installation authorized for this broad window task.
   No further workstation operations until the user reconnects/requests.
