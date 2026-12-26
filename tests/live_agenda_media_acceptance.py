@@ -175,6 +175,7 @@ def main():
     parser.add_argument('--tcp-loopback',action='store_true');parser.add_argument('--arch-root',type=Path)
     parser.add_argument('--arch-x11',type=Path);parser.add_argument('--arch-native-server',action='store_true')
     parser.add_argument('--native',action='store_true')
+    parser.add_argument('--keep-hosts-visible',action='store_true',help='Measure the actual six-native-host backup route without hiding media previews')
     a=parser.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=False)
     package=out/'package';(package/'bin').mkdir(parents=True);(package/'shows').mkdir()
     binary=package/'bin/gma2-port';shutil.copy2(a.binary.resolve(),binary)
@@ -189,9 +190,12 @@ def main():
     desk=Desk(binary,a.xvfb,session,number=a.display_number,tcp_loopback=a.tcp_loopback,
            launch_argv=launch+args,launch_cwd=package,xvfb_argv=server,xvfb_auth='/root/auth' if server else None,
            env_overrides={'HOME':str(session),'XDG_DATA_HOME':str(session/'data')})
+    backup_seconds=[]
     def save(name):
         desk.screen(1);path=session/name;client='/root/'+name if a.arch_root else str(path)
+        started=time.monotonic()
         desk.cmd('Save '+client)
+        backup_seconds.append(round(time.monotonic()-started,3))
         return path,client,parse_own(path)
     def agenda(rect,ok=True):return click(desk,rect,f'agenda-window: cell=0 ok={int(ok)}')
     def citp(rect,ok=True):return click(desk,rect,f'media-window: kind=citp cell=0 ok={int(ok)}')
@@ -298,7 +302,10 @@ def main():
             # Preserve live providers and authored geometry, but hide the
             # separate media hosts before entering lengthy backup commands.
             # This also exercises real host hide/reopen with no state loss.
-            for host in (6,5,4,3,2):desk.toggle_screen(host)
+            if not a.keep_hosts_visible:
+                for host in (6,5,4,3,2):desk.toggle_screen(host)
+            else:
+                assert set(desk.windows())==set(range(1,7)), 'All six physical hosts must remain mapped'
             path,client,data=save('am.show')
             assert data['meta']==(1,0) and data['agenda_header']==(1,1)
             assert data['agenda']=={1:('1','2030-01-02','2030-01-02','3723','0','1','101','0','0','0','Synthetic appointment')},data
@@ -329,7 +336,8 @@ def main():
             _,_,same_data=save('amr.show');assert same_data==data
         assert hashlib.sha256(png.read_bytes()).digest()==png_hash and hashlib.sha256(binary.read_bytes()).hexdigest()==digest
         (out/'results.json').write_text(json.dumps({'binary_sha256':digest,'native':a.native,
-            'actual_gui':True,'exact_authored_agenda_pixel_and_image_records':True,'hardware_output_flags':[]},
+            'actual_gui':True,'exact_authored_agenda_pixel_and_image_records':True,'hardware_output_flags':[],
+            'six_hosts_kept_visible_at_first_save':a.keep_hosts_visible,'backup_seconds':backup_seconds},
             indent=2)+'\n')
         print('PASS: real X11 '+('native opaque Agenda/media guards and own conversion' if a.native else
               'Agenda typed Test, explicit real Image/CITP and sampled Pixel mapping, own disconnected reload/restart'))
