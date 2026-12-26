@@ -1,4 +1,5 @@
 #include "gma2port/native_view_thumbnail.hpp"
+#include "gma2port/console_view.hpp"
 #include "gma2port/session_dispatch.hpp"
 #include "gma2port/console.hpp"
 #include "gma2port/font.hpp"
@@ -31,7 +32,9 @@ std::size_t rebuild_native_view_thumbnails(SessionState& session,const Ui& ui,co
             canvas.push_viewport(q.x,q.y,q.w,q.h);canvas.fill_rect(0,0,q.w,q.h,ui.theme().well);canvas.frame_rect(0,0,q.w,q.h,ui.theme().frame);
             const int title=std::min(18,q.h);canvas.fill_rect(1,1,std::max(0,q.w-2),std::max(0,title-1),ui.theme().panel_dark);
             auto label=std::string(Ui::window_type_name(static_cast<std::size_t>(kind)));while(!label.empty()&&stroke_text_width(label,10)>q.w-6)label.pop_back();if(title>11)canvas.stroke_text_line(3,3,label,ui.theme().text,10);
-            if(kind==SessionState::WindowType::LayoutView&&scratch->console){render_layout_view(canvas,ui.theme(),{0,0,q.w,q.h},scratch->console->layouts(),*scratch->console,scratch->programmer,scratch->layout_windows[i]);}
+            if(const auto control=control_kind_of(kind);control&&scratch->console){render_control_window(canvas,ui.theme(),{0,0,q.w,q.h},*control,*scratch->console,scratch->programmer,make_control_context(*scratch,"",scratch->active_attribute_tab,scratch->active_value_layer));}
+            else if(const auto system=system_kind_of(kind);system){static const SystemDiagnostics empty;render_system_window(canvas,ui.theme(),{0,0,q.w,q.h},*system,empty,scratch->system_windows[i]);}
+            else if(kind==SessionState::WindowType::LayoutView&&scratch->console){render_layout_view(canvas,ui.theme(),{0,0,q.w,q.h},scratch->console->layouts(),*scratch->console,scratch->programmer,scratch->layout_windows[i]);}
             else if(kind==SessionState::WindowType::ColorPicker&&scratch->console&&scratch->programmer){render_color_picker_window(canvas,ui.theme(),{0,0,q.w,q.h},*scratch->console,*scratch->programmer,scratch->color_windows[i]);}
             else if(const auto monitor=monitor_kind_of(kind);monitor&&scratch->console){render_monitor_window(canvas,ui.theme(),{0,0,q.w,q.h},*scratch->console,scratch->programmer,scratch->monitor_windows[i],*monitor,monitor_metadata(*scratch,summary));}
             else if(kind==SessionState::WindowType::Info&&scratch->console){render_info_window(canvas,ui.theme(),info_window_layout({0,0,q.w,q.h}),scratch->info_windows[i],info_presentation(*scratch,summary,i),scratch->console->info_notes());}

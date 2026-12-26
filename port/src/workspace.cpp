@@ -1108,6 +1108,7 @@ const char* Workspace::encoder_attribute(std::size_t attribute_group, std::size_
 std::string Workspace::encoder_value_text(const EncoderView& view) {
     if (view.mixed)
         return "--";
+    if(!view.value_text_override.empty())return view.value_text_override;
     return readout_text(view.readout, view.value);
 }
 
@@ -1647,15 +1648,15 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_windows[v].fill(SessionState::WindowType::Empty);
       session.view_focus[v] = SessionState::kNoWindow;
       session.screen_pool_kinds[v].fill(PoolKind::Preset);
-      session.screen_pool_grids[v]={};session.screen_native_types[v]={};session.screen_native_geometry[v]={};session.screen_sequence_windows[v]={};session.screen_info_windows[v]={};session.screen_monitor_windows[v]={};session.screen_layout_pools[v]={};session.screen_layout_windows[v]={};session.screen_color_windows[v]={};
+      session.screen_pool_grids[v]={};session.screen_native_types[v]={};session.screen_native_data[v]={};session.screen_native_data_verified[v]={};session.screen_native_geometry[v]={};session.screen_sequence_windows[v]={};session.screen_info_windows[v]={};session.screen_monitor_windows[v]={};session.screen_layout_pools[v]={};session.screen_layout_windows[v]={};session.screen_color_windows[v]={};session.screen_system_windows[v]={};
     }
     session.view_windows[idx(session.screen_view)] = session.windows;
     session.view_focus[idx(session.screen_view)] = session.focus_window;
     session.screen_pool_kinds[idx(session.screen_view)]=session.window_pool_kind;
     session.screen_pool_grids[idx(session.screen_view)]=session.window_pool_grids;
-    session.screen_native_types[idx(session.screen_view)]=session.window_native_types;session.screen_native_geometry[idx(session.screen_view)]=session.window_native_geometry;
+    session.screen_native_types[idx(session.screen_view)]=session.window_native_types;session.screen_native_data[idx(session.screen_view)]=session.window_native_data;session.screen_native_data_verified[idx(session.screen_view)]=session.window_native_data_verified;session.screen_native_geometry[idx(session.screen_view)]=session.window_native_geometry;
     session.screen_sequence_windows[idx(session.screen_view)]=session.sequence_windows;
-    session.screen_info_windows[idx(session.screen_view)]=session.info_windows;session.screen_monitor_windows[idx(session.screen_view)]=session.monitor_windows;session.screen_layout_pools[idx(session.screen_view)]=session.layout_pools;session.screen_layout_windows[idx(session.screen_view)]=session.layout_windows;session.screen_color_windows[idx(session.screen_view)]=session.color_windows;
+    session.screen_info_windows[idx(session.screen_view)]=session.info_windows;session.screen_monitor_windows[idx(session.screen_view)]=session.monitor_windows;session.screen_layout_pools[idx(session.screen_view)]=session.layout_pools;session.screen_layout_windows[idx(session.screen_view)]=session.layout_windows;session.screen_color_windows[idx(session.screen_view)]=session.color_windows;session.screen_system_windows[idx(session.screen_view)]=session.system_windows;
     session.screen_sheet_options[idx(session.screen_view)]=session.sheet_options;
     session.screen_stage_settings[idx(session.screen_view)]=session.stage_settings();
     session.view_windows_ready = true;
@@ -1669,7 +1670,7 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_focus[from] = session.focus_window;
       session.screen_pool_kinds[from]=session.window_pool_kind;
       session.screen_pool_grids[from]=session.window_pool_grids;
-      session.screen_native_types[from]=session.window_native_types;session.screen_native_geometry[from]=session.window_native_geometry;
+      session.screen_native_types[from]=session.window_native_types;session.screen_native_data[from]=session.window_native_data;session.screen_native_data_verified[from]=session.window_native_data_verified;session.screen_native_geometry[from]=session.window_native_geometry;
       for(auto& d:session.sequence_windows){d.editing.reset();d.edit_buffer.clear();}
       session.screen_sequence_windows[from]=session.sequence_windows;
       for(auto& d:session.info_windows){info_blur_editor(d);d.link_menu_open=false;}
@@ -1680,6 +1681,8 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       for(auto& d:session.layout_windows)d.cancel_transient();
       for(auto& d:session.color_windows)color_picker_window_cancel_transient(d);
       session.screen_layout_pools[from]=session.layout_pools;session.screen_layout_windows[from]=session.layout_windows;session.screen_color_windows[from]=session.color_windows;
+      for(auto& state:session.system_windows)state.open_filter=-1;
+      session.screen_system_windows[from]=session.system_windows;
       session.screen_sheet_options[from]=session.sheet_options;
       session.screen_stage_settings[from]=session.stage_settings();
     }
@@ -1692,9 +1695,9 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
   session.focus_window = session.view_focus[idx(to)];
   session.window_pool_kind=session.screen_pool_kinds[idx(to)];
   session.window_pool_grids=session.screen_pool_grids[idx(to)];
-  session.window_native_types=session.screen_native_types[idx(to)];session.window_native_geometry=session.screen_native_geometry[idx(to)];
+  session.window_native_types=session.screen_native_types[idx(to)];session.window_native_data=session.screen_native_data[idx(to)];session.window_native_data_verified=session.screen_native_data_verified[idx(to)];session.window_native_geometry=session.screen_native_geometry[idx(to)];
   session.sequence_windows=session.screen_sequence_windows[idx(to)];
-  session.info_windows=session.screen_info_windows[idx(to)];session.monitor_windows=session.screen_monitor_windows[idx(to)];session.layout_pools=session.screen_layout_pools[idx(to)];session.layout_windows=session.screen_layout_windows[idx(to)];session.color_windows=session.screen_color_windows[idx(to)];
+  session.info_windows=session.screen_info_windows[idx(to)];session.monitor_windows=session.screen_monitor_windows[idx(to)];session.layout_pools=session.screen_layout_pools[idx(to)];session.layout_windows=session.screen_layout_windows[idx(to)];session.color_windows=session.screen_color_windows[idx(to)];session.system_windows=session.screen_system_windows[idx(to)];
   session.sheet_options=session.screen_sheet_options[idx(to)];
   session.set_stage_settings(session.screen_stage_settings[idx(to)]);
   session.window_pool_scroll.fill(0);

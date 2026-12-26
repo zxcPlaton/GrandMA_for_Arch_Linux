@@ -80,6 +80,18 @@ ColorPickerHsb display_hsb(const ColorWindowModel& model,const ColorWindowState&
     }
     return actual;
 }
+std::optional<PickerFaderSpace> linked_space(ColorWindowLink link){
+    switch(link){
+    case ColorWindowLink::None:return {};
+    case ColorWindowLink::Hsb:return PickerFaderSpace::Hsb;
+    case ColorWindowLink::Cmy:return PickerFaderSpace::Cmy;
+    case ColorWindowLink::Rgb:return PickerFaderSpace::Rgb;
+    }
+    return {};
+}
+std::string optical_readout(double normalized,bool hue){
+    return std::to_string(static_cast<int>(std::lround(normalized*(hue?360.:100.))))+(hue?" deg":"%");
+}
 std::array<double,9> fader_values(ColorPickerHsb h){
     auto a=picker_fader_values(h,PickerFaderSpace::Hsb),b=picker_fader_values(h,PickerFaderSpace::Cmy),c=picker_fader_values(h,PickerFaderSpace::Rgb);
     return {a[0],a[1],a[2],b[0],b[1],b[2],c[0],c[1],c[2]};
@@ -266,6 +278,25 @@ ColorWindowLayout color_window_layout(Rect frame,const ColorWindowState& state){
     return l;
 }
 
+std::optional<std::array<ColorLinkedEncoder,4>> color_picker_linked_encoders(
+    const Console& console,const Programmer& programmer,const ColorWindowState& state){
+    const auto space=linked_space(state.settings.linked);
+    if(!space)return {};
+    std::array<ColorLinkedEncoder,4> result{};
+    const auto model=color_window_model(console,programmer);
+    if(!model.primary.applicable||state.settings.engine==ColorWindowEngine::WheelOnly)return result;
+    const auto hsb=display_hsb(model,state,console.load_revision());
+    const auto values=picker_fader_values(hsb,*space);
+    const auto& names=picker_fader_names[static_cast<std::size_t>(*space)];
+    for(std::size_t i=0;i<3;++i){
+        auto& e=result[i];e.attribute=names[i];e.available=true;
+        if(model.uniform){
+            e.normalized=values[i];
+            e.value_text=optical_readout(values[i],*space==PickerFaderSpace::Hsb&&i==0);
+        }else e.value_text="--";
+    }
+    return result;
+}
 void render_color_picker_window(Surface& target,const Theme& theme,Rect frame,const Console& console,const Programmer& programmer,
                                 const ColorWindowState& state){
     if(frame.empty()||frame.w>8192||frame.h>8192)return;
@@ -325,7 +356,7 @@ void render_color_picker_window(Surface& target,const Theme& theme,Rect frame,co
             auto r=l.readouts[i];s.fill_rect(r.x,r.y,r.w,r.h,0x101010);s.frame_rect(r.x,r.y,r.w,r.h,0x766118);
             caption(s,split(r,0,2,false),i<9?kFaders[i]:"Q",l.font);
             std::string value="--";
-            if(i<9&&model.uniform)value=i==0?std::to_string(static_cast<int>(std::lround(hsb.hue)))+" deg":std::to_string(static_cast<int>(std::lround(values[i]*100)))+"%";
+            if(i<9&&model.uniform)value=optical_readout(values[i],i==0);
             caption(s,split(r,1,2,false),value,l.font,0x22C922);
         }
     }else if(settings.page==ColorWindowPage::Faders){
@@ -484,14 +515,13 @@ ColorWindowAction color_picker_window_click(Console& c,Programmer& p,ColorWindow
     return color_picker_window_drag(c,p,state,frame,x,y);
 }
 ColorWindowAction color_picker_window_encoder_turn(Console& c,Programmer& p,ColorWindowState& state,std::size_t encoder,double delta){
-    if(state.settings.linked==ColorWindowLink::None||encoder>2)return {};
+    const auto space=linked_space(state.settings.linked);
+    if(!space||encoder>2)return {};
     if(!std::isfinite(delta))return answer(state,false,"Invalid encoder delta");
     auto model=color_window_model(c,p);
     const auto hsb=display_hsb(model,state,c.load_revision());
-    const auto space=state.settings.linked==ColorWindowLink::Hsb?PickerFaderSpace::Hsb:
-        state.settings.linked==ColorWindowLink::Cmy?PickerFaderSpace::Cmy:PickerFaderSpace::Rgb;
-    const auto values=picker_fader_values(hsb,space);
-    const auto next=picker_fader_edit(hsb,space,encoder,std::clamp(values[encoder]+delta,0.,1.));
+    const auto values=picker_fader_values(hsb,*space);
+    const auto next=picker_fader_edit(hsb,*space,encoder,std::clamp(values[encoder]+delta,0.,1.));
     if(!next)return answer(state,false,"Invalid encoder value");
     return apply_primary(c,p,state,model.primary,*next);
 }

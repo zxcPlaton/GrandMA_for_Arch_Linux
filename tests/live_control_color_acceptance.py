@@ -278,12 +278,21 @@ def controls_gate(desk,session):
     th=max(16,min(max(16,min(54,csec[3]//3)),csec[3]*13//100))
     host=inset(sub(csec,0,th,csec[2],csec[3]-th),1)
     selected=selected_geometry(host)
-    for r in (selected[0][0],selected[0][1][1],selected[0][1][2],selected[1][1][1],selected[0][1][0]):
-        desk.click_wait(*center(r),"control-window:") # actual selected Master/On/Go/GoBack/Off
+    # Match the actual semantic action and success, not merely any generic
+    # click log. Verify selected cue advance/back and Off via response.
+    for r,action,response in (
+        (selected[0][0],5,"Selected executor master changed"),
+        (selected[0][1][1],10,"Go cue 1"),
+        (selected[0][1][2],7,"Go cue 2"),
+        (selected[1][1][1],8,"Go cue 1"),
+        (selected[0][1][0],9,"Off Sequence 20")):
+        mark=len(desk.logs())
+        desk.click_wait(*center(r),f"control-window: kind=0 action={action} ok=1")
+        desk.wait_log("shown="+response,mark)
     desk.grab("csec-selected-controls")
     # CSEC Manual Time controls are explicitly unsupported, not synthetic
     # edits to timer/other master/fixture state.
-    x,y,w,h=host;desk.click_wait(x+w*80//100,y+h//2,"shown_ok=0")
+    x,y,w,h=host;desk.click_wait(x+w*70//100,y+h//2,"control-window: kind=0 action=14 ok=0")
     # CBAR true faders 1..6 and buttons 101..106. Select pending + each
     # distinct title hits actual physical addresses; 201 remains unrelated.
     wing=create(desk,4,6,"Command Wing Bar")
@@ -306,15 +315,15 @@ def controls_gate(desk,session):
     host=inset(sub(ebar,0,th,w,h-th),1)
     tab_h=host[3]*31//100
     tab=sub(host,0,0,host[2],tab_h)
-    desk.click_wait(*center(split(tab,1,3)),"control-window:")
+    desk.click_wait(*center(split(tab,1,3)),"control-window: kind=2 action=20 ok=1")
     rem=sub(host,0,tab_h,host[2],host[3]-tab_h)
     mode_h=rem[3]*51//100
     fields=sub(rem,0,mode_h,rem[2],rem[3]-mode_h)
     field=split(fields,0,4);width=field[2]*73//100
     value=inset(sub(field,0,0,width,field[3]),1)
     precision=inset(sub(field,width,0,field[2]-width,field[3]),1)
-    desk.click_wait(*center(split(precision,1,3,False)),"control-window:")
-    desk.click_wait(*center(value),"control-window:",button=4)
+    desk.click_wait(*center(split(precision,1,3,False)),"control-window: kind=2 action=22 ok=1")
+    desk.click_wait(*center(value),"control-window: kind=2 encoder-turn=0",button=4)
     desk.grab("ebar-pan-one-step")
     desk.select_window(1);desk.cmd("Store Sequence 24 Cue 1");desk.cmd("Save control-color-final.show")
     final=session/"control-color-final.show";cues=parse_cues(final)

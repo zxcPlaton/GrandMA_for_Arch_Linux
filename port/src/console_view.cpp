@@ -1,6 +1,7 @@
 #include "gma2port/console_view.hpp"
 
 #include <cstdlib>
+#include <cmath>
 
 #include <algorithm>
 #include <cstddef>
@@ -49,42 +50,10 @@ std::size_t visible_window_count(const SessionState& session) {
   return n;
 }
 
-void draw_console_layout(Surface& s, Ui& ui,
-                         const ShowSummary& summary, const Browser& browser,
-                         const SessionState& session, const std::string& command_text,
-                         std::size_t focused_window, std::size_t active_tab,
-                         std::size_t active_layer,
-                         const WindowLayout* window_frames, bool show_layers) {
-  ui.set_workspace_screen(session.public_screen_number());
-  ui.set_extern_playback_bank(session.external_playback_bank());
-  const bool attribute_context=!session.console || session.console->patch().size()!=0 ||
-      (session.programmer&&!session.programmer->selection().empty()) || session.console->effects().size()!=0;
-  ui.set_attribute_context(attribute_context);
-  ui.set_command_wing_open(session.command_wing_open);
-  ui.set_command_overlay_placement(session.command_overlay_placement);
-  Theme t=ui.theme();t.button_page_number=static_cast<int>(session.button_page)+1;
-  const int w = s.width();
-  const int h = s.height();
-  s.clear(t.reference_chrome?0x000000u:t.background);
-
-  // Title bar with the show name: the one piece of chrome above both halves.
-  //
-  // FIX-27: in reference-matched chrome the band is ZERO, and the reference title is the window
-  // manager's rather than something the client paints. Drawing into a zero-height band would put
-  // a hairline at y=-1 and text above the surface, so the whole block is skipped when there is no
-  // band. The geometry below is already recomputed from title_bar, so nothing is merely hidden.
-  if (t.title_bar > 0) {
-    s.fill_rect(0, 0, w, t.title_bar, t.panel_dark);
-    s.fill_rect(0, t.title_bar - 1, w, 1, t.accent_dark);
-    s.stroke_text_line(8, 6, "grandMA2 onPC", t.accent, 15);
-    const std::string shown_show = summary.show_name.empty() ? "NO SHOW" : summary.show_name;
-    const int sw = stroke_text_width(shown_show, 13);
-    s.stroke_text_line(w - sw - 10, 7, shown_show, t.text_dim, 13);
-  }
-
+ControlWindowContext make_control_context(const SessionState& session,std::string_view command_text,std::size_t active_tab,std::size_t active_layer){
   // The workspace: tabs, layers, encoders, windows, command line, executors.
   const int tab = static_cast<int>(active_tab);
-  static Workspace::EncoderView enc[4];
+  std::array<Workspace::EncoderView,4> enc{};
   const int attr_group = tab >= 0 && tab < 8 ? tab : 0;
   // §A2 Effect Layers (row 56): in the Eff.Layer the knobs show the selected effect's Form /
   // Low / High / Width and their real values -- a label that kept saying "Dimmer" while the knob
@@ -190,6 +159,59 @@ void draw_console_layout(Surface& s, Ui& ui,
     enc[i].precision = session.encoder_precision;
     enc[i].readout = session.readout;
   }
+  bool linked_color=false;
+  if(!dmx_tester_bar&&!exec_toolbar&&session.console&&session.programmer&&session.focus_window<session.windows.size()&&session.windows[session.focus_window]==SessionState::WindowType::ColorPicker){
+    if(const auto color=color_picker_linked_encoders(*session.console,*session.programmer,session.color_windows[session.focus_window])){
+      linked_color=true;
+      for(std::size_t i=0;i<enc.size();++i){const auto& source=(*color)[i];auto& dest=enc[i];dest=Workspace::EncoderView{};dest.attribute=source.attribute;dest.precision=session.encoder_precision;
+        dest.mixed=source.available&&!source.normalized;dest.value=source.normalized?static_cast<int>(std::lround(*source.normalized*255.)):0;
+        dest.value_text_override=source.available?source.value_text:" ";}
+    }
+  }
+  ControlWindowContext ctx;
+  ctx.active_tab=active_tab;ctx.active_layer=active_layer;ctx.fader_page=session.fader_page;ctx.button_page=session.button_page;ctx.encoder_precision=session.encoder_precision;
+  ctx.linked_toolbar=dmx_tester_bar||exec_toolbar||linked_color;ctx.wing_executor_toolbar=exec_toolbar;
+  ctx.fixture_keyword=session.default_keyword==ObjectKind::Fixture;ctx.offline_status=session.protocol==nullptr&&session.input==nullptr;ctx.encoders=enc;
+  ctx.command_text=command_text;ctx.command_caret=session.command&&session.command->text()==command_text?session.command->cursor():command_text.size();
+  ctx.response=session.response?session.response:"";ctx.response_ok=session.response_ok;
+  return ctx;
+}
+
+void draw_console_layout(Surface& s, Ui& ui,
+                         const ShowSummary& summary, const Browser& browser,
+                         const SessionState& session, const std::string& command_text,
+                         std::size_t focused_window, std::size_t active_tab,
+                         std::size_t active_layer,
+                         const WindowLayout* window_frames, bool show_layers) {
+  ui.set_workspace_screen(session.public_screen_number());
+  ui.set_extern_playback_bank(session.external_playback_bank());
+  const bool attribute_context=!session.console || session.console->patch().size()!=0 ||
+      (session.programmer&&!session.programmer->selection().empty()) || session.console->effects().size()!=0;
+  ui.set_attribute_context(attribute_context);
+  ui.set_command_wing_open(session.command_wing_open);
+  ui.set_command_overlay_placement(session.command_overlay_placement);
+  Theme t=ui.theme();t.button_page_number=static_cast<int>(session.button_page)+1;
+  const int w = s.width();
+  const int h = s.height();
+  s.clear(t.reference_chrome?0x000000u:t.background);
+
+  // Title bar with the show name: the one piece of chrome above both halves.
+  //
+  // FIX-27: in reference-matched chrome the band is ZERO, and the reference title is the window
+  // manager's rather than something the client paints. Drawing into a zero-height band would put
+  // a hairline at y=-1 and text above the surface, so the whole block is skipped when there is no
+  // band. The geometry below is already recomputed from title_bar, so nothing is merely hidden.
+  if (t.title_bar > 0) {
+    s.fill_rect(0, 0, w, t.title_bar, t.panel_dark);
+    s.fill_rect(0, t.title_bar - 1, w, 1, t.accent_dark);
+    s.stroke_text_line(8, 6, "grandMA2 onPC", t.accent, 15);
+    const std::string shown_show = summary.show_name.empty() ? "NO SHOW" : summary.show_name;
+    const int sw = stroke_text_width(shown_show, 13);
+    s.stroke_text_line(w - sw - 10, 7, shown_show, t.text_dim, 13);
+  }
+
+  const auto control_context=make_control_context(session,command_text,active_tab,active_layer);
+  const auto& enc=control_context.encoders;
   // Map the printed physical address and its actual page through the bank.
   // Never reuse the first fader's selected state for Command button 201 or
   // synthesize a cue/name when the selected slot is genuinely empty.
@@ -207,10 +229,14 @@ void draw_console_layout(Surface& s, Ui& ui,
     if(session.assign_executor==idx)view.state=Workspace::ExecutorState::AssignOpen;
     if(session.editor_executor==idx)view.state=Workspace::ExecutorState::EditorOpen;
     const auto& e=session.executors->executors()[*index];
-    if(e.sequence<=0)return;
+    if(e.sequence<=0){
+      if(e.native_occupied){dst.label="Native target unavailable";dst.cue="Class "+std::to_string(e.native_target_class);view.label=dst.label.c_str();view.cue=dst.cue.c_str();view.button_label="Unavailable";}
+      else if(e.native_record_present){dst.label="Unassigned";view.label=dst.label.c_str();view.button_label="Local controls";}
+      return;
+    }
     dst.label=e.label.empty()?"Sequence "+std::to_string(e.sequence):e.label;view.label=dst.label.c_str();
     view.level=fader?static_cast<int>(e.fader*100.0+.5):0;
-    view.button_label=session.executors->addressing()==ExecutorAddressing::NativeButtons?"Local Go":button_function_name(e.button_function);
+    view.button_label=(session.executors->addressing()==ExecutorAddressing::NativeButtons||(e.native_record_present&&!e.native_controls_verified))?"Local Go":button_function_name(e.button_function);
     view.running=session.console?session.console->sequence_active(e.sequence):e.button_on;
     if(session.console)if(const int cue=session.console->current_cue_of(e.sequence);cue>0){
       dst.cue="Cue "+std::to_string(cue);
@@ -260,7 +286,7 @@ void draw_console_layout(Surface& s, Ui& ui,
       frame_buf[i] = window_frames->frame(i).rect();
     frames_ptr = frame_buf;
   }
-  Workspace::render(s, w, h, t, active_tab, active_layer, enc, 4, command_text, resp,
+  Workspace::render(s, w, h, t, active_tab, active_layer, enc.data(), 4, command_text, resp,
                               session.response_ok, execs.data(), execs.size(), titles, shown,
                               visible_slot_of(session, focused_window), frames_ptr,
                               show_layers,session.default_keyword==ObjectKind::Fixture?"[Fixture]> ":"[Channel]> ",
@@ -273,7 +299,7 @@ void draw_console_layout(Surface& s, Ui& ui,
     const auto n=session.selected_executor;
     if(session.executors && n>=0 && static_cast<std::size_t>(n)<session.executors->size() &&
        session.executors->sequence_of(n)>0)master=session.executors->fader(n);
-    const bool own_times=!session.executors||session.executors->addressing()!=ExecutorAddressing::NativeButtons;
+    const bool own_times=!session.executors||!session.executors->native_addressing();
     Workspace::render_screen2_status(s,w,h,t,master,own_times);
   }
 
@@ -381,6 +407,14 @@ void draw_console_layout(Surface& s, Ui& ui,
                                                      frame_buf[slot].w,
                                                      frame_buf[slot].h - 18}
                                     : Workspace::window_body_rect(w, h, t, slot, shown);
+    if(const auto control=control_kind_of(type);control&&!body.empty()&&session.console){
+      const Rect full{body.x,body.y-18,body.w,body.h+18};
+      render_control_window(s,t,full,*control,*session.console,session.programmer,control_context);++slot;continue;
+    }
+    if(const auto system=system_kind_of(type);system&&!body.empty()){
+      const Rect full{body.x,body.y-18,body.w,body.h+18};static const SystemDiagnostics empty;
+      render_system_window(s,t,full,*system,session.diagnostics?*session.diagnostics:empty,session.system_windows[i]);++slot;continue;
+    }
     if(!body.empty()&&session.console&&type==SessionState::WindowType::LayoutView){
       const Rect full{body.x,body.y-18,body.w,body.h+18};
       render_layout_view(s,t,full,session.console->layouts(),*session.console,session.programmer,session.layout_windows[i]);++slot;continue;

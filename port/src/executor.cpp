@@ -64,6 +64,7 @@ bool ExecutorBank::assign_button(std::size_t index, ButtonFunction function) {
 
 void ExecutorBank::assign_sequences(const std::vector<std::string>& labels) {
   addressing_ = ExecutorAddressing::Legacy;
+  page_labels_.clear();
   executors_.clear();
   saved_fader_.clear();
   flashing_.clear();
@@ -82,6 +83,7 @@ void ExecutorBank::assign_sequences(const std::vector<std::string>& labels) {
 
 void ExecutorBank::restore_slots(std::vector<Executor> slots, ExecutorAddressing addressing) {
   addressing_ = addressing;
+  page_labels_.clear();
   executors_ = std::move(slots);
   saved_fader_.clear();
   flashing_.assign(executors_.size(), false);
@@ -98,12 +100,20 @@ void ExecutorBank::new_show() {
   restore_slots(std::move(slots), ExecutorAddressing::Physical);
 }
 
+bool ExecutorBank::set_page_labels(std::map<std::size_t,std::string> labels){
+  if(addressing_!=ExecutorAddressing::NativePhysical&&!labels.empty())return false;
+  for(const auto& [page,name]:labels){
+    if(page>=size()/kPhysicalPageSize||name.size()>128||std::any_of(name.begin(),name.end(),[](unsigned char c){return c<32||c==127;}))return false;
+  }
+  page_labels_=std::move(labels);return true;
+}
 std::optional<std::size_t> ExecutorBank::display_slot(std::size_t page, int number) const {
   if (!((number >= 1 && number <= 30) || (number >= 101 && number <= 130) ||
         (number >= 201 && number <= 220))) return {};
-  const std::size_t stride = addressing_ == ExecutorAddressing::Physical ? kPhysicalPageSize : 30;
+  if(addressing_==ExecutorAddressing::NativePhysical&&!page_labels_.count(page))return {};
+  const std::size_t stride = physical_addressing() ? kPhysicalPageSize : 30;
   std::size_t within = 0;
-  if (addressing_ == ExecutorAddressing::Physical) within = static_cast<std::size_t>(number - 1);
+  if (physical_addressing()) within = static_cast<std::size_t>(number - 1);
   else if (number >= 201) within = static_cast<std::size_t>(number - 201);
   else if (addressing_ == ExecutorAddressing::NativeButtons) return {}; // not decoded in native shows
   else within = static_cast<std::size_t>(number >= 101 ? number - 101 : number - 1);
@@ -112,6 +122,7 @@ std::optional<std::size_t> ExecutorBank::display_slot(std::size_t page, int numb
 }
 
 bool ExecutorBank::make_physical_page_available(std::size_t page) {
+  if(addressing_==ExecutorAddressing::NativePhysical)return page_labels_.count(page)>0;
   if (addressing_ != ExecutorAddressing::Physical || page > (kMaxSlots-1)/kPhysicalPageSize) return false;
   const auto wanted = std::min(kMaxSlots,(page+1)*kPhysicalPageSize);
   if (wanted > size()) {
@@ -126,9 +137,9 @@ bool ExecutorBank::make_physical_page_available(std::size_t page) {
 
 bool ExecutorBank::has_saved_slot(std::size_t i) const {
   if (i>=size()) return false;
-  if (addressing_!=ExecutorAddressing::Physical) return true;
+  if (!physical_addressing()) return true;
   const auto& e=executors_[i];
-  return e.sequence!=0 || !e.label.empty() || authored_fader(i)!=1.0 ||
+  return e.native_record_present||e.native_occupied||e.sequence!=0 || !e.label.empty() || authored_fader(i)!=1.0 ||
          e.button_function!=ButtonFunction::Go || e.priority!=ExecutorPriority::LegacyMax;
 }
 
@@ -136,15 +147,20 @@ std::size_t ExecutorBank::command_slot(int number) const {
   if (number <= 0) return kInvalidSlot;
   // Old text and mapping remain exact, including later packed pages (231...).
   // Only 201..220 of each 30-wide native page have confirmed assignments.
-  const bool packed_buttons = addressing_ != ExecutorAddressing::Physical && number >= 201;
+  const bool packed_buttons = !physical_addressing() && number >= 201;
   if (addressing_ == ExecutorAddressing::NativeButtons && (!packed_buttons || (number-201)%30 >= 20))
     return kInvalidSlot;
   const auto index = static_cast<std::size_t>(number - (packed_buttons ? 201 : 1));
+  if(addressing_==ExecutorAddressing::NativePhysical){
+    const auto physical=static_cast<int>(index%kPhysicalPageSize)+1;
+    const auto page=index/kPhysicalPageSize;
+    if(!display_slot(page,physical))return kInvalidSlot;
+  }
   return index < size() ? index : kInvalidSlot;
 }
 
 int ExecutorBank::command_number(std::size_t index) const {
-  const int base = addressing_ == ExecutorAddressing::Physical ? 1 : 201;
+  const int base = physical_addressing() ? 1 : 201;
   return index < size() && index <= static_cast<std::size_t>(std::numeric_limits<int>::max()-base)
          ? base + static_cast<int>(index) : 0;
 }
@@ -176,9 +192,10 @@ bool ExecutorBank::assign_sequence(std::size_t index, int sequence) {
   auto& slot=executors_[index];
   // Update this port's generated fallback on reassignment; authored names
   // are not overwritten. A title saying "SEQ 2" cannot drive sequence 1.
-  const bool fallback = slot.label.empty() ||
+  const bool fallback = slot.native_occupied||slot.label.empty() ||
       (slot.sequence > 0 && slot.label == "SEQ " + std::to_string(slot.sequence));
   slot.sequence = sequence;
+  slot.native_record_present=false;slot.native_occupied=false;slot.native_target_class=slot.native_target_id=0;slot.native_controls_verified=false;
   if (fallback) slot.label = "SEQ " + std::to_string(sequence);
   return true;
 }
@@ -191,6 +208,7 @@ bool ExecutorBank::clear_assignment(std::size_t index) {
   executors_[index].sequence = 0;
   executors_[index].label.clear();
   executors_[index].priority=ExecutorPriority::LegacyMax;
+  executors_[index].native_record_present=false;executors_[index].native_occupied=false;executors_[index].native_target_class=executors_[index].native_target_id=0;executors_[index].native_controls_verified=false;
   return true;
 }
 

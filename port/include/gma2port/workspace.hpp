@@ -166,6 +166,7 @@ public:
         // sheet's readout also changes the Encoder Bar, so the bar prints through the same formatter.
         // Decimal keeps non-level bars (DMX tester, Executor Toolbar) printing plain numbers.
         Readout readout = Readout::Decimal;
+        std::string value_text_override; // exact linked optical unit, not an 8-bit DMX fiction
     };
     // The text an encoder prints: "--" when the selected fixtures disagree, otherwise the value in
     // the view's readout (8-bit level; natural/physical fall back to percent by readout_text()).

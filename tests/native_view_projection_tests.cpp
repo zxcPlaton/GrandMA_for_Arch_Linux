@@ -33,6 +33,21 @@ void catalog_identity_tests(){
       }
     }
     assert(seen.size()==67&&!basic_window_from_native_type(0)&&!basic_window_from_native_type(0x54455354));
+    NativeProjectionOptions fallback;fallback.native_physical_available=false;
+    const auto packed=project_native_profile(profile,1,fallback);
+    for(const auto& [id,v]:profile.views)if(v.widgets[0].type==0x57494e47u||v.widgets[0].type==0x504c4159u||v.widgets[0].type==0x42555454u)
+        assert(packed.views.find(static_cast<int>(id))->screens.at(2).windows[0]==W::UnsupportedImported);
+    NativeProfile links;links.slot=1;links.name="Info links";links.pages.emplace(1,page);
+    for(unsigned mode:{0u,1u,3u}){
+      NativeView v;v.slot=mode+1;v.name="Info mode";v.display_mask=2;auto w=widget(1,0x53494e46u,0,0,5,4);
+      w.data_words=std::array<std::uint32_t,4>{5,mode,12,0};w.data_semantics_verified=true;v.widgets={w};links.views.emplace(v.slot,v);
+    }
+    const auto info=project_native_profile(links,1);
+    const auto option=[&](int n){return info.views.find(n)->screens.at(2).options[0];};
+    assert(option(1).info_link==InfoLink::Selected&&option(2).info_link==InfoLink::NotLinked&&!option(2).info_target&&option(4).info_link==InfoLink::CurrentCue);
+    assert(option(2).native_data&&(*option(2).native_data)[1]==1&&option(2).native_data_semantics_verified);
+    assert(info.diagnostics.size()==1&&info.diagnostics[0].find("fixed object reference unavailable")!=std::string::npos);
+
     // Empty reserved records are affirmative source settings, not window
     // types or missing physical clients. Nonempty unverified displays retain
     // explicit refusal, and unknown discriminators retain their raw suffix.

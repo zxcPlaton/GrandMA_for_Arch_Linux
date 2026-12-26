@@ -37,6 +37,9 @@ std::size_t visible_slot_of(const SessionState& session, std::size_t cell);
 // Number of visible windows, capped exactly as the renderer caps them.
 std::size_t visible_window_count(const SessionState& session);
 
+// Shared exact encoder/command presentation for physical console and embedded bars.
+[[nodiscard]] ControlWindowContext make_control_context(const SessionState&,std::string_view command_text,std::size_t active_tab,std::size_t active_layer);
+
 // Paints the whole console: title bar, tabs, attribute bar, encoders, windows, command
 // line, executor grid, the physical console and any open dialog.
 //

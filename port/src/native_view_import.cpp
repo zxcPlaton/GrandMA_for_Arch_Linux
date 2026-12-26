@@ -7,6 +7,7 @@ namespace {
 using Rec=gma2::RootRecord;
 struct Decoder {
  const std::vector<std::byte>& b;
+ const gma2::Version& version;
  void require(bool ok,const char* why) const { if(!ok) throw std::runtime_error(why); }
  std::uint32_t val(std::size_t p,std::size_t n,std::size_t limit) const {
   require(p<=limit&&limit<=b.size()&&n<=limit-p,"truncated view field");std::uint32_t v=0;
@@ -35,7 +36,22 @@ struct Decoder {
    // Unassigned display (0xffff) is preserved explicitly; UI must not invent its destination.
 
    auto bounded=[&](std::size_t off){auto z=u(ch,off);require(z<=4096,"invalid widget grid coordinate");return static_cast<int>(z);};
-   x.x=bounded(36);x.y=bounded(40);x.rows=bounded(44);x.cols=bounded(48);require(x.rows>0&&x.cols>0,"empty widget geometry");v.widgets.push_back(x);
+   x.x=bounded(36);x.y=bounded(40);x.rows=bounded(44);x.cols=bounded(48);require(x.rows>0&&x.cols>0,"empty widget geometry");
+   // Exact 3.9.63.11 synthetic XML correlation and entire independently
+   // checked 3.9.60.38/3.9.63.11 working/saved widget inventories:
+   // four little-endian Data words +56..68, followed by separate opaque
+   // metadata and a counted child block +92 ending at this widget's end.
+   // Preserve geometrically valid short/variant widgets without guessing.
+   const bool controlled=!version.legacy_encoding&&version.major==3&&version.minor==9&&version.patch==63&&version.build==11;
+   const bool independently_framed=!version.legacy_encoding&&version.major==3&&version.minor==9&&version.patch==60&&version.build==38;
+   if((controlled||independently_framed)&&ch.end_offset-ch.payload_offset>=96){
+    try{
+     (void)children(ch,92,128);
+     x.data_words=std::array<std::uint32_t,4>{u(ch,56),u(ch,60),u(ch,64),u(ch,68)};
+     x.data_semantics_verified=controlled;
+    }catch(const std::runtime_error&){ /* Optional metadata unavailable. */ }
+   }
+   v.widgets.push_back(std::move(x));
   }return v;
  }
  NativeViewPage page(const Rec&r,unsigned slot,const NativeProfile& profile)const {
@@ -68,7 +84,7 @@ NativeViewImport decode_native_views(const gma2::Container& c){
   auto roots=gma2::index_show_roots(c);const Rec* root=nullptr;for(auto&r:roots)if(r.class_id==116){if(root)throw std::runtime_error("duplicate user profile root");root=&r;}
   if(!root){result.diagnostic="No stored user profiles";return result;}
   if(c.version.major!=3||c.version.minor!=9||(c.version.patch!=63&&c.version.patch!=60)){result.status=NativeViewImport::DecodeState::Unsupported;result.diagnostic="User profile encoding not verified for this show version";return result;}
-  Decoder d{c.bytes};auto children=d.children(*root,28,1024);for(unsigned i=0;i<children.size();++i)if(children[i].class_id)result.profiles.emplace(i+1,d.profile(children[i],i+1));
+  Decoder d{c.bytes,c.version};auto children=d.children(*root,28,1024);for(unsigned i=0;i<children.size();++i)if(children[i].class_id)result.profiles.emplace(i+1,d.profile(children[i],i+1));
   result.status=NativeViewImport::DecodeState::Ok;result.diagnostic="Stored profile records decoded; active profile and grid geometry require independent selection and mapping";
  }catch(const std::exception&e){result.profiles.clear();result.status=NativeViewImport::DecodeState::Corrupt;result.diagnostic=e.what();}return result;
 }

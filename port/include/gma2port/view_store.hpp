@@ -8,6 +8,7 @@
 #include "gma2port/monitor_window_settings.hpp"
 #include "gma2port/color_picker_window_settings.hpp"
 #include "gma2port/layout_window.hpp"
+#include "gma2port/system_windows.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -81,10 +82,13 @@ struct WindowPersistentOptions {
     MonitorWindowSettings monitor;
     LayoutViewSettings layout;
     ColorWindowSettings color;
+    SystemWindowSettings system;
+    std::optional<std::array<std::uint32_t,4>> native_data;
+    bool native_data_semantics_verified=false;
     bool operator==(const WindowPersistentOptions&)const=default;
     [[nodiscard]] bool valid()const{
         return sequence.valid()&&static_cast<int>(info_link)>=0&&static_cast<int>(info_link)<=4&&
-            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid()&&layout.valid()&&color.valid();
+            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid()&&layout.valid()&&color.valid()&&system.valid()&&(!native_data||native_type!=0)&&(!native_data_semantics_verified||native_data.has_value());
     }
 };
 // The UI chooses its existing enum types and stable screen-number mapping.

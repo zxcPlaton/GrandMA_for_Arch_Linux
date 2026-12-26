@@ -71,6 +71,34 @@ bool parse_int_field(const std::string& s, int& out) {
   }
 }
 
+bool valid_native_executor_metadata(const SavedShow& s,std::string& error){
+  const bool native=s.executor_addressing==ExecutorAddressing::NativePhysical;
+  if(native){
+    if(s.native_executor_page_span>ExecutorBank::kMaxNativeSlots/ExecutorBank::kPhysicalPageSize||(s.native_executor_page_span==0)!=s.native_executor_pages.empty()){
+      error="invalid native executor page span";return false;
+    }
+    for(const auto& [page,name]:s.native_executor_pages)if(page>=s.native_executor_page_span||name.size()>128||std::any_of(name.begin(),name.end(),[](unsigned char c){return c<32||c==127;})){error="invalid native executor page";return false;}
+  }else if(s.native_executor_page_span||!s.native_executor_pages.empty()){error="native executor page records require NativePhysical addressing";return false;}
+  const auto max=native?s.native_executor_page_span*ExecutorBank::kPhysicalPageSize:ExecutorBank::kMaxSlots;
+  for(const auto& x:s.executors){
+    if(x.number<=0||static_cast<std::size_t>(x.number)>max||(native&&!s.native_executor_pages.count(static_cast<std::size_t>(x.number-1)/ExecutorBank::kPhysicalPageSize))){
+      error="executor outside verified page";return false;
+    }
+    if(native){
+      const int physical=(x.number-1)%static_cast<int>(ExecutorBank::kPhysicalPageSize)+1;
+      if(!((physical>=1&&physical<=30)||(physical>=101&&physical<=130)||(physical>=201&&physical<=220))&&(!x.native_record_present||x.sequence>0)){
+        error="executor outside verified physical namespace";return false;
+      }
+    }
+    if(!x.native_record_present&&(x.native_occupied||x.native_target_class||x.native_target_id||x.native_controls_verified)){
+      error="native executor metadata without a source record";return false;
+    }
+    if(x.native_record_present&&((!native&&s.executor_addressing!=ExecutorAddressing::NativeButtons)||(!x.native_occupied&&(x.sequence>0||x.native_target_class!=0||x.native_target_id!=0xffffffffu))||(x.native_occupied&&x.sequence>0&&x.native_target_class!=93))){
+      error="inconsistent native executor assignment";return false;
+    }
+  }
+  return true;
+}
 bool parse_u16_field(const std::string& s, std::uint16_t& out) {
   try {
     std::size_t used = 0;
@@ -280,6 +308,7 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
 } // namespace
 
 bool same_show_data(const SavedShow& a, const SavedShow& b) {
+  if(a.native_executor_page_span!=b.native_executor_page_span||a.native_executor_pages!=b.native_executor_pages)return false;
   if(a.layouts!=b.layouts||a.selected_layout!=b.selected_layout||a.layout_pool_complete!=b.layout_pool_complete)return false;
   if(a.info_notes!=b.info_notes||a.info_notes_complete!=b.info_notes_complete||a.info_known_objects!=b.info_known_objects)return false;
   return a.executor_addressing == b.executor_addressing && a.cues == b.cues && a.effects == b.effects && a.executors == b.executors &&
@@ -292,10 +321,15 @@ bool same_show_data(const SavedShow& a, const SavedShow& b) {
 }
 
 ExecutorBank make_saved_bank(const SavedShow& show) {
+  const bool native=show.executor_addressing==ExecutorAddressing::NativePhysical;
   std::vector<Executor> slots;
+  if(native&&show.native_executor_page_span<=ExecutorBank::kMaxNativeSlots/ExecutorBank::kPhysicalPageSize){
+    slots.resize(show.native_executor_page_span*ExecutorBank::kPhysicalPageSize);
+    for(std::size_t i=0;i<slots.size();++i)slots[i].number=static_cast<int>(i+1);
+  }
   for (const auto& saved : show.executors) {
     // load_show validates slot numbers; this helper is also used by restore().
-    if (saved.number <= 0 || saved.number > 9999)
+    if(saved.number<=0||static_cast<std::size_t>(saved.number)>(native?slots.size():ExecutorBank::kMaxSlots))
       continue;
     const auto i = static_cast<std::size_t>(saved.number - 1);
     while (slots.size() <= i) {
@@ -305,16 +339,19 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
       slots.push_back(std::move(empty));
     }
     slots[i] = Executor{saved.number, saved.sequence, saved.label, saved.fader, false, saved.button_function,saved.priority};
+    slots[i].native_record_present=saved.native_record_present;slots[i].native_occupied=saved.native_occupied;
+    slots[i].native_target_class=saved.native_target_class;slots[i].native_target_id=saved.native_target_id;slots[i].native_controls_verified=saved.native_controls_verified;
   }
   ExecutorBank bank;
   bank.restore_slots(std::move(slots), show.executor_addressing);
+  if(native)(void)bank.set_page_labels(show.native_executor_pages);
   if (bank.addressing()==ExecutorAddressing::Physical)
     (void)bank.make_physical_page_available(bank.size() ? (bank.size()-1)/ExecutorBank::kPhysicalPageSize : 0);
   return bank;
 }
 
 bool save_show(const std::string& path, const SavedShow& show, std::string& error) {
-  if (!validate_saved_profiles(show, error) || !valid_preset_links(show,error))
+  if (!validate_saved_profiles(show, error) || !valid_preset_links(show,error)||!valid_native_executor_metadata(show,error))
     return false;
   LayoutStore checked_layouts;
   if(const auto r=checked_layouts.replace(show.layouts,show.selected_layout,show.layout_pool_complete);!r.ok){error=r.message;return false;}
@@ -332,6 +369,11 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   f << "gma2port-show 2\n";
   if (show.executor_addressing == ExecutorAddressing::Physical) f << "executor-addressing physical-v1\n";
   if (show.executor_addressing == ExecutorAddressing::NativeButtons) f << "executor-addressing native-buttons-v1\n";
+  if(show.executor_addressing==ExecutorAddressing::NativePhysical){
+    f<<"executor-addressing native-physical-v1\n";
+    f<<"executor-native-pages "<<show.native_executor_page_span<<'\n';
+    for(const auto& [page,name]:show.native_executor_pages)f<<"executor-native-page "<<page+1<<' '<<std::quoted(name)<<'\n';
+  }
   for (const auto& c : show.cues) {
     f << "cue " << c.sequence << " " << c.number << " fade=" << fmt_opt(c.timing.fade)
       << " delay=" << fmt_opt(c.timing.delay);
@@ -381,6 +423,8 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
       << " seq=" << x.sequence << " fader=" << x.fader << " on=" << (x.button_on ? 1 : 0)
       << " button=" << button_function_name(x.button_function);
     if(x.priority!=ExecutorPriority::LegacyMax) f << " priority=" << executor_priority_name(x.priority);
+    if(x.native_record_present)f<<" native-record=1 native-occupied="<<int(x.native_occupied)<<" native-class="<<x.native_target_class
+      <<" native-id="<<x.native_target_id<<" native-controls="<<int(x.native_controls_verified);
     f << "\n";
   }
   // Persist the precise imported layout rather than relying on a fixture XML
@@ -571,7 +615,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   int line_no = 1;
   std::set<std::pair<int, int>> cue_ids;
   std::set<int> effect_ids, executor_ids, patch_ids;
-  bool saw_executor_addressing = false;
+  bool saw_executor_addressing = false,saw_native_page_span=false;
   bool saw_info_incomplete=false,saw_layout_pool=false;
   std::map<int,std::size_t> layout_counts;std::size_t total_layout_elements=0;
   std::map<int,StagePlacement> stage_positions;
@@ -645,10 +689,19 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     } else if (kind == "executor-addressing") {
       std::string mode, extra;
       if (saw_executor_addressing || !(is >> mode) || (is >> extra) ||
-          (mode != "physical-v1" && mode != "native-buttons-v1"))
+          (mode != "physical-v1" && mode != "native-buttons-v1" && mode!="native-physical-v1"))
         return (error = "line " + std::to_string(line_no) + ": invalid executor addressing"),false;
-      result.executor_addressing = mode == "physical-v1" ? ExecutorAddressing::Physical : ExecutorAddressing::NativeButtons;
+      result.executor_addressing = mode == "physical-v1" ? ExecutorAddressing::Physical : mode=="native-physical-v1"?ExecutorAddressing::NativePhysical:ExecutorAddressing::NativeButtons;
       saw_executor_addressing = true;
+    }else if(kind=="executor-native-pages"){
+      std::size_t span=0;std::string extra;
+      if(result.executor_addressing!=ExecutorAddressing::NativePhysical||saw_native_page_span||!(is>>span)||(is>>extra)||span>ExecutorBank::kMaxNativeSlots/ExecutorBank::kPhysicalPageSize)
+        return (error="invalid native executor page span"),false;
+      result.native_executor_page_span=span;saw_native_page_span=true;
+    }else if(kind=="executor-native-page"){
+      std::size_t page=0;std::string name,extra;
+      if(!result.native_executor_page_span||!(is>>page>>std::quoted(name))||(is>>extra)||page<1||page>result.native_executor_page_span||!result.native_executor_pages.emplace(page-1,std::move(name)).second)
+        return (error="invalid or duplicate native executor page record"),false;
     } else if (kind == "cue") {
       SavedCue c;
       std::string fade_tok, delay_tok;
@@ -846,7 +899,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       SavedExecutor x;
       std::string tok;
       if (!(is >> x.number) || !read_name(is, x.label) || x.number <= 0 ||
-          x.number > 9999 || !executor_ids.insert(x.number).second)
+          static_cast<std::size_t>(x.number)>(result.executor_addressing==ExecutorAddressing::NativePhysical?ExecutorBank::kMaxNativeSlots:ExecutorBank::kMaxSlots)||!executor_ids.insert(x.number).second)
         return (error = "line " + std::to_string(line_no) + ": bad or duplicate executor"), false;
       std::set<std::string> seen_fields;
       while (is >> tok) {
@@ -876,6 +929,12 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
           const auto priority=parse_executor_priority(val);
           if(!priority)return (error="line "+std::to_string(line_no)+": unknown executor priority"),false;
           x.priority=*priority;
+        }else if(key=="native-record"||key=="native-occupied"||key=="native-controls"){
+          if(val!="0"&&val!="1")return (error="invalid native executor flag"),false;
+          if(key=="native-record")x.native_record_present=val=="1";
+          else if(key=="native-occupied")x.native_occupied=val=="1";else x.native_controls_verified=val=="1";
+        }else if(key=="native-class"||key=="native-id"){
+          if(!parse_u32_field(val,key=="native-class"?x.native_target_class:x.native_target_id))return (error="invalid native executor object identity"),false;
         } else if (key == "on") {
           if (val != "0" && val != "1")
             return (error = "line " + std::to_string(line_no) + ": bad executor on"), false;
@@ -1414,7 +1473,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   for(const auto& [id,count]:layout_counts)if(result.layouts.at(id).elements.size()!=count)return (error="truncated Layout element collection"),false;
   LayoutStore checked_layouts;
   if(const auto r=checked_layouts.replace(result.layouts,result.selected_layout,result.layout_pool_complete);!r.ok)return (error=r.message),false;
-  if (!validate_saved_profiles(result, error) || !valid_preset_links(result,error))
+  if(result.executor_addressing==ExecutorAddressing::NativePhysical&&!saw_native_page_span)return (error="missing native executor page span"),false;
+  if (!validate_saved_profiles(result, error) || !valid_preset_links(result,error)||!valid_native_executor_metadata(result,error))
     return false;
   out = std::move(result);
   return true;
@@ -1425,6 +1485,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   s.layouts=console.layouts().objects();s.selected_layout=console.layouts().selected();s.layout_pool_complete=console.layouts().pool_complete();
   s.info_notes=console.info_notes();s.info_notes_complete=console.info_notes_complete();s.info_known_objects=console.info_known_objects();
   s.executor_addressing=bank.addressing();
+  if(bank.addressing()==ExecutorAddressing::NativePhysical){s.native_executor_page_span=bank.size()/ExecutorBank::kPhysicalPageSize;s.native_executor_pages=bank.page_labels();}
   for (const auto& c : console.cues()) {
     SavedCue sc;
     sc.sequence = c.sequence;
@@ -1459,7 +1520,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     sx.fader = bank.authored_fader(static_cast<std::size_t>(x.number - 1));
     sx.button_on = x.button_on;
     sx.button_function = x.button_function;
-    sx.priority=x.priority;
+    sx.priority=x.priority;sx.native_record_present=x.native_record_present;sx.native_occupied=x.native_occupied;sx.native_target_class=x.native_target_class;sx.native_target_id=x.native_target_id;sx.native_controls_verified=x.native_controls_verified;
     s.executors.push_back(sx);
   }
   // Channel -> attribute links travel with the patch.

@@ -408,6 +408,8 @@ int main(int argc, char** argv) {
 
   auto session_owner=std::make_unique<gma2port::SessionState>();
   auto& session=*session_owner;
+  gma2port::SystemDiagnostics diagnostics;session.diagnostics=&diagnostics;
+  diagnostics.record_message(gma2port::SystemSeverity::Info,"Application","Startup","Local","Local desk runtime initialized");
   // The actual factory console displays the mode/layer row even with no patch.
   session.layer_control=true;
   session.fixture_library_diagnostics = fixture_library.sources;
@@ -563,8 +565,9 @@ int main(int argc, char** argv) {
   gma2port::ExecutorBank bank;
   if(!own_show&&!new_show){
     const auto imported=gma2port::install_native_executors(bank,path,summary.hierarchy);
-    std::fprintf(stderr,"native-executors: state=%d imported=%zu unresolved=%zu (201..220 only; port Go defaults)\n",
-       static_cast<int>(imported.state),imported.imported,imported.unresolved);
+    std::fprintf(stderr,"native-executors: state=%d imported=%zu unresolved=%zu addressing=%s declared_pages=%zu present_pages=%zu unassigned_records=%zu omitted=%zu (native control functions unverified; port local defaults)\n",
+       static_cast<int>(imported.state),imported.imported,imported.unresolved,bank.addressing()==gma2port::ExecutorAddressing::NativePhysical?"physical":"button-fallback",imported.declared_pages,imported.page_labels.size(),imported.unassigned_records,imported.omitted_records);
+    for(const auto& d:imported.diagnostics)std::fprintf(stderr,"native-executors: %s\n",d.c_str());
   }
   if (new_show)
     bank.new_show();
@@ -889,7 +892,7 @@ int main(int argc, char** argv) {
     session.layer_control=true;session.multi_control=false;
     ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(0);ui.set_command_wing_open(false);ui.set_command_overlay_placement({});
     session.window_pool_grids={};session.screen_pool_grids={};
-    session.window_native_types={};session.screen_native_types={};session.window_native_geometry={};session.screen_native_geometry={};session.sequence_windows={};session.screen_sequence_windows={};session.info_windows={};session.screen_info_windows={};session.monitor_windows={};session.screen_monitor_windows={};session.layout_pools={};session.screen_layout_pools={};session.layout_windows={};session.screen_layout_windows={};session.color_windows={};session.screen_color_windows={};
+    session.window_native_types={};session.screen_native_types={};session.window_native_data={};session.screen_native_data={};session.window_native_data_verified={};session.screen_native_data_verified={};session.window_native_geometry={};session.screen_native_geometry={};session.sequence_windows={};session.screen_sequence_windows={};session.info_windows={};session.screen_info_windows={};session.monitor_windows={};session.screen_monitor_windows={};session.layout_pools={};session.screen_layout_pools={};session.layout_windows={};session.screen_layout_windows={};session.color_windows={};session.screen_color_windows={};session.system_windows={};session.screen_system_windows={};
     session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
     session.screen_stage_settings={};session.set_stage_settings({});
     session.sheet_options_window=SessionState::kNoWindow;session.basic_window_menu_open=false;
@@ -916,7 +919,7 @@ int main(int argc, char** argv) {
     a.pool_grids=current?session.window_pool_grids:session.screen_pool_grids[idx];
     for(std::size_t i=0;i<a.windows.size();++i)if(a.windows[i]!=SessionState::WindowType::Empty){
       if(current)a.options[i]=session.window_options(i);
-      else a.options[i]={session.screen_native_types[idx][i],session.screen_sequence_windows[idx][i].settings,session.screen_info_windows[idx][i].link,session.screen_info_windows[idx][i].manual_target,session.screen_native_geometry[idx][i],session.screen_monitor_windows[idx][i].settings,session.screen_layout_windows[idx][i].settings,session.screen_color_windows[idx][i].settings};
+      else a.options[i]={session.screen_native_types[idx][i],session.screen_sequence_windows[idx][i].settings,session.screen_info_windows[idx][i].link,session.screen_info_windows[idx][i].manual_target,session.screen_native_geometry[idx][i],session.screen_monitor_windows[idx][i].settings,session.screen_layout_windows[idx][i].settings,session.screen_color_windows[idx][i].settings,session.screen_system_windows[idx][i].settings,session.screen_native_data[idx][i],session.screen_native_data_verified[idx][i]!=0};
     }
     a.focus=current?session.focus_window:session.view_focus[idx];
     const bool stage_present=std::find(a.windows.begin(),a.windows.end(),SessionState::WindowType::StageView)!=a.windows.end();
@@ -950,8 +953,8 @@ int main(int argc, char** argv) {
         }
       if(n>=1&&n<=6)session.external_banks[static_cast<std::size_t>(n)]=0;
       session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;session.screen_pool_grids[idx]=a.pool_grids;
-      session.screen_native_types[idx]={};session.screen_native_geometry[idx]={};session.screen_sequence_windows[idx]={};session.screen_info_windows[idx]={};session.screen_monitor_windows[idx]={};session.screen_layout_pools[idx]={};session.screen_layout_windows[idx]={};session.screen_color_windows[idx]={};
-      for(std::size_t i=0;i<a.windows.size();++i){session.screen_native_types[idx][i]=a.options[i].native_type;session.screen_native_geometry[idx][i]=a.options[i].native_geometry;session.screen_sequence_windows[idx][i].settings=a.options[i].sequence;session.screen_info_windows[idx][i].link=a.options[i].info_link;session.screen_info_windows[idx][i].manual_target=a.options[i].info_target;session.screen_monitor_windows[idx][i].settings=a.options[i].monitor;session.screen_layout_windows[idx][i].settings=a.options[i].layout;session.screen_color_windows[idx][i].settings=a.options[i].color;}
+      session.screen_native_types[idx]={};session.screen_native_data[idx]={};session.screen_native_data_verified[idx]={};session.screen_native_geometry[idx]={};session.screen_sequence_windows[idx]={};session.screen_info_windows[idx]={};session.screen_monitor_windows[idx]={};session.screen_layout_pools[idx]={};session.screen_layout_windows[idx]={};session.screen_color_windows[idx]={};session.screen_system_windows[idx]={};
+      for(std::size_t i=0;i<a.windows.size();++i){session.screen_native_types[idx][i]=a.options[i].native_type;session.screen_native_geometry[idx][i]=a.options[i].native_geometry;session.screen_sequence_windows[idx][i].settings=a.options[i].sequence;session.screen_info_windows[idx][i].link=a.options[i].info_link;session.screen_info_windows[idx][i].manual_target=a.options[i].info_target;session.screen_monitor_windows[idx][i].settings=a.options[i].monitor;session.screen_layout_windows[idx][i].settings=a.options[i].layout;session.screen_color_windows[idx][i].settings=a.options[i].color;session.screen_system_windows[idx][i].settings=a.options[i].system;session.screen_native_data[idx][i]=a.options[i].native_data;session.screen_native_data_verified[idx][i]=a.options[i].native_data_semantics_verified?1:0;}
       // Do not carry sheet-specific settings from an unrelated old window.
       session.screen_sheet_options[idx]={};
       // A view remembers the display mode, not the current camera or geometry.
@@ -1049,7 +1052,7 @@ int main(int argc, char** argv) {
     using namespace gma2port;
     auto chosen=native_profiles.profiles.find(native_profile_slot);
     if(chosen==native_profiles.profiles.end()||(!chosen->second.pages.empty()&&!chosen->second.pages.count(native_page)))return;
-    NativeProjectionOptions options;native_grid_error.clear();
+    NativeProjectionOptions options;options.native_physical_available=bank.addressing()==ExecutorAddressing::NativePhysical;native_grid_error.clear();
     for(std::size_t i=0;i<2;++i)if(!native_grid_text[i].empty()){
       options.external_grids[i]=parse_native_grid_size(native_grid_text[i]);
       if(!options.external_grids[i]){native_grid_error="External grid: enter COLSxROWS (1..128), or blank for virtual";native_profile_pending=true;return;}
@@ -1284,6 +1287,7 @@ int main(int argc, char** argv) {
     const auto selected_slot=console.selected_executor_slot();
     session.selected_executor=selected_slot?static_cast<int>(*selected_slot):gma2port::SessionState::kNoExecutor;
     autosave_working();
+    const auto active_paint_start=gma2port::SystemSteadyClock::now();
     draw_console_layout(surface, ui, summary, browser, session, line.text(),
                         session.focus_window, session.active_attribute_tab,
                        // Multi Control replaces the three separate Tools bars, INCLUDING Layer
@@ -1310,6 +1314,8 @@ int main(int argc, char** argv) {
     backup.draw(surface, ui.theme());
     native_picker_draw();
     present(win, surface);
+    diagnostics.record_timing(static_cast<gma2port::SystemTimingLane>(active_physical),
+        std::chrono::duration<double,std::milli>(gma2port::SystemSteadyClock::now()-active_paint_start).count());
     // A background screen sees the shared live programmer/cues/DMX, but not
     // the foreground's pending modal. Copy once for the other visible clients;
     // restoring/rendering a snapshot cannot change the active screen or focus.
@@ -1332,7 +1338,9 @@ int main(int argc, char** argv) {
         gma2port::Ui render_ui(ui.theme());render_ui.set_workspace_screen(n);render_ui.set_extern_playback_bank(copy->external_playback_bank());render_ui.set_open_numbered_mask(open_mask);
         const auto idx=static_cast<std::size_t>(sv);auto area=area_for(n);gma2port::WindowLayout layout;
         if(screen_frames_ready[idx]){layout=screen_frames[idx];layout.recontain(screen_frame_areas[idx],area);}else layout.reset(area.x,area.y,area.w,area.h,gma2port::visible_window_count(*copy));
+        const auto paint_start=gma2port::SystemSteadyClock::now();
         gma2port::draw_console_layout(*ps,render_ui,summary,browser,*copy,line.text(),copy->focus_window,copy->active_attribute_tab,copy->active_value_layer,&layout,copy->layer_control&&!copy->multi_control);present(dst,*ps);
+        diagnostics.record_timing(static_cast<gma2port::SystemTimingLane>(n),std::chrono::duration<double,std::milli>(gma2port::SystemSteadyClock::now()-paint_start).count());
       }
     }
     // State trace on stderr: navigation and command effects can be checked from
@@ -1352,13 +1360,12 @@ int main(int argc, char** argv) {
                  session.response_ok ? 1 : 0);
   };
 
-  const auto handle_executor_hit=[&](int mx,int my,const XButtonEvent& button,const gma2port::Theme& th)->bool {
+  const auto handle_executor_semantic_hit=[&](const gma2port::Workspace::ExecutorHit& ehit,unsigned modifiers)->bool {
     using namespace gma2port;
         // Mini Executor: three independent zones, as on the desk. The title opens the Assign
         // Menu, the middle opens the temporary sequence editor, and the keys below run their own
         // function. Previously every click in the cell was a Go, which meant the assign menu and
         // the editor were unreachable and selecting an executor started it.
-        const auto ehit = Workspace::executor_hit(win.width, win.height, th, mx, my);
         if(ehit.zone==Workspace::ExecutorZone::UnsupportedKey){session.set_response("Executor key function not implemented",false);redraw();return true;}
         if (ehit && session.executors != nullptr) {
           const auto page=ehit.fader?session.fader_page:session.button_page;
@@ -1454,7 +1461,7 @@ int main(int argc, char** argv) {
                 // §A4 Link Last Go follows "the executor whose Go this user pressed last", so the
                 // Go key has to RECORD it. Without this the link mode had nothing to follow and the
                 // sheet could only ever be blank.
-                const auto result = console.press_executor(idx, true, (button.state & ShiftMask) != 0);
+                const auto result = console.press_executor(idx, true, (modifiers & ShiftMask) != 0);
                 if (result.ok && bank.flashing(idx))
                   flashing_executor = absolute;
                 session.last_go_executor = console.last_go_executor();
@@ -1471,6 +1478,9 @@ int main(int argc, char** argv) {
           }
         }
     return false;
+  };
+  const auto handle_executor_hit=[&](int mx,int my,const XButtonEvent& button,const gma2port::Theme& th)->bool{
+    return handle_executor_semantic_hit(gma2port::Workspace::executor_hit(win.width,win.height,th,mx,my),button.state);
   };
   const auto wizard_number=[](std::string_view input)->std::optional<std::uint32_t>{
     if(input.empty())return {};
@@ -2094,22 +2104,233 @@ int main(int argc, char** argv) {
   // For the tick trace: the last picture printed and when it was printed, so the
   // log records changes and a once-a-second heartbeat instead of 40 lines a second.
   std::map<int, double> last_logged;
+  const auto handle_encoder_turn=[&](int enc_i,int dir)->bool{
+    using namespace gma2port;
+    if(enc_i<0||enc_i>=4||dir==0)return false;
+    if(session.focus_window<session.windows.size()&&session.windows[session.focus_window]==SessionState::WindowType::ColorPicker&&!session.dmx_link_encoders&&!session.cue_link_encoders){
+      const auto delta=static_cast<double>(dir)*(session.encoder_precision==0?.05:session.encoder_precision==1?.01:.001);
+      auto result=color_picker_window_encoder_turn(console,programmer,session.color_windows[session.focus_window],static_cast<std::size_t>(enc_i),delta);
+      if(result.consumed){if(!result.message.empty())session.set_response(result.message,result.ok);std::fprintf(stderr,"color-window: encoder=%d ok=%d\n",enc_i,result.ok?1:0);redraw();return true;}
+    }
+    const auto* attr=Workspace::encoder_attribute(session.active_attribute_tab%8,static_cast<std::size_t>(enc_i));
+          // Precision multiplies the step: Fine is a quarter turn, Ultra a tenth.
+          const int step = session.encoder_precision == 0 ? 5
+                           : session.encoder_precision == 1 ? 1
+                                                            : 0;
+          const int eff_step = step == 0 ? 1 : step;
+          std::string layer_reason;
+          std::string cmd;
+          // §A5 Link Encoders: with the DMX Sheet linked and focused, the encoder bar is the DMX
+          // tester. Knob 0 = Universe, knob 1 = DMX address, knob 2 = Test Output percent (manual
+          // key_patch_dmx_testing.html). The turn writes the same console tester state a `DMX n At x`
+          // command would, so the monitor and the wire agree.
+          const bool dmx_tester_dial =
+              session.dmx_link_encoders &&
+              session.focus_window < SessionState::kWindowCells &&
+              session.windows[session.focus_window] == SessionState::WindowType::Dmx;
+          // §A4 Link Encoders on the Sequence Executor: the focused Sequence Executor with the flag
+          // on shows the Executor Toolbar (Master / Rate / Off Time) on the sheet's linked
+          // sequence. Master moves the executor fader and console sequence master; Rate has no
+          // fade-engine multiplier in this port (Console has only effect speed) and Off Time has no
+          // field in FadeTiming, so both refuse by name.
+          const bool exec_toolbar_dial =
+              !dmx_tester_dial && session.cue_link_encoders &&
+              session.focus_window < SessionState::kWindowCells &&
+              session.windows[session.focus_window] == SessionState::WindowType::CueSheet;
+          if (exec_toolbar_dial && enc_i >= 0) {
+            const int seq = gma2port::cue_sheet_sequence(session);
+            if (seq <= 0 || session.executors == nullptr) {
+              response_text = "Executor Toolbar: no linked sequence to control";
+              session.response_ok = false;
+              std::fprintf(stderr, "exec-toolbar: knob %d -> ok=0 (no linked sequence)\n", enc_i);
+              redraw();return true;
+            }
+            if (enc_i == 0) {
+              std::size_t found = session.executors->size();
+              for (std::size_t ei = 0; ei < session.executors->size(); ++ei)
+                if (session.executors->executors()[ei].sequence == seq) {
+                  found = ei;
+                  break;
+                }
+              if (found < session.executors->size()) {
+                const double cur = session.executors->executors()[found].fader;
+                const double next = std::max(0.0, std::min(1.0, cur + dir * eff_step * 0.05));
+                bank.set_fader(found, next);
+                console.set_sequence_master(seq, bank.fader(found));
+                response_text = "Executor Toolbar Master: " +
+                                std::to_string(static_cast<int>(next * 100.0 + 0.5));
+                session.response_ok = true;
+                std::fprintf(stderr, "exec-toolbar: master=%.2f\n", next);
+              } else {
+                response_text = "Executor Toolbar: no executor drives sequence " +
+                                std::to_string(seq);
+                session.response_ok = false;
+                std::fprintf(stderr, "exec-toolbar: master -> ok=0 (no executor for seq)\n");
+              }
+              session.set_response(response_text, session.response_ok);
+              redraw();return true;
+            }
+            if (enc_i == 1) {
+              response_text =
+                  "Executor Toolbar Rate: no fade-engine multiplier is modelled for sequence cues "
+                  "in this port (effect speed is separate)";
+              session.set_response(response_text, false);
+              std::fprintf(stderr, "exec-toolbar: rate -> ok=0 (not modelled)\n");
+              redraw();return true;
+            }
+            if (enc_i == 2) {
+              response_text =
+                  "Executor Toolbar Off Time: FadeTiming in this port has no out-fade field";
+              session.set_response(response_text, false);
+              std::fprintf(stderr, "exec-toolbar: off time -> ok=0 (not modelled)\n");
+              redraw();return true;
+            }
+          }
+          if (dmx_tester_dial && enc_i >= 0) {
+            bool handled_dmx = false;
+            if (enc_i == 0) {
+              const int next = static_cast<int>(session.universe) + dir * eff_step;
+              if (next >= 1 && next <= 65535) {
+                session.universe = static_cast<std::uint16_t>(next);
+                response_text = "DMX tester Universe: " + std::to_string(next);
+                session.response_ok = true;
+                handled_dmx = true;
+              }
+            } else if (enc_i == 1) {
+              const int next = std::max(1, std::min(512, session.dmx_tester_address + dir * eff_step));
+              session.dmx_tester_address = next;
+              response_text = "DMX tester address: " + std::to_string(next);
+              session.response_ok = true;
+              handled_dmx = true;
+            } else if (enc_i == 2) {
+              const double cur = [&]() {
+                const auto& lv = console.tester_levels();
+                const auto it = lv.find(session.dmx_tester_address);
+                return it != lv.end() ? it->second : session.dmx_tester_output;
+              }();
+              const double next = std::max(0.0, std::min(100.0, cur + dir * eff_step));
+              session.dmx_tester_output = next;
+              console.set_tester_level(session.dmx_tester_address, next);
+              response_text = "DMX tester output: " + std::to_string(static_cast<int>(next)) + "%";
+              session.response_ok = true;
+              handled_dmx = true;
+            }
+            if (handled_dmx) {
+              session.set_response(response_text);
+              std::fprintf(stderr, "dmx-tester: knob %d -> %s\n", enc_i, response_text.c_str());
+              redraw();return true;
+            }
+          }
+          if (session.active_value_layer == 1 && enc_i >= 0 && console.effects().size() > 0) {
+            // §A2 Effect Layers (row 56): in the Eff.Layer the four encoders edit the selected
+            // effect's Form / Low / High / Width (official Effect Layers list). The command is
+            // the same `Effect n ...` the command line parses, so the knob can only do what the
+            // command line can.
+            const int eff_no = console.selected_effect() != 0
+                                   ? console.selected_effect()
+                                   : console.effects().effects().front().number;
+            const auto* eff = console.effects().find(eff_no);
+            cmd = gma2port::Workspace::effect_layer_encoder_command(
+                eff_no, static_cast<std::size_t>(enc_i), dir, eff_step, eff, layer_reason);
+            if (cmd.empty()) {
+              response_text = layer_reason;
+              session.set_response(response_text);
+              session.response_ok = false;
+              std::fprintf(stderr, "workspace: Eff.Layer enc %d %s -> ok=0 (%s)\n", enc_i,
+                           dir < 0 ? "-" : "+", layer_reason.c_str());
+              redraw();return true;
+            }
+          } else {
+            cmd = gma2port::Workspace::layer_encoder_command(
+                session.active_value_layer, dir, eff_step, attr, layer_reason);
+            if(session.encoder_precision==2&&!cmd.empty()&&(session.active_value_layer==0||session.active_value_layer==2))
+              cmd=std::string("At ")+(dir<0?"-":"+")+"0.1 "+attr;
+          }
+          if (cmd.empty()) {
+            // §A2 #27: the selected value layer changes what a turn means. A layer without an
+            // encoder backend says so by name instead of silently sending `At` on the attribute.
+            response_text = layer_reason;
+            session.set_response(response_text);
+            session.response_ok = false;
+            std::fprintf(stderr, "workspace: encoder %s %s layer=%zu -> ok=0 (%s)\n", attr,
+                         dir < 0 ? "-" : "+", session.active_value_layer, layer_reason.c_str());
+            redraw();return true;
+          }
+          const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
+          auto applied = console.apply_programmer(parsed,programmer);
+          const auto console_result = console.apply(parsed, programmer);
+          if (!console_result.message.empty()) {
+            applied.ok = console_result.ok;
+            applied.message = console_result.message;
+          }
+          response_text = applied.message;
+          session.set_response(response_text);
+          session.response_ok = applied.ok;
+          std::fprintf(stderr, "workspace: encoder %s %s -> ok=%d\n", attr,
+                       dir < 0 ? "-" : "+", applied.ok ? 1 : 0);
+    redraw();return true;
+  };
+  const auto open_special_color_picker=[&]()->bool{
+    using namespace gma2port;
+          session.color_picker_targets=color_picker_selection(console.patch(),programmer);
+          session.color_picker_notice=session.color_picker_targets.diagnostic;
+          if(session.color_picker_targets.applicable)session.color_picker_notice="Click hue/saturation or brightness";
+          session.color_picker_hsb={0,0,1};
+          session.color_picker_drag=-1;
+          // Start from uniform staged primary values if every selected fixture
+          // has all three components, otherwise disclose the initial model.
+          const auto staged=programmer.output_attributes();
+          std::optional<ColorPickerRgb> initial;
+          bool uniform=session.color_picker_targets.applicable;
+          for(const auto& target:session.color_picker_targets.targets){
+            std::array<double,3> v{};
+            for(std::size_t i=0;i<3;++i){
+              const auto it=staged.find({target.fixture,target.attributes[i]});
+              if(it==staged.end()){uniform=false;break;}
+              v[i]=target.mix==ColorPickerMix::Rgb?it->second/100:1-it->second/100;
+            }
+            if(!uniform)break;
+            const ColorPickerRgb rgb{v[0],v[1],v[2]};
+            if(!initial)initial=rgb;
+            else if(std::abs(initial->red-rgb.red)>1e-8||std::abs(initial->green-rgb.green)>1e-8||std::abs(initial->blue-rgb.blue)>1e-8){uniform=false;break;}
+          }
+          if(uniform&&initial){
+            if(const auto h=color_picker_to_hsb(*initial))session.color_picker_hsb=*h;
+          }else if(session.color_picker_targets.applicable)
+            session.color_picker_notice="Mixed or unstaged; editing sets one primary mix";
+          session.color_picker_open=true;
+          std::fprintf(stderr,"color-picker: opened applicable=%d\n",session.color_picker_targets.applicable?1:0);
+          redraw();
+            return true;
+  };
+  const auto handle_encoder_value=[&](int enc_i)->bool{
+    using namespace gma2port;
+    if(enc_i<0||enc_i>=4||programmer.selection_kind()!=ObjectKind::Fixture||programmer.selection().empty()||session.dmx_link_encoders||session.cue_link_encoders){session.set_response("Select a patched fixture and available value encoder",false);redraw();return true;}
+    const char* attr=Workspace::encoder_attribute(session.active_attribute_tab%8,static_cast<std::size_t>(enc_i));
+    session.attribute_calculator=named_attribute_calculator(console.patch(),programmer,attr);
+    session.attribute_calculator_open=true;session.attribute_calculator_input.clear();session.attribute_calculator_notice.clear();session.attribute_calculator_scroll=0;
+    std::fprintf(stderr,"attribute-calculator: opened %s named=%zu\n",attr,session.attribute_calculator.choices.size());redraw();return true;
+  };
+
   double last_log = 0.0;
   std::time_t last_monitor_wall=std::time(nullptr);
+  double last_diagnostic_redraw=0;
   std::optional<double> clear_hold_started;
   std::optional<Time> store_press_time;
   bool store_press_overlay=false,pressed_overlay_key=false;
   int pointer_owner=0;
-  enum class AuxiliaryDrag {Idle,Layout,Color};
+  enum class AuxiliaryDrag {Idle,Layout,Color,SelectedMaster,WingFader};
   AuxiliaryDrag auxiliary_drag=AuxiliaryDrag::Idle;
   std::size_t auxiliary_cell=gma2port::SessionState::kNoWindow;
   int auxiliary_host=0;
+  std::size_t auxiliary_executor=gma2port::ExecutorBank::kInvalidSlot;
+  int auxiliary_printed=0;
   const auto cancel_auxiliary_drag=[&](){
     if(auxiliary_cell<session.windows.size()){
       if(auxiliary_drag==AuxiliaryDrag::Layout)session.layout_windows[auxiliary_cell].cancel_transient();
       if(auxiliary_drag==AuxiliaryDrag::Color)gma2port::color_picker_window_cancel_transient(session.color_windows[auxiliary_cell]);
     }
-    auxiliary_drag=AuxiliaryDrag::Idle;auxiliary_cell=gma2port::SessionState::kNoWindow;auxiliary_host=0;
+    auxiliary_drag=AuxiliaryDrag::Idle;auxiliary_cell=gma2port::SessionState::kNoWindow;auxiliary_host=0;auxiliary_executor=gma2port::ExecutorBank::kInvalidSlot;auxiliary_printed=0;
   };
   const auto cancel_mouse_gesture=[&](){
     // In a desk with several X clients, a momentary Flash/hold/drag is
@@ -2185,7 +2406,10 @@ int main(int argc, char** argv) {
     {
       const bool animating =
           console.fade_running() || console.needs_frame() || console.trigger_pending();
+      const auto tick_start=gma2port::SystemSteadyClock::now();
       const auto values = console.tick(now_seconds(), output != nullptr);
+      diagnostics.record_timing(gma2port::SystemTimingLane::Tick,std::chrono::duration<double,std::milli>(gma2port::SystemSteadyClock::now()-tick_start).count());
+      (void)diagnostics.sample_status(console,backup.current_path().empty()?std::filesystem::path("."):std::filesystem::path(backup.current_path()),output!=nullptr,"gma2-port local build");
       const auto now_s = now_seconds();
       // Log on change or once a second, not 40 times: a trace nobody can read is not
       // evidence, and writing stderr at frame rate skews the frame rate itself.
@@ -2200,18 +2424,23 @@ int main(int argc, char** argv) {
       }
       // Repaint only when the picture moved; an idle window still streams to the
       // wire, but repainting an unchanged frame is pure flicker.
-      if (numbered_notice_until>0&&now_s>=numbered_notice_until){numbered_notice_until=0;redraw();}
-      else if (animating)redraw();
-      else if(const auto wall=std::time(nullptr);wall!=last_monitor_wall){
-        last_monitor_wall=wall;
-        const auto clock=[](const auto& cells){return std::find(cells.begin(),cells.end(),gma2port::SessionState::WindowType::Clock)!=cells.end();};
-        bool visible=clock(session.windows);
-        for(int n=1;n<=6&&!visible;++n)if(open_mask&(1u<<n)){
+      bool repaint=animating;
+      if(numbered_notice_until>0&&now_s>=numbered_notice_until){numbered_notice_until=0;repaint=true;}
+      const auto visible_kind=[&](const auto& test){
+        if(std::any_of(session.windows.begin(),session.windows.end(),test))return true;
+        for(int n=1;n<=6;++n)if(open_mask&(1u<<n)){
           const auto view=gma2port::SessionState::view_for_public_screen(n);
-          visible=clock(session.view_windows[static_cast<std::size_t>(view)]);
-        }
-        if(visible)redraw();
+          const auto& cells=session.view_windows[static_cast<std::size_t>(view)];
+          if(std::any_of(cells.begin(),cells.end(),test))return true;
+        }return false;
+      };
+      if(const auto wall=std::time(nullptr);wall!=last_monitor_wall){
+        last_monitor_wall=wall;
+        if(!repaint)repaint=visible_kind([](auto wt){return wt==gma2port::SessionState::WindowType::Clock;});
       }
+      if(!repaint&&now_s-last_diagnostic_redraw>=.5)
+        repaint=visible_kind([](auto wt){return gma2port::system_kind_of(wt).has_value();});
+      if(repaint){redraw();last_diagnostic_redraw=now_s;}
     }
     // Drain received DMX each pass. poll() is non-blocking, so an idle rig costs one
     // failed recv() and nothing else. Only redraw when a frame actually arrived:
@@ -2458,6 +2687,7 @@ int main(int argc, char** argv) {
           else if(n>0&&buf[0]>=32)action=SequenceEditKey::Insert;
           if(action){auto result=sequence_window_edit_key(console,session.sequence_windows[cell],*action,n>0?std::string_view(buf,static_cast<std::size_t>(n)):std::string_view{});if(!result.message.empty())session.set_response(result.message,result.ok);std::fprintf(stderr,"sequence-sheet: edit ok=%d\n",result.ok?1:0);redraw();}break;
         }
+        if(ks==XK_Escape&&system_kind_of(wt)&&session.system_windows[cell].open_filter>=0){session.system_windows[cell].open_filter=-1;redraw();break;}
         if(ks==XK_Escape&&wt==SessionState::WindowType::LayoutView&&(session.layout_windows[cell].link_menu||session.layout_windows[cell].drag!=LayoutDragMode{})){
           session.layout_windows[cell].cancel_transient();cancel_auxiliary_drag();redraw();break;
         }
@@ -3841,37 +4071,7 @@ int main(int argc, char** argv) {
         const int lyr = (session.layer_control && !session.multi_control)
                             ? Workspace::layer_at(win.width, win.height, th, mx, my)
                             : (session.active_attribute_tab==3&&Workspace::layer_rect(win.width,win.height,th,7).contains(mx,my)?7:-1);
-        if (lyr == 7 && session.active_attribute_tab==3) {
-          session.color_picker_targets=color_picker_selection(console.patch(),programmer);
-          session.color_picker_notice=session.color_picker_targets.diagnostic;
-          if(session.color_picker_targets.applicable)session.color_picker_notice="Click hue/saturation or brightness";
-          session.color_picker_hsb={0,0,1};
-          session.color_picker_drag=-1;
-          // Start from uniform staged primary values if every selected fixture
-          // has all three components, otherwise disclose the initial model.
-          const auto staged=programmer.output_attributes();
-          std::optional<ColorPickerRgb> initial;
-          bool uniform=session.color_picker_targets.applicable;
-          for(const auto& target:session.color_picker_targets.targets){
-            std::array<double,3> v{};
-            for(std::size_t i=0;i<3;++i){
-              const auto it=staged.find({target.fixture,target.attributes[i]});
-              if(it==staged.end()){uniform=false;break;}
-              v[i]=target.mix==ColorPickerMix::Rgb?it->second/100:1-it->second/100;
-            }
-            if(!uniform)break;
-            const ColorPickerRgb rgb{v[0],v[1],v[2]};
-            if(!initial)initial=rgb;
-            else if(std::abs(initial->red-rgb.red)>1e-8||std::abs(initial->green-rgb.green)>1e-8||std::abs(initial->blue-rgb.blue)>1e-8){uniform=false;break;}
-          }
-          if(uniform&&initial){
-            if(const auto h=color_picker_to_hsb(*initial))session.color_picker_hsb=*h;
-          }else if(session.color_picker_targets.applicable)
-            session.color_picker_notice="Mixed or unstaged; editing sets one primary mix";
-          session.color_picker_open=true;
-          std::fprintf(stderr,"color-picker: opened applicable=%d\n",session.color_picker_targets.applicable?1:0);
-          redraw();break;
-        }
+        if (lyr == 7 && session.active_attribute_tab==3) {(void)open_special_color_picker();break;}
         if (lyr >= 0) {
           session.active_value_layer = static_cast<std::size_t>(lyr);
           std::fprintf(stderr, "workspace: layer %d (%s)\n", lyr,
@@ -3916,202 +4116,17 @@ int main(int argc, char** argv) {
           }else session.set_response("Manual XFade / Program Time / Exec Time are not implemented",false);
           redraw();break;
         }
-        // Turning an encoder: a relative At on the current selection, so the knob can only do what
-        // the command line can.
-        const int dir = Workspace::encoder_direction(win.width, win.height, th, mx, my);
-        if (dir != 0) {
-          static const char* const attr_names[8][4] = {
-              {"Dimmer", "Dimmer 2", "Curve", "NonDim"},
-              {"Pan", "Tilt", "P/T Speed", "Spin"},
-              {"Gobo 1", "Gobo 2", "Rotate", "Index"},
-              {"Red", "Green", "Blue", "White"},
-              {"Zoom", "Focus", "Iris", "Frost"},
-              {"Focus", "Zoom", "Auto", "Track"},
-              {"Speed", "Rate", "Shape", "Random"},
-              {"Blade", "Rotate", "Frost", "Prism"}};
-          const int enc_i = Workspace::encoder_at(win.width, win.height, th, mx, my);
-          if(enc_i>=0&&session.focus_window<session.windows.size()&&session.windows[session.focus_window]==gma2port::SessionState::WindowType::ColorPicker&&!session.dmx_link_encoders&&!session.cue_link_encoders){
-            const auto delta=static_cast<double>(dir)*(session.encoder_precision==0?.05:session.encoder_precision==1?.01:.001);
-            auto result=gma2port::color_picker_window_encoder_turn(console,programmer,session.color_windows[session.focus_window],static_cast<std::size_t>(enc_i),delta);
-            if(result.consumed){if(!result.message.empty())session.set_response(result.message,result.ok);std::fprintf(stderr,"color-window: encoder=%d ok=%d\n",enc_i,result.ok?1:0);redraw();break;}
-          }
-          const int grp = static_cast<int>(session.active_attribute_tab) % 8;
-          const char* attr = enc_i >= 0 ? attr_names[grp][enc_i] : "Dimmer";
-          if(enc_i>=0&&programmer.selection_kind()==ObjectKind::Fixture&&!programmer.selection().empty()&&
-              !session.dmx_link_encoders&&!session.cue_link_encoders&&ev.xbutton.button==Button1){
+        // Turns on the physical bar and on an embedded Encoder Bar share
+        // exactly the same semantic dispatcher. The click geometry is local.
+        const int dir=Workspace::encoder_direction(win.width,win.height,th,mx,my);
+        if(dir!=0){
+          const int enc_i=Workspace::encoder_at(win.width,win.height,th,mx,my);
+          const bool linked_color=session.focus_window<session.windows.size()&&session.windows[session.focus_window]==SessionState::WindowType::ColorPicker&&session.color_windows[session.focus_window].settings.linked!=ColorWindowLink{};
+          if(!linked_color&&enc_i>=0&&programmer.selection_kind()==ObjectKind::Fixture&&!programmer.selection().empty()&&!session.dmx_link_encoders&&!session.cue_link_encoders&&ev.xbutton.button==Button1){
             const auto knob=Workspace::encoder_rect(win.width,win.height,th,static_cast<std::size_t>(enc_i));
-            if(std::abs(mx-knob.x-knob.w/2)<=knob.w/5&&std::abs(my-knob.y-knob.h/2)<=knob.h/5){
-              session.attribute_calculator=named_attribute_calculator(console.patch(),programmer,attr);
-              session.attribute_calculator_open=true;
-              session.attribute_calculator_input.clear();session.attribute_calculator_notice.clear();session.attribute_calculator_scroll=0;
-              std::fprintf(stderr,"attribute-calculator: opened %s named=%zu\n",attr,session.attribute_calculator.choices.size());
-              redraw();break;
-            }
+            if(std::abs(mx-knob.x-knob.w/2)<=knob.w/5&&std::abs(my-knob.y-knob.h/2)<=knob.h/5){(void)handle_encoder_value(enc_i);break;}
           }
-          // Precision multiplies the step: Fine is a quarter turn, Ultra a tenth.
-          const int step = session.encoder_precision == 0 ? 5
-                           : session.encoder_precision == 1 ? 1
-                                                            : 0;
-          const int eff_step = step == 0 ? 1 : step;
-          std::string layer_reason;
-          std::string cmd;
-          // §A5 Link Encoders: with the DMX Sheet linked and focused, the encoder bar is the DMX
-          // tester. Knob 0 = Universe, knob 1 = DMX address, knob 2 = Test Output percent (manual
-          // key_patch_dmx_testing.html). The turn writes the same console tester state a `DMX n At x`
-          // command would, so the monitor and the wire agree.
-          const bool dmx_tester_dial =
-              session.dmx_link_encoders &&
-              session.focus_window < SessionState::kWindowCells &&
-              session.windows[session.focus_window] == SessionState::WindowType::Dmx;
-          // §A4 Link Encoders on the Sequence Executor: the focused Sequence Executor with the flag
-          // on shows the Executor Toolbar (Master / Rate / Off Time) on the sheet's linked
-          // sequence. Master moves the executor fader and console sequence master; Rate has no
-          // fade-engine multiplier in this port (Console has only effect speed) and Off Time has no
-          // field in FadeTiming, so both refuse by name.
-          const bool exec_toolbar_dial =
-              !dmx_tester_dial && session.cue_link_encoders &&
-              session.focus_window < SessionState::kWindowCells &&
-              session.windows[session.focus_window] == SessionState::WindowType::CueSheet;
-          if (exec_toolbar_dial && enc_i >= 0) {
-            const int seq = gma2port::cue_sheet_sequence(session);
-            if (seq <= 0 || session.executors == nullptr) {
-              response_text = "Executor Toolbar: no linked sequence to control";
-              session.response_ok = false;
-              std::fprintf(stderr, "exec-toolbar: knob %d -> ok=0 (no linked sequence)\n", enc_i);
-              redraw();
-              break;
-            }
-            if (enc_i == 0) {
-              std::size_t found = session.executors->size();
-              for (std::size_t ei = 0; ei < session.executors->size(); ++ei)
-                if (session.executors->executors()[ei].sequence == seq) {
-                  found = ei;
-                  break;
-                }
-              if (found < session.executors->size()) {
-                const double cur = session.executors->executors()[found].fader;
-                const double next = std::max(0.0, std::min(1.0, cur + dir * eff_step * 0.05));
-                bank.set_fader(found, next);
-                console.set_sequence_master(seq, bank.fader(found));
-                response_text = "Executor Toolbar Master: " +
-                                std::to_string(static_cast<int>(next * 100.0 + 0.5));
-                session.response_ok = true;
-                std::fprintf(stderr, "exec-toolbar: master=%.2f\n", next);
-              } else {
-                response_text = "Executor Toolbar: no executor drives sequence " +
-                                std::to_string(seq);
-                session.response_ok = false;
-                std::fprintf(stderr, "exec-toolbar: master -> ok=0 (no executor for seq)\n");
-              }
-              session.set_response(response_text, session.response_ok);
-              redraw();
-              break;
-            }
-            if (enc_i == 1) {
-              response_text =
-                  "Executor Toolbar Rate: no fade-engine multiplier is modelled for sequence cues "
-                  "in this port (effect speed is separate)";
-              session.set_response(response_text, false);
-              std::fprintf(stderr, "exec-toolbar: rate -> ok=0 (not modelled)\n");
-              redraw();
-              break;
-            }
-            if (enc_i == 2) {
-              response_text =
-                  "Executor Toolbar Off Time: FadeTiming in this port has no out-fade field";
-              session.set_response(response_text, false);
-              std::fprintf(stderr, "exec-toolbar: off time -> ok=0 (not modelled)\n");
-              redraw();
-              break;
-            }
-          }
-          if (dmx_tester_dial && enc_i >= 0) {
-            bool handled_dmx = false;
-            if (enc_i == 0) {
-              const int next = static_cast<int>(session.universe) + dir * eff_step;
-              if (next >= 1 && next <= 65535) {
-                session.universe = static_cast<std::uint16_t>(next);
-                response_text = "DMX tester Universe: " + std::to_string(next);
-                session.response_ok = true;
-                handled_dmx = true;
-              }
-            } else if (enc_i == 1) {
-              const int next = std::max(1, std::min(512, session.dmx_tester_address + dir * eff_step));
-              session.dmx_tester_address = next;
-              response_text = "DMX tester address: " + std::to_string(next);
-              session.response_ok = true;
-              handled_dmx = true;
-            } else if (enc_i == 2) {
-              const double cur = [&]() {
-                const auto& lv = console.tester_levels();
-                const auto it = lv.find(session.dmx_tester_address);
-                return it != lv.end() ? it->second : session.dmx_tester_output;
-              }();
-              const double next = std::max(0.0, std::min(100.0, cur + dir * eff_step));
-              session.dmx_tester_output = next;
-              console.set_tester_level(session.dmx_tester_address, next);
-              response_text = "DMX tester output: " + std::to_string(static_cast<int>(next)) + "%";
-              session.response_ok = true;
-              handled_dmx = true;
-            }
-            if (handled_dmx) {
-              session.set_response(response_text);
-              std::fprintf(stderr, "dmx-tester: knob %d -> %s\n", enc_i, response_text.c_str());
-              redraw();
-              break;
-            }
-          }
-          if (session.active_value_layer == 1 && enc_i >= 0 && console.effects().size() > 0) {
-            // §A2 Effect Layers (row 56): in the Eff.Layer the four encoders edit the selected
-            // effect's Form / Low / High / Width (official Effect Layers list). The command is
-            // the same `Effect n ...` the command line parses, so the knob can only do what the
-            // command line can.
-            const int eff_no = console.selected_effect() != 0
-                                   ? console.selected_effect()
-                                   : console.effects().effects().front().number;
-            const auto* eff = console.effects().find(eff_no);
-            cmd = gma2port::Workspace::effect_layer_encoder_command(
-                eff_no, static_cast<std::size_t>(enc_i), dir, eff_step, eff, layer_reason);
-            if (cmd.empty()) {
-              response_text = layer_reason;
-              session.set_response(response_text);
-              session.response_ok = false;
-              std::fprintf(stderr, "workspace: Eff.Layer enc %d %s -> ok=0 (%s)\n", enc_i,
-                           dir < 0 ? "-" : "+", layer_reason.c_str());
-              redraw();
-              break;
-            }
-          } else {
-            cmd = gma2port::Workspace::layer_encoder_command(
-                session.active_value_layer, dir, eff_step, attr, layer_reason);
-            if(session.encoder_precision==2&&!cmd.empty()&&(session.active_value_layer==0||session.active_value_layer==2))
-              cmd=std::string("At ")+(dir<0?"-":"+")+"0.1 "+attr;
-          }
-          if (cmd.empty()) {
-            // §A2 #27: the selected value layer changes what a turn means. A layer without an
-            // encoder backend says so by name instead of silently sending `At` on the attribute.
-            response_text = layer_reason;
-            session.set_response(response_text);
-            session.response_ok = false;
-            std::fprintf(stderr, "workspace: encoder %s %s layer=%zu -> ok=0 (%s)\n", attr,
-                         dir < 0 ? "-" : "+", session.active_value_layer, layer_reason.c_str());
-            redraw();
-            break;
-          }
-          const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
-          auto applied = console.apply_programmer(parsed,programmer);
-          const auto console_result = console.apply(parsed, programmer);
-          if (!console_result.message.empty()) {
-            applied.ok = console_result.ok;
-            applied.message = console_result.message;
-          }
-          response_text = applied.message;
-          session.set_response(response_text);
-          session.response_ok = applied.ok;
-          std::fprintf(stderr, "workspace: encoder %s %s -> ok=%d\n", attr,
-                       dir < 0 ? "-" : "+", applied.ok ? 1 : 0);
-          redraw();
-          break;
+          if(handle_encoder_turn(enc_i,dir))break;
         }
         if(session.public_screen_number()>=2&&th.expanded_workspace&&ev.xbutton.button==Button1){
           int view_slot=0;
@@ -4187,7 +4202,62 @@ int main(int argc, char** argv) {
             if(session.color_windows[i].menu!=ColorWindowMenu::Closed)color_picker_window_cancel_transient(session.color_windows[i]);
           }
           if(cell!=SessionState::kNoWindow){const auto frame=window_frames.frame(slot_hit).rect();const auto wt=session.windows[cell];
-            if(wt==SessionState::WindowType::ColorPicker||wt==SessionState::WindowType::LayoutView||wt==SessionState::WindowType::LayoutPool){
+            if(const auto system=system_kind_of(wt);system){
+              auto& state=session.system_windows[cell];const auto layout=system_window_layout(frame,*system,state);
+              const bool resize=window_frames.corner_at(mx,my,12)>=0;
+              if(!resize||state.open_filter>=0){
+                auto result=system_window_click(diagnostics,state,*system,frame,mx,my,ev.xbutton.button);
+                if(result.consumed){session.focus_window=cell;if(!result.message.empty())session.set_response(result.message,result.ok);std::fprintf(stderr,"system-window: kind=%d cell=%zu ok=%d\n",static_cast<int>(*system),cell,result.ok?1:0);redraw();break;}
+                if(ev.xbutton.button==Button1&&layout.options.contains(mx,my)){session.set_response("System window options not implemented",false);redraw();break;}
+              }
+              if(ev.xbutton.button==Button1&&(resize||layout.title.contains(mx,my))){
+                if(!resize&&pending_verb_from_word(line.text())==PendingVerb::Delete){session.windows[cell]=SessionState::WindowType::Empty;session.reset_window_aux(cell);session.focus_window=SessionState::kNoWindow;line.clear();session.set_response("Deleted window only",true);redraw();break;}
+                session.focus_window=cell;session.drag_window=static_cast<int>(slot_hit);window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);session.drag_mode=resize?gma2port::DragMode::Resize:gma2port::DragMode::Move;session.drag_press_x=mx;session.drag_press_y=my;redraw();break;
+              }
+            }else if(const auto control=control_kind_of(wt);control){
+              using A=ControlAction;
+              const auto ctx=make_control_context(session,line.text(),session.active_attribute_tab,session.active_value_layer);
+              const auto layout=control_window_layout(frame,*control,control_encoder_tabs(console),ctx.wing_executor_toolbar);
+              const bool resize=window_frames.corner_at(mx,my,12)>=0;
+              ControlHit hit;if(!resize)hit=control_window_hit(layout,*control,console,&programmer,ctx,mx,my,ev.xbutton.button);
+              if(hit.action==A::Title||resize){
+                if(ev.xbutton.button==Button1){
+                  if(!resize&&pending_verb_from_word(line.text())==PendingVerb::Delete){session.windows[cell]=SessionState::WindowType::Empty;session.reset_window_aux(cell);session.focus_window=SessionState::kNoWindow;line.clear();session.set_response("Deleted window only",true);redraw();break;}
+                  session.focus_window=cell;session.drag_window=static_cast<int>(slot_hit);window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);session.drag_mode=resize?gma2port::DragMode::Resize:gma2port::DragMode::Move;session.drag_press_x=mx;session.drag_press_y=my;redraw();break;
+                }
+              }else if(hit){
+                // If the bar is linked to a different focused sheet or Color
+                // Picker, preserve that actual target while operating its encoders.
+                const bool linked_color=session.focus_window<session.windows.size()&&session.windows[session.focus_window]==SessionState::WindowType::ColorPicker&&session.color_windows[session.focus_window].settings.linked!=ColorWindowLink{};
+                const bool encoder_action=hit.action==A::EncoderTurn||hit.action==A::EncoderValue||hit.action==A::EncoderPrecision;
+                if(!(encoder_action&&(ctx.linked_toolbar||linked_color)))session.focus_window=cell;
+                if(hit.action==A::PhysicalExecutor){
+                  const auto& ph=hit.executor;const auto physical_page=ph.fader?session.fader_page:session.button_page;
+                  if(ph.zone==Workspace::ExecutorZone::Fader&&ev.xbutton.button==Button1)if(auto slot=bank.display_slot(physical_page,ph.number);slot&&bank.sequence_of(*slot)>0){
+                    auxiliary_drag=AuxiliaryDrag::WingFader;auxiliary_cell=cell;auxiliary_host=active_physical;auxiliary_executor=*slot;auxiliary_printed=ph.number;
+                  }
+                  (void)handle_executor_semantic_hit(ph,ev.xbutton.state);
+                  std::fprintf(stderr,"control-window: kind=%d action=%d physical=%d\n",static_cast<int>(*control),static_cast<int>(hit.action),ph.number);break;
+                }
+                if(hit.action==A::EncoderTurn){(void)handle_encoder_turn(hit.index,hit.direction);std::fprintf(stderr,"control-window: kind=%d encoder-turn=%d\n",static_cast<int>(*control),hit.index);break;}
+                if(hit.action==A::EncoderValue){if(linked_color){session.set_response("Turn the linked color encoder or use the Color Picker faders",false);redraw();}else (void)handle_encoder_value(hit.index);std::fprintf(stderr,"control-window: kind=%d encoder-value=%d\n",static_cast<int>(*control),hit.index);break;}
+                bool ok=true;std::string message;
+                if(hit.action==A::AttributeTab){session.active_attribute_tab=static_cast<std::size_t>(hit.index);message="Attribute tab changed";}
+                else if(hit.action==A::Layer){
+                  if(hit.index==7){if(session.active_attribute_tab==3){(void)open_special_color_picker();break;}message="Color Special Dialog requires Color feature";ok=false;}
+                  else{session.active_value_layer=static_cast<std::size_t>(hit.index);message="Value layer changed";}
+                }else if(hit.action==A::EncoderPrecision){session.encoder_precision=hit.mode;message="Encoder precision changed";}
+                else if(hit.action==A::SelectedEditor){const auto slot=console.selected_executor_slot();if(slot&&bank.sequence_of(*slot)>0){session.editor_executor=session.executor_editor=static_cast<int>(*slot);session.assign_executor=SessionState::kNoExecutor;message="Selected executor editor";}else{ok=false;message="Selected executor has no assigned sequence";}}
+                else if(hit.action==A::Options){ok=false;message="Control window options not implemented";}
+                else{
+                  auto result=apply_control_window_action(console,programmer,line,hit);ok=result.ok;message=result.message;
+                  if(!result.consumed){ok=false;message="Control action not implemented";}
+                  if(ok&&hit.action==A::SelectedMaster&&ev.xbutton.button==Button1&&hit.direction==0)if(auto slot=console.selected_executor_slot();slot&&bank.sequence_of(*slot)>0){auxiliary_drag=AuxiliaryDrag::SelectedMaster;auxiliary_cell=cell;auxiliary_host=active_physical;auxiliary_executor=*slot;}
+                }
+                if(!message.empty())session.set_response(message,ok);
+                std::fprintf(stderr,"control-window: kind=%d action=%d ok=%d\n",static_cast<int>(*control),static_cast<int>(hit.action),ok?1:0);redraw();break;
+              }
+            }else if(wt==SessionState::WindowType::ColorPicker||wt==SessionState::WindowType::LayoutView||wt==SessionState::WindowType::LayoutPool){
               const bool resize=window_frames.corner_at(mx,my,12)>=0;
               bool handled=false;
               if(wt==SessionState::WindowType::ColorPicker){
@@ -5440,7 +5510,7 @@ int main(int argc, char** argv) {
                   session.windows[cell_idx] == SessionState::WindowType::PlaybackSmall ||
                   session.windows[cell_idx] == SessionState::WindowType::ActionButtons) {
                 const auto wtype = session.windows[cell_idx];
-                if(!console.source_show().empty()&&wtype!=SessionState::WindowType::ActionButtons){session.set_response("Native fader namespace not imported",false);redraw();break;}
+                if(bank.addressing()==gma2port::ExecutorAddressing::NativeButtons){session.set_response("Native fader/button namespace not imported",false);redraw();break;}
                 const auto kind = wtype == SessionState::WindowType::PlaybackBig
                                       ? gma2port::PlaybackWindowKind::PlaybackBig
                                   : (wtype == SessionState::WindowType::PlaybackSmall || wtype == SessionState::WindowType::Playback)
@@ -7165,7 +7235,11 @@ int main(int argc, char** argv) {
         }
       }
       // Executor column next: a click there must not also select a browser row.
-      const int ex = ui.executor_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
+      // Imported physical banks are routed exclusively by the actual MA-style
+      // physical hit geometry above. The old dense legacy-column coordinates
+      // have no native namespace meaning and must not drive hidden slots.
+      const int ex = bank.addressing()==gma2port::ExecutorAddressing::NativePhysical
+          ? -1 : ui.executor_at(win.width, win.height, ev.xbutton.x, ev.xbutton.y);
       if (ex >= 0) {
         // `ex` is page-local: it names a CELL on screen, not an entry in the bank.
         // Everything below must use the absolute index or a click on page 7 drives
@@ -7179,7 +7253,7 @@ int main(int argc, char** argv) {
           break;
         }
         if (ui.point_in_fader(win.width, win.height, ev.xbutton.x, ev.xbutton.y)) {
-          if(!console.source_show().empty()){session.set_response("Native fader namespace not imported",false);redraw();break;}
+          if(bank.addressing()==gma2port::ExecutorAddressing::NativeButtons){session.set_response("Native fader namespace not imported",false);redraw();break;}
           // In the fader track: the click sets the level from the track geometry.
           const auto r = ui.executor_rect(win.width, win.height, local);
           const int btn_h = r.h / 3;
@@ -7517,10 +7591,10 @@ int main(int argc, char** argv) {
               auto r=gma2port::layout_view_pointer(console.layouts(),console,programmer,session.layout_windows[auxiliary_cell],frame,gma2port::LayoutPointerPhase::Release,ev.xbutton.x,ev.xbutton.y,ev.xbutton.button,(ev.xbutton.state&ControlMask)!=0);
               if(!r.message.empty())session.set_response(r.message,r.ok);
               std::fprintf(stderr,"layout-view: release cell=%zu ok=%d\n",auxiliary_cell,r.ok?1:0);
-            }else gma2port::color_picker_window_release(session.color_windows[auxiliary_cell]);
+            }else if(auxiliary_drag==AuxiliaryDrag::Color)gma2port::color_picker_window_release(session.color_windows[auxiliary_cell]);
           }
         }
-        auxiliary_drag=AuxiliaryDrag::Idle;auxiliary_cell=gma2port::SessionState::kNoWindow;auxiliary_host=0;redraw();break;
+        auxiliary_drag=AuxiliaryDrag::Idle;auxiliary_cell=gma2port::SessionState::kNoWindow;auxiliary_host=0;auxiliary_executor=gma2port::ExecutorBank::kInvalidSlot;auxiliary_printed=0;redraw();break;
       }
       const bool released_overlay_key=pressed_overlay_key&&ev.xbutton.button==Button1;
       if(released_overlay_key){pressed_overlay_key=false;session.pressed_console_key=gma2port::ConsolePanel::kNoKey;}
@@ -7621,10 +7695,22 @@ int main(int argc, char** argv) {
         if(auxiliary_drag==AuxiliaryDrag::Layout){
           auto r=gma2port::layout_view_pointer(console.layouts(),console,programmer,session.layout_windows[auxiliary_cell],frame,gma2port::LayoutPointerPhase::Motion,ev.xmotion.x,ev.xmotion.y);
           if(!r.message.empty())session.set_response(r.message,r.ok);
-        }else{
+        }else if(auxiliary_drag==AuxiliaryDrag::Color){
           auto r=gma2port::color_picker_window_drag(console,programmer,session.color_windows[auxiliary_cell],frame,ev.xmotion.x,ev.xmotion.y);
           if(!r.message.empty())session.set_response(r.message,r.ok);
-        }
+        }else if(const auto control=gma2port::control_kind_of(session.windows[auxiliary_cell]);control){
+          const auto ctx=gma2port::make_control_context(session,line.text(),session.active_attribute_tab,session.active_value_layer);
+          const auto layout=gma2port::control_window_layout(frame,*control,gma2port::control_encoder_tabs(console),ctx.wing_executor_toolbar);
+          const auto hit=gma2port::control_window_hit(layout,*control,console,&programmer,ctx,ev.xmotion.x,ev.xmotion.y,Button1);
+          if(auxiliary_drag==AuxiliaryDrag::SelectedMaster){
+            if(console.selected_executor_slot()!=auxiliary_executor){cancel_auxiliary_drag();redraw();break;}
+            if(hit.action==gma2port::ControlAction::SelectedMaster)(void)gma2port::apply_control_window_action(console,programmer,line,hit);
+          }else if(auxiliary_drag==AuxiliaryDrag::WingFader){
+            const auto mapped=bank.display_slot(session.fader_page,auxiliary_printed);
+            if(!mapped||*mapped!=auxiliary_executor){cancel_auxiliary_drag();redraw();break;}
+            if(hit.action==gma2port::ControlAction::PhysicalExecutor&&hit.executor.zone==gma2port::Workspace::ExecutorZone::Fader&&hit.executor.number==auxiliary_printed){bank.set_fader(*mapped,hit.executor.level);console.set_sequence_master(bank.sequence_of(*mapped),bank.fader(*mapped));}
+          }
+        }else{cancel_auxiliary_drag();}
         redraw();break;
       }
       if(overlay_drag.active){

@@ -643,6 +643,8 @@ void render_info_window(Surface& destination,const Theme& theme,const InfoWindow
     auto table=text_table(text);clamp_scroll(view,l,table);
     if(view.pick_armed){
         mono_caption(s,l.text,"Select something",std::min(26,std::max(12,l.text.h/5)),0xFF2020);
+    }else if(!has&&!target.notice.empty()){
+        mono_caption(s,l.text,target.notice,std::min(14,std::max(9,l.text.h/5)),theme.warn);
     }else if(has&&!target.notes_available){
         mono_caption(s,l.text,"Native Info not decoded",std::min(14,std::max(9,l.text.h/5)),theme.warn);
     }else if(has){

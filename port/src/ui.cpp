@@ -1,5 +1,6 @@
 #include "gma2port/workspace.hpp"
 #include "gma2port/ui.hpp"
+#include "gma2port/console_view.hpp"
 #include <charconv>
 #include "gma2port/sheet_scroll.hpp"
 #include "gma2port/executor.hpp"
@@ -897,7 +898,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 27; }
+std::size_t Ui::window_type_count() { return 34; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -934,6 +935,13 @@ const char* Ui::window_type_name(std::size_t index) {
   case 24: return "Layout Pool";
   case 25: return "Layout View";
   case 26: return "Color Picker";
+  case 27: return "Command Section";
+  case 28: return "Command Wing Bar";
+  case 29: return "Encoder Bar";
+  case 30: return "Desk Status";
+  case 31: return "System Monitor";
+  case 32: return "Message Center";
+  case 33: return "Performance";
   default: return nullptr;
   }
 }
@@ -960,6 +968,13 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if(key=="runningeffects"){out=SessionState::WindowType::RunningEffects;return true;}
   if(key=="layoutpool"){out=SessionState::WindowType::LayoutPool;return true;}
   if(key=="layoutview"){out=SessionState::WindowType::LayoutView;return true;}
+  if(key=="commandsection"||key=="cmdsection"){out=SessionState::WindowType::CommandSection;return true;}
+  if(key=="commandwingbar"||key=="cmdwingbar"){out=SessionState::WindowType::CommandWingBar;return true;}
+  if(key=="encoderbar"){out=SessionState::WindowType::EncoderBar;return true;}
+  if(key=="deskstatus"){out=SessionState::WindowType::DeskStatus;return true;}
+  if(key=="systemmonitor"){out=SessionState::WindowType::SystemMonitor;return true;}
+  if(key=="messagecenter"){out=SessionState::WindowType::MessageCenter;return true;}
+  if(key=="performance"){out=SessionState::WindowType::Performance;return true;}
   if(key=="colorpicker"){out=SessionState::WindowType::ColorPicker;return true;}
   if(key=="sequenceinfo"){out=SessionState::WindowType::SequenceInfo;return true;}
   if(key=="info"||key=="infowindow"){out=SessionState::WindowType::Info;return true;}
@@ -2389,6 +2404,13 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     case SessionState::WindowType::LayoutPool:
     case SessionState::WindowType::LayoutView:
     case SessionState::WindowType::ColorPicker:
+    case SessionState::WindowType::CommandSection:
+    case SessionState::WindowType::CommandWingBar:
+    case SessionState::WindowType::EncoderBar:
+    case SessionState::WindowType::DeskStatus:
+    case SessionState::WindowType::SystemMonitor:
+    case SessionState::WindowType::MessageCenter:
+    case SessionState::WindowType::Performance:
       render_window(s,bx,by,bw,bh,type,show,browser,session,0,i);
       break;
     case SessionState::WindowType::CommandFeedback:
@@ -3078,6 +3100,18 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     if(session.console&&window_cell<SessionState::kWindowCells)render_sequence_window(s,t_,{x,y,w,h},*session.console,session.programmer,session.sequence_windows[window_cell],type==SessionState::WindowType::SequenceContent?SequenceWindowKind::Content:SequenceWindowKind::Tracking);
     else s.stroke_text_line(x+4,y+4,"No linked sequence",t_.text_dim,10);
     break;
+  case SessionState::WindowType::CommandSection:
+  case SessionState::WindowType::CommandWingBar:
+  case SessionState::WindowType::EncoderBar:
+    if(session.console)render_control_window(s,t_,{x,y,w,h},*control_kind_of(type),*session.console,session.programmer,make_control_context(session,session.command?session.command->text():"",session.active_attribute_tab,session.active_value_layer));
+    break;
+  case SessionState::WindowType::DeskStatus:
+  case SessionState::WindowType::SystemMonitor:
+  case SessionState::WindowType::MessageCenter:
+  case SessionState::WindowType::Performance:{
+    static const SystemDiagnostics empty;
+    if(window_cell<SessionState::kWindowCells)render_system_window(s,t_,{x,y,w,h},*system_kind_of(type),session.diagnostics?*session.diagnostics:empty,session.system_windows[window_cell]);
+    break;}
   case SessionState::WindowType::LayoutPool:
     if(session.console&&window_cell<SessionState::kWindowCells)render_layout_pool(s,t_,{x,y,w,h},session.console->layouts(),session.layout_pools[window_cell],session.pool_grid_for(window_cell));
     break;
@@ -3261,7 +3295,7 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   case SessionState::WindowType::PlaybackBig:
   case SessionState::WindowType::PlaybackSmall:
   case SessionState::WindowType::ActionButtons: {
-    if(session.console&&!session.console->source_show().empty()&&type!=SessionState::WindowType::ActionButtons){s.stroke_text_line(x+4,y+4,"Native fader namespace not imported",t_.warn,10);break;}
+    if(session.executors&&session.executors->addressing()==ExecutorAddressing::NativeButtons){s.stroke_text_line(x+4,y+4,"Native fader/button namespace not imported",t_.warn,10);break;}
     const auto kind = type == SessionState::WindowType::PlaybackBig
                           ? gma2port::PlaybackWindowKind::PlaybackBig
                       : (type == SessionState::WindowType::PlaybackSmall || type == SessionState::WindowType::Playback)
@@ -3321,15 +3355,24 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
         if (fill > 0)
           s.fill_rect(bar_x, bar_y + bar_h - fill, 8, fill, t_.accent);
       }
-      const int display_number=bank_i<bank_size?session.executors->executors()[bank_i].number:
-          ((kind==PlaybackWindowKind::ActionButtons?101:1)+(session.executor_bank_two?15:0)+static_cast<int>(i));
+      const int display_number=(kind==PlaybackWindowKind::ActionButtons?101:1)+(session.executor_bank_two?15:0)+static_cast<int>(i);
       s.stroke_text_line(cx + 4, cy + 3, std::to_string(display_number), t_.text, th);
-      if (kind == gma2port::PlaybackWindowKind::ActionButtons)
-        s.stroke_text_line(cx + 4, cy + 16,
-                           bank_i < bank_size && session.executors->sequence_of(bank_i) > 0
-                               ? button_function_name(session.executors->executors()[bank_i].button_function)
-                               : "Empty",
-                           button_on ? t_.well : t_.text_dim, th);
+      if(bank_i<bank_size){
+        const auto& e=session.executors->executors()[bank_i];
+        const auto caption=[&](int dy,std::string name,std::uint32_t color){
+          if(dy+th>=cr.h)return;
+          while(!name.empty()&&stroke_text_width(name,th)>cr.w-8)name.pop_back();
+          if(!name.empty())s.stroke_text_line(cx+4,cy+dy,name,color,th);
+        };
+        if(e.sequence>0){caption(16,e.label.empty()?"Sequence "+std::to_string(e.sequence):e.label,button_on?t_.well:t_.text);
+          if(session.console)if(const int cue=session.console->current_cue_of(e.sequence);cue>0){
+            std::string label="Cue "+std::to_string(cue);if(const auto* found=session.console->find_cue(e.sequence,cue);found&&!found->label.empty())label+=" "+found->label;
+            caption(16+th,label,t_.text_dim);
+          }
+          if(kind==PlaybackWindowKind::ActionButtons)caption(std::max(16+th*2,cr.h-th-3),(e.native_record_present&&!e.native_controls_verified)?"Local Go":button_function_name(e.button_function),t_.text_dim);
+        }else if(e.native_occupied){caption(16,"Native unavailable",t_.warn);caption(16+th,"Class "+std::to_string(e.native_target_class),t_.text_dim);}
+        else if(kind==PlaybackWindowKind::ActionButtons||e.native_record_present)caption(16,"Empty",t_.text_dim);
+      }else if(kind==PlaybackWindowKind::ActionButtons)s.stroke_text_line(cx+4,cy+16,"Unavailable",t_.text_dim,th);
       ++drawn;
     }
     // Action Buttons: the Direct Action switch is drawn in the header and hit-tested by the click
@@ -4854,7 +4897,11 @@ gma2port::InfoPresentation gma2port::info_presentation(const SessionState& sessi
   if(auto selected=c.selected_executor_slot();selected&&c.executors())context.selected_sequence=c.executors()->sequence_of(*selected);
   if(context.selected_sequence>0){context.current_cue=c.current_cue_of(context.selected_sequence);context.next_cue=c.adjacent_cue(context.selected_sequence,context.current_cue,true);}
   context.last_go_object=c.last_started_info_object();
-  out.key=resolve_info_target(session.info_windows[cell],context);if(!out.key)return out;
+  out.key=resolve_info_target(session.info_windows[cell],context);if(!out.key){
+    if(session.info_windows[cell].link==InfoLink::NotLinked&&session.window_native_data_verified[cell]&&session.window_native_data[cell])
+      out.notice="Native Info target unavailable; click Info to pick";
+    return out;
+  }
   const auto k=*out.key;std::string name;
   const auto pool_name=[&](const auto& items,const std::string& id){auto it=std::find_if(items.begin(),items.end(),[&](const auto& i){return i.number==id;});if(it==items.end())return false;name=it->name;return true;};
   std::string address=std::to_string(k.primary);
@@ -5294,4 +5341,13 @@ gma2port::MonitorMetadata gma2port::monitor_metadata(const SessionState& session
     for(const auto& item:show.sequences){int id=0;const char* start=item.number.data();const char* end=start+item.number.size();const auto result=std::from_chars(start,end,id);if(result.ec==std::errc{}&&result.ptr==end&&id>0)m.sequence_names[id]=item.name;}
     if(session.console&&!session.console->source_show().empty())for(const auto& item:show.effects){int id=0;const char* start=item.number.data();const char* end=start+item.number.size();const auto result=std::from_chars(start,end,id);if(result.ec==std::errc{}&&result.ptr==end&&id>0&&!session.console->effects().find(id))++m.unexecutable_effect_count;}
     return m;
+}
+
+std::optional<gma2port::ControlWindowKind> gma2port::control_kind_of(SessionState::WindowType wt){
+    using W=SessionState::WindowType;using K=ControlWindowKind;
+    switch(wt){case W::CommandSection:return K::CommandSection;case W::CommandWingBar:return K::CommandWingBar;case W::EncoderBar:return K::EncoderBar;default:return {};}
+}
+std::optional<gma2port::SystemWindowKind> gma2port::system_kind_of(SessionState::WindowType wt){
+    using W=SessionState::WindowType;using K=SystemWindowKind;
+    switch(wt){case W::DeskStatus:return K::DeskStatus;case W::SystemMonitor:return K::SystemMonitor;case W::MessageCenter:return K::MessageCenter;case W::Performance:return K::Performance;default:return {};}
 }

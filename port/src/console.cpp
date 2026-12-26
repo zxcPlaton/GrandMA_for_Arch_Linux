@@ -410,6 +410,8 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
     const int assigned=executors_->sequence_of(slot);
     if (assigned>0) sequence=assigned;
     else {
+      if(executors_->executors()[slot].native_occupied)
+        return {false,"Store: selected native executor has an unresolved assignment; explicitly reassign it first"};
       // A selected empty executor gets a new unoccupied sequence only after
       // Store succeeds; an empty programmer must not allocate anything.
       if (cmd.store_method==Command::StoreMethod::Remove || cmd.store_method==Command::StoreMethod::Release)
@@ -1132,8 +1134,10 @@ Console::Result Console::executor_action(std::size_t index, ButtonFunction funct
   if (!executors_ || index >= executors_->size())
     return {false, "Executor does not exist"};
   const int seq = executors_->sequence_of(index);
-  if (seq <= 0)
+  if (seq <= 0){
+    if(executors_->executors()[index].native_occupied)return {false,"Executor "+std::to_string(executors_->command_number(index))+": native assigned object is not executable"};
     return {false, "Executor " + std::to_string(executors_->command_number(index)) + ": no sequence assigned"};
+  }
   const int current = current_cue_of(seq);
   switch (function) {
   case ButtonFunction::Flash: {
@@ -2888,6 +2892,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // put every executor back on sequence N and the operator's layout was gone.
       if (executors_ != nullptr) {
         saved.executor_addressing=executors_->addressing();
+        if(saved.executor_addressing==ExecutorAddressing::NativePhysical){saved.native_executor_page_span=executors_->size()/ExecutorBank::kPhysicalPageSize;saved.native_executor_pages=executors_->page_labels();}
         for (std::size_t i = 0; i < executors_->size(); ++i) {
           if (!executors_->has_saved_slot(i)) continue;
           SavedExecutor sx;
@@ -2897,7 +2902,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
           sx.fader = executors_->authored_fader(i);
           sx.button_on = false; // running executor latches are not authored show data
           sx.button_function = executors_->executors()[i].button_function;
-          sx.priority=executors_->executors()[i].priority;
+          const auto& authored=executors_->executors()[i];sx.priority=authored.priority;
+          sx.native_record_present=authored.native_record_present;sx.native_occupied=authored.native_occupied;sx.native_target_class=authored.native_target_class;sx.native_target_id=authored.native_target_id;sx.native_controls_verified=authored.native_controls_verified;
           saved.executors.push_back(sx);
         }
       }
@@ -3067,11 +3073,12 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
             if(std::any_of(executors_->executors().begin(),executors_->executors().end(),[](const auto& e){
               return e.priority!=ExecutorPriority::LegacyMax;}))
               return {false,"Save: native format cannot encode executor priority"};
-            std::map<int, std::tuple<int, std::string, ButtonFunction>> assignments;
-            for (const auto& executor : executors_->executors())
-              assignments[executor.number] = {executor.sequence, executor.label,
-                                              executor.button_function};
-            if (assignments != native_executor_assignments_)
+            std::map<int,NativeExecutorAssignment> assignments;
+            for(const auto& e:executors_->executors()){
+              if(executors_->addressing()==ExecutorAddressing::NativePhysical&&!executors_->has_saved_slot(static_cast<std::size_t>(e.number-1)))continue;
+              assignments[e.number]={e.sequence,e.label,e.button_function,e.native_record_present,e.native_occupied,e.native_target_class,e.native_target_id,e.native_controls_verified,executors_->authored_fader(static_cast<std::size_t>(e.number-1))};
+            }
+            if(assignments!=native_executor_assignments_||executors_->page_labels()!=native_executor_page_labels_||executors_->addressing()!=native_executor_addressing_||executors_->size()!=native_executor_size_)
               return {false, "Save: refusing native " + cmd.path +
                                  ": executor assignments changed; native writer cannot write them"};
           }
@@ -3227,8 +3234,9 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       }
       if (executors_ != nullptr) {
         const auto imported=install_native_executors(*executors_,cmd.path,summary.hierarchy);
-        std::fprintf(stderr,"native-executors: state=%d imported=%zu unresolved=%zu (201..220 only; port Go defaults)\n",
-          static_cast<int>(imported.state),imported.imported,imported.unresolved);
+        std::fprintf(stderr,"native-executors: state=%d imported=%zu unresolved=%zu addressing=%s declared_pages=%zu present_pages=%zu unassigned_records=%zu omitted=%zu (native control functions unverified; port local defaults)\n",
+          static_cast<int>(imported.state),imported.imported,imported.unresolved,executors_->addressing()==ExecutorAddressing::NativePhysical?"physical":"button-fallback",imported.declared_pages,imported.page_labels.size(),imported.unassigned_records,imported.omitted_records);
+        for(const auto& d:imported.diagnostics)std::fprintf(stderr,"native-executors: %s\n",d.c_str());
       }
       record_native_pool_baseline(programmer);
       loaded_file_ = cmd.path;
@@ -3323,7 +3331,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     native_channel_attributes_.clear();
     native_macros_.clear();
     native_timers_.clear();
-    native_executor_assignments_.clear();
+    native_executor_assignments_.clear();native_executor_page_labels_.clear();native_executor_size_=0;
     source_show_.clear();
     restore_info_notes(std::move(saved.info_notes),saved.info_notes_complete,std::move(saved.info_known_objects));
     programmer.set_groups(saved.groups,saved.channel_groups);

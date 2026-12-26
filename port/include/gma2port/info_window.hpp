@@ -105,6 +105,7 @@ struct InfoPresentation {
     std::string title; // real object identity/name, complete title if known
     bool object_exists=false;
     bool notes_available=true,editable=true;
+    std::string notice; // actual unresolved source metadata, not a fictional note
     [[nodiscard]] bool writable()const{return key&&key->valid()&&object_exists&&notes_available&&editable;}
 };
 

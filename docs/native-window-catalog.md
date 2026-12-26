@@ -22,11 +22,11 @@ for this version. That is not a guarantee of other versions or corrupt data.
 | Family | Actual implemented route | Native discriminator(s) | Known scope |
 |---|---|---|---|
 | Channel, DMX, Fixture | Existing real sheets | CHAN, DMX-space, OUTP | Uses decoded patch and programmer; unpatched fixture catalog, fine-resolution physical values and some native layer/options not complete. |
-| Sequence Executor | Existing linked real cue metadata sheet | EXEC | Existing supported cue timing/name/internal Goto scope. Native cue decimals/parts, all metadata and executor namespaces are not complete. |
+| Sequence Executor | Existing linked real cue metadata sheet | EXEC | Existing supported cue timing/name/internal Goto scope. Native cue decimals/parts and all source control assignments and metadata are not complete. Physical namespace decoding described below. |
 | Sequence Content, Sequence Tracking | Actual stored/tracked matrix and stored-cue cell editing | FCON, TRAC | Shared backend, real selected/manual/last-Go link and current/previous/next/manual cue controls; raw values only relabeled on verified patch ownership. Native cue parts, preview layers, loaded-cue semantics and native per-window options still limited. |
 | Group, Effects, Macros, Sequence, Timer, Views | Existing distinct object pools | GROU, ENGI, MACR, SEQU, TIMP, VIEW | Existing supported local object actions. Native object payload decoding and specialized editing still incomplete; no native effect/macro program is inferred. |
 | Presets | All eleven typed pool variants | PRE FF and PRE 00–09 | Independently controlled slot identity, sparse holes retained; no address shift. Values are decoded only for independently verified encodings and mapped targets. |
-| Action Buttons, Playback Big, Playback Small | Existing independent real local playback controls | BUTT, PLAY, WING | Fader/native namespace and full assignment/function data are not complete. |
+| Action Buttons, Playback Big, Playback Small | Existing independent real local playback controls | BUTT, PLAY, WING | Measured source fader/button/X-key namespaces imported as distinct physical positions. Local supported actions only; native authored button/fader functions and priorities are not reconstructed. |
 | Running Playbacks, Running Effects | Shared actual active local models and real local supported controls | EOFF, REFF | No fake native chasers/effects/timecode/preview outputs. Partial effect-layer operations explicitly refused. |
 | Clock | System clock and real local timer | UHR-space | Timecode clock explicitly unavailable without an actual engine; no invented clock digits. |
 | Info | Object-owned note editor, selected/fixed/current/next/last-Go links | SINF | Strict 3.9.63.11 sequence and single-part cue native notes; exact 3.9.60.38 independently corroborated empty shapes only. Unsupported native note bodies are unknown, not empty. Own note persistence. Native note writes refused rather than destructively faked. |
@@ -39,7 +39,9 @@ for this version. That is not a guarantee of other versions or corrupt data.
 The following registry identifiers were measured independently; they are not
 guessed from title abbreviations. A known identifier does not enable its
 native route when the actual object namespace is still missing. Existing
-local playback/timer creation stays distinct from native compatibility.
+timer creation stays distinct from native compatibility, and native playback
+windows require a verified complete physical namespace instead of the
+button-only fallback.
 
 | Tab | Verified type identifiers (menu order) |
 |---|---|
@@ -68,16 +70,16 @@ local playback/timer creation stays distinct from native compatibility.
 | CITP Video Viewer, VPU Pixel Mapper View | Real local media data/mapping and optional authorized service connection; no fabricated video or network devices. |
 | Color Picker (COLW) | Real permanent window using shared declared fixture color engine, HSB/Faders/Raw/Predefined and linked encoder turns. Vendor calibration/gel/Q/wheel mappings not inferred; unavailable modes explicitly refuse. |
 | Command Filter | Actual persisted command attribute-selection/filter controls, not a label. |
-| Command Section (CSEC) | Selected executor cue strip, Master/XFade, Program/Exec Time actual controls. It is not the physical keyboard or Command Overlay. |
-| Command Wing Bar (CBAR) | Actual assigned faders/buttons 1–6 / 101–106, shared hardware command/backend. |
-| Encoder Bar (EBAR) | Actual selected feature/layer/encoder values and shared encoder actions. |
+| Command Section (CSEC) | Actual selected-executor cue strip, shared master, and local supported Go/Back/Off commands. Manual XFade/time controls still unavailable, explicitly identified; not the physical keyboard or Command Overlay. |
+| Command Wing Bar (CBAR) | Implemented assigned physical faders/buttons 1–6 / 101–106 using shared hardware command/backend and exact native position identity. Native authored function controls remain unverified. |
+| Encoder Bar (EBAR) | Implemented actual selected feature/layer/encoder values and shared encoder actions, linked permanent Color Picker and shared selection. Unsupported special controls explicitly refuse. |
 | Masters (EGRM) | Group/Speed/Rate/Playback master families, underlying control model required. |
 | Smart | Actual selected fixture's supported attribute/channel-set controls. |
-| Desk Status | Real station/session/diagnostics state. |
+| Desk Status (STAT) | Implemented actual local process memory/disk/CPU and shared executor/output status. Proprietary MA network/session hardware counters not fabricated. |
 | Help | Original independent help/navigation content, without redistribution of protected vendor manual/assets. |
-| Message Center | Actual runtime message history and severity/filter controls. |
+| Message Center (STAW) | Implemented bounded runtime command/result journal, selectable detail and per-window filters. No fabricated native network messages. |
 | Network Dimmer | Real discovered/authorized dimmer devices and settings, explicit unavailable network state. |
-| Performance, System Monitor | Actual measured local performance/system data. |
+| Performance (PERF), System Monitor (DBUG) | Implemented measured app frame/tick timings, local process sample and timestamped shared diagnostic journal; Pause is view-local. Not a replica of unavailable MA hardware telemetry. |
 | Plugins | Actual plugin object/runtime and explicit execution safety; never execute imported unknown code on render/import. |
 | Sound Input | Actual input device/engine with explicit authorization and unavailable state if no enabled input. |
 
@@ -86,6 +88,31 @@ real data and interaction, responsive common rendering/hit geometry,
 own-format and View persistence, independent fresh-profile/multi-host tests,
 and native import tests on synthetic independent layouts. Unknown or corrupt
 future encodings cannot honestly be guaranteed by a catalogue of one version.
+
+## Verified physical executor records and stored window data
+
+Controlled original MA2 3.9.63.11 data established the distinct physical
+namespaces 1–30, 101–130 and 201–220, the 220-entry positional page,
+source sequence references, separate sparse named pages, and the difference
+between removed null positions and present unassigned records. The same
+full record framing was independently corroborated in 3.9.60.38. The port
+retains actual sparse page presence, all source target identities, unresolved
+occupied records, and high page numbers without aliasing the three banks.
+Own Save/Load preserves this metadata. Ambiguous source formats retain the
+conservative button-only fallback, not invented assignments. Local supported
+button/fader semantics are labeled as local; native authored function,
+priority, control/timing settings and other assigned object classes are not
+inferred. Unknown physical positions are retained as source metadata only,
+not actionable slots. Page/Executor command syntax is still the port's
+integer convention; dotted native command syntax is not claimed.
+
+For verified native Widget framing the four stored raw Data words are
+retained in View persistence. Only measured SINF link modes are applied:
+Selected, Not Linked and Current Cue. Controlled fixed pool/cue Info widgets
+have identical values, so the fixed object target remains an explicit
+unresolved link rather than selecting a different object or faking notes.
+Unverified old-version options stay opaque. Window creation and native
+route availability are not evidence of full proprietary device semantics.
 
 ## External display geometry
 

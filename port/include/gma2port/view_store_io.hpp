@@ -86,7 +86,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data << std::setprecision(std::numeric_limits<double>::max_digits10);
-    data << "GMA2PORT_VIEWS 6 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
+    data << "GMA2PORT_VIEWS 7 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
     for (const auto& [id,view]:store.views()) {
         if(id<=0||id>Store::kMaxViews||id!=view.id||!valid_label(view.name)||
            view.screens.empty()||view.screens.size()>S)return {false,"Invalid stored view"};
@@ -127,7 +127,11 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
                 data << ' ' << layout.linked_layout << ' ' << layout.auto_fit << ' ' << layout.center_x << ' ' << layout.center_y
                      << ' ' << layout.zoom << ' ' << static_cast<int>(layout.tool)
                      << ' ' << static_cast<int>(color.page) << ' ' << static_cast<int>(color.linked) << ' ' << static_cast<int>(color.engine)
-                     << ' ' << color.hide_labels << '\n';
+                     << ' ' << color.hide_labels;
+                for(const auto& filter:option.system.filters)data << ' ' << std::quoted(filter);
+                data << ' ' << option.system.performance_draw << ' ' << bool(option.native_data) << ' ' << option.native_data_semantics_verified;
+                if(option.native_data)for(auto word:*option.native_data)data << ' ' << word;
+                data << '\n';
             }
         }
         if(view.thumbnail){
@@ -171,7 +175,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
         int version=0,buttons=0;
         std::size_t cells=0,screens=0;
         if(!(header>>tag>>version>>cells>>screens>>buttons)||!finished(header)||
-           tag!="GMA2PORT_VIEWS"||(version<1||version>6)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
+           tag!="GMA2PORT_VIEWS"||(version<1||version>7)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
             return reader.error("unsupported format or layout dimensions");
         std::set<std::pair<int,int>> assignments;
         bool seen_button=false;
@@ -258,6 +262,12 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                             if(!(row>>layout.linked_layout>>layout.auto_fit>>layout.center_x>>layout.center_y>>layout.zoom>>tool>>page>>linked>>engine>>color.hide_labels))
                                 return reader.error("invalid Layout/Color window options");
                             layout.tool=static_cast<LayoutTool>(tool);color.page=static_cast<ColorWindowPage>(page);color.linked=static_cast<ColorWindowLink>(linked);color.engine=static_cast<ColorWindowEngine>(engine);
+                        }
+                        if(version>=7){
+                            for(auto& filter:opt.system.filters)if(!(row>>std::quoted(filter)))return reader.error("invalid System window filter");
+                            bool has_data=false;
+                            if(!(row>>opt.system.performance_draw>>has_data>>opt.native_data_semantics_verified))return reader.error("invalid System/native window metadata");
+                            if(has_data){std::array<std::uint32_t,4> words{};for(auto& word:words)if(!(row>>word))return reader.error("invalid raw native window data");opt.native_data=words;}
                         }
                         if(!opt.valid())return reader.error("invalid window options");
                     }

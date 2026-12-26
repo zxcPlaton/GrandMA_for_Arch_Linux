@@ -29,6 +29,12 @@ int main(){
     assert(run(c,p,"Fixture 1").ok);
     const Rect frame{10,12,600,260};
     ColorWindowState state;auto model=color_window_model(c,p);
+    assert(!color_picker_linked_encoders(c,p,state));
+    state.settings.linked=ColorWindowLink::Hsb;
+    auto linked=color_picker_linked_encoders(c,p,state);
+    assert(linked&&(*linked)[0].available&&!(*linked)[0].normalized&&(*linked)[0].value_text=="--");
+    assert(!(*linked)[3].available&&std::string((*linked)[3].attribute).empty());
+    state.settings.linked=ColorWindowLink::None;
     assert(model.primary.applicable&&!model.uniform&&model.raw.size()==4);
     for(const auto& r:model.raw)assert(r.writable&&r.targets.size()==1&&r.targets[0].fixture==1);
     auto l=color_window_layout(frame,state);
@@ -50,7 +56,14 @@ int main(){
     assert(point(c,p,state,frame,l.menu_items[1]).ok); // Link HSB
     assert(color_picker_window_encoder_turn(c,p,state,1,-1.).ok); // saturation 0
     assert(color_picker_window_encoder_turn(c,p,state,0,.5).ok); // achromatic hue changes
+    linked=color_picker_linked_encoders(c,p,state);
+    assert(linked&&(*linked)[0].normalized&&*(*linked)[0].normalized>.80&&
+           std::stoi((*linked)[0].value_text)>255&&(*linked)[0].value_text.ends_with(" deg"));
+    assert((*linked)[1].normalized==0.&&(*linked)[1].value_text=="0%");
+    const auto remembered_hue=(*linked)[0].normalized;
     assert(color_picker_window_encoder_turn(c,p,state,1,1.).ok); // remembered hue
+    linked=color_picker_linked_encoders(c,p,state);
+    assert(linked&&(*linked)[0].normalized==remembered_hue&&(*linked)[1].value_text=="100%");
     assert(!color_picker_window_encoder_turn(c,p,state,3,1.).consumed);
     assert(color_window_model(c,p).uniform->saturation==1.);
     // The permanent window includes Predefined rods in 12 × 4 (not a fake
@@ -58,6 +71,15 @@ int main(){
     set_page(c,p,state,frame,ColorWindowPage::Predefined);l=color_window_layout(frame,state);
     assert(point(c,p,state,frame,l.predefined[6][3]).ok); // 180deg cyan
     model=color_window_model(c,p);assert(model.uniform&&near(model.uniform->hue,180.));
+    state.settings.linked=ColorWindowLink::Cmy;
+    linked=color_picker_linked_encoders(c,p,state);
+    assert(linked&&std::string((*linked)[0].attribute)=="Cyan"&&(*linked)[0].value_text=="100%"&&
+           (*linked)[1].value_text=="0%"&&(*linked)[2].value_text=="0%");
+    state.settings.linked=ColorWindowLink::Rgb;
+    linked=color_picker_linked_encoders(c,p,state);
+    assert(linked&&std::string((*linked)[0].attribute)=="Red"&&(*linked)[0].value_text=="0%"&&
+           (*linked)[1].value_text=="100%"&&(*linked)[2].value_text=="100%");
+    state.settings.linked=ColorWindowLink::Hsb;
     const auto before=p.output_attributes();
     // Raw direct White channel on the declared RGBW profile changes only
     // this actual channel, does not recompute the primary mix.
@@ -73,6 +95,8 @@ int main(){
     // or pretending RGB. Raw still targets the one explicitly declared White.
     assert(run(c,p,"Fixture 1 Thru 2").ok);model=color_window_model(c,p);
     assert(!model.primary.applicable);
+    linked=color_picker_linked_encoders(c,p,state);
+    assert(linked&&std::all_of(linked->begin(),linked->end(),[](const auto& e){return !e.available&&!e.normalized&&std::string(e.attribute).empty();}));
     set_page(c,p,state,frame,ColorWindowPage::Hsb);l=color_window_layout(frame,state);
     after=p.output_attributes();assert(!point(c,p,state,frame,l.palette).ok&&p.output_attributes()==after);
     assert(!point(c,p,state,frame,l.q).ok&&p.output_attributes()==after);
@@ -99,6 +123,8 @@ int main(){
     assert(point(c,p,state,frame,l.menu_items[2]).ok);
     l=color_window_layout(frame,state);assert(!point(c,p,state,frame,l.palette).ok&&p.output_attributes()==after);
     assert(!color_picker_window_encoder_turn(c,p,state,0,.1).ok&&p.output_attributes()==after);
+    linked=color_picker_linked_encoders(c,p,state);
+    assert(linked&&std::all_of(linked->begin(),linked->end(),[](const auto& e){return !e.available&&!e.normalized;}));
     // All five actual page geometries render within caller-owned frame,
     // small frames remain bounded and every nonempty hit is inside them.
     Theme theme;

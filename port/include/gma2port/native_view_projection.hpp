@@ -11,6 +11,7 @@ struct NativeProjectionOptions {
     // User-supplied source grid for Extern 1/2, in raw original cells. A
     // supplied grid must contain *every* stored window in that profile.
     std::array<std::optional<NativeGridSize>,2> external_grids{};
+    bool native_physical_available=true; // actual importer may explicitly refuse full native namespace
 };
 // Minimum visible virtual canvases: actual occupied extents + measured 15×10
 // default external workspace, never an assertion of the authored canvas.

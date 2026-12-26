@@ -305,11 +305,14 @@ public:
         }
         native_macros_ = macros_;
         native_timers_ = timers_;
-        native_executor_assignments_.clear();
-        if (executors_)
-            for (const auto& executor : executors_->executors())
-                native_executor_assignments_[executor.number] = {executor.sequence, executor.label,
-                                                                  executor.button_function};
+        native_executor_assignments_.clear();native_executor_page_labels_.clear();
+        if (executors_){
+            native_executor_page_labels_=executors_->page_labels();native_executor_addressing_=executors_->addressing();native_executor_size_=executors_->size();
+            for (const auto& e : executors_->executors()){
+                if(executors_->addressing()==ExecutorAddressing::NativePhysical&&!executors_->has_saved_slot(static_cast<std::size_t>(e.number-1)))continue;
+                native_executor_assignments_[e.number] = {e.sequence,e.label,e.button_function,e.native_record_present,e.native_occupied,e.native_target_class,e.native_target_id,e.native_controls_verified,executors_->authored_fader(static_cast<std::size_t>(e.number-1))};
+            }
+        }
     }
 
     // Timing the next Store will record, as set by Fade/Delay.
@@ -567,7 +570,11 @@ private:
     std::map<std::pair<int, int>, std::string> native_channel_attributes_;
     std::map<int, std::vector<std::string>> native_macros_;
     std::map<int, TimerState> native_timers_;
-    std::map<int, std::tuple<int, std::string, ButtonFunction>> native_executor_assignments_;
+    using NativeExecutorAssignment=std::tuple<int,std::string,ButtonFunction,bool,bool,std::uint32_t,std::uint32_t,bool,double>;
+    std::map<int,NativeExecutorAssignment> native_executor_assignments_;
+    std::map<std::size_t,std::string> native_executor_page_labels_;
+    ExecutorAddressing native_executor_addressing_=ExecutorAddressing::Legacy;
+    std::size_t native_executor_size_=0;
     // The programmer's contribution to the output. It used to be written straight into
     // seats_[1].set_values(), which is also sequence 1's fade engine: selecting another fixture
     // or `Off Fixture 1` wiped the level cue 999 was playing (audit R3 §3.3). Kept apart and

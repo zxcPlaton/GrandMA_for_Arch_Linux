@@ -59,6 +59,18 @@ struct ColorWindowState {
     std::string notice;
     bool notice_ok=true;
 };
+// Shared linked toolbar presentation. The normalized value drives the same
+// physical dial position, while value_text retains the actual degree or
+// percent unit (Hue is not an 8-bit DMX decimal). An available but unstaged
+// or mixed color uses "--"; unavailable controls and dial four are blank.
+struct ColorLinkedEncoder {
+    const char* attribute="";
+    bool available=false;
+    std::optional<double> normalized;
+    std::string value_text;
+};
+[[nodiscard]] std::optional<std::array<ColorLinkedEncoder,4>> color_picker_linked_encoders(
+    const Console&,const Programmer&,const ColorWindowState&);
 struct ColorWindowLayout {
     Rect frame,title,options,linked,page,engine,body,palette,brightness,q,notice;
     std::array<Rect,9> faders{},fader_labels{};

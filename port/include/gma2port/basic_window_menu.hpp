@@ -42,16 +42,16 @@ inline constexpr BasicWindowItem basic_presets[] = {
     {"Dynamic","Preset Dynamic",0x505245ffu},{"All","Preset All",0x50524500u},{"1 Dimmer","Preset Dimmer",0x50524501u},{"2 Position","Preset Position",0x50524502u},{"3 Gobo","Preset Gobo",0x50524503u},
     {"4 Color","Preset Color",0x50524504u},{"5 Beam","Preset Beam",0x50524505u},{"6 Focus","Preset Focus",0x50524506u},{"7 Control","Preset Control",0x50524507u},{"8 Shapers","Preset Shapers",0x50524508u},{"9 Video","Preset Video",0x50524509u}};
 inline constexpr BasicWindowItem basic_playbacks[] = {
-    {"Action\nButtons","Action Buttons",0x42555454u,false},{"Playback\nBig","Playback Big",0x504c4159u,false},{"Playback\nSmall","Playback Small",0x57494e47u,false},
+    {"Action\nButtons","Action Buttons",0x42555454u},{"Playback\nBig","Playback Big",0x504c4159u},{"Playback\nSmall","Playback Small",0x57494e47u},
     {"Running\nEffects","Running Effects",0x52454646u},{"Running\nPlaybacks","Running Playbacks",0x454f4646u}};
 inline constexpr BasicWindowItem basic_other[] = {
     {"Agenda",nullptr,0x4147454eu},{"CITP Video\nViewer",nullptr,0x43495450u},{"Clock","Clock",native_window_fourcc('U','H','R',' ')},{"Color Picker","Color Picker",native_window_fourcc('C','O','L','W')},
-    {"Command\nFilter",nullptr,0x4346494cu},{"Command\nSection",nullptr,native_window_fourcc('C','S','E','C')},{"Command\nWing Bar",nullptr,native_window_fourcc('C','B','A','R')},{"Encoder Bar",nullptr,native_window_fourcc('E','B','A','R')},
+    {"Command\nFilter",nullptr,0x4346494cu},{"Command\nSection","Command Section",native_window_fourcc('C','S','E','C')},{"Command\nWing Bar","Command Wing Bar",native_window_fourcc('C','B','A','R')},{"Encoder Bar","Encoder Bar",native_window_fourcc('E','B','A','R')},
     {"Info","Info",native_window_fourcc('S','I','N','F')},{"Layout View","Layout View",native_window_fourcc('L','A','Y','O')},{"Masters",nullptr,native_window_fourcc('E','G','R','M')},{"Sequence Info","Sequence Info",native_window_fourcc('I','N','F','O')},{"Smart",nullptr,0x534d4152u},
     {"Stage","Stage",native_window_fourcc('S','T','G','E')},{"Timecode\nView",nullptr,0x54434456u},{"VPU Pixel\nMapper View",nullptr,0x504d4745u}};
 inline constexpr BasicWindowItem basic_system[] = {
-    {"Command Line","Command Feedback",0x434f4e53u},{"Desk Status",nullptr,0x53544154u},{"Help",nullptr,0x484c5056u},{"Message\nCenter",nullptr,0x53544157u},
-    {"Network\nDimmer",nullptr,0x454e4450u},{"Performance",nullptr,0x50455246u},{"Plugins",nullptr,0x53435249u},{"Sound Input",nullptr,0x534f554eu},{"System\nMonitor",nullptr,0x44425547u}};
+    {"Command Line","Command Feedback",0x434f4e53u},{"Desk Status","Desk Status",0x53544154u},{"Help",nullptr,0x484c5056u},{"Message\nCenter","Message Center",0x53544157u},
+    {"Network\nDimmer",nullptr,0x454e4450u},{"Performance","Performance",0x50455246u},{"Plugins",nullptr,0x53435249u},{"Sound Input",nullptr,0x534f554eu},{"System\nMonitor","System Monitor",0x44425547u}};
 inline constexpr std::span<const BasicWindowItem> basic_window_items(BasicWindowTab tab) {
     switch(tab) {
     case BasicWindowTab::Sheets:return basic_sheets;

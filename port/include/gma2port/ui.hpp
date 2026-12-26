@@ -10,6 +10,8 @@
 #include "gma2port/info_window.hpp"
 #include "gma2port/monitor_windows.hpp"
 #include "gma2port/color_picker_window.hpp"
+#include "gma2port/control_windows.hpp"
+#include "gma2port/system_windows.hpp"
 #include "gma2port/layout_window.hpp"
 #include "gma2port/view_store.hpp"
 #include "gma2port/view_ui.hpp"
@@ -556,6 +558,13 @@ struct SessionState {
         LayoutPool,
         LayoutView,
         ColorPicker,
+        CommandSection,
+        CommandWingBar,
+        EncoderBar,
+        DeskStatus,
+        SystemMonitor,
+        MessageCenter,
+        Performance,
     };
     // An internal 16×8 original grid can hold at most 128 nonoverlapping
     // one-cell widgets. Do not lose a valid imported view merely because the
@@ -580,7 +589,9 @@ struct SessionState {
     ObjectKind default_keyword=ObjectKind::Channel;
     struct FeedbackEntry { std::string command, result; bool ok=true; };
     std::vector<FeedbackEntry> feedback;
+    SystemDiagnostics* diagnostics=nullptr; // single app runtime, never copied with a View
     void record_feedback(std::string command,std::string result,bool ok) {
+        if(diagnostics)diagnostics->record_feedback(command,result,ok);
         if(feedback.size()>=256)feedback.erase(feedback.begin());
         feedback.push_back({std::move(command),std::move(result),ok});
     }
@@ -827,6 +838,11 @@ struct SessionState {
     std::array<std::array<SheetOptionsState,kWindowCells>,kScreenViewCount> screen_sheet_options{};
     WindowAuxStates<std::uint32_t,kWindowCells> window_native_types{};
     WindowAuxStates<WindowAuxStates<std::uint32_t,kWindowCells>,kScreenViewCount> screen_native_types{};
+    using NativeWindowData=std::optional<std::array<std::uint32_t,4>>;
+    WindowAuxStates<NativeWindowData,kWindowCells> window_native_data{};
+    WindowAuxStates<WindowAuxStates<NativeWindowData,kWindowCells>,kScreenViewCount> screen_native_data{};
+    WindowAuxStates<std::uint8_t,kWindowCells> window_native_data_verified{};
+    WindowAuxStates<WindowAuxStates<std::uint8_t,kWindowCells>,kScreenViewCount> screen_native_data_verified{};
     WindowAuxStates<NativeCellGeometry,kWindowCells> window_native_geometry{};
     WindowAuxStates<WindowAuxStates<NativeCellGeometry,kWindowCells>,kScreenViewCount> screen_native_geometry{};
     WindowAuxStates<SequenceSheetState,kWindowCells> sequence_windows{};
@@ -841,13 +857,15 @@ struct SessionState {
     WindowAuxStates<WindowAuxStates<LayoutViewState,kWindowCells>,kScreenViewCount> screen_layout_windows{};
     WindowAuxStates<ColorWindowState,kWindowCells> color_windows{};
     WindowAuxStates<WindowAuxStates<ColorWindowState,kWindowCells>,kScreenViewCount> screen_color_windows{};
-    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};layout_pools[cell]={};layout_windows[cell]={};color_windows[cell]={};}
+    WindowAuxStates<SystemWindowState,kWindowCells> system_windows{};
+    WindowAuxStates<WindowAuxStates<SystemWindowState,kWindowCells>,kScreenViewCount> screen_system_windows{};
+    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_data[cell].reset();window_native_data_verified[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};layout_pools[cell]={};layout_windows[cell]={};color_windows[cell]={};system_windows[cell]={};}
     [[nodiscard]] WindowPersistentOptions window_options(std::size_t cell)const{
         if(cell>=kWindowCells)return {};
-        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings,layout_windows[cell].settings,color_windows[cell].settings};
+        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings,layout_windows[cell].settings,color_windows[cell].settings,system_windows[cell].settings,window_native_data[cell],window_native_data_verified[cell]!=0};
     }
     void restore_window_options(std::size_t cell,const WindowPersistentOptions& o){if(cell>=kWindowCells)return;
-        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;layout_windows[cell].settings=o.layout;color_windows[cell].settings=o.color;
+        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;layout_windows[cell].settings=o.layout;color_windows[cell].settings=o.color;system_windows[cell].settings=o.system;window_native_data[cell]=o.native_data;window_native_data_verified[cell]=o.native_data_semantics_verified?1:0;
     }
 
     [[nodiscard]] PoolKind pool_variant_for(std::size_t cell) const {
@@ -1227,6 +1245,8 @@ private:
 // executor, Last Go follows the last Go pressed. Returns 0 -- not sequence 1 -- when there is no
 // answer, so the caller can say "not linked" instead of silently showing the first sequence.
 [[nodiscard]] int cue_sheet_sequence(const SessionState& session);
+[[nodiscard]] std::optional<ControlWindowKind> control_kind_of(SessionState::WindowType);
+[[nodiscard]] std::optional<SystemWindowKind> system_kind_of(SessionState::WindowType);
 [[nodiscard]] std::optional<MonitorWindowKind> monitor_kind_of(SessionState::WindowType);
 [[nodiscard]] MonitorMetadata monitor_metadata(const SessionState&,const ShowSummary&);
 [[nodiscard]] InfoPresentation info_presentation(const SessionState& session,const ShowSummary& show,std::size_t cell);

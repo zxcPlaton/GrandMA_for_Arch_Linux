@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string_view>
@@ -13,7 +14,7 @@ namespace gma2port {
 // for its first slot. Native imports only know physical buttons 201..220 and
 // keep those in 30-wide pages. New independent shows keep full physical
 // numbers: selecting fader 1 must not select or assign buttons 101 or 201.
-enum class ExecutorAddressing { Legacy, NativeButtons, Physical };
+enum class ExecutorAddressing { Legacy, NativeButtons, Physical, NativePhysical };
 
 enum class ButtonFunction { Go, GoBack, Pause, Off, Toggle, Flash };
 constexpr std::size_t kButtonFunctionCount = 6;
@@ -38,6 +39,12 @@ struct Executor {
     bool button_on = false;
     ButtonFunction button_function = ButtonFunction::Go;
     ExecutorPriority priority=ExecutorPriority::LegacyMax;
+    // Actual source assignment identity is distinct from a resolved, playable
+    // sequence. A class105 unassigned record and a missing record are not
+    // interchangeable; unrecognized occupied objects never become fake empty.
+    bool native_record_present=false,native_occupied=false;
+    std::uint32_t native_target_class=0,native_target_id=0;
+    bool native_controls_verified=false;
 };
 
 // A bank of independently assignable physical or imported executors.
@@ -58,9 +65,16 @@ public:
                        ExecutorAddressing addressing = ExecutorAddressing::Legacy);
     // Physical slots are addressable controls, not evidence that any sequence exists.
     static constexpr std::size_t kPhysicalPageSize = 220;
-    static constexpr std::size_t kMaxSlots = 9999; // independent show format bound
+    static constexpr std::size_t kMaxSlots = 9999; // existing local/legacy own-format bound
+    static constexpr std::size_t kMaxNativeSlots = 999*kPhysicalPageSize; // bounded native page pool
     static constexpr std::size_t kInvalidSlot = static_cast<std::size_t>(-1);
     [[nodiscard]] ExecutorAddressing addressing() const { return addressing_; }
+    [[nodiscard]] bool native_addressing() const{return addressing_==ExecutorAddressing::NativeButtons||addressing_==ExecutorAddressing::NativePhysical;}
+    [[nodiscard]] bool physical_addressing()const{return addressing_==ExecutorAddressing::Physical||addressing_==ExecutorAddressing::NativePhysical;}
+    // For NativePhysical every key is an actually stored page, even if its
+    // authored label is empty. Positional null pages stay absent.
+    bool set_page_labels(std::map<std::size_t,std::string> labels);
+    [[nodiscard]] const std::map<std::size_t,std::string>& page_labels()const{return page_labels_;}
     // A printed number on a specified page; no result for an unimplemented
     // domain or a page which the loaded show does not carry.
     [[nodiscard]] std::optional<std::size_t> display_slot(std::size_t page_zero, int number) const;
@@ -112,6 +126,7 @@ public:
 private:
     ExecutorAddressing addressing_ = ExecutorAddressing::Legacy;
     std::vector<Executor> executors_;
+    std::map<std::size_t,std::string> page_labels_;
     std::vector<double> saved_fader_; // level to restore after a flash
     std::vector<bool> flashing_;
 };

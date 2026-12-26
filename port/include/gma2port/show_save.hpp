@@ -69,6 +69,9 @@ struct SavedExecutor {
     bool button_on = false;
     ButtonFunction button_function = ButtonFunction::Go;
     ExecutorPriority priority=ExecutorPriority::LegacyMax;
+    bool native_record_present=false,native_occupied=false;
+    std::uint32_t native_target_class=0,native_target_id=0;
+    bool native_controls_verified=false;
 };
 
 struct SavedEffect {
@@ -107,6 +110,8 @@ struct SavedTimer {
 
 struct SavedShow {
     ExecutorAddressing executor_addressing = ExecutorAddressing::Legacy; // absent from older files
+    std::size_t native_executor_page_span=0;
+    std::map<std::size_t,std::string> native_executor_pages; // every real page, unnamed included
     std::vector<SavedCue> cues;
     std::vector<SavedEffect> effects;
     std::vector<SavedExecutor> executors;
