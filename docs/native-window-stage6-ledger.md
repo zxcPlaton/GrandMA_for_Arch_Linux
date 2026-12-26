@@ -18,10 +18,14 @@ file was not rechecked after shutdown.
 
 **Action evidence:** the real supported action attempted/observed below
 is distinct from window creation, proprietary original behavior or hardware
-parity. Unless marked prior exact (predecessor SHA
-`44d829378b651c8d9eb3f45f2ca29582b3ecbad49c23bb6c9ed9845134396f20`),
-the action test passed the optimized ELF above, using synthetic data and
-zero physical output. Pending exact reruns remain explicit. Native missing
+parity. Every action test listed passed the exact optimized ELF above, using
+synthetic data and zero physical output. The complete fixture-World and
+MAtricks gate passed uninterrupted, including 18 exact ordered groups,
+shared compact Fixture/Channel hits, hidden Layout no retarget, scoped cue
+values, Save/Load, actual Backup New and fresh Next `[13,12]`. Prior exact
+predecessor `44d829378b651c8d9eb3f45f2ca29582b3ecbad49c23bb6c9ed9845134396f20`
+receipts remain separate. The normalized catalogue and independent action
+ledgers distinguish original menu type identity from what we truly tested. Native missing
 options, unknown bodies, disconnected devices, or unknown author canvas
 are honest no-source/options/geometry notices, not missing window types.
 
@@ -43,7 +47,7 @@ are honest no-source/options/geometry notices, not missing window types.
 | `4C415950` | Layout Pool | Actual selected local layout and real Image placement reference; own restart | `live_agenda_media_acceptance; live_native_layout_acceptance` | Unknown native shapes/refs preserved without invented geometry. |
 | `4D414352` | Macro | Actual local Macro5 row runs Fixture1 At50; exact simulated DMX and saved cue50 | `live_ordinary_pools_acceptance` | Current list body, not original sparse tile grid; blank inert; unknown native code not executed. |
 | `5346494C` | Masks | Actual sparse native Mask/selected rule and own mask, Channel row and unknown fallback | `live_selection_pool_acceptance; live_smart_help_mask_acceptance` | Unknown mask facts remain explicitly unavailable. |
-| `4D415458` | MAtricks | Actual MAtricks ordered Store/Recall, physical Next/Prev/Set and persisted groups | `live_programming_access_acceptance [prior exact; final rerun pending]` | Unverified native/custom modes guarded; interleave implemented, not all MAtricks algorithms. |
+| `4D415458` | MAtricks | Actual MAtricks ordered Store/Recall, physical Next/Prev/Set and persisted groups | `live_programming_access_acceptance` | Unverified native/custom modes guarded; interleave implemented, not all MAtricks algorithms. |
 | `50414743` | Pages Channel | Actual local sequential Page1/2, green C, typed logical Ch1→2.7; native sparse refs retained | `live_stage6_auxiliary_acceptance` | No native channel-fader playback or unverified links executed. |
 | `50414745` | Pages Exec | Actual Page3/1 green selection and null2 refusal; physical independent namespaces | `live_pages_timecode_acceptance` | Known physical namespaces only, unverified native record controls remain opaque. |
 | `53455155` | Sequence | Actual Sequence7 row selection/no auto play; explicit Go/Off shared DMX and own restore | `live_ordinary_pools_acceptance` | Current list body, not native sparse tile grid; no direct pool Go button or empty tile target. |
@@ -52,7 +56,7 @@ are honest no-source/options/geometry notices, not missing window types.
 | `54494D50` | Timer | Actual Timer3 grid select, Countdown37.25s run/freeze/Off, Stopwatch1 and own reload stopped | `live_stage6_auxiliary_acceptance; live_monitor_acceptance` | Unknown native timers and unsupported alert/trigger modes refused. |
 | `56494557` | View Pool | Actual named View Store/clear/recall across every route, own working layout scope | `live_all_window_catalog_acceptance; live_native_view_import_acceptance` | Unverified native per-window settings preserved opaque; not original author canvas guess. |
 | `444D5850` | Universes | Actual Universe pool U3→U1 with genuine patched universes | `live_pages_timecode_acceptance` | No route/output transport; no fake network devices. |
-| `57454C54` | Worlds | Actual fixture-only World7 restricts hidden fixture and shared sheets/Layout, cue scope and Full recovery | `live_programming_access_acceptance [prior exact; final rerun pending]` | Attribute-restricted/unknown Worlds refused, not universal World support. |
+| `57454C54` | Worlds | Actual fixture-only World7 restricts hidden fixture and shared sheets/Layout, cue scope and Full recovery | `live_programming_access_acceptance` | Attribute-restricted/unknown Worlds refused, not universal World support. |
 | `505245FF` | Preset Dynamic | Actual feature-tab Dynamic Color/Position Store and recall as 4.2/2.2, distinct identities and exact cue links | `live_preset_variants_acceptance` | No PREFF object or All alias; other Dynamic feature tabs not individually asserted. |
 | `50524500` | Preset All | Actual held Selective Store and pool recall, 9 exact declared values and stored cue links | `live_preset_variants_acceptance` | Actual declared local numeric attributes only; not real fixture-specific hardware behavior. |
 | `50524501` | Preset Dimmer | Actual held Selective Store and Dimmer pool recall, exact category value and stored cue link; sparse native source recall | `live_preset_variants_acceptance; live_native_preset_acceptance` | Actual declared local numeric attributes only; not real fixture-specific hardware behavior. |
