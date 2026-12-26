@@ -16,6 +16,7 @@ int main(){Console c;Programmer p;ExecutorBank bank;bank.new_show();c.set_execut
  yes(c,p,"Patch Fixture 1 At Universe 1 Address 11 Type Dimmer");yes(c,p,"Patch Fixture 2 At Universe 1 Address 12 Type Dimmer");
  yes(c,p,"Fixture 1");yes(c,p,"Store Group 3");yes(c,p,"Fixture 1 + 2 At 80");
  yes(c,p,"Assign Group 3 At Executor 2.5");const auto slot=bank.display_slot(1,5);assert(slot&&bank.executors()[*slot].group_master==3&&bank.sequence_of(*slot)==0&&bank.fader(*slot)==1.);
+ yes(c,p,"Label Group 3 \"Front master\"");assert(bank.executors()[*slot].label=="Front master");
  picture(c,80,80);assert(c.set_physical_fader(*slot,.5).ok);picture(c,40,80);
  no(c,p,"Assign Executor 225 Sequence 7");no(c,p,"Patch Fixture 1 At Universe 1 Address 21");no(c,p,"Delete Group 3");assert(c.select_executor_slot(*slot));no(c,p,"Store Cue 1");
  assert(c.stage6().group_masters.set_mode(bank,p,{2,5},GroupMasterMode::Additive).ok);c.sync_group_master_bank();assert(c.set_physical_fader(*slot,.9).ok);picture(c,90,80);

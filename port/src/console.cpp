@@ -2187,7 +2187,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       const int number = cmd.target.ranges.front().from;
       if (programmer.group_members(number).empty())
         return {false, "Label: group " + std::to_string(number) + " does not exist"};
-      programmer.label_group(number, cmd.label);group_master_sync_programmer(programmer);
+      programmer.label_group(number, cmd.label);group_master_sync_programmer(programmer);sync_group_master_bank();
       last_message_ = "Labelled group " + std::to_string(number);
       return {true, last_message_};
     }
