@@ -148,8 +148,11 @@ struct SavedShow {
     std::map<int, std::vector<std::string>> macros;
     std::map<int, SavedTimer> timers; // user timers 2..9999; stopwatch 1 is predefined
     // Object-owned Info notes, not transient editor text or window settings.
-    // Native note decode has not been verified; conversion preserves that
+    // Native note decode is partial; conversion preserves that
     // uncertainty rather than claiming the original show had no notes.
+    std::map<int,LayoutObject> layouts;
+    int selected_layout=0;
+    bool layout_pool_complete=true;
     InfoNoteStore info_notes;
     std::set<InfoObjectKey> info_known_objects;
     bool info_notes_complete=true;

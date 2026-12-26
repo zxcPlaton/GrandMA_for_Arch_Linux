@@ -897,7 +897,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 24; }
+std::size_t Ui::window_type_count() { return 27; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -931,6 +931,9 @@ const char* Ui::window_type_name(std::size_t index) {
   case 21: return "Running Playbacks";
   case 22: return "Running Effects";
   case 23: return "Sequence Info";
+  case 24: return "Layout Pool";
+  case 25: return "Layout View";
+  case 26: return "Color Picker";
   default: return nullptr;
   }
 }
@@ -955,6 +958,9 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if(key=="clock"){out=SessionState::WindowType::Clock;return true;}
   if(key=="runningplaybacks"){out=SessionState::WindowType::RunningPlaybacks;return true;}
   if(key=="runningeffects"){out=SessionState::WindowType::RunningEffects;return true;}
+  if(key=="layoutpool"){out=SessionState::WindowType::LayoutPool;return true;}
+  if(key=="layoutview"){out=SessionState::WindowType::LayoutView;return true;}
+  if(key=="colorpicker"){out=SessionState::WindowType::ColorPicker;return true;}
   if(key=="sequenceinfo"){out=SessionState::WindowType::SequenceInfo;return true;}
   if(key=="info"||key=="infowindow"){out=SessionState::WindowType::Info;return true;}
   if (key == "playback" || key == "executor" || key == "executors") { out = SessionState::WindowType::Playback; return true; }
@@ -2380,6 +2386,9 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     case SessionState::WindowType::RunningPlaybacks:
     case SessionState::WindowType::RunningEffects:
     case SessionState::WindowType::SequenceInfo:
+    case SessionState::WindowType::LayoutPool:
+    case SessionState::WindowType::LayoutView:
+    case SessionState::WindowType::ColorPicker:
       render_window(s,bx,by,bw,bh,type,show,browser,session,0,i);
       break;
     case SessionState::WindowType::CommandFeedback:
@@ -3068,6 +3077,15 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
   case SessionState::WindowType::SequenceTracking:
     if(session.console&&window_cell<SessionState::kWindowCells)render_sequence_window(s,t_,{x,y,w,h},*session.console,session.programmer,session.sequence_windows[window_cell],type==SessionState::WindowType::SequenceContent?SequenceWindowKind::Content:SequenceWindowKind::Tracking);
     else s.stroke_text_line(x+4,y+4,"No linked sequence",t_.text_dim,10);
+    break;
+  case SessionState::WindowType::LayoutPool:
+    if(session.console&&window_cell<SessionState::kWindowCells)render_layout_pool(s,t_,{x,y,w,h},session.console->layouts(),session.layout_pools[window_cell],session.pool_grid_for(window_cell));
+    break;
+  case SessionState::WindowType::LayoutView:
+    if(session.console&&window_cell<SessionState::kWindowCells)render_layout_view(s,t_,{x,y,w,h},session.console->layouts(),*session.console,session.programmer,session.layout_windows[window_cell]);
+    break;
+  case SessionState::WindowType::ColorPicker:
+    if(session.console&&session.programmer&&window_cell<SessionState::kWindowCells)render_color_picker_window(s,t_,{x,y,w,h},*session.console,*session.programmer,session.color_windows[window_cell]);
     break;
   case SessionState::WindowType::Clock:
   case SessionState::WindowType::RunningPlaybacks:
@@ -4849,6 +4867,7 @@ gma2port::InfoPresentation gma2port::info_presentation(const SessionState& sessi
     case InfoObjectKind::Preset:{address+="."+std::to_string(k.secondary);if(Programmer::preset_key_valid(k.primary,k.secondary)&&session.programmer){const int key=Programmer::preset_key(k.primary,k.secondary);if(session.programmer->presets().count(key)){out.object_exists=true;name=session.programmer->preset_label(key);}}if(!out.object_exists)out.object_exists=pool_name(show.presets,address);break;}
     case InfoObjectKind::Macro:out.object_exists=c.macros().count(k.primary)||pool_name(show.macros,address);break;
     case InfoObjectKind::Effect:if(const auto* e=c.effects().find(k.primary)){out.object_exists=true;name=e->name;}else out.object_exists=pool_name(show.effects,address);break;
+    case InfoObjectKind::Layout:if(const auto* o=c.layouts().find(k.primary)){out.object_exists=true;name=o->name;}break;
     case InfoObjectKind::Timer:{auto it=c.timers().find(k.primary);if(it!=c.timers().end()){out.object_exists=true;name=it->second.name;}else out.object_exists=pool_name(show.timers,address);break;}
     case InfoObjectKind::View:address=std::to_string(k.secondary);if(auto* v=session.user_views.find(k.secondary)){out.object_exists=true;name=v->name;}break;
     case InfoObjectKind::Executor:if(c.executors()){address=std::to_string(k.primary)+"."+std::to_string(k.secondary);if(auto i=c.executors()->display_slot(static_cast<std::size_t>(k.primary-1),k.secondary)){out.object_exists=true;name=c.executors()->executors()[*i].label;}}break;

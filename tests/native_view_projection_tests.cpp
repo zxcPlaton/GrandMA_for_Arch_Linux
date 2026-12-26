@@ -20,7 +20,7 @@ void catalog_identity_tests(){
         if(!entry.native_type)continue;
         assert(seen.insert(entry.native_type).second);
         assert(basic_window_from_native_type(entry.native_type)==&entry);
-        if(!entry.type)continue;
+        if(!entry.type||!entry.native_ready)continue;
         W expected;assert(Ui::window_type_from_name(entry.type,expected));
         NativeView v;v.slot=slot;v.name="Registry "+std::to_string(slot);v.display_mask=2;
         v.widgets={widget(1,entry.native_type,2,1,7,3)};profile.views.emplace(slot,v);
@@ -32,7 +32,7 @@ void catalog_identity_tests(){
         ++slot;
       }
     }
-    assert(seen.size()>=8&&!basic_window_from_native_type(0)&&!basic_window_from_native_type(0x54455354));
+    assert(seen.size()==67&&!basic_window_from_native_type(0)&&!basic_window_from_native_type(0x54455354));
     // Empty reserved records are affirmative source settings, not window
     // types or missing physical clients. Nonempty unverified displays retain
     // explicit refusal, and unknown discriminators retain their raw suffix.

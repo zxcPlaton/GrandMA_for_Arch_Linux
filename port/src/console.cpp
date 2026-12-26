@@ -1,5 +1,6 @@
 #include "gma2port/console.hpp"
 #include "gma2port/native_info_notes.hpp"
+#include "gma2port/native_layouts.hpp"
 #include "gma2port/artnet.hpp"
 #include "gma2port/native_save.hpp"
 #include "gma2port/native_executor_import.hpp"
@@ -1367,6 +1368,7 @@ Console::PlaybackLevels Console::playback_levels() const {
 }
 
 Programmer::Result Console::apply_programmer(const Command& cmd, Programmer& programmer) const {
+  if(cmd.target.kind==ObjectKind::Layout||cmd.container.kind==ObjectKind::Layout)return {true,""};
   if(cmd.kind!=CommandKind::SetAt ||
      (cmd.at.mode!=AtMode::RelativeAdd && cmd.at.mode!=AtMode::RelativeSub))
     return programmer.apply(cmd,&patch_);
@@ -1411,6 +1413,21 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       dirty_=true;
     }
     return {result.ok,"IfOutput: "+std::to_string(programmer.selection().size())+" selected"};
+  }
+  if(cmd.target.kind==ObjectKind::Layout||cmd.container.kind==ObjectKind::Layout){
+    const auto exact=[](const Selector& sel){return sel.ranges.size()==1&&sel.ranges.front().from==sel.ranges.front().to?sel.ranges.front().from:0;};
+    const auto result=[](const LayoutResult& r){return Result{r.ok,r.message};};
+    if(cmd.kind==CommandKind::Select&&cmd.target.kind==ObjectKind::Layout&&exact(cmd.target))return result(layouts_.select(exact(cmd.target)));
+    if(cmd.kind==CommandKind::Store&&cmd.container.kind==ObjectKind::Layout&&exact(cmd.container)&&cmd.target.empty()&&!cmd.block){
+      if(cmd.store_method_explicit&&cmd.store_method!=Command::StoreMethod::Merge&&cmd.store_method!=Command::StoreMethod::Overwrite)return {false,"Layout Store supports Create, Merge or Overwrite"};
+      const auto method=!cmd.store_method_explicit?LayoutStoreMethod::CreateOnly:cmd.store_method==Command::StoreMethod::Merge?LayoutStoreMethod::Merge:LayoutStoreMethod::Overwrite;
+      return result(layouts_.store(exact(cmd.container),programmer,patch_,method));
+    }
+    if(cmd.kind==CommandKind::Delete&&cmd.target.kind==ObjectKind::Layout&&exact(cmd.target))return result(layouts_.erase(exact(cmd.target)));
+    if(cmd.kind==CommandKind::Label&&cmd.target.kind==ObjectKind::Layout&&exact(cmd.target))return result(layouts_.label(exact(cmd.target),cmd.label));
+    if((cmd.kind==CommandKind::Copy||cmd.kind==CommandKind::Move)&&cmd.container.kind==ObjectKind::Layout&&cmd.target.kind==ObjectKind::Layout&&exact(cmd.container)&&exact(cmd.target))
+      return result(layouts_.copy(exact(cmd.container),exact(cmd.target),cmd.kind==CommandKind::Move));
+    return {false,"Layout: name one valid object and supported action"};
   }
   if (cmd.kind==CommandKind::Select && cmd.target.kind==ObjectKind::Executor) {
     const auto nums=cmd.target.numbers();
@@ -2807,6 +2824,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     SavedShow saved;
     std::string error;
     if (cmd.kind == CommandKind::Save) {
+      saved.layouts=layouts_.objects();saved.selected_layout=layouts_.selected();saved.layout_pool_complete=layouts_.pool_complete();
       saved.info_notes=info_notes_;saved.info_notes_complete=info_notes_complete_;saved.info_known_objects=info_known_objects_;
       // Executor levels are a UI concern and are saved by the window layer when
       // it has a bank; the console owns cues and effects.
@@ -2951,6 +2969,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       }
       const bool wants_native = has_native_suffix(cmd.path);
       if(wants_native&&info_notes_!=native_info_baseline_)return {false,"Save: native Info note changes cannot be written; save an independent show"};
+      if(wants_native&&(layouts_.objects()!=native_layouts_||layouts_.pool_complete()!=native_layouts_complete_))return {false,"Save: native Layout changes cannot be written; save an independent show"};
       if (wants_native && source_show_.empty()) {
         // A .show.gz target is the native container: the writer edits the source file's level
         // records. With no source there is nothing to edit, and falling through to save_show()
@@ -3178,6 +3197,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       try{notes=decode_native_info_notes(gma2::read_container(cmd.path));}
       catch(const std::exception&){std::fprintf(stderr,"native-info: source unavailable; object note data unknown\n");}
       std::fprintf(stderr,"native-info: known=%zu diagnostics=%zu\n",notes.known_objects.size(),notes.diagnostics.size());
+      NativeLayouts layouts;
+      try{layouts=decode_native_layouts(gma2::read_container(cmd.path),staged_patch);}
+      catch(const std::exception&){std::fprintf(stderr,"native-layouts: source unavailable\n");}
+      std::fprintf(stderr,"native-layouts: objects=%zu complete=%d resolved=%zu unresolved=%zu unavailable=%zu diagnostics=%zu\n",layouts.objects.size(),layouts.pool_complete?1:0,layouts.resolved_elements,layouts.unresolved_elements,layouts.unavailable_layouts,layouts.diagnostics.size());
       // Everything decoded: now swap into the live session in one step.
       cues_ = staged.cues_;
       effects_.clear();
@@ -3192,6 +3215,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       programmer.set_group_labels(staged_prog.group_labels());
       macros_.clear();
       source_show_ = cmd.path;
+      (void)install_native_layouts(std::move(layouts.objects),layouts.pool_complete);
       install_native_info_notes(std::move(notes.notes),std::move(notes.known_objects));
       reset_show_playback(programmer);
       timers_.clear();
@@ -3275,6 +3299,8 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       preset.scope=sp.scope;preset.global_profile=sp.global_profile;
       staged_presets[number] = std::move(preset);
     }
+    LayoutStore staged_layouts;
+    if(const auto layout=staged_layouts.replace(saved.layouts,saved.selected_layout,saved.layout_pool_complete);!layout.ok)return {false,"Load: "+layout.message};
     // The parser validated exact embedded mappings, and patch overlap checks
     // above are complete. Only now add those definitions to the live registry.
     const auto registered = register_fixture_profiles(saved.fixture_profiles);
@@ -3285,6 +3311,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     effects_ = std::move(staged_effects);
     patch_ = std::move(staged_patch);
     macros_ = std::move(saved.macros);
+    layouts_=std::move(staged_layouts);native_layouts_.clear();native_layouts_complete_=true;
     native_groups_.clear();
     native_channel_groups_.clear();
     native_group_labels_.clear();

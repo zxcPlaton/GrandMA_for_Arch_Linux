@@ -182,8 +182,48 @@ int main(){
         duplicate_pool.children.push_back(duplicate_pool.children.front());
         auto dup=decode_native_info_notes(make(duplicate_pool));
         check(dup.known_objects.empty()&&!dup.diagnostics.empty(),"ambiguous native pool mapping accepted");
-        auto old=decode_native_info_notes(make(good,0x03093c26));
-        check(old.known_objects.empty()&&old.notes.size()==0&&!old.diagnostics.empty(),"unverified version accepted");
+        // Independently measured 3.9.60.38 has the identical empty
+        // sequence and part endpoints, but no controlled nonempty note.
+        // Confirm exact canonical sparse identities and admit ONLY the
+        // flag-0 empty shape. Even structurally valid 3.9.63.11 text (or
+        // a flag-1 zero-length string) is unknown on the older build.
+        auto older_part_variant=part("",empty);
+        older_part_variant.body.push_back(std::byte{0});
+        auto older_source=make(sequence_root({
+            sequence("",empty,{{},cue({part("",empty)})}),
+            {},
+            sequence("Name-bearing empty",empty,
+                {{},cue({part("Name-bearing cue",empty)},596),
+                    cue({part("Unverified present",std::string("Do not decode"))}),
+                    cue({part("Unverified zero-length present",std::string(""))}),
+                    cue({older_part_variant})}),
+            sequence("Unverified present sequence",std::string("Do not decode"),
+                {{},cue({part("",empty)})}),
+            sequence("Unknown reserved sequence",empty,
+                {{},cue({part("",empty)})},true),
+            sequence("Presence flag alone unsupported",std::string(""),
+                {{},cue({part("",empty)})})
+        }),0x03093c26);
+        const auto older_original=older_source.bytes;
+        auto older=decode_native_info_notes(older_source);
+        check(older_source.bytes==older_original&&older.notes.size()==0,"3.9.60.38 nonempty data decoded");
+        check(older.source_sequence_slots==std::map<int,int>{{1,1},{3,2},{4,3},{5,4},{6,5}},
+              "3.9.60.38 sparse sequence translation");
+        check(older.known_objects.contains(seq(1))&&older.known_objects.contains(cue_key(1,1))
+              &&older.known_objects.contains(seq(2))&&older.known_objects.contains(cue_key(2,1)),
+              "3.9.60.38 measured empty shapes not accepted");
+        check(!older.known_objects.contains(cue_key(2,2))&&!older.known_objects.contains(cue_key(2,3))
+              &&!older.known_objects.contains(cue_key(2,4)),
+              "3.9.60.38 present/variant cue fields treated as empty");
+        check(!older.known_objects.contains(seq(3))&&!older.known_objects.contains(cue_key(3,1))
+              &&!older.known_objects.contains(seq(4))&&older.known_objects.contains(cue_key(4,1))
+              &&!older.known_objects.contains(seq(5))&&!older.known_objects.contains(cue_key(5,1)),
+              "3.9.60.38 unknown sequence framing treated as empty");
+        check(older.known_objects.size()==5&&!older.diagnostics.empty(),
+              "3.9.60.38 availability count/refusal diagnostics");
+        auto old_unknown=decode_native_info_notes(make(good,0x03093c25));
+        check(old_unknown.known_objects.empty()&&old_unknown.notes.size()==0&&!old_unknown.diagnostics.empty(),
+              "unverified older build accepted");
         auto other_build=decode_native_info_notes(make(good,0x03093f0a));
         check(other_build.known_objects.empty(),"unverified build accepted");
         source.bytes.pop_back();

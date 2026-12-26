@@ -6,6 +6,8 @@
 #include "gma2port/sequence_sheet_settings.hpp"
 #include "gma2port/info_window.hpp"
 #include "gma2port/monitor_window_settings.hpp"
+#include "gma2port/color_picker_window_settings.hpp"
+#include "gma2port/layout_window.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -77,10 +79,12 @@ struct WindowPersistentOptions {
     std::optional<InfoObjectKey> info_target;
     NativeCellGeometry native_geometry;
     MonitorWindowSettings monitor;
+    LayoutViewSettings layout;
+    ColorWindowSettings color;
     bool operator==(const WindowPersistentOptions&)const=default;
     [[nodiscard]] bool valid()const{
         return sequence.valid()&&static_cast<int>(info_link)>=0&&static_cast<int>(info_link)<=4&&
-            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid();
+            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid()&&layout.valid()&&color.valid();
     }
 };
 // The UI chooses its existing enum types and stable screen-number mapping.

@@ -24,7 +24,9 @@ struct NativeInfoNotes {
     std::map<int,int> source_sequence_slots;
 };
 
-// Read the measured 3.9.63.11 sequence and single-part cue Info records.
+// Read measured 3.9.63.11 sequence and single-part cue Info records,
+// and only the identical positively validated empty shapes in 3.9.60.38.
+// Present/variant fields in 3.9.60.38 remain unknown.
 // Does not mutate the source container. Notes use the Console's actual
 // sequence/cue addresses, translated only through matching record headers
 // in the canonical live hierarchy. Source positional slots remain explicit.

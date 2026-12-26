@@ -381,6 +381,14 @@ void draw_console_layout(Surface& s, Ui& ui,
                                                      frame_buf[slot].w,
                                                      frame_buf[slot].h - 18}
                                     : Workspace::window_body_rect(w, h, t, slot, shown);
+    if(!body.empty()&&session.console&&type==SessionState::WindowType::LayoutView){
+      const Rect full{body.x,body.y-18,body.w,body.h+18};
+      render_layout_view(s,t,full,session.console->layouts(),*session.console,session.programmer,session.layout_windows[i]);++slot;continue;
+    }
+    if(!body.empty()&&session.console&&session.programmer&&type==SessionState::WindowType::ColorPicker){
+      const Rect full{body.x,body.y-18,body.w,body.h+18};
+      render_color_picker_window(s,t,full,*session.console,*session.programmer,session.color_windows[i]);++slot;continue;
+    }
     if (const auto kind=monitor_kind_of(type);!body.empty()&&kind&&session.console){
       const Rect full{body.x,body.y-18,body.w,body.h+18};
       render_monitor_window(s,t,full,*session.console,session.programmer,session.monitor_windows[i],*kind,monitor_metadata(session,summary));

@@ -109,6 +109,7 @@ ObjectKind kind_from_word(const std::string& w) {
   if (w == "timer" || w == "timers")
     return ObjectKind::Timer;
   if(w=="effect"||w=="effects")return ObjectKind::Effect;
+  if(w=="layout"||w=="layouts")return ObjectKind::Layout;
   return ObjectKind::None;
 }
 
@@ -453,6 +454,7 @@ const char* object_kind_name(ObjectKind kind) {
   case ObjectKind::Timer:
     return "Timer";
   case ObjectKind::Effect:return "Effect";
+  case ObjectKind::Layout:return "Layout";
   case ObjectKind::None:
     break;
   }
@@ -2115,6 +2117,7 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
     };
     if (cmd.kind == CommandKind::Store && i < toks.size() &&
         store_method_word(lower(toks[i].text))) {
+      cmd.store_method_explicit=true;
       const std::string w = lower(toks[i].text);
       if (w == "overwrite")
         cmd.store_method = Command::StoreMethod::Overwrite;
@@ -2162,6 +2165,7 @@ Command parse_command_inner(const std::string& line,ObjectKind default_keyword) 
       const std::string w = lower(toks[i].text);
       if (w == "overwrite" || w == "merge" || w == "remove" || w == "release" ||
           w == "statusmerge" || w == "status") {
+        cmd.store_method_explicit=true;
         if (w == "overwrite")
           cmd.store_method = Command::StoreMethod::Overwrite;
         else if (w == "merge")

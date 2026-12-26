@@ -23,7 +23,7 @@ std::string code(std::uint32_t c){
 std::pair<WT,PoolKind> kind(std::uint32_t t){
     const auto* entry=basic_window_from_native_type(t);
     WT type;
-    if(!entry||!entry->type||!Ui::window_type_from_name(entry->type,type))
+    if(!entry||!entry->native_ready||!entry->type||!Ui::window_type_from_name(entry->type,type))
         return {WT::UnsupportedImported,PoolKind::Preset};
     PoolKind pool=PoolKind::Preset;
     // The catalog's command route is also the route that creates a pool in
@@ -57,7 +57,7 @@ std::optional<Screens> arrange(const NativeView& v,const NativeProfile& p,const 
             const auto [type,pool]=kind(w.type);
             a.windows[i]=type;a.pools[i]=pool;a.options[i].native_type=w.type;
             a.options[i].native_geometry={w.x,w.y,w.cols,w.rows,cols,rows,canvas.authority};
-            if(type==WT::ViewPool||(type==WT::Pool&&is_grid_pool(pool)))a.pool_grids[i]={w.cols,w.rows};
+            if(type==WT::ViewPool||type==WT::LayoutPool||(type==WT::Pool&&is_grid_pool(pool)))a.pool_grids[i]={w.cols,w.rows};
             if(!a.pool_grids[i].valid()){d.push_back(prefix+"display "+std::to_string(display)+" pool grid exceeds bounded capacity");valid=false;break;}
             if(type==WT::StageView&&p.camera_collection_present){a.stage_3d=true;a.stage_scenery_visible=true;a.stage_wireframe=true;a.stage_camera=p.default_camera;}
             a.frames[i]={double(w.x)/cols,double(w.y)/rows,double(w.cols)/cols,double(w.rows)/rows};

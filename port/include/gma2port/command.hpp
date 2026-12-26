@@ -34,7 +34,8 @@ enum class ObjectKind {
     Macro,
     Preview,
     Timer,
-    Effect
+    Effect,
+    Layout
 };
 
 struct Selector {
@@ -273,6 +274,7 @@ struct Command {
     // REFUSES the ones it cannot perform rather than storing as if it had.
     enum class StoreMethod { Overwrite, Merge, StatusMerge, Remove, Release };
     StoreMethod store_method = StoreMethod::Overwrite;
+    bool store_method_explicit=false; // distinguish an occupied Layout requiring a choice
     PresetScope preset_scope=PresetScope::Legacy;
     // `Cue Only` and `Tracking Shield` on a Store. Both change how tracking is written forward, so
     // they are command flags, not global modes.

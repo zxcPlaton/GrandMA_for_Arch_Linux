@@ -29,6 +29,7 @@ constexpr std::size_t kMaxPartScan=16384;
 constexpr std::size_t kDiagnosticLimit=4096;
 constexpr std::size_t kMaxNameBytes=1024;
 constexpr std::uint32_t kInfoTag=740341U;
+enum class NoteVersion { ControlledFull, VerifiedEmptyOnly };
 
 void diagnostic(NativeInfoNotes& out,std::string text) {
     if(out.diagnostics.size()<kDiagnosticLimit)
@@ -138,7 +139,7 @@ struct SequenceLayout {
 // reserved u32, then the exact counted class95 cue records. The field
 // immediately before the cue count was nonzero in one real sequence; its
 // note is unknown even though its exact cue children can still be decoded.
-std::optional<SequenceLayout> sequence_layout(const Reader& rd,const R& r) {
+std::optional<SequenceLayout> sequence_layout(const Reader& rd,const R& r,NoteVersion version) {
     const auto base=after_name(rd,r,48);
     if(!base||!is(rd,r,*base+28,0xffffffffU))return {};
     const auto flag=rd.field(r,*base+32);
@@ -149,6 +150,10 @@ std::optional<SequenceLayout> sequence_layout(const Reader& rd,const R& r) {
         cue_offset=*base+40;
         if(is(rd,r,*base+36,0))note=std::string_view{};
     }else{
+        // 3.9.60.38 was independently checked against the exact empty
+        // class93 shape only. Do not locate or expose a present note, or
+        // infer its following cue count, using an unverified variant.
+        if(version==NoteVersion::VerifiedEmptyOnly)return {};
         const auto len=rd.field(r,*base+48);
         if(!len||!rd.has(r,*base+52,*len))return {};
         const auto end=*base+52+*len;
@@ -189,7 +194,7 @@ std::optional<Records> unique_cue_parts(const Reader& rd,const R& cue) {
 // Present note: [1,0,variable,740341] at base+148..160, length
 // at +164, text at +168, two reserved zero u32s to the exact endpoint.
 // Part variants without that framing are intentionally left unknown.
-std::optional<std::string_view> part_note(const Reader& rd,const R& part) {
+std::optional<std::string_view> part_note(const Reader& rd,const R& part,NoteVersion version) {
     const auto base=after_name(rd,part,32);
     if(!base)return {};
     const auto flag=rd.field(part,*base+148);
@@ -199,6 +204,7 @@ std::optional<std::string_view> part_note(const Reader& rd,const R& part) {
                 ||!is(rd,part,*base+156,0))return {};
         return std::string_view{};
     }
+    if(version==NoteVersion::VerifiedEmptyOnly)return {};
     if(!is(rd,part,*base+152,0)||!is(rd,part,*base+160,kInfoTag))return {};
     const auto len=rd.field(part,*base+164);
     if(!len||*len>2*kMaxInfoNoteBytes||!rd.has(part,*base+168,*len))return {};
@@ -213,9 +219,18 @@ NativeInfoNotes decode_native_info_notes(const gma2::Container& source) {
     NativeInfoNotes out;
     try{
         const auto v=gma2::parse_header(source.bytes);
-        // Current controlled note grammar was independently verified on
-        // original 3.9.63.11. Other versions must not silently reuse it.
-        if(v.major!=3||v.minor!=9||v.patch!=63||v.build!=11||v.legacy_encoding){
+        // The nonempty grammar was controlled in original 3.9.63.11.
+        // Independent local structural validation of 3.9.60.38 proved
+        // identical EMPTY sequence and single-part cue framing, but did
+        // not establish its present-note variant. Never extrapolate it.
+        if(v.major!=3||v.minor!=9||v.legacy_encoding){
+            diagnostic(out,"Native Info note layout not verified for this show version");
+            return out;
+        }
+        NoteVersion note_version;
+        if(v.patch==63&&v.build==11)note_version=NoteVersion::ControlledFull;
+        else if(v.patch==60&&v.build==38)note_version=NoteVersion::VerifiedEmptyOnly;
+        else{
             diagnostic(out,"Native Info note layout not verified for this show version");
             return out;
         }
@@ -271,7 +286,7 @@ NativeInfoNotes decode_native_info_notes(const gma2::Container& source) {
             const auto seq=static_cast<int>(entry.position);
             out.source_sequence_slots.emplace(source_slot,seq);
             const InfoObjectKey seq_key{K::Sequence,seq,0};
-            auto layout=sequence_layout(rd,r);
+            auto layout=sequence_layout(rd,r,note_version);
             if(!layout){
                 diagnostic(out,object_label(seq_key)+": native Info/sequence cue framing unsupported");
                 continue;
@@ -307,7 +322,7 @@ NativeInfoNotes decode_native_info_notes(const gma2::Container& source) {
                     diagnostic(out,object_label(key)+": native Info part layout unsupported");
                     continue;
                 }
-                const auto note=part_note(rd,parts->front());
+                const auto note=part_note(rd,parts->front(),note_version);
                 if(note)install_note(out,key,*note);
                 else diagnostic(out,object_label(key)+": native Info field framing unsupported");
             }

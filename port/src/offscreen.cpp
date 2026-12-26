@@ -13,6 +13,7 @@
 #include "gma2port/executor.hpp"
 #include "gma2port/native_executor_import.hpp"
 #include "gma2port/native_info_notes.hpp"
+#include "gma2port/native_layouts.hpp"
 #include "gma2port/pool.hpp"
 #include "gma2port/show_load.hpp"
 #include "gma2port/show_summary.hpp"
@@ -321,6 +322,11 @@ int main(int argc, char** argv) {
     // instead of overwriting it with the text format. The harness never set it, so a Save in
     // offscreen destroyed the target .show.gz ("gma2port-show 1").
     console.set_source_show(summary.file);
+    try{
+      auto layouts=gma2port::decode_native_layouts(gma2::read_container(summary.file),console.patch());
+      std::printf("native-layouts: objects=%zu complete=%d resolved=%zu unresolved=%zu unavailable=%zu diagnostics=%zu\n",layouts.objects.size(),layouts.pool_complete?1:0,layouts.resolved_elements,layouts.unresolved_elements,layouts.unavailable_layouts,layouts.diagnostics.size());
+      (void)console.install_native_layouts(std::move(layouts.objects),layouts.pool_complete);
+    }catch(const std::exception&){std::printf("native-layouts: source unavailable\n");}
     try{
       auto notes=gma2port::decode_native_info_notes(gma2::read_container(summary.file));
       std::printf("native-info: known=%zu diagnostics=%zu\n",notes.known_objects.size(),notes.diagnostics.size());

@@ -9,6 +9,8 @@
 #include "gma2port/sequence_window.hpp"
 #include "gma2port/info_window.hpp"
 #include "gma2port/monitor_windows.hpp"
+#include "gma2port/color_picker_window.hpp"
+#include "gma2port/layout_window.hpp"
 #include "gma2port/view_store.hpp"
 #include "gma2port/view_ui.hpp"
 #include "gma2port/fixture_wizard_ui.hpp"
@@ -56,6 +58,9 @@ struct PoolItem {
 template<class T,std::size_t N>
 class WindowAuxStates {
 public:
+    WindowAuxStates()=default;
+    WindowAuxStates(const WindowAuxStates&)=default;
+    WindowAuxStates& operator=(const WindowAuxStates&)=default;
     [[nodiscard]] constexpr std::size_t size()const{return N;}
     T& operator[](std::size_t i){return data_[i];}
     const T& operator[](std::size_t i)const{return data_[i];}
@@ -548,6 +553,9 @@ struct SessionState {
         RunningPlaybacks,
         RunningEffects,
         SequenceInfo,
+        LayoutPool,
+        LayoutView,
+        ColorPicker,
     };
     // An internal 16×8 original grid can hold at most 128 nonoverlapping
     // one-cell widgets. Do not lose a valid imported view merely because the
@@ -827,13 +835,19 @@ struct SessionState {
     WindowAuxStates<WindowAuxStates<InfoWindowState,kWindowCells>,kScreenViewCount> screen_info_windows{};
     WindowAuxStates<MonitorWindowState,kWindowCells> monitor_windows{};
     WindowAuxStates<WindowAuxStates<MonitorWindowState,kWindowCells>,kScreenViewCount> screen_monitor_windows{};
-    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};}
+    WindowAuxStates<LayoutPoolState,kWindowCells> layout_pools{};
+    WindowAuxStates<WindowAuxStates<LayoutPoolState,kWindowCells>,kScreenViewCount> screen_layout_pools{};
+    WindowAuxStates<LayoutViewState,kWindowCells> layout_windows{};
+    WindowAuxStates<WindowAuxStates<LayoutViewState,kWindowCells>,kScreenViewCount> screen_layout_windows{};
+    WindowAuxStates<ColorWindowState,kWindowCells> color_windows{};
+    WindowAuxStates<WindowAuxStates<ColorWindowState,kWindowCells>,kScreenViewCount> screen_color_windows{};
+    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};layout_pools[cell]={};layout_windows[cell]={};color_windows[cell]={};}
     [[nodiscard]] WindowPersistentOptions window_options(std::size_t cell)const{
         if(cell>=kWindowCells)return {};
-        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings};
+        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings,layout_windows[cell].settings,color_windows[cell].settings};
     }
     void restore_window_options(std::size_t cell,const WindowPersistentOptions& o){if(cell>=kWindowCells)return;
-        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;
+        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;layout_windows[cell].settings=o.layout;color_windows[cell].settings=o.color;
     }
 
     [[nodiscard]] PoolKind pool_variant_for(std::size_t cell) const {

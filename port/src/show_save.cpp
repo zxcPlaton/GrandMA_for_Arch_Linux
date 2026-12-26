@@ -280,6 +280,7 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
 } // namespace
 
 bool same_show_data(const SavedShow& a, const SavedShow& b) {
+  if(a.layouts!=b.layouts||a.selected_layout!=b.selected_layout||a.layout_pool_complete!=b.layout_pool_complete)return false;
   if(a.info_notes!=b.info_notes||a.info_notes_complete!=b.info_notes_complete||a.info_known_objects!=b.info_known_objects)return false;
   return a.executor_addressing == b.executor_addressing && a.cues == b.cues && a.effects == b.effects && a.executors == b.executors &&
          a.patches == b.patches && a.patch_types == b.patch_types &&
@@ -315,6 +316,8 @@ ExecutorBank make_saved_bank(const SavedShow& show) {
 bool save_show(const std::string& path, const SavedShow& show, std::string& error) {
   if (!validate_saved_profiles(show, error) || !valid_preset_links(show,error))
     return false;
+  LayoutStore checked_layouts;
+  if(const auto r=checked_layouts.replace(show.layouts,show.selected_layout,show.layout_pool_complete);!r.ok){error=r.message;return false;}
   for(const auto& cue:show.cues)
     if(cue.command && !cue.command->valid()) {
       error="Cue CMD has an invalid internal target"; return false;
@@ -521,6 +524,18 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     f << "timer " << number << " " << std::quoted(timer.name) << ' '
       << (timer.countdown ? 1 : 0) << ' ' << (timer.when_restarting_reset ? 1 : 0)
       << ' ' << timer.countdown_time << "\n";
+  if(!show.layouts.empty()||!show.layout_pool_complete||show.selected_layout){
+    f<<"layout-pool "<<show.selected_layout<<' '<<int(show.layout_pool_complete)<<'\n';
+    const auto old_precision=f.precision();f<<std::setprecision(std::numeric_limits<double>::max_digits10);
+    for(const auto& [id,o]:show.layouts){
+      f<<"layout-object "<<id<<' '<<std::quoted(o.name)<<' '<<o.background<<' '<<int(o.marker_visible)
+       <<' '<<o.grid_x<<' '<<o.grid_y<<' '<<o.snap_x<<' '<<o.snap_y<<' '<<int(o.snap)
+       <<' '<<int(o.completeness)<<' '<<o.unknown_items<<' '<<std::quoted(o.diagnostic)<<' '<<o.elements.size()<<'\n';
+      for(const auto& el:o.elements)f<<"layout-element "<<id<<' '<<el.element_id<<' '<<int(el.kind)<<' '<<el.target<<' '<<el.display_id
+        <<' '<<el.x<<' '<<el.y<<' '<<el.width<<' '<<el.height<<' '<<std::quoted(el.label)<<' '<<el.fill<<' '<<el.outline<<' '<<el.text_color<<' '<<int(el.show_id)<<'\n';
+    }
+    f.precision(old_precision);
+  }
   if(!show.info_notes_complete)f<<"info-notes-incomplete\n";
   if(show.info_known_objects.size()>100000)return (error="too many decoded Info object references"),false;
   for(const auto& key:show.info_known_objects){if(!key.valid())return (error="invalid known Info object"),false;f<<"info-known "<<info_object_kind_name(key.kind)<<' '<<key.primary<<' '<<key.secondary<<'\n';}
@@ -557,7 +572,8 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   std::set<std::pair<int, int>> cue_ids;
   std::set<int> effect_ids, executor_ids, patch_ids;
   bool saw_executor_addressing = false;
-  bool saw_info_incomplete=false;
+  bool saw_info_incomplete=false,saw_layout_pool=false;
+  std::map<int,std::size_t> layout_counts;std::size_t total_layout_elements=0;
   std::map<int,StagePlacement> stage_positions;
   std::set<std::pair<std::string,std::string>> explicit_channel_metadata;
   std::size_t semantic_records = 0;
@@ -595,7 +611,26 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     if (kind != "pv" && kind != "pa" && kind!="pscope")
       cur_preset = nullptr;
 
-    if(kind=="info-note"){
+    if(kind=="layout-pool"){
+      int complete=0;std::string extra;
+      if(saw_layout_pool||!(is>>result.selected_layout>>complete)||(is>>extra)||(complete!=0&&complete!=1)||result.selected_layout<0||result.selected_layout>LayoutStore::kMaxLayouts)return (error="invalid Layout pool record"),false;
+      saw_layout_pool=true;result.layout_pool_complete=complete!=0;
+    }else if(kind=="layout-object"){
+      LayoutObject o;int marker=0,snap=0,completeness=0;std::size_t count=0;std::string extra;
+      if(!saw_layout_pool||!(is>>o.number>>std::quoted(o.name)>>o.background>>marker>>o.grid_x>>o.grid_y>>o.snap_x>>o.snap_y>>snap>>completeness>>o.unknown_items>>std::quoted(o.diagnostic)>>count)||(is>>extra)||
+         (marker!=0&&marker!=1)||(snap!=0&&snap!=1)||completeness<0||completeness>2||count>LayoutStore::kMaxElements||o.number<1||o.number>LayoutStore::kMaxLayouts||result.layouts.count(o.number))
+        return (error="invalid Layout object record"),false;
+      o.marker_visible=marker!=0;o.snap=snap!=0;o.completeness=static_cast<LayoutCompleteness>(completeness);
+      if(!o.valid()||(o.completeness==LayoutCompleteness::Unavailable&&count!=0))return (error="invalid Layout object fields"),false;
+      layout_counts.emplace(o.number,count);result.layouts.emplace(o.number,std::move(o));
+    }else if(kind=="layout-element"){
+      LayoutElement e;int layout=0,kind_num=0,show_id=0;std::string extra;
+      if(!(is>>layout>>e.element_id>>kind_num>>e.target>>e.display_id>>e.x>>e.y>>e.width>>e.height>>std::quoted(e.label)>>e.fill>>e.outline>>e.text_color>>show_id)||(is>>extra)||kind_num<0||kind_num>4||(show_id!=0&&show_id!=1)||!result.layouts.count(layout)||total_layout_elements>=262144)return (error="invalid Layout element record"),false;
+      e.kind=static_cast<LayoutElementKind>(kind_num);e.show_id=show_id!=0;
+      auto& elements=result.layouts.at(layout).elements;
+      if(elements.size()>=layout_counts.at(layout)||!e.valid())return (error="invalid Layout element fields"),false;
+      elements.push_back(std::move(e));++total_layout_elements;
+    }else if(kind=="info-note"){
       if(!read_info_note_record(line,result.info_notes,error)){
         error="line "+std::to_string(line_no)+": "+error;return false;
       }
@@ -1376,6 +1411,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
               });
           if (old != registered->slots.end()) slot.default_dmx = old->default_dmx;
         }
+  for(const auto& [id,count]:layout_counts)if(result.layouts.at(id).elements.size()!=count)return (error="truncated Layout element collection"),false;
+  LayoutStore checked_layouts;
+  if(const auto r=checked_layouts.replace(result.layouts,result.selected_layout,result.layout_pool_complete);!r.ok)return (error=r.message),false;
   if (!validate_saved_profiles(result, error) || !valid_preset_links(result,error))
     return false;
   out = std::move(result);
@@ -1384,6 +1422,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
 
 SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   SavedShow s;
+  s.layouts=console.layouts().objects();s.selected_layout=console.layouts().selected();s.layout_pool_complete=console.layouts().pool_complete();
   s.info_notes=console.info_notes();s.info_notes_complete=console.info_notes_complete();s.info_known_objects=console.info_known_objects();
   s.executor_addressing=bank.addressing();
   for (const auto& c : console.cues()) {
@@ -1467,6 +1506,7 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     return;
   }
 
+  if(const auto r=console.layouts().replace(show.layouts,show.selected_layout,show.layout_pool_complete);!r.ok){std::fprintf(stderr,"warning: restore rejected Layouts: %s\n",r.message.c_str());return;}
   console.restore_info_notes(show.info_notes,show.info_notes_complete,show.info_known_objects);
   // Replace, do not merge: a stale leftover patch would silently seize channels
   // the saved show never mentioned.

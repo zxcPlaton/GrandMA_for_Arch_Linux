@@ -12,8 +12,10 @@ Evidence: [MA2 3.9 Windows](https://help.malighting.com/grandMA2/en/help/key_win
 The 3.9.63.11 onPC Create Basic Window menu was also inspected in a disposable
 synthetic show. There are 56 fixed menu items across non-preset tabs, plus
 Dynamic and 10 patch-dependent preset variants: 57 visible choices in the
-measured empty show, 67 in the controlled patched show. This count is menu
-choices, not a count of unique serialized classes.
+measured empty show, 67 in the controlled patched show. Subsequently each of
+the 67 choices was actually created and stored in the authorized disposable
+test show and its exported Widget type verified: 67 distinct discriminators
+for this version. That is not a guarantee of other versions or corrupt data.
 
 ## First-wave routes
 
@@ -22,15 +24,31 @@ choices, not a count of unique serialized classes.
 | Channel, DMX, Fixture | Existing real sheets | CHAN, DMX-space, OUTP | Uses decoded patch and programmer; unpatched fixture catalog, fine-resolution physical values and some native layer/options not complete. |
 | Sequence Executor | Existing linked real cue metadata sheet | EXEC | Existing supported cue timing/name/internal Goto scope. Native cue decimals/parts, all metadata and executor namespaces are not complete. |
 | Sequence Content, Sequence Tracking | Actual stored/tracked matrix and stored-cue cell editing | FCON, TRAC | Shared backend, real selected/manual/last-Go link and current/previous/next/manual cue controls; raw values only relabeled on verified patch ownership. Native cue parts, preview layers, loaded-cue semantics and native per-window options still limited. |
-| Group, Effects, Macros, Sequence, Timer, Views | Existing distinct object pools | GROU, ENGI, MACR, SEQU, timer ID pending, VIEW | Existing supported local object actions. Native object payload decoding and specialized editing still incomplete; no native effect/macro program is inferred. |
+| Group, Effects, Macros, Sequence, Timer, Views | Existing distinct object pools | GROU, ENGI, MACR, SEQU, TIMP, VIEW | Existing supported local object actions. Native object payload decoding and specialized editing still incomplete; no native effect/macro program is inferred. |
 | Presets | All eleven typed pool variants | PRE FF and PRE 00–09 | Independently controlled slot identity, sparse holes retained; no address shift. Values are decoded only for independently verified encodings and mapped targets. |
-| Action Buttons, Playback Big, Playback Small | Existing independent real local playback controls | pending controlled mapping | Fader/native namespace and full assignment/function data are not complete. |
-| Running Playbacks, Running Effects | Shared actual active local models and real local supported controls | pending controlled mapping | No fake native chasers/effects/timecode/preview outputs. Partial effect-layer operations explicitly refused. |
+| Action Buttons, Playback Big, Playback Small | Existing independent real local playback controls | BUTT, PLAY, WING | Fader/native namespace and full assignment/function data are not complete. |
+| Running Playbacks, Running Effects | Shared actual active local models and real local supported controls | EOFF, REFF | No fake native chasers/effects/timecode/preview outputs. Partial effect-layer operations explicitly refused. |
 | Clock | System clock and real local timer | UHR-space | Timecode clock explicitly unavailable without an actual engine; no invented clock digits. |
-| Info | Object-owned note editor, selected/fixed/current/next/last-Go links | SINF | Strict 3.9.63.11 sequence and single-part cue native notes; unsupported native note bodies are unknown, not empty. Own note persistence. Native note writes refused rather than destructively faked. |
+| Info | Object-owned note editor, selected/fixed/current/next/last-Go links | SINF | Strict 3.9.63.11 sequence and single-part cue native notes; exact 3.9.60.38 independently corroborated empty shapes only. Unsupported native note bodies are unknown, not empty. Own note persistence. Native note writes refused rather than destructively faked. |
 | Sequence Info | Linked real cue-note list and editor | INFO | Uses same note store as Info; distinguish known empty/unknown. |
 | Stage | Existing real decoded-fixture 2D and 3D preview | STGE | Unknown native camera fits actual known geometry, not fabricated scene. |
-| Command Line | Existing real shared command feedback | pending controlled mapping | Existing command history and supported actions. |
+| Command Line | Existing real shared command feedback | CONS | Existing command history and supported actions. |
+
+## Second-wave verified identities and backend work
+
+The following registry identifiers were measured independently; they are not
+guessed from title abbreviations. A known identifier does not enable its
+native route when the actual object namespace is still missing. Existing
+local playback/timer creation stays distinct from native compatibility.
+
+| Tab | Verified type identifiers (menu order) |
+|---|---|
+| Sheets | CHAN, DMX-space, OUTP, FCON, EXEC, TRAC, RDMV |
+| Pools | CAMP, ENGI, FILT, FORM, GROU, IMGP, LAYP, MACR, SFIL, MATX, PAGC, PAGE, SEQU, TCOD, TCSP, TIMP, VIEW, DMXP, WELT |
+| Presets | PRE FF, PRE 00, PRE 01, PRE 02, PRE 03, PRE 04, PRE 05, PRE 06, PRE 07, PRE 08, PRE 09 |
+| Playbacks | BUTT, PLAY, WING, REFF, EOFF |
+| Other | AGEN, CITP, UHR-space, COLW, CFIL, CSEC, CBAR, EBAR, SINF, LAYO, EGRM, INFO, SMAR, STGE, TCDV, PMGE |
+| System | CONS, STAT, HLPV, STAW, ENDP, PERF, SCRI, SOUN, DBUG |
 
 ## Other confirmed menu items / implementation work still required
 
@@ -41,14 +59,14 @@ choices, not a count of unique serialized classes.
 | Filters (FILT), Masks (SFIL), MAtricks | Actual persisted filter/mask and selection-transformation objects; shared programmer filtering. |
 | Forms (FORM) | Actual form objects and sampled curve editing/recall with shared effect engine. |
 | Images (IMGP) | Actual image object data and verified format decode; no bundled proprietary media. |
-| Layout Pool (LAYP), Layout View (LAYO) | 2D layout object ownership, real fixtures/actions, element geometry and selectable linked/fixed layout; separate from 3D Stage. |
+| Layout Pool (LAYP), Layout View (LAYO) | Actual sparse 2D objects, shared fixture selection, geometry editing, pan/zoom, fixed/selected linked View and own persistence now implemented. Native 3.9.63.11 fixture-layout geometry verified; unknown style/shape/old-version objects remain explicit partial/unavailable and cannot be overwritten. |
 | Pages Channel, Pages Exec | Native page identity and actual executor assignment namespaces. |
 | Timecode Pool, Timecode Slots Pool, Timecode View | Real timecode data, transport and timeline; no running timer impersonating timecode. |
 | Universes | Actual configured/patched universes and enabled protocol state. |
 | Worlds | Actual persisted fixture membership and world-based view/selection filtering. |
 | Agenda | Actual event model and safe command scheduling; no invented events. |
 | CITP Video Viewer, VPU Pixel Mapper View | Real local media data/mapping and optional authorized service connection; no fabricated video or network devices. |
-| Color Picker (COLW) | Actual shared fixture color engine/raw attributes, selected-fixture and linked encoder behavior; vendor calibration/gel catalog not inferred. |
+| Color Picker (COLW) | Real permanent window using shared declared fixture color engine, HSB/Faders/Raw/Predefined and linked encoder turns. Vendor calibration/gel/Q/wheel mappings not inferred; unavailable modes explicitly refuse. |
 | Command Filter | Actual persisted command attribute-selection/filter controls, not a label. |
 | Command Section (CSEC) | Selected executor cue strip, Master/XFade, Program/Exec Time actual controls. It is not the physical keyboard or Command Overlay. |
 | Command Wing Bar (CBAR) | Actual assigned faders/buttons 1–6 / 101–106, shared hardware command/backend. |

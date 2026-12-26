@@ -7,6 +7,7 @@
 #include "gma2port/patch.hpp"
 #include "gma2port/programmer.hpp"
 #include "gma2port/info_window.hpp"
+#include "gma2port/layout_window.hpp"
 
 #include <cstdint>
 #include <map>
@@ -258,7 +259,13 @@ public:
     // format: that writer edits the file it was given (the envelope, every endpoint and each
     // cue level are writable, but records cannot be added), so without a source file there is
     // nothing to edit and the save must fall back to the port's own format rather than pretend.
-    void set_source_show(std::string path) { source_show_ = std::move(path);if(!source_show_.empty())info_notes_complete_=false; }
+    void set_source_show(std::string path) { source_show_ = std::move(path);if(!source_show_.empty()){info_notes_complete_=false;(void)install_native_layouts({},false);} }
+    [[nodiscard]] LayoutStore& layouts(){return layouts_;}
+    [[nodiscard]] const LayoutStore& layouts()const{return layouts_;}
+    [[nodiscard]] LayoutResult install_native_layouts(std::map<int,LayoutObject> objects,bool complete){
+        auto result=layouts_.replace(std::move(objects),0,complete);if(!result.ok)(void)layouts_.replace({},0,false);
+        native_layouts_=layouts_.objects();native_layouts_complete_=layouts_.pool_complete();return result;
+    }
     [[nodiscard]] const InfoNoteStore& info_notes()const{return info_notes_;}
     [[nodiscard]] InfoNoteStore& info_notes(){return info_notes_;}
     [[nodiscard]] bool info_notes_complete()const{return info_notes_complete_;}
@@ -624,6 +631,9 @@ private:
     // Source show file, so a save can edit it in grandMA2's own format. Empty means no source,
     // and the save then uses the port's own format.
     std::string source_show_;
+    LayoutStore layouts_;
+    std::map<int,LayoutObject> native_layouts_;
+    bool native_layouts_complete_=true;
     InfoNoteStore info_notes_,native_info_baseline_;
     std::set<InfoObjectKey> info_known_objects_;
     bool info_notes_complete_=true;

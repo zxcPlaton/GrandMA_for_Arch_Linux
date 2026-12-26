@@ -86,7 +86,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data << std::setprecision(std::numeric_limits<double>::max_digits10);
-    data << "GMA2PORT_VIEWS 5 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
+    data << "GMA2PORT_VIEWS 6 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
     for (const auto& [id,view]:store.views()) {
         if(id<=0||id>Store::kMaxViews||id!=view.id||!valid_label(view.name)||
            view.screens.empty()||view.screens.size()>S)return {false,"Invalid stored view"};
@@ -122,7 +122,12 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
                      << ' ' << m.my_playbacks << ' ' << m.preview_playbacks << ' ' << m.link_encoders
                      << ' ' << m.off_mode << ' ' << m.show_info << ' ' << m.follow_selection
                      << ' ' << m.show_executor_effects << ' ' << m.show_pool_effects
-                     << ' ' << m.auto_scroll << ' ' << m.show_empty << '\n';
+                     << ' ' << m.auto_scroll << ' ' << m.show_empty;
+                const auto& layout=option.layout;const auto& color=option.color;
+                data << ' ' << layout.linked_layout << ' ' << layout.auto_fit << ' ' << layout.center_x << ' ' << layout.center_y
+                     << ' ' << layout.zoom << ' ' << static_cast<int>(layout.tool)
+                     << ' ' << static_cast<int>(color.page) << ' ' << static_cast<int>(color.linked) << ' ' << static_cast<int>(color.engine)
+                     << ' ' << color.hide_labels << '\n';
             }
         }
         if(view.thumbnail){
@@ -166,7 +171,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
         int version=0,buttons=0;
         std::size_t cells=0,screens=0;
         if(!(header>>tag>>version>>cells>>screens>>buttons)||!finished(header)||
-           tag!="GMA2PORT_VIEWS"||(version<1||version>5)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
+           tag!="GMA2PORT_VIEWS"||(version<1||version>6)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
             return reader.error("unsupported format or layout dimensions");
         std::set<std::pair<int,int>> assignments;
         bool seen_button=false;
@@ -248,6 +253,12 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                         m.clock_mode=static_cast<MonitorClockMode>(clock);m.clock_readout=static_cast<MonitorClockReadout>(readout);
                         m.playback_tab=static_cast<MonitorPlaybackTab>(playback);m.effect_mode=static_cast<MonitorEffectMode>(effect);
                         m.sequence_link=static_cast<MonitorSequenceLink>(link);
+                        if(version>=6){
+                            auto& layout=opt.layout;auto& color=opt.color;int tool=0,page=0,linked=0,engine=0;
+                            if(!(row>>layout.linked_layout>>layout.auto_fit>>layout.center_x>>layout.center_y>>layout.zoom>>tool>>page>>linked>>engine>>color.hide_labels))
+                                return reader.error("invalid Layout/Color window options");
+                            layout.tool=static_cast<LayoutTool>(tool);color.page=static_cast<ColorWindowPage>(page);color.linked=static_cast<ColorWindowLink>(linked);color.engine=static_cast<ColorWindowEngine>(engine);
+                        }
                         if(!opt.valid())return reader.error("invalid window options");
                     }
                     if(!finished(row))return reader.error("trailing cell data");

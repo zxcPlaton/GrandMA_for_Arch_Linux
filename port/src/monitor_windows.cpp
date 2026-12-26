@@ -202,13 +202,40 @@ void draw_digits(Surface& s,Rect r,std::string_view text,std::uint32_t active){
     double units=0;for(char c:text)units+=(c==':'||c=='.')?.35:1.;
     const double height=std::min<double>(r.h-4,(r.w-4)/std::max(1.,units*.51));
     if(height<8){caption(s,r,text,10,active);return;}
-    const double pitch=height*.51,w=pitch*.88,t=std::max(1.,height*.074);
-    double x=r.x+(r.w-units*pitch)/2.;const double y=r.y+(r.h-height)/2.,mid=height*.5;
+    // Distinct straight beveled segments, as in the actual 3.9 Clock,
+    // with an inter-digit gutter greater than the segment thickness.
+    // Rounded thick strokes touched each other when a Clock filled a large
+    // window, making e.g. 00 look like a single connected graphic.
+    const double pitch=height*.51,w=pitch*.78,t=std::max(1.,height*.071);
+    double x=r.x+(r.w-units*pitch)/2.+t*.55;const double y=r.y+(r.h-height)/2.,mid=height*.5;
+    using Point=std::pair<double,double>;
+    const auto polygon=[&](const std::array<Point,6>& shape){
+        double lo=shape.front().second,hi=lo;
+        for(const auto& p:shape){lo=std::min(lo,p.second);hi=std::max(hi,p.second);}
+        for(int yy=static_cast<int>(std::floor(lo));yy<=static_cast<int>(std::ceil(hi));++yy){
+            const double scan=static_cast<double>(yy)+.5;
+            double left=1e20,right=-1e20;
+            for(std::size_t i=0;i<shape.size();++i){
+                const auto a=shape[i],b=shape[(i+1)%shape.size()];
+                if((scan<a.second&&scan<b.second)||(scan>=a.second&&scan>=b.second)||a.second==b.second)continue;
+                const auto cross=a.first+(b.first-a.first)*(scan-a.second)/(b.second-a.second);
+                left=std::min(left,cross);right=std::max(right,cross);
+            }
+            if(left<=right){const int a=static_cast<int>(std::ceil(left-.5)),b=static_cast<int>(std::floor(right-.5));
+                if(b>=a)s.fill_rect(a,yy,b-a+1,1,active);}
+        }
+    };
     const auto horizontal=[&](double xx,double yy){
-        s.thick_line(float(xx+t*.72),float(yy),float(xx+w-t*.72),float(yy),float(t),active);
+        const double a=xx+t*.16,b=xx+w-t*.16,bevel=t*.50;
+        if(b-a<2*bevel)return;
+        polygon({Point{a,yy},Point{a+bevel,yy-t*.50},Point{b-bevel,yy-t*.50},
+                 Point{b,yy},Point{b-bevel,yy+t*.50},Point{a+bevel,yy+t*.50}});
     };
     const auto vertical=[&](double xx,double y0,double y1){
-        s.thick_line(float(xx),float(y0+t*.7),float(xx),float(y1-t*.7),float(t),active);
+        const double a=y0+t*.16,b=y1-t*.16,bevel=t*.50;
+        if(b-a<2*bevel)return;
+        polygon({Point{xx,a},Point{xx+t*.50,a+bevel},Point{xx+t*.50,b-bevel},
+                 Point{xx,b},Point{xx-t*.50,b-bevel},Point{xx-t*.50,a+bevel}});
     };
     for(char c:text){
         if(c==':'||c=='.'){
