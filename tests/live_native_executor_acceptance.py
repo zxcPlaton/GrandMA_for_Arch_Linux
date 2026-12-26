@@ -147,9 +147,12 @@ def main():
         mark=len(desk.logs());desk.click(34,610)
         desk.wait_log("Executor namespace/position not available in this show",mark)
         assert "workspace: select executor" not in desk.logs()[mark:]
-        # Drop the pending Select without executing a command.
+        # Escape is genuine programmer Clear, not command-line cancellation.
+        # Remove the still-pending Select text using actual keyboard BackSpace.
         desk.screen(1)
-        desk.key("Escape")
+        mark=len(desk.logs())
+        for _ in "Select ":desk.key("BackSpace")
+        desk.wait_log('cmd=""',mark)
         desk.cmd("Page 1");desk.cmd("Save "+save_client)
         before=read_save(save_path)
         desk.cmd("Load "+save_client)
