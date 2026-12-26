@@ -42,7 +42,15 @@ try:
     deadline=time.monotonic()+12
     while True:
         deleted=s.grab("command_agenda_deleted")
-        if not differs(initial,deleted,(5,237,753,469)):break
+        # Adding a fourth pane intentionally materializes a four-column
+        # layout; deletion retains those existing authored frame positions.
+        # Compare the neighbors against the actual four-pane frame and
+        # require the deleted rectangle to be the empty dotted workspace.
+        empty=deleted.crop((575,245,751,460)).convert('RGB')
+        palette=dict((color,count) for count,color in empty.getcolors(empty.width*empty.height))
+        if (not differs(agenda,deleted,(5,237,565,469)) and
+                palette.get((26,26,26),0)/(empty.width*empty.height)>.985 and
+                palette.get((138,138,138),0)>0):break
         assert time.monotonic()<deadline,'Deleting Agenda altered an existing sheet or left the Agenda visible'
         time.sleep(.25)
     s.click_wait(360,500,"basic-window: opened screen=0")
