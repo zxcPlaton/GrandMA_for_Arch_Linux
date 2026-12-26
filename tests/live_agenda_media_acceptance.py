@@ -295,7 +295,11 @@ def main():
             # Save while explicitly armed, with only future synthetic
             # appointment. Own load must reset scheduler and media sources.
             agenda(agenda_layout(af,day=True,all_list=True)['running'])
-            path,client,data=save('agenda-media-result.show')
+            # Preserve live providers and authored geometry, but hide the
+            # separate media hosts before entering lengthy backup commands.
+            # This also exercises real host hide/reopen with no state loss.
+            for host in (6,5,4,3,2):desk.toggle_screen(host)
+            path,client,data=save('am.show')
             assert data['meta']==(1,0) and data['agenda_header']==(1,1)
             assert data['agenda']=={1:('1','2030-01-02','2030-01-02','3723','0','1','101','0','0','0','Synthetic appointment')},data
             assert data['pixel_header']==1 and set(data['areas'])=={1} and set(data['outputs'])=={(1,1)}
@@ -305,7 +309,7 @@ def main():
             assert len(data['layout_images'])==1 and tuple(map(int,data['layout_images'][0][0:5]))==(3,2,5,1,0)
             assert tuple(map(float,data['layout_images'][0][5:9]))==(0.,0.,1.,1.)
             desk.cmd('Load '+client)
-            _,_,loaded=save('agenda-media-loaded.show');assert loaded==data
+            _,_,loaded=save('aml.show');assert loaded==data
             desk.screen(4);desk.numbered_view(1,'view-button: recalled screen=4 slot=1')
             after_load=desk.grab('citp-disconnected-after-load')
             assert sample_colors(after_load,video_square(cl['video']))!=EXPECTED_COLORS
@@ -322,7 +326,7 @@ def main():
             desk.screen(6);desk.numbered_view(1,'view-button: recalled screen=6 slot=1')
             restarted_layout_image=desk.grab('layout-image-own-restarted')
             color_checks(restarted_layout_image,layout_image_rect)
-            _,_,same_data=save('agenda-media-restarted.show');assert same_data==data
+            _,_,same_data=save('amr.show');assert same_data==data
         assert hashlib.sha256(png.read_bytes()).digest()==png_hash and hashlib.sha256(binary.read_bytes()).hexdigest()==digest
         (out/'results.json').write_text(json.dumps({'binary_sha256':digest,'native':a.native,
             'actual_gui':True,'exact_authored_agenda_pixel_and_image_records':True,'hardware_output_flags':[]},
