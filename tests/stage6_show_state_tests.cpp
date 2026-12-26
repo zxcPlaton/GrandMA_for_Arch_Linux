@@ -30,6 +30,7 @@ int main(){
     PatchTable patch;PatchEntry p{7,2,21,1};p.channel_id=5;assert(patch.set(p));patch.set_type(7,"Dimmer");
     assert(state.channel_pages.store(1).ok&&state.channel_pages.store(2).ok&&state.channel_pages.assign(2,7,5,patch).ok&&state.channel_pages.select(2).ok);
     const auto png_data=png();assert(state.auxiliary.images.import_png(9,"Sparse owned image",png_data).ok&&state.auxiliary.images.set_locked(9,true).ok&&state.auxiliary.images.select(9).ok);
+    assert(state.auxiliary.plugins.find(1)&&state.auxiliary.plugins.find(1)->locked&&!state.auxiliary.plugins.find(1)->source&&!state.auxiliary.plugins.erase(1).ok&&!state.auxiliary.plugins.run(1).ok);
     assert(state.auxiliary.plugins.put_local(3,"Inert local script","return 42\n").ok&&state.auxiliary.plugins.select(3).ok&&!state.auxiliary.plugins.run(3).ok);
     const AgendaDefinition d{{2026,12,26},{2026,12,30},3600,AgendaRepeat::Daily,{0,3,101,TimecodeAction::Go,0,0},"Owned"};
     assert(state.agenda_media.agenda().add(d,7).ok&&state.agenda_media.pixel().add_area(2,"Local Area",2.5,1.25).ok);

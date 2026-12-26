@@ -96,7 +96,13 @@ bool SavedStage6Show::operator==(const SavedStage6Show& b)const{
     return local_factory_stopwatch==b.local_factory_stopwatch&&images_equal(auxiliary.images,b.auxiliary.images,true)&&plugins_equal(auxiliary.plugins,b.auxiliary.plugins,true)&&auxiliary.native_timers==b.auxiliary.native_timers&&channels_equal(channel_pages,b.channel_pages,true)&&agenda_media==b.agenda_media&&group_masters.bindings()==b.group_masters.bindings()&&native_masters==b.native_masters&&specials_equal(special_masters,b.special_masters);
 }
 Stage6ShowState::Stage6ShowState(){new_show();}
-void Stage6ShowState::new_show(){auxiliary={};channel_pages.new_show();agenda_media.new_show();group_masters={};native_masters={};special_masters=local_special_master_identities();local_factory_stopwatch=true;devices={};sound={};native_baseline_.reset();}
+void Stage6ShowState::new_show(){auxiliary={};
+    // The independently observed original factory slot1 is a locked LUA
+    // identity. Preserve that identity, not a copied implementation or a
+    // claim that its proprietary execution environment exists here.
+    PluginPoolObject lua;lua.slot=1;lua.name="LUA";lua.locked=true;lua.diagnostic="Measured factory LUA identity; runtime unavailable";
+    (void)auxiliary.plugins.restore({{1,std::move(lua)}},true);
+    channel_pages.new_show();agenda_media.new_show();group_masters={};native_masters={};special_masters=local_special_master_identities();local_factory_stopwatch=true;devices={};sound={};native_baseline_.reset();}
 SavedStage6Show Stage6ShowState::snapshot()const{return {auxiliary,channel_pages,agenda_media.snapshot(),group_masters,native_masters,special_masters,local_factory_stopwatch};}
 Stage6ShowResult Stage6ShowState::restore(const SavedStage6Show& saved){
     // Validate every member first. Never stop or replace a currently live
