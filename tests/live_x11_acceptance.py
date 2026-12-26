@@ -18,6 +18,18 @@ def difference(a,b,roi):
     pixels=diff.get_flattened_data() if hasattr(diff,'get_flattened_data') else diff.getdata()
     return sum(1 for p in pixels if p != (0,0,0))
 
+def changed_capture(desk,name,before,roi,timeout=8.0):
+    # The action log precedes the software-rendered XPutImage. Under sustained
+    # concurrent CPU load a fixed 200ms sleep can capture the old frame even
+    # though the real action has completed. Never replay the action; require
+    # the exact same visible-region difference before a bounded deadline.
+    deadline=time.monotonic()+timeout
+    while True:
+        image=desk.grab(name)
+        if difference(before,image,roi)>0:return image
+        if time.monotonic()>=deadline:raise AssertionError(f'no actual visible ROI change: {name}')
+        time.sleep(.10)
+
 s=Desk(binary,xvfb,root,number=159,tcp_loopback=args.tcp_loopback)
 try:
     s.create_command_sheets()
@@ -134,13 +146,11 @@ try:
     viewport=(512,310,750,495)
     lit=s.grab('stage_native_3d')
     s.cmd('fixture 71 at 0')
-    dark=s.grab('stage_native_dark')
-    assert difference(lit,dark,viewport)>0
+    dark=changed_capture(s,'stage_native_dark',lit,viewport)
     s.cmd('fixture 71 at 100')
-    fit = s.grab('stage_native_relit')
+    fit=changed_capture(s,'stage_native_relit',dark,viewport)
     s.click_wait(627,399,'stage-3d: wheel zoom',button=4)
-    zoomed=s.grab('stage_native_zoom')
-    assert difference(fit,zoomed,viewport)>0
+    zoomed=changed_capture(s,'stage_native_zoom',fit,viewport)
     start=len(s.logs())
     s.motion(615,409)
     s.xt.XTestFakeButtonEvent(s.d,1,1,0);s.x.XFlush(s.d);time.sleep(.12)
@@ -148,8 +158,7 @@ try:
     s.x.XFlush(s.d);time.sleep(.12)
     s.xt.XTestFakeButtonEvent(s.d,1,0,0);s.x.XFlush(s.d)
     s.wait_log('stage-3d: orbit drag',start=start)
-    orbited=s.grab('stage_native_orbit')
-    assert difference(zoomed,orbited,viewport)>0
+    orbited=changed_capture(s,'stage_native_orbit',zoomed,viewport)
     s.click_wait(598,276,'stage-3d: control=2 enabled=1 ok=1')
     start=len(s.logs())
     s.motion(615,409)
