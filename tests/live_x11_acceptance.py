@@ -75,8 +75,17 @@ try:
     s.grab('fixture_sort')
     s.click_wait(25,275,'fixture-select: row 2 fixture 33 -> ok=1')
     selected=s.grab('fixture_selected')
-    s.cmd('clear');cleared=s.grab('fixture_clear')
-    sel_diff=difference(selected,cleared,(4,268,247,290));assert sel_diff>0,sel_diff
+    s.cmd('clear')
+    # The receipt emitted before a repaint may leave precisely the prior
+    # selected-row pixels in the first capture. Require a real changed row;
+    # no extra Clear is sent and the original pixel assertion is unchanged.
+    deadline=time.monotonic()+12
+    while True:
+        cleared=s.grab('fixture_clear')
+        sel_diff=difference(selected,cleared,(4,268,247,290))
+        if sel_diff>0:break
+        assert time.monotonic()<deadline,sel_diff
+        time.sleep(.25)
     note('fixture order and first Clear visible',changed_pixels=sel_diff)
     # Channel mask on raw address 1 must paint (and click) the address, despite owner fixture 11.
     s.cmd('channel 1')
