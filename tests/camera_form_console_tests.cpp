@@ -16,7 +16,8 @@ void no(Console& c,Programmer& p,const std::string& text){auto r=run(c,p,text);a
 }
 int main(){
  Console c;Programmer p;
- assert(c.camera_pool().objects().size()==12&&c.camera_pool().selected()==1&&c.form_pool().objects().size()==23);
+ assert(c.camera_pool().objects().size()==12&&c.camera_pool().selected()==0&&c.form_pool().objects().size()==23);
+ assert(c.camera_pool().select(1).ok&&c.camera_pool().selected()==1);
  StageCamera a;a.target={.25f,3.5f,-1.25f};a.yaw=45;a.pitch=25;a.distance=12.5f;
  assert(c.camera_pool().store(13,a).ok&&c.camera_pool().select(13).ok);
  auto all=c.snapshot_camera_profiles();

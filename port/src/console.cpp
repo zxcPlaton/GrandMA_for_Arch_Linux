@@ -149,7 +149,11 @@ Console::Result Console::restore_camera_forms(const std::optional<SavedCameraPro
       CameraStore c;auto r=c.replace(p.objects,p.selected,p.complete);if(!r.ok)return {false,r.message};staged.emplace(id,std::move(c));
     }
   }else{
-    CameraStore c;auto r=c.replace(camera_factory_library(),1,true);if(!r.ok)return {false,r.message};staged.emplace(1,std::move(c));
+    // Independent port-owned shows have no source camera selection yet.
+    // Keep every stock camera available, but preserve Stage's initial fitted
+    // virtual preview until the operator explicitly chooses a Camera card.
+    // Native imports and saved camera profiles retain their actual selection.
+    CameraStore c;auto r=c.replace(camera_factory_library(),0,true);if(!r.ok)return {false,r.message};staged.emplace(1,std::move(c));
   }
   auto r=forms?staged_forms.replace(forms->objects,forms->selected,forms->complete):staged_forms.replace(form_factory_library(),0,true);
   if(!r.ok)return {false,r.message};
