@@ -22,6 +22,13 @@ WindowLayout make(std::size_t n) {
 } // namespace
 
 int main() {
+    // Each gesture is absolute within itself, additive across presses even
+    // if the screen's layout was parked and restored between them.
+    { WindowLayout first;Rect area{0,0,800,400};first.reset(0,0,800,400,2);
+      const auto initial=first.frame(0);first.apply_drag(0,DragMode::Move,20,20,20,8,area,18,8);
+      first.apply_drag(0,DragMode::Idle,0,0,0,0,area,18,8);auto parked=first;
+      parked.apply_drag(0,DragMode::Move,40,28,10,7,area,18,8);
+      assert(parked.frame(0).x==initial.x+30&&parked.frame(0).y==initial.y+15); }
     // --- the default layout is the even grid this port already drew -------------------------
     {
         const auto l = make(3);

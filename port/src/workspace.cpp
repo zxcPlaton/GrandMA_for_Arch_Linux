@@ -57,25 +57,26 @@ Rect rel(Rect b,int x,int y,int w,int h,int rw,int rh){
 Rect user_band(int w,int h,const Theme& t){
     auto r=content_of(w,h,t);
     if(t.expanded_workspace) {
-        if(t.reference_chrome)r.w=t.active_width(w,h)*1622/1877;
+        if(t.reference_chrome)r.w=t.user_grid_width(t.active_width(w,h));
         else r.w-=std::min(r.w/4,std::max(54,w*2/25));
     }
     return r;
 }
 Rect attr_band(int width, int height, const Theme& t) {
-    if(t.numbered_playback())return {};
+    if(t.numbered_playback()||t.external_screen())return {};
     if(t.encoder_screen())return rel(user_band(width,height,t),305,854,1055,257,1622,1111);
     if(t.expanded_workspace)return band_rect(content_of(width,height,t),0.78,0.22);
     if(t.reference_chrome)return rel(user_band(width,height,t),0,0,1114,326,1114,1111);
     return band_rect(content_of(width, height, t), 0.0, Theme::kAttrBand);
 }
 Rect window_band(int width, int height, const Theme& t) {
+    if(t.external_screen())return user_band(width,height,t);
     if(t.expanded_workspace)return band_rect(user_band(width,height,t),0.0,t.reference_chrome?0.7309:0.74);
     if(t.reference_chrome)return rel(user_band(width,height,t),0,326,1114,409,1114,1111);
     return band_rect(content_of(width, height, t), Theme::kAttrBand, Theme::kWindowBand);
 }
 Rect command_band(int width, int height, const Theme& t) {
-    if(t.numbered_playback())return {};
+    if(t.numbered_playback()||t.external_screen())return {};
     if(t.encoder_screen())return rel(user_band(width,height,t),0,812,1622,42,1622,1111);
     if(t.expanded_workspace)return band_rect(content_of(width,height,t),0.74,0.04);
     if(t.reference_chrome)return rel(user_band(width,height,t),0,735,1114,41,1114,1111);
@@ -135,7 +136,7 @@ int layer_strip_h(int width, int height, const Theme& t) {
 const char* Workspace::tab_label(std::size_t i) { return i < kTabCount ? kTabs[i] : ""; }
 
 Rect Workspace::tab_rect(int width, int height, const Theme& t, std::size_t i) {
-    if(i>=kTabCount || t.numbered_playback() || (t.reference_chrome&&!t.attribute_context))return {};
+    if(i>=kTabCount || t.numbered_playback() || t.external_screen() || (t.reference_chrome&&!t.attribute_context))return {};
     if(t.encoder_screen())return rel(user_band(width,height,t),305+132*static_cast<int>(i),866,130,72,1622,1111);
     if(t.reference_chrome&&!t.expanded_workspace)return rel(user_band(width,height,t),56+132*static_cast<int>(i),2,129,55,1114,1111);
     if (i >= kTabCount)
@@ -165,7 +166,7 @@ int Workspace::tab_at(int width, int height, const Theme& t, int px, int py) {
 }
 
 Rect Workspace::attribute_bar_rect(int width, int height, const Theme& t) {
-    if(t.numbered_playback())return {};
+    if(t.numbered_playback()||t.external_screen())return {};
     if(t.encoder_screen())return rel(user_band(width,height,t),305,946,1055,79,1622,1111);
     if(t.reference_chrome&&!t.expanded_workspace)return rel(user_band(width,height,t),56,62,1055,55,1114,1111);
     const Rect band = attr_band(width, height, t);
@@ -200,7 +201,7 @@ Rect Workspace::layer_name_rect(int width, int height, const Theme& t) {
 }
 
 Rect Workspace::layer_rect(int width, int height, const Theme& t, std::size_t i) {
-    if(t.numbered_playback() || i>=kLayerCount)return {};
+    if(t.numbered_playback() || t.external_screen() || i>=kLayerCount)return {};
     if(t.encoder_screen() || (t.reference_chrome&&!t.expanded_workspace)){
         constexpr int starts[]{324,411,546,636,723,851,939,1029};
         constexpr int widths[]{83,84,84,83,83,84,85,82};
@@ -365,7 +366,7 @@ Rect encoder_zone(int width, int height, const Theme& t) {
 } // namespace
 
 Rect Workspace::encoder_rect(int width, int height, const Theme& t, std::size_t i) {
-    if(t.numbered_playback() || t.encoder_screen() || i>=kEncoderCount)return {};
+    if(t.numbered_playback() || t.external_screen() || t.encoder_screen() || i>=kEncoderCount)return {};
     if(t.reference_chrome&&!t.expanded_workspace){
         const auto desk=user_band(width,height,t);
         const auto box=rel(desk,118+static_cast<int>(i)*264,180,140,140,1114,1111);
@@ -422,7 +423,7 @@ int Workspace::encoder_direction(int width, int height, const Theme& t, int px, 
 }
 
 Rect Workspace::encoder_label_rect(int width, int height, const Theme& t, std::size_t i) {
-    if(t.numbered_playback() || i>=kEncoderCount)return {};
+    if(t.numbered_playback() || t.external_screen() || i>=kEncoderCount)return {};
     if(t.encoder_screen())return rel(user_band(width,height,t),305+static_cast<int>(i)*265,1028,260,76,1622,1111);
     if(t.reference_chrome&&!t.expanded_workspace)return rel(user_band(width,height,t),58+static_cast<int>(i)*264,122,257,53,1114,1111);
     if (i >= kEncoderCount)
@@ -437,7 +438,7 @@ Rect Workspace::encoder_label_rect(int width, int height, const Theme& t, std::s
 }
 
 Rect Workspace::encoder_precision_rect(int width, int height, const Theme& t, std::size_t i) {
-    if(t.numbered_playback() || i>=kEncoderCount)return {};
+    if(t.numbered_playback() || t.external_screen() || i>=kEncoderCount)return {};
     if(t.encoder_screen())return rel(user_band(width,height,t),490+static_cast<int>(i)*265,1028,75,76,1622,1111);
     if(t.reference_chrome&&!t.expanded_workspace)return rel(user_band(width,height,t),243+static_cast<int>(i)*264,122,72,53,1114,1111);
     // The Normal/Fine/Ultra switch lives in the label panel, right-aligned, so it travels with the
@@ -475,9 +476,10 @@ Rect Workspace::window_area_rect(int width, int height, const Theme& t) {
 
 Rect Workspace::view_button_rect(int width,int height,const Theme& t,int slot) {
     if(t.reference_chrome && t.expanded_workspace && slot>=1 && slot<=10){
-        const int aw=t.active_width(width,height),x=aw*1622/1877,right=aw*1778/1877;
+        const int aw=t.active_width(width,height),x=t.user_grid_width(aw),right=t.view_rail_right(aw);
         const int top=t.title_bar,total=height-top-t.status_bar;
-        const int y=top+total*(slot-1)/11,y2=top+total*slot/11;
+        const int count=t.external_screen()?10:11;
+        const int y=top+total*(slot-1)/count,y2=top+total*slot/count;
         return {x+2,y+1,std::max(0,right-x-4),std::max(0,y2-y-2)};
     }
     if(!t.expanded_workspace||slot<1||slot>10)return {};
@@ -490,27 +492,55 @@ Rect Workspace::view_button_rect(int width,int height,const Theme& t,int slot) {
 Rect Workspace::numbered_strip_rect(int w,int h,const Theme& t){
     if(!t.numbered_playback() && !t.encoder_screen())return {};
     const auto host=user_band(w,h,t);
+    if(t.external_playback())return host;
     return band_rect(host,t.encoder_screen()?854./1111.:.7309,
                           t.encoder_screen()?257./1111.:.2691);
 }
 
 int Workspace::numbered_executor_number(const Theme& t,std::size_t cell){
     if(!t.numbered_playback() || cell>=30)return 0;
-    return (t.workspace_screen==3?16:1)+static_cast<int>(cell%15)+(cell>=15?100:0);
+    const bool high=t.workspace_screen==3||(t.external_playback()&&t.extern_playback_bank==2);
+    return (high?16:1)+static_cast<int>(cell%15)+(cell>=15?100:0);
+}
+// Observed three groups of five: 0/497/993 in a 1462-wide working
+// area. Gaps are structural; neither paint nor hit testing uses them.
+namespace {
+Rect numbered_column(Rect host,std::size_t cell) {
+    if(host.empty()||cell>=30)return {};
+    int n=int(cell%15),group=n/5;
+    const int gap=std::max(1,int(std::lround(host.w*.0234)));
+    const int edge=std::max(1,int(std::lround(host.w*.004)));
+    const int avail=std::max(0,host.w-edge-2*gap);
+    int x=host.x+group*gap+avail*n/15,x2=host.x+group*gap+avail*(n+1)/15;
+    return {x+1,host.y,std::max(0,x2-x-2),host.h};
+}
+int reference_executor_title(Rect r,bool full_bank,bool numbered) {
+    return std::clamp(full_bank?r.h*51/100:(numbered?r.h*27/100:r.h/5),1,std::max(1,r.h));
+}
 }
 Rect Workspace::numbered_executor_rect(int w,int h,const Theme& t,std::size_t cell) {
     if(!numbered_executor_number(t,cell))return {};
-    auto host=user_band(w,h,t);
-    if(host.empty())return {};
-    const int col=static_cast<int>(cell%15),group=col/5;
-    // Three groups of five, with slightly wider dark separators at 5 and 10.
-    const int inset=std::max(1,host.w/900),groupgap=3*inset;
-    const int gw=std::max(0,(host.w-2*groupgap)/3);
-    const int x=host.x+group*(gw+groupgap)+gw*(col%5)/5;
-    const int x2=host.x+group*(gw+groupgap)+gw*(1+col%5)/5;
+    auto host=user_band(w,h,t);auto col=numbered_column(host,cell);
+    if(col.empty())return {};
     const bool button=cell>=15;
-    auto band=band_rect(host,button?.902:.751,button?.098:.127);
-    return {x+inset,band.y+inset,std::max(0,x2-x-2*inset),std::max(0,band.h-2*inset)};
+    auto band=t.external_playback()?rel(host,0,button?633:20,1,button?73:77,1,789):
+                band_rect(host,button?.902:.751,button?.098:.127);
+    return {col.x,band.y+1,col.w,std::max(0,band.h-2)};
+}
+Rect Workspace::external_executor_rect(int w,int h,const Theme& t,std::size_t cell,ExternalExecutorPart part) {
+    if(!t.external_playback()||cell>=30)return {};
+    if((part==ExternalExecutorPart::ButtonKey)!=(cell>=15))return {};
+    const auto host=user_band(w,h,t);const auto col=numbered_column(host,cell);
+    int y=0,hh=0;
+    switch(part){
+    case ExternalExecutorPart::UpperKey1:y=123;hh=72;break;
+    case ExternalExecutorPart::UpperKey2:y=196;hh=72;break;
+    case ExternalExecutorPart::Track:y=303;hh=232;break;
+    case ExternalExecutorPart::LowerKey:y=538;hh=71;break;
+    case ExternalExecutorPart::ButtonKey:y=717;hh=72;break;
+    }
+    const auto band=rel(host,0,y,1,hh,1,789);
+    return {col.x,band.y,col.w,band.h};
 }
 
 Rect Workspace::screen2_rect(int w,int h,const Theme& t,Screen2Control c){
@@ -518,10 +548,10 @@ Rect Workspace::screen2_rect(int w,int h,const Theme& t,Screen2Control c){
     const auto uf=user_band(w,h,t);
     switch(c){
       case Screen2Control::SelectedMaster:return rel(uf,6,957,136,148,1622,1111);
-      case Screen2Control::XFade:return rel(uf,155,957,137,94,1622,1111);
-      case Screen2Control::Select:return rel(uf,155,1054,44,51,1622,1111);
-      case Screen2Control::GoBack:return rel(uf,201,1054,43,51,1622,1111);
-      case Screen2Control::Go:return rel(uf,246,1054,46,51,1622,1111);
+      case Screen2Control::XFade:return rel(uf,155,957,69,148,1622,1111);
+      case Screen2Control::Select:return rel(uf,224,991,68,39,1622,1111);
+      case Screen2Control::GoBack:return rel(uf,224,1030,68,37,1622,1111);
+      case Screen2Control::Go:return rel(uf,224,1067,68,38,1622,1111);
       case Screen2Control::ProgramTime:return rel(uf,1366,862,127,243,1622,1111);
       case Screen2Control::ExecTime:return rel(uf,1495,862,125,243,1622,1111);
       default:return {};
@@ -603,9 +633,16 @@ int Workspace::window_at(int width, int height, const Theme& t, std::size_t coun
 // ---------------------------------------------------------------------------------------------
 
 Rect Workspace::command_rect(int width, int height, const Theme& t) {
-    if(t.numbered_playback())return {};
+    if(t.numbered_playback()||t.external_screen())return {};
     const Rect band = command_band(width, height, t);
+    if(band.empty())return {};
     return Rect{band.x + 1, band.y, band.w - 2, std::max(20, band.h)};
+}
+Rect Workspace::command_status_plus_rect(int w,int h,const Theme& t){
+    const auto cmd=command_rect(w,h,t);
+    if(cmd.empty())return {};
+    const int ww=std::max(16,t.reference_chrome?cmd.h*5/3:cmd.h-8);
+    return {cmd.x+cmd.w-ww-2,cmd.y+2,ww,std::max(0,cmd.h-4)};
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -659,12 +696,27 @@ Workspace::ExecutorHit Workspace::executor_hit(int width, int height, const Them
     if(t.numbered_playback()){
         for(std::size_t i=0;i<30;++i){
             const auto r=numbered_executor_rect(width,height,t,i);
+            const auto number=numbered_executor_number(t,i);
+            const bool fader=i<15;
+            if(t.external_playback()){
+                using P=ExternalExecutorPart;
+                for(auto p:{P::UpperKey1,P::UpperKey2,P::Track,P::LowerKey,P::ButtonKey}){
+                    const auto q=external_executor_rect(width,height,t,i,p);
+                    if(q.empty()||!q.contains(px,py))continue;
+                    const auto zone=p==P::Track?ExecutorZone::Fader:
+                          (p==P::ButtonKey?ExecutorZone::Key:ExecutorZone::UnsupportedKey);
+                    const int thumb_half=std::max(1,q.h*34/232);
+                    const double level=std::clamp(double(q.y+q.h-thumb_half-1-py)/
+                                                        std::max(1,q.h-thumb_half-1),0.,1.);
+                    return {static_cast<int>(i),zone,0,number,fader,level};
+                }
+            }
             if(r.empty()||!r.contains(px,py))continue;
-            const int title=std::clamp(r.h/5,1,std::max(1,r.h));
-            const bool footer=py>=r.y+(3*r.h)/4;
+            const int title=reference_executor_title(r,t.external_playback(),true);
+            const bool footer=!t.external_playback()&&py>=r.y+(3*r.h)/4;
             const auto z=py<r.y+title?ExecutorZone::Title:
-                  (footer?(i<15?ExecutorZone::Fader:ExecutorZone::Key):ExecutorZone::Middle);
-            return {static_cast<int>(i),z,0,numbered_executor_number(t,i),i<15,
+                  (footer?(fader?ExecutorZone::Fader:ExecutorZone::Key):ExecutorZone::Middle);
+            return {static_cast<int>(i),z,0,number,fader,
                     std::clamp(double(px-r.x)/std::max(1,r.w-1),0.,1.)};
         }
         return {};
@@ -746,8 +798,10 @@ void draw_bar_button(Surface& s, const Rect& r, const Theme& t, const char* labe
     if (r.empty())
         return;
     if (is_title) {
-        s.fill_rect(r.x, r.y, r.w, r.h, t.panel_dark);
-        stroke_text(s, r.x + 3, r.y + (r.h - 11) / 2, label, t.accent, 11);
+        if(t.reference_chrome){s.rounded_rect(r.x,r.y,r.w,r.h,4,0x000000);
+                               s.rounded_frame(r.x,r.y,r.w,r.h,4,0xB68C00,1);}
+        else s.fill_rect(r.x,r.y,r.w,r.h,t.panel_dark);
+        stroke_text(s,r.x+3,r.y+(r.h-11)/2,label,t.accent,11);
         return;
     }
     const int radius = std::min(4, std::min(r.w, r.h) / 2);
@@ -769,6 +823,21 @@ void draw_bar_button(Surface& s, const Rect& r, const Theme& t, const char* labe
     else
         s.bevel_frame(r.x, r.y, r.w, r.h, radius, t.accent_dark, Theme::kRefMetalDark,
                       Theme::kRefMetalMid, 1);
+    if(t.reference_chrome){
+        const std::string word=label?label:"";
+        std::vector<std::string> lines;
+        if(word=="Value Layer")lines={"Value","Layer"};
+        else if(word=="Eff.Layer"){lines={"Effect","Layer"};if(!t.attribute_context)lines.push_back("1 of 3");}
+        else if(word=="Align Off")lines={"Align","Off"};
+        else if(word=="Special Dialog")lines={"Special","Dialog"};
+        else lines={word};
+        int fs=std::max(5,std::min(15,r.h/(int(lines.size())+1)));
+        for(auto& line:lines)while(fs>5&&stroke_text_width(line,fs)>r.w-4)--fs;
+        int y=r.y+(r.h-int(lines.size())*fs)/2;
+        for(auto& line:lines){stroke_text_centered(s,r.x,y,r.w,line,active?0xE5E500:
+                                  (word=="Special Dialog"&&!t.attribute_context?0x565656:0x999999),fs);y+=fs;}
+        return;
+    }
     const std::string text = label;
     int th = std::max(8, std::min(Theme::kSmallLabelH + 2, r.h - 4));
     while (th > 7 && stroke_text_width(text, th) > r.w - 4)
@@ -849,7 +918,7 @@ void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const 
         const bool two_rows = tile.h >= 17;
         const int title_h = two_rows ? tile.h / 2 : tile.h;
         const Rect title{tile.x, tile.y, tile.w, title_h};
-        s.fill_rect(title.x, title.y, title.w, title.h, 0x424242);
+        s.fill_rect(title.x, title.y, title.w, title.h, t.reference_chrome&&(!name||!*name)?0x000000:0x424242);
         auto fit = [](const std::string& text, const Rect& cell) {
             int h = std::min(Theme::kKeyTextH, cell.h - 2);
             while (h > 5 && stroke_text_width(text, h) > cell.w - 4) --h;
@@ -861,7 +930,7 @@ void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const 
             stroke_text_centered(s, title.x, title.y + (title.h - th) / 2, title.w, label, t.accent, th);
         if (two_rows) {
             const Rect readout{tile.x, title.y + title.h, tile.w, tile.h - title.h};
-            s.fill_rect(readout.x, readout.y, readout.w, readout.h, t.panel_dark);
+            s.fill_rect(readout.x, readout.y, readout.w, readout.h, t.reference_chrome&&value.empty()?0x000000:t.panel_dark);
             s.fill_rect(readout.x, readout.y, readout.w, 1, t.frame);
             const int vh = fit(value, readout);
             if (vh >= 5 && stroke_text_width(value, vh) <= readout.w - 2)
@@ -880,8 +949,8 @@ void draw_encoder_label(Surface& s, const Rect& r, const Rect& precision, const 
             const int zy = precision.y + i * third;
             const int zh = (i == 2) ? std::max(1, precision.h - 2 * third) : third;
             const bool on = (mode == i);
-            s.fill_rect(precision.x, zy, precision.w, zh, on ? t.accent_dim : 0x000000);
-            s.frame_rect(precision.x, zy, precision.w, zh, on ? t.accent : t.accent_dim);
+            s.fill_rect(precision.x, zy, precision.w, zh, t.reference_chrome?0x000000:(on?t.accent_dim:0x000000));
+            if(!t.reference_chrome)s.frame_rect(precision.x,zy,precision.w,zh,on?t.accent:t.accent_dim);
             // Use the full word when it fits, otherwise the desk's single letter. A label that does
             // not fit its own box is an overlap, not a label.
             const char* label = modes[i];
@@ -933,23 +1002,33 @@ void draw_executor(Surface& s, const Rect& r, const Theme& t, const Workspace::E
     if(t.reference_chrome){
         // Empty cards have a grey, numbered header over empty divisions.
         // Selection changes only its own header, never the object's label.
-        const int title_h=std::max(1,r.h/5);
-        const auto top=e.state==Workspace::ExecutorState::Normal?0x373737u:
-                       (e.state==Workspace::ExecutorState::Selected?0x00DC00u:title_bg);
+        const bool numbered=t.numbered_playback();
+        const int title_h=reference_executor_title(r,t.external_playback(),numbered);
+        const auto top=e.state==Workspace::ExecutorState::Normal?(numbered?0x404040u:0x373737u):
+                       (e.state==Workspace::ExecutorState::Selected?(numbered?0x00F500u:0x00DC00u):title_bg);
+        const auto bottom=e.state==Workspace::ExecutorState::Normal?(numbered?0x313131u:0x303030u):
+                          (e.state==Workspace::ExecutorState::Selected&&numbered?0x00C100u:top);
         s.fill_rect(r.x,r.y,r.w,r.h,t.background);
         s.frame_rect(r.x,r.y,r.w,r.h,0x444444);
         s.gradient_rect(r.x+1,r.y+1,std::max(0,r.w-2),std::max(0,title_h-1),
-                        top,e.state==Workspace::ExecutorState::Normal?0x303030u:top);
-        if(e.state==Workspace::ExecutorState::Selected)title_fg=0x171717;
-        const int th=std::max(4,std::min({15,title_h-2,r.w/3}));
+                        top,bottom);
+        if(e.state==Workspace::ExecutorState::Selected||(numbered&&e.state==Workspace::ExecutorState::Normal))title_fg=0x101010;
+        const int th=std::max(4,std::min({numbered?std::max(6,r.w/7):15,title_h-2,r.w/3}));
         auto label=[&](const char* str,int y,int hh,std::uint32_t color){
             if(!str || !*str || hh<=3 || r.w<=4)return;
             std::string text=str;int fs=std::max(4,std::min(hh,th));
             while(text.size()>1&&stroke_text_width(text,fs)>r.w-4)text.pop_back();
             stroke_text(s,r.x+3,y,text,color,fs);
         };
-        label(e.number,r.y+std::max(0,(title_h-th)/2),title_h-1,title_fg);
-        for(int p:{2,4,6})s.fill_rect(r.x+1,r.y+r.h*p/8,r.w-2,1,0x343434);
+        label(e.number,numbered?r.y+2:r.y+std::max(0,(title_h-th)/2),title_h-1,title_fg);
+        if(numbered){
+            const int bands=t.external_playback()?3:6;
+            for(int p=0;p<bands;++p)s.fill_rect(r.x+1,r.y+title_h+(r.h-title_h)*p/bands,r.w-2,1,0x373737);
+            if(!t.external_playback()){
+                const int y=r.y+title_h+(r.h-title_h)/2;
+                s.fill_rect(r.x+r.w*2/5,y,1,r.y+r.h-y-1,0x373737);
+            }
+        }else for(int p:{2,4,6})s.fill_rect(r.x+1,r.y+r.h*p/8,r.w-2,1,0x343434);
         label(e.label,r.y+title_h+2,r.h/4-3,t.text);
         label(e.cue,r.y+r.h/2+2,r.h/4-3,e.running?t.accent:t.text_dim);
         if(!e.native_button_only && e.label && *e.label){
@@ -1131,18 +1210,55 @@ void Workspace::render_numbered_executors(Surface& s,int w,int h,const Theme& t,
         const ExecutorView* cells,int fader_page,int button_page){
     if(!t.numbered_playback()||!cells)return;
     const auto host=user_band(w,h,t);
+    const bool full=t.external_playback();
     for(int row=0;row<2;++row){
-        const auto header=band_rect(host,row?.878:.7309,row?.024:.0201);
-        s.fill_rect(header.x,header.y,header.w,header.h,0x434343);
-        s.frame_rect(header.x,header.y,header.w,header.h,0x272727);
+        const auto header=full?rel(host,0,row?612:0,1,18,1,789):
+                          band_rect(host,row?.878:.7309,row?.024:.0201);
+        s.rounded_rect(header.x,header.y,header.w,header.h,3,0x333333);
+        s.rounded_frame(header.x,header.y,header.w,header.h,3,0x515151,1);
         const int lo=numbered_executor_number(t,15*row);
         const auto title=std::string(row?"Button ":"Fader ")+std::to_string((row?button_page:fader_page)+1)
                   +" ("+std::to_string(lo)+" .. "+std::to_string(lo+14)+")";
-        const int font=std::max(5,std::min(15,header.h-3));
-        if(header.w>10 && header.h>4)stroke_text(s,header.x+4,header.y+(header.h-font)/2,title,t.text,font);
+        const int font=std::max(5,std::min(13,header.h*3/5));
+        if(header.w>10&&header.h>4)stroke_text_centered(s,header.x,header.y+(header.h-font)/2,header.w,title,0xC2C2C2,font);
         for(int n=0;n<15;++n){const auto i=static_cast<std::size_t>(15*row+n);
             draw_executor(s,numbered_executor_rect(w,h,t,i),t,cells[i]);
         }
+    }
+    if(!full)return;
+    using P=ExternalExecutorPart;
+    const auto key=[&](Rect q,const char* text,bool enabled){
+        if(q.empty())return;
+        const int rad=std::min(4,std::min(q.w,q.h)/2);
+        s.rounded_rect(q.x,q.y,q.w,q.h,rad,0x000000);
+        s.rounded_frame(q.x,q.y,q.w,q.h,rad,0x535353,1);
+        int fs=std::max(6,std::min(13,q.w/5));
+        while(fs>5&&stroke_text_width(text,fs)>q.w-4)--fs;
+        stroke_text_centered(s,q.x,q.y+(q.h-fs)/2,q.w,text,enabled?0xB5B5B5:0x656565,fs);
+    };
+    for(std::size_t i=0;i<15;++i){
+        for(auto p:{P::UpperKey1,P::UpperKey2,P::LowerKey})
+            key(external_executor_rect(w,h,t,i,p),"Empty",false);
+        const auto q=external_executor_rect(w,h,t,i,P::Track);
+        if(!q.empty()){
+            const bool assigned=cells[i].label&&*cells[i].label;
+            const int thumb_h=std::max(4,q.h*66/232),half=thumb_h/2;
+            const int travel=std::max(1,q.h-half-1);
+            const int pos=std::clamp(cells[i].level,0,100);
+            const int cy=q.y+travel-(assigned?travel*pos/100:0);
+            const int tw=std::max(4,q.w/6),cx=q.x+q.w/2;
+            // Each track and thumb has a true normalized model level. Empty
+            // slots sit at zero irrespective of an unused bank fader default.
+            s.rounded_frame(cx-tw/2,q.y,tw,travel+1,std::min(5,tw/2),0x565656,1);
+            const int yy=std::clamp(cy-half,q.y,q.y+q.h-thumb_h);
+            s.rounded_rect(q.x,yy,q.w,thumb_h,std::min(4,thumb_h/2),0x000000);
+            s.rounded_frame(q.x,yy,q.w,thumb_h,std::min(4,thumb_h/2),0x616161,1);
+            s.fill_rect(q.x+1,yy+half,q.w-2,std::max(1,thumb_h/24),0x8B8B8B);
+        }
+        const auto& button=cells[i+15];
+        const bool assigned=button.label&&*button.label;
+        key(external_executor_rect(w,h,t,i+15,P::ButtonKey),
+            assigned&&button.button_label?button.button_label:"Empty",assigned);
     }
 }
 
@@ -1150,32 +1266,60 @@ void Workspace::render_screen2_status(Surface& s,int w,int h,const Theme& t,
                   double selected_master,bool default_times){
     if(!t.encoder_screen())return;
     const auto host=user_band(w,h,t);
-    auto panel=[&](const Rect& q){if(!q.empty()){
-        s.fill_rect(q.x,q.y,q.w,q.h,t.background);s.frame_rect(q.x,q.y,q.w,q.h,0x414141);}};
-    auto text=[&](const Rect& q,const std::string& str,double pos,std::uint32_t color){
-        int th=std::min({15,std::max(4,q.h/5),std::max(4,q.w/3)});
-        while(th>4 && stroke_text_width(str,th)>q.w-4)--th;
+    const auto panel=[&](const Rect& q,std::uint32_t color=0x000000u,std::uint32_t border=0x535353u){
+        if(!q.empty()){
+            const int rad=std::min(5,std::min(q.w,q.h)/2);
+            s.rounded_rect(q.x,q.y,q.w,q.h,rad,color);
+            s.rounded_frame(q.x,q.y,q.w,q.h,rad,border,1);
+        }
+    };
+    const auto text=[&](const Rect& q,const std::string& str,double pos,std::uint32_t color,int cap=13){
+        int th=std::min({cap,std::max(4,q.h*3/5),std::max(4,q.w/3)});
+        while(th>4&&stroke_text_width(str,th)>q.w-4)--th;
         if(!q.empty()&&stroke_text_width(str,th)<=q.w-2)
             stroke_text_centered(s,q.x,q.y+int(std::max(0,q.h-th)*pos),q.w,str,color,th);
     };
+    const auto title=[&](Rect q,const char* name){
+        text(q,name,.5,0x959595);
+        s.fill_rect(q.x,q.y+q.h-1,q.w,1,0x5D5D5D);
+    };
+    const auto value_tile=[&](Rect q,const std::string& val){
+        panel(q,0x004000,0x008800);text(q,val,.5,0x9CC49C,13);
+    };
     auto segment=rel(host,6,862,286,91,1622,1111);
-    panel(segment);
-    for(int i=1;i<4;++i)s.fill_rect(segment.x+1,segment.y+segment.h*i/4,std::max(0,segment.w-2),1,0x3B3B3B);
-    for(auto c:{Screen2Control::SelectedMaster,Screen2Control::XFade,Screen2Control::ProgramTime,Screen2Control::ExecTime}){
-        auto q=screen2_rect(w,h,t,c);panel(q);
-        const bool time=c==Screen2Control::ProgramTime||c==Screen2Control::ExecTime;
-        const std::string name=time?(c==Screen2Control::ProgramTime?"Program Time":"Exec Time"):
-              (c==Screen2Control::SelectedMaster?"Master":"XFade");
-        text(q,name,.04,t.text_dim);
-        char value[32];std::snprintf(value,sizeof value,"%.1f%%",std::clamp(selected_master,0.,1.)*100.0);
-        const std::string val=c==Screen2Control::SelectedMaster?value:
-                (default_times?(time?"0.0 s":"0.0%"):"--");
-        if(time){text(q,"Manual XFade",.36,t.text_muted);text(q,"Set Time",.63,t.text_dim);}
-        text(q,val,.93,0x69CB64);
-    }
+    panel(segment,0x1A1A1A,0x414141);
+    s.gradient_rect(segment.x+2,segment.y+2,segment.w-4,std::max(1,segment.h*2/5-2),0x414141,0x343434);
+    for(int p:{2,3,4})s.fill_rect(segment.x+1,segment.y+segment.h*p/5,std::max(0,segment.w-2),1,0x3B3B3B);
+    auto master=screen2_rect(w,h,t,Screen2Control::SelectedMaster);
+    panel(master);const int mtitle=std::max(9,master.h*24/100);
+    title({master.x,master.y,master.w,mtitle},"Master");
+    char value[32];std::snprintf(value,sizeof value,"%.1f %%",std::clamp(selected_master,0.,1.)*100.0);
+    const int value_h=std::max(8,master.h*29/100);
+    value_tile({master.x+3,master.y+master.h-value_h-2,master.w-6,value_h},value);
+    const auto xf=rel(host,155,957,137,148,1622,1111);panel(xf);
+    const auto xfl=screen2_rect(w,h,t,Screen2Control::XFade);
+    const int xftitle=std::max(9,xf.h*24/100);
+    title({xf.x,xf.y,xf.w,xftitle},"XFade");
+    value_tile({xfl.x+3,xfl.y+xfl.h-value_h-2,xfl.w-6,value_h},default_times?"0.0 %":"--");
     for(auto c:{Screen2Control::Select,Screen2Control::GoBack,Screen2Control::Go}){
-        auto q=screen2_rect(w,h,t,c);panel(q);
-        text(q,c==Screen2Control::Select?"Select":(c==Screen2Control::GoBack?"GoBack":"Go"),.5,t.text_dim);
+        auto q=screen2_rect(w,h,t,c);s.frame_rect(q.x,q.y,q.w,q.h,0x525252);
+        text(q,c==Screen2Control::Select?"Select":(c==Screen2Control::GoBack?"GoBack":"Go"),.5,0x959595);
+    }
+    for(auto c:{Screen2Control::ProgramTime,Screen2Control::ExecTime}){
+        const auto q=screen2_rect(w,h,t,c);panel(q,0x000000,0x888888);
+        const int head=std::max(9,q.h*15/100),middle=q.y+q.h*57/100;
+        title({q.x,q.y,q.w,head},c==Screen2Control::ProgramTime?"Program Time":"Exec Time");
+        const int split=q.x+q.w/2;
+        s.fill_rect(split,q.y+head,1,q.h-head,0x888888);
+        s.fill_rect(split,middle,q.x+q.w-split,1,0x888888);
+        const auto right=Rect{split+2,q.y+head,q.x+q.w-split-3,middle-q.y-head};
+        const auto lower=Rect{split+2,middle,q.x+q.w-split-3,q.y+q.h-middle};
+        text(right,"Manual",.37,0x8B8B8B,11);text(right,"XFade",.59,0x8B8B8B,11);
+        text(lower,"Set",.34,0x959595,12);text(lower,"Time",.58,0x959595,12);
+        const int marker=std::max(2,q.w/10);
+        s.fill_rect(q.x+q.w-marker-5,q.y+head+1,marker,marker,0x7F7F7F);
+        s.fill_rect(q.x+q.w-marker-5,middle+1,marker,marker,0x7F7F7F);
+        value_tile({q.x+3,q.y+q.h-value_h-2,split-q.x-7,value_h},default_times?"0.0 s":"--");
     }
 }
 void Workspace::render(Surface& s, int width, int height, const Theme& t, std::size_t active_tab,
@@ -1260,17 +1404,24 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
     // --- working windows --------------------------------------------------------------
     // Dots mark intersections, not cell contents: 9x3 on Command; 15x7
     // on the measured numbered screens. Window frames cover the dots normally.
-    if(t.workspace_screen>=1&&t.workspace_screen<=4){
+    if(t.workspace_screen>=1&&t.workspace_screen<=6&&!t.external_playback()){
         const auto area=window_area_rect(width,height,t);
-        const int cols=t.expanded_workspace?16:10,rows=t.expanded_workspace?8:4;
+        const int cols=t.external_screen()?15:(t.expanded_workspace?16:10);
+        const int rows=t.external_screen()?10:(t.expanded_workspace?8:4);
         if(!area.empty())for(int y=1;y<rows;++y)for(int x=1;x<cols;++x){
             int px=area.x+(area.w*x+cols/2)/cols,py=area.y+(area.h*y+rows/2)/rows;
             if(area.w/cols>=50){
-                s.fill_rect(px-1,py,3,1,0x4A4A4A);s.fill_rect(px,py-1,1,3,0x4A4A4A);}
+                const int v=std::clamp(area.w/cols,50,100);
+                const auto edge=blend(t.background,0x939393,v*2);
+                s.fill_rect(px-1,py,3,1,edge);s.fill_rect(px,py-1,1,3,edge);
+                const auto corner=blend(t.background,0x939393,v);
+                s.put(px-1,py-1,corner);s.put(px-1,py+1,corner);
+                s.put(px+1,py-1,corner);s.put(px+1,py+1,corner);
+            }
             s.fill_rect(px,py,1,1,0x8A8A8A);
         }
     }
-    for (std::size_t i = 0; i < window_count; ++i) {
+    for (std::size_t i = 0; !t.external_playback()&&i < window_count; ++i) {
         const Rect f = frame_of(i);
         if (f.empty())
             continue;
@@ -1292,9 +1443,13 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         else s.fill_rect(cmd.x, cmd.y, cmd.w, cmd.h, t.command_teal);
         s.frame_rect(cmd.x, cmd.y, cmd.w, cmd.h, t.accent_dark);
 
-        const int dot = std::max(8, std::min(14, cmd.h - 12));
-        s.disc(static_cast<float>(cmd.x + 4 + dot / 2), static_cast<float>(cmd.y + cmd.h / 2),
-               static_cast<float>(dot) / 2.0f, t.accent);
+        const int dot=std::max(3,t.reference_chrome?cmd.h*79/100:std::max(8,std::min(14,cmd.h-12)));
+        const float cx=static_cast<float>(cmd.x+4+dot/2),cy=static_cast<float>(cmd.y+cmd.h/2);
+        if(t.reference_chrome){
+            for(int step=10;step>=1;--step){const float f=float(step)/10.f;
+                s.disc(cx,cy,dot*.5f*f,blend(0x655000,0xFFDA26,255-step*20));}
+            s.disc(cx-dot*.12f,cy-dot*.14f,dot*.13f,0xFFE04A);
+        }else s.disc(cx,cy,dot*.5f,t.accent);
 
         // The prompt, then the typed command. The text is fitted, never clipped: a command line
         // that loses characters is worse than one that shrinks them.
@@ -1308,7 +1463,8 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
         stroke_text(s, x, cmd.y + (cmd.h - th) / 2, prompt, t.text_dim, th);
         x += prompt_w;
 
-        const int plus_w = std::max(16, cmd.h - 8);
+        const Rect plus=command_status_plus_rect(width,height,t);
+        const int plus_w=plus.w;
         const int avail = cmd.x + cmd.w - plus_w - 6 - x;
         std::string shown = command_text;
         while (th > 9 && stroke_text_width(shown, th) > avail)
@@ -1401,12 +1557,11 @@ void Workspace::render(Surface& s, int width, int height, const Theme& t, std::s
                 s.thick_line(cx+6*u,cy+u,cx+8*u,cy-u,u*1.f,0xD43B32);
             }
         }
-        const Rect plus{cmd.x + cmd.w - plus_w - 2, cmd.y + 2, plus_w, cmd.h - 4};
+
         s.rounded_rect(plus.x, plus.y, plus.w, plus.h, 4, t.key_face);
         s.rounded_frame(plus.x, plus.y, plus.w, plus.h, 4, t.accent_dark, 1);
-        // FIX-25: the reference plus is LARGE and YELLOW. It is also not decoration -- it opens
-        // the Calculator, which is a real command the parser already accepts, so its click target
-        // is wired rather than painted. Drawing it in body white made it read as a bullet.
+        // Shared rectangle: the adapter can route the actual plus click or
+        // visibly refuse a control whose native behavior is not verified.
         int plus_h = std::max(10, plus.h - 2);
         while (plus_h > 9 && stroke_text_width("+", plus_h) > plus.w - 2)
             --plus_h;

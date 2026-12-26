@@ -18,7 +18,7 @@ try:
     s.cmd('Fixture 1 At 50')
     s.screen(2)
     s.click_wait(360,340,'basic-window: opened screen=4')
-    s.numbered_menu(365,333,'basic-window: created cell=1 type=Fixture Sheet')
+    s.basic_item(2,'basic-window: created cell=1 type=Fixture Sheet')
     before=s.grab('fixture_before')
     s.click_wait(26,10,'workspace: sheet options cell 0')
     s.click_wait(552,94,'sheet: tab 2')
@@ -44,7 +44,7 @@ try:
     s.click_wait(26,10,'workspace: sheet options cell 0')
     s.click_wait(642,63,'deleted')
     s.click_wait(360,340,'basic-window: opened screen=4')
-    s.numbered_menu(365,333,'basic-window: created cell=1 type=Fixture Sheet')
+    s.basic_item(2,'basic-window: created cell=1 type=Fixture Sheet')
     new=s.grab('fixture_recreated')
     assert ImageChops.difference(rendered.crop((20,33,1045,68)),new.crop((20,33,1045,68))).getbbox() is None
     s.click_wait(26,10,'workspace: sheet options cell 0')

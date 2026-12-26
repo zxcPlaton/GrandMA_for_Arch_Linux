@@ -1,5 +1,7 @@
 #include "gma2port/backup.hpp"
 #include "gma2port/console_panel.hpp"
+#include "gma2port/command_dialog.hpp"
+#include "gma2port/basic_window_menu.hpp"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -33,11 +35,12 @@ int main() {
     run("Store Group 1");
 
     BackupWindow b;
+    Theme theme;theme.set_reference_chrome(true);
     auto click = [&](BackupButton which) {
-        const auto layout = backup_layout(b.view(), 1280, 800);
+        const auto layout = backup_layout(b.view(),1280,800,theme);
         for (const auto& k : layout.controls)
             if (k.button == which) {
-                b.click(1280,800,k.rect.x+k.rect.w/2,k.rect.y+k.rect.h/2,c,p);
+                b.click(1280,800,k.rect.x+k.rect.w/2,k.rect.y+k.rect.h/2,c,p,theme);
                 return;
             }
         assert(false && "button not available");
@@ -48,6 +51,41 @@ int main() {
     };
     b.open();
     assert(b.view() == BackupView::Menu);
+    // Compare the actual measured client-space bands and keep both the
+    // underlying right-hand panel and physical executor keys unchanged.
+    {
+        const auto rect=command_dialog_rect(1920,1111,theme);
+        assert(rect.x==0&&rect.y==326&&rect.w==1114&&rect.h==669);
+        const auto layout=backup_layout(b.view(),1920,1111,theme);
+        assert(layout.reference_menu&&layout.body.y==326);
+        Surface s(1920,1111);
+        s.clear(0x123456);b.draw(s,theme);
+        assert(s.at(10,100)==0x123456&&s.at(1200,700)==0x123456&&s.at(300,1015)==0x123456);
+        assert(s.at(12,340)!=0x123456);
+        for(const auto& item:layout.controls) {
+            assert(!item.rect.empty()&&rect.contains(item.rect.x,item.rect.y));
+            assert(rect.contains(item.rect.x+item.rect.w-1,item.rect.y+item.rect.h-1));
+        }
+        for(const auto& [q,label]:layout.unavailable_settings) {
+            assert(!q.empty());
+            const auto old_rev=c.load_revision();
+            b.click(1920,1111,q.x+q.w/2,q.y+q.h/2,c,p,theme);
+            assert(b.view()==BackupView::Menu&&!b.status_ok()&&c.load_revision()==old_rev);
+        }
+        theme.set_workspace_screen(4);
+        const auto unmeasured=backup_layout(b.view(),1350,793,theme);
+        assert(!unmeasured.reference_menu&&command_dialog_rect(1350,793,theme).empty());
+        const auto menu=basic_window_menu_layout({0,0,1267,793});
+        assert(menu.box.x==284&&menu.box.y==210&&menu.box.w==699&&menu.box.h==373);
+        for(std::size_t i=0;i<basic_window_items(BasicWindowTab::Sheets).size();++i) {
+            const auto q=menu.items[i];
+            assert(basic_window_item_at(menu,BasicWindowTab::Sheets,q.x+q.w/2,q.y+q.h/2)==static_cast<int>(i));
+        }
+        theme.set_workspace_screen(1);
+        click(BackupButton::Setup);
+        assert(!b.visible()&&b.take_navigation()==BackupNavigation::Setup&&!b.take_navigation());
+        b.open();
+    }
     click(BackupButton::SaveShow);
     const auto saved = tmp.path / "show with spaces.show";
     set_path(saved);
@@ -56,6 +94,9 @@ int main() {
     assert(fs::is_regular_file(saved) && b.current_path() == saved.string());
     const auto old_rev = c.load_revision();
 
+    click(BackupButton::SaveAs);
+    assert(b.view()==BackupView::SavePath&&fs::path(b.path().text()).filename()=="Untitled.show");
+    click(BackupButton::Back);
     // Existing target requires the separate overwrite confirmation, and cancel preserves it.
     click(BackupButton::SaveShow);
     set_path(saved);

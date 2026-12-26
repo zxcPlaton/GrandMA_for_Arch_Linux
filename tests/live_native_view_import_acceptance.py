@@ -75,7 +75,7 @@ def empty_button(n,slot,label):
     assert same(before,s.grab(label+'-after')), 'Empty view changed the workspace'
 
 def load(name,ok=True,profile=None,path=None,skip_layout=False):
-    s.wing(True);s.click_wait(1054,34,'backup: opened'); s.click(639,307)
+    s.wing(True);s.click_wait(1054,34,'backup: opened'); s.backup_menu('load')
     s.type(path or f'{app_root}/shows/{name}.show.gz');s.click(981,610)
     mark=len(s.logs());s.click_wait(966,610,f'backup: load ok={int(ok)}')
     if profile is not None:
@@ -92,13 +92,13 @@ def load(name,ok=True,profile=None,path=None,skip_layout=False):
     start=max(trace.rfind(m) for m in markers)
     s.wait_log('state:',start)
     # Failed Load remains in the path chooser; popup cross is common to both.
-    mark=len(s.logs());s.click(1025,184,wait=.3);s.wait_log('state:',mark)
+    mark=len(s.logs());s.backup_menu('close');s.wait_log('state:',mark)
 
 try:
     screen(2); empty=s.grab('01-empty-screen2')
     s.click_wait(360,340,'basic-window: opened screen=4')
-    s.numbered_menu(521,284,'basic-window: tab=4')
-    s.numbered_menu(484,445,'basic-window: opened Stage with native 3D')
+    s.basic_tab(4)
+    s.basic_item(13,'basic-window: opened Stage with native 3D')
     stage=s.grab('02-local-stage'); assert not same(stage,empty)
     s.wing(True);s.click_wait(794,385,"console: Store -> line='Store ");s.wing(False)
     s.numbered_view(1,'view-button: store dialog screen=2 slot=1')
@@ -154,8 +154,8 @@ try:
             # Imported pool slot 9 is intentionally unreferenced by every
             # View button. Open the real View Pool from an unused screen.
             screen(4);s.click_wait(360,340,'basic-window: opened screen=6')
-            s.numbered_menu(223,284,'basic-window: tab=1')
-            s.numbered_menu(255,502,'type=View Pool')
+            s.basic_tab(1)
+            s.basic_item(16,'type=View Pool')
             s.grab('05c-imported-view-pool')
             s.click_wait(775,50,'view-pool: recalled view=9')
             screen(2);unassigned=s.grab('05d-unassigned-left-stage')
@@ -167,8 +167,8 @@ try:
         # Save As native content into independent .show, keeping imported
         # ViewStore in its own local scope rather than the native source.
         own_path=('/root' if a.arch_root else str(session))+'/converted.show'
-        s.wing(True);s.click_wait(1054,34,'backup: opened');s.click(921,307)
-        s.type(own_path);s.click_wait(981,610,'backup: save ok=1');s.click(1025,184)
+        s.wing(True);s.click_wait(1054,34,'backup: opened');s.backup_menu('save')
+        s.type(own_path);s.click_wait(981,610,'backup: save ok=1');s.backup_menu('close')
         own=(session/'converted.show').read_text()
         assert 'patch 1 universe=1 address=366 footprint=2' in own and 'cue 1 1' in own
         load('converted',path=own_path)

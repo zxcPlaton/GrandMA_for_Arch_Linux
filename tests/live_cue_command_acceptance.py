@@ -18,7 +18,7 @@ try:
     s.cmd("Select Executor 2")
     s.screen(2)
     s.click_wait(360,340,"basic-window: opened screen=4")
-    s.numbered_menu(603,333,"basic-window: created cell=1 type=Cue Sheet")
+    s.basic_item(4,"basic-window: created cell=1 type=Cue Sheet")
     s.grab("sequence2_sheet")
     # Screen 2 full-width sheet with fitted columns; CMD is between the
     # Out Delay and Info columns. Right-click is the actual cell editor.

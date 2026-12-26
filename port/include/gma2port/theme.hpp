@@ -124,15 +124,25 @@ struct Theme {
     int button_page_number=1; // painted number; addressing is owned by the bank
     bool attribute_context=true; // no imaginary feature groups on an empty rig
     void set_workspace_screen(int n) { workspace_screen=n; expanded_workspace=(n>=2 && n<=6); }
-    [[nodiscard]] bool numbered_playback() const { return expanded_workspace && (workspace_screen==3 || workspace_screen==4); }
+    // External bank selection and open-window lamps are physical-window state.
+    int extern_playback_bank=0; // 0=working grid, 1=1..15, 2=16..30
+    unsigned open_numbered_mask=0; // bit n = public screen n has an open window
+    [[nodiscard]] bool external_screen() const { return expanded_workspace && (workspace_screen==5 || workspace_screen==6); }
+    [[nodiscard]] bool external_playback() const { return external_screen() && (extern_playback_bank==1 || extern_playback_bank==2); }
+    [[nodiscard]] bool numbered_playback() const { return expanded_workspace && (workspace_screen==3 || workspace_screen==4 || external_playback()); }
     [[nodiscard]] bool encoder_screen() const { return expanded_workspace && workspace_screen==2; }
     // Reference 3.9.63.11 at client 1920x1111: 1877px of desk before the
     // right black margin. At narrower aspect ratios reclaim that margin.
     [[nodiscard]] int active_width(int width,int height) const {
         if(!reference_chrome || width<=0 || height<=0) return width;
-        const int cap=static_cast<int>(static_cast<long long>(height)*1877/1111);
+        const int cap=external_screen()?static_cast<int>(static_cast<long long>(height)*1266/789):
+                                         static_cast<int>(static_cast<long long>(height)*1877/1111);
         return (cap<width && cap>0) ? cap : width;
     }
+    // Full-height external grids have different measured proportions from
+    // screens 2–4 (15x10 vs 16x8 cells).
+    [[nodiscard]] int user_grid_width(int active) const {return external_screen()?active*1083/1266:active*1622/1877;}
+    [[nodiscard]] int view_rail_right(int active) const {return external_screen()?active*1195/1266:active*1778/1877;}
     // Numbered workspace keeps its full dimensions while the optional
     // hardware Command Wing covers it temporarily.
     bool command_wing_open=false;

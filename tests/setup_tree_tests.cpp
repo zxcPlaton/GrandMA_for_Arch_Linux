@@ -110,8 +110,8 @@ int main() {
         assert(std::strcmp(e->sub_items[0], "Layers") == 0);
         assert(std::strcmp(e->sub_items[2], "DMX List") == 0);
         assert(std::strcmp(e->sub_items[3], "Parameter List") == 0);
-        // Live patch is a separate documented mode; this port edits patch directly.
-        assert(!e->implemented);
+        // The Setup click handler really opens the restricted Live mode.
+        assert(e->implemented);
         std::printf("ok: Live patch is a distinct mode with DMX List / Parameter List\n");
     }
 
@@ -119,7 +119,7 @@ int main() {
     {
         const auto* e = setup_entry("Network Protocols");
         assert(e != nullptr);
-        assert(e->implemented); // Art-Net and sACN really are implemented
+        assert(!e->implemented); // The protocols exist, but this particular panel is unavailable
         assert(e->sub_count == 6);
         const char* const want[] = {"Art-Net", "sACN",     "ETC-Net2",
                                     "KiNet1",  "Pathport", "Shownet"};
@@ -140,13 +140,14 @@ int main() {
 
     // --- only genuinely working features claim to be implemented ---------------------------
     {
-        // These are implemented: patch schedule, import/export (Save/Load), Link Fader & Button
-        // Page, store methods, and the two real network protocols.
+        // The schedule and restricted Live routes open a real panel.
+        // Backend features offered ELSEWHERE do not make a Setup button functional.
         assert(setup_entry("Patch & Fixture Schedule")->implemented);
-        assert(setup_entry("Import Export")->implemented);
-        assert(setup_entry("Grand Master & Misc Keys")->implemented);
-        assert(setup_entry("Store Options")->implemented);
-        assert(setup_entry("Network Protocols")->implemented);
+        assert(setup_entry("Patch only (Live)")->implemented);
+        assert(!setup_entry("Import Export")->implemented);
+        assert(!setup_entry("Grand Master & Misc Keys")->implemented);
+        assert(!setup_entry("Store Options")->implemented);
+        assert(!setup_entry("Network Protocols")->implemented);
         // And these must NOT claim it: nothing behind them exists yet.
         assert(!setup_entry("Desk Lights")->implemented);
         assert(!setup_entry("Timecode")->implemented);
@@ -211,6 +212,33 @@ int main() {
                     "overlap\n");
     }
 
+    // Actual measured home has all 29 controls, including eleven
+    // console rows; exact button centers hit themselves and gaps are inert.
+    {
+        const auto l=setup_layout(2,381,1110,611);
+        std::size_t n=0;
+        const auto* cols=setup_columns(n);
+        assert(l.grid_cols==4&&l.row_h>=43&&l.title_h>=49);
+        Surface s(1300,1100);Theme t;t.set_reference_chrome(true);
+        s.clear(0x123456);
+        draw_setup_tree(s,t,l,{"Untitled","gma2-port","Local profile","No DMX I/O"});
+        for(std::size_t c=0;c<n;++c) {
+            const auto title=setup_column_title_rect(l,c);
+            assert(!title.empty()&&setup_entry_at(l,c,title.x+title.w/2,title.y+title.h/2)==-1);
+            for(std::size_t i=0;i<cols[c].entry_count;++i) {
+                const auto q=setup_entry_rect(l,c,i);
+                assert(!q.empty()&&q.y+q.h<=992&&q.x+q.w<=1112);
+                const int px=q.x+q.w/2,py=q.y+q.h/2;
+                assert(setup_column_at(l,px,py)==static_cast<int>(c));
+                assert(setup_entry_at(l,c,px,py)==static_cast<int>(i));
+                assert(setup_entry_at(l,c,px,q.y+q.h)==-1);
+                assert(s.at(q.x+q.w/2,q.y)!=0x123456);
+            }
+        }
+        assert(s.at(1200,600)==0x123456);
+        std::printf("ok: measured home cards and all hits render together; uncovered pixels untouched\n");
+    }
+
     // §D invariant: `implemented = true` is a CLAIM that the port can open something for that
     // entry. It used to be a lie in a specific way -- the click handler answered
     //
@@ -232,8 +260,7 @@ int main() {
                     implemented.emplace_back(cols[c].entries[r].label);
 
         std::vector<std::string> want = {
-            "Patch & Fixture Schedule", "Import Export", "Window Settings",
-            "Grand Master & Misc Keys", "Store Options", "Network Protocols"};
+            "Patch & Fixture Schedule", "Patch only (Live)"};
         std::sort(implemented.begin(), implemented.end());
         std::sort(want.begin(), want.end());
         assert(implemented == want);

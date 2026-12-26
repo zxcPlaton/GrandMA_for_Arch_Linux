@@ -157,8 +157,10 @@ void WindowLayout::apply_drag(std::size_t i, DragMode mode, int press_x, int pre
     (void)press_y;
     (void)title_h;
     (void)grip;
-    if (i >= frames_.size() || mode == DragMode::Idle)
-        return;
+    // Idle is the explicit release/cancel boundary; the next gesture on
+    // the same frame starts from its current geometry, not an earlier drag.
+    if(mode==DragMode::Idle){dragging_=false;drag_index_=-1;return;}
+    if(i>=frames_.size())return;
     // The origin is captured once per gesture. Without this, each event would move the window by the
     // whole delta again and the window would run away from the pointer.
     if (!dragging_ || drag_index_ != static_cast<int>(i)) {

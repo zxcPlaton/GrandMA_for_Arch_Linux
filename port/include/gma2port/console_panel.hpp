@@ -70,6 +70,7 @@ public:
     static Rect block_rect(int width, int height, const Theme& t, Block b);
 
     static Rect key_rect(int width, int height, const Theme& t, std::size_t index);
+    static Rect window_move_rect(int width,int height,const Theme& t);
     static std::size_t key_at(int width, int height, const Theme& t, int px, int py);
     static constexpr std::size_t kNoKey = static_cast<std::size_t>(-1);
 

@@ -11,6 +11,7 @@
 #include "gma2port/session_dispatch.hpp"
 #include "gma2port/output.hpp"
 #include "gma2port/setup_bar.hpp"
+#include "gma2port/command_dialog.hpp"
 #include "gma2port/fixture_library_startup.hpp"
 #include "gma2port/fixture_catalog.hpp"
 #include "gma2port/setup_tree.hpp"
@@ -62,8 +63,8 @@ struct AppWindow {
   Atom wm_delete = 0;
 };
 
-bool create(AppWindow& w, int width, int height) {
-  w.dpy = XOpenDisplay(nullptr);
+bool create(AppWindow& w, int width, int height,Display* shared=nullptr,int public_screen=1) {
+  w.dpy = shared?shared:XOpenDisplay(nullptr);
   if (!w.dpy) {
     std::fprintf(stderr, "cannot open X display\n");
     return false;
@@ -72,7 +73,9 @@ bool create(AppWindow& w, int width, int height) {
   w.win = XCreateSimpleWindow(w.dpy, RootWindow(w.dpy, screen), 0, 0,
                               static_cast<unsigned>(width), static_cast<unsigned>(height), 0,
                               BlackPixel(w.dpy, screen), BlackPixel(w.dpy, screen));
-  XStoreName(w.dpy, w.win, "grandMA2 onPC (native port)");
+  const std::string title="grandMA2 native port - "+(public_screen==1?std::string("Command"):"Screen "+std::to_string(public_screen));
+  XStoreName(w.dpy,w.win,title.c_str());
+  XClassHint cls{};char resource[]="gma2port";char appclass[]="Gma2Port";cls.res_name=resource;cls.res_class=appclass;XSetClassHint(w.dpy,w.win,&cls);
   // Ask the window manager to send WM_DELETE_WINDOW instead of killing our connection.
   // Without this the close button did nothing at all: the protocol was never advertised
   // and ClientMessage was never selected, so a window could only be closed by killing
@@ -81,7 +84,7 @@ bool create(AppWindow& w, int width, int height) {
   w.wm_delete = XInternAtom(w.dpy, "WM_DELETE_WINDOW", False);
   XSetWMProtocols(w.dpy, w.win, &w.wm_delete, 1);
   XSelectInput(w.dpy, w.win, ExposureMask | KeyPressMask | StructureNotifyMask |
-               ButtonPressMask | ButtonReleaseMask | PointerMotionMask);
+               ButtonPressMask | ButtonReleaseMask | PointerMotionMask | FocusChangeMask);
   w.gc = XCreateGC(w.dpy, w.win, 0, nullptr);
 
   // A 32-bit image in the server's native byte order lets us blit the same
@@ -92,19 +95,23 @@ bool create(AppWindow& w, int width, int height) {
                        static_cast<unsigned>(width), static_cast<unsigned>(height), 32, 0);
   if (!w.img) {
     std::fprintf(stderr, "cannot create X image\n");
-    return false;
+    if(w.gc)XFreeGC(w.dpy,w.gc);
+    if(w.win)XDestroyWindow(w.dpy,w.win);
+    if(!shared)XCloseDisplay(w.dpy);
+    w={};return false;
   }
   w.img->data = static_cast<char*>(std::calloc(static_cast<std::size_t>(w.img->bytes_per_line) *
                                                    static_cast<std::size_t>(height),
                                                1));
   if (!w.img->data) {
     std::fprintf(stderr, "cannot allocate image buffer\n");
-    return false;
+    XDestroyImage(w.img);if(w.gc)XFreeGC(w.dpy,w.gc);if(w.win)XDestroyWindow(w.dpy,w.win);if(!shared)XCloseDisplay(w.dpy);w={};return false;
   }
   w.width = width;
   w.height = height;
   XMapWindow(w.dpy, w.win);
   XSync(w.dpy, 0);
+  std::fprintf(stderr,"screen-window: shown screen=%d xid=0x%lx\n",public_screen,static_cast<unsigned long>(w.win));
   // Print the window id: some compositors (WSLg's Weston, for one) do not list
   // client windows under the root, so the id is needed to capture the frame.
   std::fprintf(stderr, "window-id: 0x%lx\n", static_cast<unsigned long>(w.win));
@@ -114,6 +121,7 @@ bool create(AppWindow& w, int width, int height) {
 // Blits the surface into the X image. X wants 0x00RRGGBB on little-endian
 // TrueColor visuals, which is exactly what Surface stores.
 void present(AppWindow& w, const gma2port::Surface& s) {
+  if(!w.img||!w.img->data||s.width()!=w.width||s.height()!=w.height)return;
   const auto* src = s.data();
   for (int y = 0; y < w.height; ++y) {
     auto* row = reinterpret_cast<std::uint32_t*>(w.img->data +
@@ -346,6 +354,15 @@ int main(int argc, char** argv) {
     ui = gma2port::Ui(th);
   }
   gma2port::Surface surface(width, height);
+  // All physical screen clients belong to this single X11 connection and
+  // console instance. Parked clients own their own pixel buffer, dimensions
+  // and X resources; they are mapped simultaneously independent of focus.
+  std::array<AppWindow,7> parked_windows{};
+  std::array<std::optional<gma2port::Surface>,7> parked_surfaces{};
+  std::array<bool,7> screen_wings{};
+  int active_physical=1;
+  unsigned open_mask=1u<<1;
+  Display* const display=win.dpy;
   gma2port::Browser browser;
   browser.load(summary.hierarchy);
   // Double-click detection for the cue browser. A real console runs a cue on a tap,
@@ -408,6 +425,65 @@ int main(int argc, char** argv) {
   std::array<gma2port::WindowLayout,gma2port::SessionState::kScreenViewCount> screen_frames{};
   std::array<gma2port::Rect,gma2port::SessionState::kScreenViewCount> screen_frame_areas{};
   std::array<bool,gma2port::SessionState::kScreenViewCount> screen_frames_ready{};
+  const auto physical_window=[&](int n)->AppWindow& {return n==active_physical?win:parked_windows[static_cast<std::size_t>(n)];};
+  const auto default_client_size=[&](int n){
+    const int dw=DisplayWidth(display,DefaultScreen(display)),dh=DisplayHeight(display,DefaultScreen(display));
+    const int desired_w=n==3?1120:n==4?1000:1280;
+    const int desired_h=n==3?670:n==4?590:800;
+    return std::pair{std::max(320,std::min(dw,desired_w)),std::max(240,std::min(dh,desired_h))};
+  };
+  const auto client_size=[&](int n){const auto& w=physical_window(n);return w.win?std::pair{w.width,w.height}:default_client_size(n);};
+  const auto area_for=[&](int n){
+    auto th=ui.theme();th.set_workspace_screen(n);th.extern_playback_bank=0;
+    const auto [w,h]=client_size(n);return gma2port::Workspace::window_area_rect(w,h,th);
+  };
+  const auto reset_active_frames=[&](){
+    frame_screen=session.screen_view;const auto idx=static_cast<std::size_t>(frame_screen);
+    ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(session.external_playback_bank());ui.set_open_numbered_mask(open_mask);ui.set_command_wing_open(session.command_wing_open);
+    const auto area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
+    const auto count=gma2port::visible_window_count(session);
+    if(screen_frames_ready[idx]){window_frames=screen_frames[idx];window_frames.recontain(screen_frame_areas[idx],area);}
+    else window_frames.reset(area.x,area.y,area.w,area.h,count);
+    window_frames_for=window_frames.size();frame_cells=session.windows;new_frame_anchor.reset();
+  };
+  const auto activate_physical=[&](int n,bool raise)->bool {
+    if(n<1||n>6)return false;
+    auto& target=physical_window(n);
+    if(!target.win){const auto [w,h]=default_client_size(n);if(!create(target,w,h,display,n))return false;open_mask|=1u<<n;}
+    else if(!(open_mask&(1u<<n))){XMapRaised(display,target.win);open_mask|=1u<<n;std::fprintf(stderr,"screen-window: shown screen=%d xid=0x%lx\n",n,static_cast<unsigned long>(target.win));}
+    if(n!=active_physical){
+      const auto old=static_cast<std::size_t>(frame_screen);
+      window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);
+      screen_frames[old]=window_frames;screen_frame_areas[old]=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());screen_frames_ready[old]=true;
+      screen_wings[static_cast<std::size_t>(active_physical)]=session.command_wing_open;
+      auto& oldwindow=parked_windows[static_cast<std::size_t>(active_physical)];oldwindow=win;
+      parked_surfaces[static_cast<std::size_t>(active_physical)]=std::move(surface);
+      win=target;target={};active_physical=n;
+      // A click in one client cannot form a double-click in another client.
+      last_browser_click=0;last_browser_row=static_cast<std::size_t>(-1);
+      session.sel_row=-1;session.sel_column=-1;session.sel_window=gma2port::SessionState::kNoWindow;
+      session.editor_executor=session.executor_editor=gma2port::SessionState::kNoExecutor;
+      auto& pixels=parked_surfaces[static_cast<std::size_t>(n)];
+      if(pixels){surface=std::move(*pixels);pixels.reset();}else surface=gma2port::Surface(win.width,win.height);
+      gma2port::switch_screen_view(session,gma2port::SessionState::view_for_public_screen(n));
+      session.command_wing_open=screen_wings[static_cast<std::size_t>(n)];reset_active_frames();
+      std::fprintf(stderr,"screen-window: activated screen=%d xid=0x%lx\n",n,static_cast<unsigned long>(win.win));
+    }else if(session.screen_view!=gma2port::SessionState::view_for_public_screen(n)){
+      gma2port::switch_screen_view(session,gma2port::SessionState::view_for_public_screen(n));reset_active_frames();
+    }
+    session.open_numbered_mask=open_mask;ui.set_open_numbered_mask(open_mask);
+    if(raise){XRaiseWindow(display,win.win);XSync(display,False);XWindowAttributes a{};if(XGetWindowAttributes(display,win.win,&a)&&a.map_state==IsViewable)XSetInputFocus(display,win.win,RevertToParent,CurrentTime);}
+    return true;
+  };
+  const auto hide_physical=[&](int n){
+    if(n<=1||n>6||!(open_mask&(1u<<n)))return;
+    if(n==active_physical&&!activate_physical(1,true))return;
+    auto& w=physical_window(n);if(w.win)XUnmapWindow(display,w.win);
+    open_mask&=~(1u<<n);session.open_numbered_mask=open_mask;ui.set_open_numbered_mask(open_mask);
+    std::fprintf(stderr,"screen-window: hidden screen=%d xid=0x%lx\n",n,static_cast<unsigned long>(w.win));
+  };
+  const auto toggle_physical=[&](int n){if(open_mask&(1u<<n))hide_physical(n);else (void)activate_physical(n,true);};
+
 
   struct StageDrag {
     bool active=false, moved=false;
@@ -535,6 +611,7 @@ int main(int argc, char** argv) {
   // for commands the console had just accepted.
   std::string response_text;
   int dragging_executor = -1;
+  struct ClientDrag {bool active=false;int root_x=0,root_y=0,start_x=0,start_y=0;} client_drag;
   // §E: the Masters row whose fader is being dragged, or -1. Clicking a master already set a value
   // at the click point; without this a fader could only be jumped, not pulled, which is exactly the
   // "clickable but not draggable" gap the spec's fader requirement leaves open.
@@ -726,10 +803,11 @@ int main(int argc, char** argv) {
     using namespace gma2port;
     const auto defaults=std::make_unique<SessionState>();
     session.windows=defaults->windows;session.focus_window=defaults->focus_window;
-    session.window_pool_kind=defaults->window_pool_kind;session.screen_view=defaults->screen_view;
+    session.window_pool_kind=defaults->window_pool_kind;session.screen_view=SessionState::view_for_public_screen(active_physical);
+    session.external_banks={};screen_wings.fill(false);
     session.return_view=defaults->return_view;session.command_wing_open=false;session.active_view_page=1;
     session.layer_control=true;session.multi_control=false;
-    ui.set_workspace_screen(session.public_screen_number());ui.set_command_wing_open(false);
+    ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(0);ui.set_command_wing_open(false);
     session.window_pool_grids={};session.screen_pool_grids={};
     session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
     session.screen_stage_settings={};session.set_stage_settings({});
@@ -760,8 +838,7 @@ int main(int argc, char** argv) {
     const auto stage=current?session.stage_settings():session.screen_stage_settings[idx];
     a.stage_3d=stage_present&&stage.enabled;a.stage_scenery_visible=stage_present&&stage.scenery_visible;
     a.stage_wireframe=stage_present&&stage.camera.wireframe;if(stage_present&&valid_stage_camera(stage.camera))a.stage_camera=stage.camera;
-    Theme th=ui.theme();th.set_workspace_screen(n);
-    auto area=Workspace::window_area_rect(win.width,win.height,th);
+    auto area=area_for(n);
     WindowLayout layout;
     std::size_t count=0;for(auto wt:a.windows)count+=wt!=SessionState::WindowType::Empty;
     if(current&&window_frames.size()==count&&frame_screen==screen)layout=window_frames;
@@ -778,8 +855,7 @@ int main(int argc, char** argv) {
     for(const auto& [n,a]:view.screens) {
       const auto screen=SessionState::view_for_public_screen(n);
       const auto idx=static_cast<std::size_t>(screen);
-      Theme th=ui.theme();th.set_workspace_screen(n);
-      const auto area=Workspace::window_area_rect(win.width,win.height,th);
+      const auto area=area_for(n);
       std::size_t count=0;for(auto wt:a.windows)count+=wt!=SessionState::WindowType::Empty;
       WindowLayout restored;restored.reset(area.x,area.y,area.w,area.h,count);
       std::size_t slot=0;
@@ -787,6 +863,7 @@ int main(int argc, char** argv) {
         if(a.windows[i]!=SessionState::WindowType::Empty){
           auto q=a.frames[i].project(area);if(!q.empty())restored.set_frame_exact(slot,q,area);++slot;
         }
+      if(n>=5)session.external_banks[static_cast<std::size_t>(n)]=0;
       session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;session.screen_pool_grids[idx]=a.pool_grids;
       // Do not carry sheet-specific settings from an unrelated old window.
       session.screen_sheet_options[idx]={};
@@ -1045,6 +1122,7 @@ int main(int argc, char** argv) {
       const auto previous_area=gma2port::Workspace::window_area_rect(win.width,win.height,ui.theme());
       if(frame_screen!=session.screen_view)session.command_wing_open=false;
       ui.set_workspace_screen(session.public_screen_number());
+      ui.set_extern_playback_bank(session.external_playback_bank());ui.set_open_numbered_mask(open_mask);
       ui.set_attribute_context(!console.patch().entries().empty()||!programmer.selection().empty()||console.effects().size()!=0);
       ui.set_command_wing_open(session.command_wing_open);
       const std::size_t shown_now = visible_window_count(session);
@@ -1124,6 +1202,29 @@ int main(int argc, char** argv) {
     backup.draw(surface, ui.theme());
     native_picker_draw();
     present(win, surface);
+    // A background screen sees the shared live programmer/cues/DMX, but not
+    // the foreground's pending modal. Copy once for the other visible clients;
+    // restoring/rendering a snapshot cannot change the active screen or focus.
+    if((open_mask&~(1u<<active_physical))!=0){
+      // Warm source geometry once in the authoritative cache if an inactive
+      // Stage needs it; passive copies must not decode the native show every
+      // frame. Layout/selection mutations remain with the active session.
+      for(int n=1;n<=6;++n)if(n!=active_physical&&(open_mask&(1u<<n))){const auto idx=static_cast<std::size_t>(gma2port::SessionState::view_for_public_screen(n));const auto& cells=session.view_windows[idx];if(std::find(cells.begin(),cells.end(),gma2port::SessionState::WindowType::StageView)!=cells.end()){(void)session.stage_preview.cached_geometry(summary.file,console.load_revision());break;}}
+      auto copy=std::make_unique<gma2port::SessionState>(session);
+      copy->view=gma2port::SessionState::View::Cues;copy->dialog=gma2port::DialogKind::Closed;
+      copy->sheet_options_window=gma2port::SessionState::kNoWindow;copy->edit_fixture=-1;copy->edit_row=-1;copy->edit_window=gma2port::SessionState::kNoWindow;copy->basic_window_menu_open=false;copy->store_view_dialog=false;copy->fixture_wizard_open=false;copy->attribute_calculator_open=false;copy->color_picker_open=false;copy->pool_edit_row=-1;copy->pool_options_type=-1;copy->preset_scope_open=false;copy->sel_row=-1;copy->sel_column=-1;copy->sel_window=gma2port::SessionState::kNoWindow;copy->assign_executor=copy->editor_executor=copy->executor_editor=gma2port::SessionState::kNoExecutor;
+      for(int n=1;n<=6;++n){
+        if(n==active_physical||!(open_mask&(1u<<n)))continue;
+        auto& dst=parked_windows[static_cast<std::size_t>(n)];if(!dst.win)continue;
+        auto& ps=parked_surfaces[static_cast<std::size_t>(n)];if(!ps||ps->width()!=dst.width||ps->height()!=dst.height)ps.emplace(dst.width,dst.height);
+        const auto sv=gma2port::SessionState::view_for_public_screen(n);gma2port::switch_screen_view(*copy,sv);copy->command_wing_open=screen_wings[static_cast<std::size_t>(n)];
+        if(std::find(copy->windows.begin(),copy->windows.end(),gma2port::SessionState::WindowType::ChannelSheet)!=copy->windows.end())gma2port::refresh_channel_rows(*copy,summary,false);
+        gma2port::Ui render_ui(ui.theme());render_ui.set_workspace_screen(n);render_ui.set_extern_playback_bank(copy->external_playback_bank());render_ui.set_open_numbered_mask(open_mask);
+        const auto idx=static_cast<std::size_t>(sv);auto area=area_for(n);gma2port::WindowLayout layout;
+        if(screen_frames_ready[idx]){layout=screen_frames[idx];layout.recontain(screen_frame_areas[idx],area);}else layout.reset(area.x,area.y,area.w,area.h,gma2port::visible_window_count(*copy));
+        gma2port::draw_console_layout(*ps,render_ui,summary,browser,*copy,line.text(),copy->focus_window,copy->active_attribute_tab,copy->active_value_layer,&layout,copy->layer_control&&!copy->multi_control);present(dst,*ps);
+      }
+    }
     // State trace on stderr: navigation and command effects can be checked from
     // outside the process instead of inferred from pixels.
     //
@@ -1141,6 +1242,126 @@ int main(int argc, char** argv) {
                  session.response_ok ? 1 : 0);
   };
 
+  const auto handle_executor_hit=[&](int mx,int my,const XButtonEvent& button,const gma2port::Theme& th)->bool {
+    using namespace gma2port;
+        // Mini Executor: three independent zones, as on the desk. The title opens the Assign
+        // Menu, the middle opens the temporary sequence editor, and the keys below run their own
+        // function. Previously every click in the cell was a Go, which meant the assign menu and
+        // the editor were unreachable and selecting an executor started it.
+        const auto ehit = Workspace::executor_hit(win.width, win.height, th, mx, my);
+        if(ehit.zone==Workspace::ExecutorZone::UnsupportedKey){session.set_response("Executor key function not implemented",false);redraw();return true;}
+        if (ehit && session.executors != nullptr) {
+          const auto page=ehit.fader?session.fader_page:session.button_page;
+          (void)bank.make_physical_page_available(page);
+          const auto slot=bank.display_slot(page,ehit.number);
+          if(!slot){session.set_response("Executor namespace/position not available in this show",false);redraw();return true;}
+          const auto idx=*slot;
+          if (idx < session.executors->size()) {
+            const int absolute = static_cast<int>(idx);
+            const int number = bank.command_number(idx);
+            auto run_command = [&](const std::string& cmd) {
+              const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
+              auto applied = console.apply_programmer(parsed,programmer);
+              const auto console_result = console.apply(parsed, programmer);
+              if (!console_result.message.empty()) {
+                applied.ok = console_result.ok;
+                applied.message = console_result.message;
+              }
+              response_text = applied.message;
+              session.set_response(response_text);
+              session.response_ok = applied.ok;
+              std::fprintf(stderr, "workspace: %s -> ok=%d\n", cmd.c_str(), applied.ok ? 1 : 0);
+            };
+
+            if (ehit.zone == Workspace::ExecutorZone::Title) {
+              // §F2: `Select` pending in the command line + a click on the executor SELECTS it. This
+              // is the desk's "Select + press executor" gesture. It changes the selected executor and
+              // emphatically does NOT start Go -- selecting and playing are different acts, and
+              // merging them is how "Select" became a play button in the original attempt.
+              if (gma2port::pending_verb_from_word(line.text()) ==
+                  gma2port::PendingVerb::Select) {
+                session.selected_executor = absolute;
+                // §F2: "Менять цель команд, относящихся к выбранному исполнителю." The session field
+                // alone colours a rectangle; the console owns the command target, so the selection has
+                // to reach it or selecting an executor retargets nothing.
+                if (session.executors != nullptr) {
+                  const auto sidx = idx;
+                  if (sidx < session.executors->size()) {
+                    const int sel_seq = session.executors->sequence_of(sidx);
+                    // §F2 needs a MUTATION, and `session.console` is a `const Console*` by design --
+                    // renderers must not mutate. The mutable object in this function is `console`.
+                    (void)console.select_executor_slot(sidx);
+                    std::fprintf(stderr, "workspace: console selected sequence %d\n", sel_seq);
+                  }
+                }
+                line.set_text("");
+                response_text = "Select Executor " + std::to_string(number);
+                session.set_response(response_text);
+                session.response_ok = true;
+                std::fprintf(stderr, "workspace: select executor %d (no Go)\n", number);
+                redraw();
+                return true;
+              }
+              // The title band is the Assign Menu (§C2): it says what the executor IS. It does not
+              // start anything, and it does not select.
+              if(line.text()=="Assign "||line.text()=="Assign") line.set_text("");
+              session.assign_executor = absolute;
+              session.editor_executor = gma2port::SessionState::kNoExecutor;
+              // Open the ACTUAL Assign dialog. Until now this branch only set the state that colours
+              // the title red, and the dialog -- which is fully implemented in command_dialogs -- was
+              // never opened. A red title with no menu is the "decorative state" the spec forbids:
+              // the operator sees that something is open and gets nothing to use.
+              session.dialog = DialogKind::Assign;
+              session.dialog_window = SessionState::kNoWindow;
+              session.dialog_selected_row = -1;
+              response_text = "Assign Executor " + std::to_string(number);
+              session.set_response(response_text);
+              session.response_ok = true;
+              std::fprintf(stderr, "workspace: executor %d assign menu (assign dialog opened)\n",
+                           number);
+            } else if(ehit.zone==Workspace::ExecutorZone::Fader){
+              const int seq=bank.sequence_of(idx);
+              if(seq<=0)session.set_response("Fader: no assigned sequence",false);
+              else{bank.set_fader(idx,ehit.level);console.set_sequence_master(seq,bank.fader(idx));session.set_response("Executor master changed",true);}
+            } else if (ehit.zone == Workspace::ExecutorZone::Middle) {
+              // The middle band is the temporary Sequence Executor Editor.
+              session.editor_executor = absolute;
+              // §F2/B1: the editor box, the title colour and the Workspace executor view each read a
+              // field. The MIDDLE-zone click used to set only `editor_executor` while the box and the
+              // colour read `executor_editor`, so the middle of a Mini Executor opened nothing -- the
+              // click that §B1 names as the only way in when Direct Action is off. Both fields are set
+              // here so every reader sees the same open editor.
+              session.executor_editor = absolute;
+              session.assign_executor = gma2port::SessionState::kNoExecutor;
+              response_text = "Edit Executor " + std::to_string(number);
+              session.set_response(response_text);
+              session.response_ok = true;
+              std::fprintf(stderr, "workspace: executor %d sequence editor\n", number);
+            } else {
+              // A hardware key under the cell: Go or Off, sent as the COMMAND the desk sends.
+              // Off goes through `Off Executor N`, which releases this sequence only.
+              if (ehit.key == 0) {
+                // §A4 Link Last Go follows "the executor whose Go this user pressed last", so the
+                // Go key has to RECORD it. Without this the link mode had nothing to follow and the
+                // sheet could only ever be blank.
+                const auto result = console.press_executor(idx, true, (button.state & ShiftMask) != 0);
+                if (result.ok && bank.flashing(idx))
+                  flashing_executor = absolute;
+                session.last_go_executor = console.last_go_executor();
+                response_text = result.message;
+                session.set_response(response_text, result.ok);
+                std::fprintf(stderr, "workspace: executor %d key ok=%d %s\n",
+                             number, result.ok ? 1 : 0, result.message.c_str());
+              } else {
+                run_command("Off Executor " + std::to_string(number));
+              }
+            }
+            redraw();
+            return true;
+          }
+        }
+    return false;
+  };
   const auto wizard_number=[](std::string_view input)->std::optional<std::uint32_t>{
     if(input.empty())return {};
     std::uint64_t n=0;
@@ -1766,6 +1987,33 @@ int main(int argc, char** argv) {
   double last_log = 0.0;
   std::optional<double> clear_hold_started;
   std::optional<Time> store_press_time;
+  int pointer_owner=0;
+  const auto cancel_mouse_gesture=[&](){
+    // In a desk with several X clients, a momentary Flash/hold/drag is
+    // owned by its press window. Focus loss and unmap must release it, not
+    // allow a later event in a different window to latch/retarget output.
+    if(flashing_executor>=0){(void)console.press_executor(static_cast<std::size_t>(flashing_executor),false);flashing_executor=-1;}
+    clear_hold_started.reset();store_press_time.reset();dragging_executor=-1;dragging_master=-1;
+    stage_drag.active=false;client_drag.active=false;session.color_picker_drag=-1;
+    session.scrollbar_dragging=false;session.scrollbar_drag_window=-1;session.scrollbar_drag_horizontal=false;
+    session.drag_window=-1;session.drag_mode=gma2port::DragMode::Idle;
+    window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);
+    session.pressed_console_key=gma2port::SessionState::kNoConsoleKey;
+    session.pressed_function_key=gma2port::SessionState::kNoFunctionKey;session.pressed_numpad_key=gma2port::SessionState::kNoFunctionKey;
+    pointer_owner=0;
+  };
+  const auto cancel_client_modal=[&](){
+    // Close only presentation/dialog state; never commit an unfinished edit
+    // to the shared show because its originating OS window is being closed.
+    while(backup.visible())backup.cancel();
+    native_profile_pending=false;
+    session.view=gma2port::SessionState::View::Cues;session.dialog=gma2port::DialogKind::Closed;
+    session.basic_window_menu_open=false;session.sheet_options_window=gma2port::SessionState::kNoWindow;
+    session.store_view_dialog=false;session.fixture_wizard_open=false;session.edit_fixture=-1;
+    session.attribute_calculator_open=false;session.color_picker_open=false;session.edit_row=-1;
+    session.pool_edit_row=-1;session.pool_options_type=-1;session.preset_scope_open=false;
+    session.assign_executor=session.editor_executor=session.executor_editor=gma2port::SessionState::kNoExecutor;
+  };
   while (running) {
     // Wait for input, but never longer than one frame interval: a fade has to
     // keep emitting while the window is idle, and a blocking XNextEvent would
@@ -1786,6 +2034,10 @@ int main(int argc, char** argv) {
     // altered: exactly the same programmer Clear action is repeated.
     if (clear_hold_started && now_seconds() - *clear_hold_started >= 1.0) {
       clear_hold_started.reset();
+      Window root=0,child=0;int rx=0,ry=0,x=0,y=0;unsigned mask=0;
+      // A slow redraw may leave a release queued in Xlib. Only finish a
+      // destructive hold while its actual source button is still down.
+      if(pointer_owner==active_physical&&XQueryPointer(display,win.win,&root,&child,&rx,&ry,&x,&y,&mask)&&(mask&Button1Mask)){
       const auto clr = gma2port::parse_command("Clear", summary.attribute_names);
       for (int step=0; step<3 && (!programmer.selection().empty() || programmer.has_clearable_content()); ++step) {
         (void)console.apply_programmer(clr, programmer);
@@ -1795,6 +2047,7 @@ int main(int argc, char** argv) {
       line.clear();
       session.set_response("Programmer cleared (hold)", true);
       std::fprintf(stderr, "console: Clear hold -> programmer cleared\n");
+      }
     }
 
     // Drive the fade and push a frame every pass. Sending only when something is
@@ -1843,11 +2096,64 @@ int main(int argc, char** argv) {
       }
     }
 
-    if (ready <= 0)
-      continue; // timeout: loop to emit the next frame
+    if (ready <= 0 && XPending(display)==0)
+      continue; // timeout only when Xlib has no internally queued events
     while (XPending(win.dpy) > 0) {
       XEvent ev;
-      XNextEvent(win.dpy, &ev);
+      XNextEvent(display, &ev);
+      int event_screen=0;
+      for(int n=1;n<=6;++n)if(physical_window(n).win==ev.xany.window){event_screen=n;break;}
+      if(!event_screen)continue;
+      if(ev.type==FocusOut&&pointer_owner==event_screen){cancel_mouse_gesture();redraw();continue;}
+      if(ev.type==ButtonRelease&&pointer_owner==event_screen&&event_screen!=active_physical){cancel_mouse_gesture();redraw();continue;}
+      if(ev.type==ClientMessage&&ev.xclient.message_type==XInternAtom(display,"WM_PROTOCOLS",False)&&static_cast<Atom>(ev.xclient.data.l[0])==win.wm_delete){
+        if(pointer_owner==event_screen||event_screen==1)cancel_mouse_gesture();
+        if(event_screen==1){running=false;break;}
+        if(event_screen==active_physical)cancel_client_modal();
+        hide_physical(event_screen);redraw();continue;
+      }
+      if(ev.type==UnmapNotify&&(open_mask&(1u<<event_screen))){
+        if(pointer_owner==event_screen)cancel_mouse_gesture();
+        open_mask&=~(1u<<event_screen);session.open_numbered_mask=open_mask;
+        if(event_screen==active_physical){cancel_client_modal();for(int n=1;n<=6;++n)if(open_mask&(1u<<n)){(void)activate_physical(n,false);break;}}
+        std::fprintf(stderr,"screen-window: hidden screen=%d by WM\n",event_screen);redraw();continue;
+      }
+      if(ev.type==MapNotify&&!(open_mask&(1u<<event_screen))){open_mask|=1u<<event_screen;session.open_numbered_mask=open_mask;std::fprintf(stderr,"screen-window: shown screen=%d by WM\n",event_screen);redraw();continue;}
+      if(ev.type==DestroyNotify){
+        if(pointer_owner==event_screen)cancel_mouse_gesture();
+        if(event_screen==1){physical_window(1).win=0;running=false;break;}
+        if(event_screen==active_physical){cancel_client_modal();(void)activate_physical(1,true);}
+        auto& gone=physical_window(event_screen);if(gone.img)XDestroyImage(gone.img);if(gone.gc)XFreeGC(display,gone.gc);gone={};parked_surfaces[static_cast<std::size_t>(event_screen)].reset();
+        open_mask&=~(1u<<event_screen);session.open_numbered_mask=open_mask;
+        std::fprintf(stderr,"screen-window: destroyed screen=%d\n",event_screen);redraw();continue;
+      }
+      if(event_screen!=active_physical){
+        if(ev.type==Expose){if(!(open_mask&(1u<<event_screen)))continue;auto& p=parked_surfaces[static_cast<std::size_t>(event_screen)];if(p)present(physical_window(event_screen),*p);else redraw();continue;}
+        if(ev.type==ConfigureNotify){
+          auto& dst=physical_window(event_screen);const auto area=area_for(event_screen);
+          if(dst.width!=ev.xconfigure.width||dst.height!=ev.xconfigure.height){
+            dst.width=ev.xconfigure.width;dst.height=ev.xconfigure.height;
+            if(dst.img){XDestroyImage(dst.img);dst.img=nullptr;}
+            dst.img=XCreateImage(display,DefaultVisual(display,DefaultScreen(display)),static_cast<unsigned>(DefaultDepth(display,DefaultScreen(display))),ZPixmap,0,nullptr,static_cast<unsigned>(dst.width),static_cast<unsigned>(dst.height),32,0);
+            if(dst.img)dst.img->data=static_cast<char*>(std::calloc(static_cast<std::size_t>(dst.img->bytes_per_line)*static_cast<std::size_t>(dst.height),1));
+            parked_surfaces[static_cast<std::size_t>(event_screen)].emplace(dst.width,dst.height);
+            const auto idx=static_cast<std::size_t>(gma2port::SessionState::view_for_public_screen(event_screen));
+            if(screen_frames_ready[idx]){screen_frames[idx].recontain(area,area_for(event_screen));screen_frame_areas[idx]=area_for(event_screen);}
+            redraw();
+          }continue;
+        }
+        if(!(open_mask&(1u<<event_screen)))continue;
+        if(ev.type!=ButtonPress&&ev.type!=KeyPress&&ev.type!=FocusIn)continue;
+        if(pointer_owner!=0&&pointer_owner!=event_screen)continue;
+        // A pending entry/confirmation belongs to its originating screen and
+        // must never be submitted by a click in another client.
+        const bool modal=backup.visible()||native_profile_pending||session.view==gma2port::SessionState::View::Setup||session.dialog!=gma2port::DialogKind::Closed||session.basic_window_menu_open||session.sheet_options_window!=gma2port::SessionState::kNoWindow||session.store_view_dialog||session.fixture_wizard_open||session.edit_fixture>0||session.attribute_calculator_open||session.color_picker_open||session.edit_row>=0||session.pool_edit_row>=0||session.pool_options_type>=0||session.preset_scope_open;
+        if(modal){if(ev.type==ButtonPress||ev.type==KeyPress){XWindowAttributes a{};if(XGetWindowAttributes(display,win.win,&a)&&a.map_state==IsViewable){XRaiseWindow(display,win.win);XSetInputFocus(display,win.win,RevertToParent,CurrentTime);}}continue;}
+        if(!activate_physical(event_screen,false))continue;
+        redraw();
+      }
+      if(ev.type==ButtonPress){XSetInputFocus(display,win.win,RevertToParent,CurrentTime);if(ev.xbutton.button<=Button3)pointer_owner=event_screen;}
+      if(ev.type==ButtonRelease&&pointer_owner==event_screen)pointer_owner=0;
       switch (ev.type) {
     case ClientMessage:
       // The close button. Checked against the atom we advertised rather than assuming
@@ -2016,6 +2322,7 @@ int main(int argc, char** argv) {
         redraw();
         break;
       }
+      if(ks==XK_Escape&&(session.editor_executor!=gma2port::SessionState::kNoExecutor||session.executor_editor!=gma2port::SessionState::kNoExecutor)){session.editor_executor=session.executor_editor=gma2port::SessionState::kNoExecutor;redraw();break;}
       if (ks == XK_Escape) {
         // A COMMAND DIALOG takes Escape FIRST: a modal panel on the desk is dismissed with Escape.
         // Until this branch existed, Escape closed a cell editor and cleared the programmer but left
@@ -2265,12 +2572,14 @@ int main(int argc, char** argv) {
     }
     case ButtonPress: {
       if(native_profile_pending){native_picker_click(ev.xbutton.button,ev.xbutton.x,ev.xbutton.y);redraw();break;}
+      if(ui.theme().external_playback()&&(ev.xbutton.button==Button4||ev.xbutton.button==Button5))break;
       if (backup.visible()) {
         const auto revision = console.load_revision();
         if (ev.xbutton.button == Button4) backup.scroll(-1);
         else if (ev.xbutton.button == Button5) backup.scroll(1);
         else if (ev.xbutton.button == Button1)
-          backup.click(win.width, win.height, ev.xbutton.x, ev.xbutton.y, console, programmer);
+          backup.click(win.width, win.height, ev.xbutton.x, ev.xbutton.y, console, programmer,ui.theme());
+        if(backup.take_navigation()==gma2port::BackupNavigation::Setup){session.view=gma2port::SessionState::View::Setup;session.setup_tab=gma2port::SessionState::SetupTab::Patch;}
         if (console.load_revision() != revision) {
           clear_visual_selection();
           session.dialog = gma2port::DialogKind::Closed;
@@ -2495,7 +2804,8 @@ int main(int argc, char** argv) {
         gma2port::ConsolePanel::console_rect(win.width,win.height,ui.theme()).contains(ev.xbutton.x,ev.xbutton.y);
       if(wing_hit&&ev.xbutton.button!=Button1)break;
       if (!wing_hit&&session.view == gma2port::SessionState::View::Setup) {
-        const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+        auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
+        if(session.setup_tab==gma2port::SessionState::SetupTab::Patch){const auto panel=gma2port::command_dialog_rect(win.width,win.height,ui.theme());if(!panel.empty())area=panel;}
         if (ev.xbutton.x >= area.x && ev.xbutton.x < area.x + area.w &&
             ev.xbutton.y >= area.y && ev.xbutton.y < area.y + area.h) {
           if (ev.xbutton.button == Button1) {
@@ -3104,6 +3414,10 @@ int main(int argc, char** argv) {
             // A view switch. These are NOT commands and never reach the parser: `Masters` used to
             // type itself into the command line and come back "unknown command: Masters".
             using SV = gma2port::SessionState::ScreenView;
+            const bool changing_client=label=="CMD\nScr"||label=="Extern 1"||label=="Extern 2"||label=="Screen 2"||label=="Screen 3"||label=="Screen 4";
+            if(changing_client&&session.view==SessionState::View::Setup){
+              session.set_response("Close the current panel before changing screens",false);redraw();break;
+            }
             if (label == "Backup") {
               session.view = gma2port::SessionState::View::Cues;
               session.command_wing_open=false; // modal supersedes the Wing
@@ -3111,19 +3425,19 @@ int main(int argc, char** argv) {
               redraw();
               break;
             } else if (label == "CMD\nScr")
-              switch_screen_view(session, SV::Command);
+              (void)activate_physical(1,true);
             else if (label == "Masters")
               switch_screen_view(session, SV::Masters);
             else if (label == "Extern 1")
-              switch_screen_view(session, SV::Extern1);
+              toggle_physical(5);
             else if (label == "Extern 2")
-              switch_screen_view(session, SV::Extern2);
+              toggle_physical(6);
             else if (label == "Screen 2")
-              switch_screen_view(session, SV::Screen2);
+              toggle_physical(2);
             else if (label == "Screen 3")
-              switch_screen_view(session, SV::Screen3);
+              toggle_physical(3);
             else if (label == "Screen 4")
-              switch_screen_view(session, SV::Screen4);
+              toggle_physical(4);
             else if (label == "Fd Pg+" || label == "Fd Pg-" || label == "Bt Pg+" ||
                      label == "Bt Pg-") {
               // §E: the four page keys move the FADER or BUTTON page by one, and when Link Fader &
@@ -3162,12 +3476,14 @@ int main(int argc, char** argv) {
                 session.return_view = session.screen_view;
                 switch_screen_view(session, SV::Overlay);
               }
-            } else if (label == "Executor 1-15") {
+            } else if (label == "Executor 1-15\n101-115") {
               // The executor BANK, not the page. These are different: the page moves the show, the
               // bank chooses which fifteen executors are on screen.
-              session.executor_bank_two = false;
-            } else if (label == "Executor 16-30") {
-              session.executor_bank_two = true;
+              if(active_physical>=5){auto& mode=session.external_banks[static_cast<std::size_t>(active_physical)];mode=mode==1?0:1;}
+              else session.executor_bank_two = false;
+            } else if (label == "Executor 16-30\n116-130") {
+              if(active_physical>=5){auto& mode=session.external_banks[static_cast<std::size_t>(active_physical)];mode=mode==2?0:2;}
+              else session.executor_bank_two = true;
             }
             std::fprintf(stderr, "console: %s -> view %d\n", label.c_str(),
                          static_cast<int>(session.screen_view));
@@ -3273,6 +3589,15 @@ int main(int argc, char** argv) {
         if (handled)
           break;
 
+        if(ev.xbutton.button==Button1&&ConsolePanel::window_move_rect(win.width,win.height,th).contains(mx,my)){
+          Window child=0;int x=0,y=0;
+          XTranslateCoordinates(display,win.win,RootWindow(display,DefaultScreen(display)),0,0,&x,&y,&child);
+          client_drag={true,ev.xbutton.x_root,ev.xbutton.y_root,x,y};
+          std::fprintf(stderr,"screen-window: move begin screen=%d\n",active_physical);break;
+        }
+        if(ev.xbutton.button==Button1&&Workspace::command_status_plus_rect(win.width,win.height,th).contains(mx,my)){
+          session.set_response("Command status menu is not implemented",false);redraw();break;
+        }
         // Attribute tabs.
         if(wing_hit)break; // inactive Wing chrome must not change covered windows
         const int tab = Workspace::tab_at(win.width, win.height, th, mx, my);
@@ -3554,7 +3879,7 @@ int main(int argc, char** argv) {
           redraw();
           break;
         }
-        if(session.has_workspace()&&th.expanded_workspace&&ev.xbutton.button==Button1){
+        if(session.public_screen_number()>=2&&th.expanded_workspace&&ev.xbutton.button==Button1){
           int view_slot=0;
           for(int i=1;i<=10;++i)if(Workspace::view_button_rect(win.width,win.height,th,i).contains(mx,my))view_slot=i;
           if(view_slot){
@@ -3589,6 +3914,12 @@ int main(int argc, char** argv) {
             } else session.set_response("Finish or clear pending command",false);
             redraw();break;
           }
+        }
+        // A bank presentation covers the external workspace, but never
+        // edits or deletes the underlying layout. No click-through to hidden
+        // sheets, windows, or the Create Basic Window menu.
+        if(th.external_playback()&&Workspace::window_area_rect(win.width,win.height,th).contains(mx,my)){
+          (void)handle_executor_hit(mx,my,ev.xbutton,th);break;
         }
         // Working-window titles focus a window.
         // The SAME capped count the renderer used. Counting all non-empty cells here made `shown`
@@ -3657,6 +3988,7 @@ int main(int argc, char** argv) {
           const int grip_hit = window_frames.corner_at(mx, my, grip);
           if (grip_hit >= 0) {
             session.drag_window = grip_hit;
+            window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);
             session.drag_mode = gma2port::DragMode::Resize;
             session.drag_press_x = mx;
             session.drag_press_y = my;
@@ -3683,6 +4015,7 @@ int main(int argc, char** argv) {
             }
             session.focus_window = title_cell;
             session.drag_window = title_win;
+            window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);
             session.drag_mode = gma2port::DragMode::Move;
             session.drag_press_x = mx;
             session.drag_press_y = my;
@@ -4850,7 +5183,7 @@ int main(int argc, char** argv) {
                     break;
                   }
                   // Outside the box: close the temporary editor.
-                  session.executor_editor = SessionState::kNoExecutor;
+                  session.executor_editor = session.editor_executor = SessionState::kNoExecutor;
                   redraw();
                   break;
                 }
@@ -6317,121 +6650,7 @@ int main(int argc, char** argv) {
             break;
           }
         }
-        // Mini Executor: three independent zones, as on the desk. The title opens the Assign
-        // Menu, the middle opens the temporary sequence editor, and the keys below run their own
-        // function. Previously every click in the cell was a Go, which meant the assign menu and
-        // the editor were unreachable and selecting an executor started it.
-        const auto ehit = Workspace::executor_hit(win.width, win.height, th, mx, my);
-        if (ehit && session.executors != nullptr) {
-          const auto page=ehit.fader?session.fader_page:session.button_page;
-          (void)bank.make_physical_page_available(page);
-          const auto slot=bank.display_slot(page,ehit.number);
-          if(!slot){session.set_response("Executor namespace/position not available in this show",false);redraw();break;}
-          const auto idx=*slot;
-          if (idx < session.executors->size()) {
-            const int absolute = static_cast<int>(idx);
-            const int number = bank.command_number(idx);
-            auto run_command = [&](const std::string& cmd) {
-              const auto parsed = gma2port::parse_command(cmd, summary.attribute_names);
-              auto applied = console.apply_programmer(parsed,programmer);
-              const auto console_result = console.apply(parsed, programmer);
-              if (!console_result.message.empty()) {
-                applied.ok = console_result.ok;
-                applied.message = console_result.message;
-              }
-              response_text = applied.message;
-              session.set_response(response_text);
-              session.response_ok = applied.ok;
-              std::fprintf(stderr, "workspace: %s -> ok=%d\n", cmd.c_str(), applied.ok ? 1 : 0);
-            };
-
-            if (ehit.zone == Workspace::ExecutorZone::Title) {
-              // §F2: `Select` pending in the command line + a click on the executor SELECTS it. This
-              // is the desk's "Select + press executor" gesture. It changes the selected executor and
-              // emphatically does NOT start Go -- selecting and playing are different acts, and
-              // merging them is how "Select" became a play button in the original attempt.
-              if (gma2port::pending_verb_from_word(line.text()) ==
-                  gma2port::PendingVerb::Select) {
-                session.selected_executor = absolute;
-                // §F2: "Менять цель команд, относящихся к выбранному исполнителю." The session field
-                // alone colours a rectangle; the console owns the command target, so the selection has
-                // to reach it or selecting an executor retargets nothing.
-                if (session.executors != nullptr) {
-                  const auto sidx = idx;
-                  if (sidx < session.executors->size()) {
-                    const int sel_seq = session.executors->sequence_of(sidx);
-                    // §F2 needs a MUTATION, and `session.console` is a `const Console*` by design --
-                    // renderers must not mutate. The mutable object in this function is `console`.
-                    (void)console.select_executor_slot(sidx);
-                    std::fprintf(stderr, "workspace: console selected sequence %d\n", sel_seq);
-                  }
-                }
-                line.set_text("");
-                response_text = "Select Executor " + std::to_string(number);
-                session.set_response(response_text);
-                session.response_ok = true;
-                std::fprintf(stderr, "workspace: select executor %d (no Go)\n", number);
-                redraw();
-                break;
-              }
-              // The title band is the Assign Menu (§C2): it says what the executor IS. It does not
-              // start anything, and it does not select.
-              if(line.text()=="Assign "||line.text()=="Assign") line.set_text("");
-              session.assign_executor = absolute;
-              session.editor_executor = gma2port::SessionState::kNoExecutor;
-              // Open the ACTUAL Assign dialog. Until now this branch only set the state that colours
-              // the title red, and the dialog -- which is fully implemented in command_dialogs -- was
-              // never opened. A red title with no menu is the "decorative state" the spec forbids:
-              // the operator sees that something is open and gets nothing to use.
-              session.dialog = DialogKind::Assign;
-              session.dialog_window = SessionState::kNoWindow;
-              session.dialog_selected_row = -1;
-              response_text = "Assign Executor " + std::to_string(number);
-              session.set_response(response_text);
-              session.response_ok = true;
-              std::fprintf(stderr, "workspace: executor %d assign menu (assign dialog opened)\n",
-                           number);
-            } else if(ehit.zone==Workspace::ExecutorZone::Fader){
-              const int seq=bank.sequence_of(idx);
-              if(seq<=0)session.set_response("Fader: no assigned sequence",false);
-              else{bank.set_fader(idx,ehit.level);console.set_sequence_master(seq,bank.fader(idx));session.set_response("Executor master changed",true);}
-            } else if (ehit.zone == Workspace::ExecutorZone::Middle) {
-              // The middle band is the temporary Sequence Executor Editor.
-              session.editor_executor = absolute;
-              // §F2/B1: the editor box, the title colour and the Workspace executor view each read a
-              // field. The MIDDLE-zone click used to set only `editor_executor` while the box and the
-              // colour read `executor_editor`, so the middle of a Mini Executor opened nothing -- the
-              // click that §B1 names as the only way in when Direct Action is off. Both fields are set
-              // here so every reader sees the same open editor.
-              session.executor_editor = absolute;
-              session.assign_executor = gma2port::SessionState::kNoExecutor;
-              response_text = "Edit Executor " + std::to_string(number);
-              session.set_response(response_text);
-              session.response_ok = true;
-              std::fprintf(stderr, "workspace: executor %d sequence editor\n", number);
-            } else {
-              // A hardware key under the cell: Go or Off, sent as the COMMAND the desk sends.
-              // Off goes through `Off Executor N`, which releases this sequence only.
-              if (ehit.key == 0) {
-                // §A4 Link Last Go follows "the executor whose Go this user pressed last", so the
-                // Go key has to RECORD it. Without this the link mode had nothing to follow and the
-                // sheet could only ever be blank.
-                const auto result = console.press_executor(idx, true, (ev.xbutton.state & ShiftMask) != 0);
-                if (result.ok && bank.flashing(idx))
-                  flashing_executor = absolute;
-                session.last_go_executor = console.last_go_executor();
-                response_text = result.message;
-                session.set_response(response_text, result.ok);
-                std::fprintf(stderr, "workspace: executor %d key ok=%d %s\n",
-                             number, result.ok ? 1 : 0, result.message.c_str());
-              } else {
-                run_command("Off Executor " + std::to_string(number));
-              }
-            }
-            redraw();
-            break;
-          }
-        }
+        if(handle_executor_hit(mx,my,ev.xbutton,th))break;
       }
       // Encoders next: they sit above the keypad and act on the selection, so a click
       // meant for PAN must never fall through to a key that types a digit.
@@ -6931,6 +7150,7 @@ int main(int argc, char** argv) {
       break;
     }
     case ButtonRelease:
+      if(client_drag.active){client_drag.active=false;std::fprintf(stderr,"screen-window: move end screen=%d\n",active_physical);break;}
       if (ev.xbutton.button == Button1) clear_hold_started.reset();
       if(session.color_picker_open&&ev.xbutton.button==Button1){session.color_picker_drag=-1;break;}
       if(store_press_time&&ev.xbutton.button==Button1){
@@ -6989,6 +7209,7 @@ int main(int argc, char** argv) {
                      moved ? 1 : 0);
         session.drag_window = -1;
         session.drag_mode = gma2port::DragMode::Idle;
+        window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);
         redraw();
       }
       // Clear the function-key highlight. A key left inverted after the mouse button came
@@ -7014,6 +7235,7 @@ int main(int argc, char** argv) {
       }
       break;
     case MotionNotify:
+      if(client_drag.active){XMoveWindow(display,win.win,client_drag.start_x+ev.xmotion.x_root-client_drag.root_x,client_drag.start_y+ev.xmotion.y_root-client_drag.root_y);XFlush(display);break;}
       if(session.color_picker_open){
         using namespace gma2port;
         if(session.color_picker_fader&&session.color_picker_drag>=0&&(ev.xmotion.state&Button1Mask)){
@@ -7219,10 +7441,8 @@ int main(int argc, char** argv) {
     }
   }
 
-  if (win.img && win.img->data)
-    XDestroyImage(win.img);
-  XFreeGC(win.dpy, win.gc);
-  XDestroyWindow(win.dpy, win.win);
-  XCloseDisplay(win.dpy);
+  const auto destroy_client=[&](AppWindow& w){if(w.img)XDestroyImage(w.img);if(w.gc)XFreeGC(display,w.gc);if(w.win)XDestroyWindow(display,w.win);w={};};
+  for(auto& child:parked_windows)destroy_client(child);
+  destroy_client(win);XCloseDisplay(display);
   return 0;
 }

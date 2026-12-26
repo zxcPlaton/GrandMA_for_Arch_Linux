@@ -34,20 +34,20 @@ def diff(a,b,region):
 try:
     # Normal patch wizard. No typed desk commands anywhere in this tour.
     s.click_wait(1003,34,"console: Setup -> Setup")
-    s.click_wait(19,296,"Patch & Fixture Schedule")
-    s.click_wait(77,271,"Add Fixture: choose a supported fixture type")
-    s.click_wait(240,308,"Review fixture number and address")
+    s.click_wait(98,338,"Patch & Fixture Schedule")
+    s.click_wait(77,285,"Add Fixture: choose a supported fixture type")
+    s.click_wait(240,322,"Review fixture number and address")
     field(1,"Dim 1");field(2,40);field(3,0);field(4,1)
     s.click_wait(495,589,"Patched fixture batch count=40")
-    s.click_wait(743,247,"Setup closed")
+    s.click_wait(723,253,"Setup closed")
     s.screen(2);numbered=True
     s.click_wait(360,340,"basic-window: opened screen=4")
-    s.numbered_menu(130,333,"type=Channel Sheet")
+    s.basic_item(0,"type=Channel Sheet")
     capture("channel_sheet_initial")
     # DMX sheet is an independent screen; bytes are displayed from real in-memory frames.
     s.screen(3);numbered=True
     s.click_wait(360,340,"basic-window: opened screen=5")
-    s.numbered_menu(247,333,"type=DMX")
+    s.basic_item(1,"type=DMX")
     zero=capture("01_dmx_zero")
     start=press("1","At","At")
     s.wait_log('cmd: "1 At At " -> ok=1',start)
@@ -86,7 +86,7 @@ try:
     # Hold the actual physical Clear button: it must complete all stages
     # before release, not rely on a synthetic command or three fake taps.
     start=press("1","At","At");s.wait_log('cmd: "1 At At " -> ok=1',start)
-    s.wing(True);start=len(s.logs());s.xt.XTestFakeMotionEvent(s.d,0,*keys["Clear"],0)
+    s.wing(True);start=len(s.logs());s.motion(*keys["Clear"])
     s.x.XSync(s.d,0);time.sleep(.35)
     s.xt.XTestFakeButtonEvent(s.d,1,1,0);s.x.XSync(s.d,0)
     s.wait_log("console: Clear hold -> programmer cleared",start,timeout=4)
@@ -115,8 +115,8 @@ try:
     s.drag_window(1,1082,463,1082,254)
     capture("channel_sheet_resized")
     s.click_wait(360,350,"basic-window: opened screen=4")
-    s.numbered_menu(223,284,"basic-window: tab=1")
-    s.numbered_menu(598,333,"type=Group Grid")
+    s.basic_tab(1)
+    s.basic_item(4,"type=Group Grid")
     capture("08_group_pool_empty")
     start=press("5","+","7","+","9","+","1","1","Please")
     s.wait_log('cmd: "5 + 7 + 9 + 11" -> ok=1',start)
@@ -155,7 +155,7 @@ try:
     cue2=capture("13_cue2_output")
     assert diff(cue1,cue2,(10,45,1060,445))
     s.wing(True);s.click_wait(1054,34,"backup: opened")
-    s.click(921,307)
+    s.backup_menu("save")
     s.click_wait(981,610,"backup: save ok=1")
     saved=(s.root/"Untitled.show").read_text()
     assert "group 1 5 7 9 11" in saved and 'glabel 1 FOH Warm' in saved,saved

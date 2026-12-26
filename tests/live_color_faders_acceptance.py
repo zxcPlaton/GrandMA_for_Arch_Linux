@@ -14,9 +14,9 @@ channels=''.join(f'<ChannelType attribute="COLORRGB{i}" coarse="{i+1}" feature="
 s=Desk(exe,a.xvfb,a.output,number=191,tcp_loopback=a.tcp_loopback)
 def drag(x,y0,y1):
     start=len(s.logs())
-    s.xt.XTestFakeMotionEvent(s.d,0,x,y0,0)
+    s.motion(x,y0)
     s.xt.XTestFakeButtonEvent(s.d,1,1,0);s.x.XFlush(s.d);time.sleep(.12)
-    s.xt.XTestFakeMotionEvent(s.d,0,x,y1,0);s.x.XFlush(s.d);time.sleep(.12)
+    s.motion(x,y1);s.x.XFlush(s.d);time.sleep(.12)
     s.xt.XTestFakeButtonEvent(s.d,1,0,0);s.x.XFlush(s.d)
     s.wait_log('color-picker: ok=1',start)
 def opener():
@@ -58,7 +58,7 @@ try:
     s.key("Escape")
     s.wing(True);s.cmd("Store Cue 3",please=(1040,570));s.wing(False)
     s.wing(True);s.click_wait(1054,34,"backup: opened")
-    s.click(921,307)
+    s.backup_menu("save")
     s.click_wait(981,610,"backup: save ok=1")
     saved=(s.root/'Untitled.show').read_text()
     cues={}

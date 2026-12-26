@@ -140,9 +140,9 @@ def main():
         # Real uncovered workspace in the ordinary command screen; no Window command.
         s.click_wait(360, 500, "basic-window: opened screen=0")
         s.grab("02-create-basic-window")
-        s.click_wait(521, 284, "basic-window: tab=4")
+        s.basic_tab(4)
         s.grab("03-other-stage-tile")
-        s.click_wait(484, 445, "basic-window: opened Stage with native 3D")
+        s.basic_item(13,"basic-window: opened Stage with native 3D")
         command_stage = s.grab("04-initial-stage")
         command_stage_region = (15, 265, 735, 460)
         assert not same(initial, command_stage, command_stage_region), "Stage had no visible effect"
@@ -152,8 +152,8 @@ def main():
         s.screen(3)
         empty3 = s.grab("05-screen3-empty")
         s.click_wait(360, 340, "basic-window: opened screen=5")
-        s.numbered_menu(521, 284, "basic-window: tab=4")
-        s.numbered_menu(484, 445, "basic-window: opened Stage with native 3D")
+        s.basic_tab(4)
+        s.basic_item(13,"basic-window: opened Stage with native 3D")
         screen3_stage3d = s.grab("06a-screen3-stage-3d")
         s.click_wait(55, 44, "stage-3d: control=0 enabled=0 ok=1")
         sentinel = s.grab("06b-screen3-plan-sentinel")
@@ -163,8 +163,8 @@ def main():
         s.screen(2)
         empty2 = s.grab("07-screen2-empty")
         s.click_wait(360, 340, "basic-window: opened screen=4")
-        s.numbered_menu(521, 284, "basic-window: tab=4")
-        s.numbered_menu(484, 445, "basic-window: opened Stage with native 3D")
+        s.basic_tab(4)
+        s.basic_item(13,"basic-window: opened Stage with native 3D")
         stage = s.grab("08-screen2-stage")
         assert not same(empty2, stage, panel), "Stage did not appear on Screen 2"
         s.wing(True);s.click_wait(794, 385, "console: Store -> line='Store ");s.wing(False)
@@ -205,7 +205,7 @@ def main():
 
         # Clear removes only the currently active screen, then recall via V1.
         s.click_wait(360, 500, "basic-window: opened screen=4")
-        s.numbered_menu(559, 253, "basic-window: cleared active screen=4")
+        s.basic_clear("basic-window: cleared active screen=4")
         cleared = s.grab("10-screen2-cleared")
         assert same(empty2, cleared, panel), "Screen 2 is not empty after clear"
         s.screen(3)

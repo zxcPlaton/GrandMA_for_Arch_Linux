@@ -38,7 +38,7 @@ def snap_state(screen,expected,tag):
     image=s.grab(tag).convert('RGB');numbers=(1,101) if screen==4 else (201,220)
     for n in numbers:
         x,y=title[n];pixel=image.getpixel((x+10,y))
-        assert (pixel==(0,220,0))==(n==expected),(n,expected,tag,pixel)
+        assert (pixel[0]<15 and pixel[1]>190 and pixel[2]<15)==(n==expected),(n,expected,tag,pixel)
 def choose(screen,n):
     if screen!=1:s.wing(True)
     s.click_wait(843,91,"console: Select -> line='Select ")
@@ -63,11 +63,18 @@ try:
     for _ in range(3):s.click(843,343)
     s.screen(2)
     # Go, Go then GoBack address the genuine selected executor sequence.
-    button((183,778),'Go cue 1');button((183,778),'Go cue 2');button((152,778),'Go cue 1')
+    button((176,782),'Go cue 1');button((176,782),'Go cue 2');button((176,754),'Go cue 1')
     button((52,737),'Selected executor master changed')
     button((974,705),'Manual XFade / Program Time / Exec Time are not implemented shown_ok=0')
-    s.numbered_command()
-    s.click_wait(1054,34,'backup: opened');s.click(921,307)
+    # Real external bank: the upper Empty keys must refuse instead of
+    # pretending to run the selected sequence, and the fader changes its
+    # actual master in the same model, not a local decorative value.
+    s.screen(5)
+    s.click_wait(1246,254,'console: Executor 1-15\n101-115 -> view')
+    button((33,160),'Executor key function not implemented shown_ok=0')
+    button((33,410),'Executor master changed shown_ok=1')
+    s.select_window(1)
+    s.click_wait(1054,34,'backup: opened');s.backup_menu('save')
     s.click_wait(981,610,'backup: save ok=1')
     saved=(session/'Untitled.show').read_text()
     assert 'executor-addressing physical-v1' in saved

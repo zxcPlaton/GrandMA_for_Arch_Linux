@@ -142,9 +142,9 @@ try:
     zoomed=s.grab('stage_native_zoom')
     assert difference(fit,zoomed,viewport)>0
     start=len(s.logs())
-    s.xt.XTestFakeMotionEvent(s.d,0,615,409,0)
+    s.motion(615,409)
     s.xt.XTestFakeButtonEvent(s.d,1,1,0);s.x.XFlush(s.d);time.sleep(.12)
-    s.xt.XTestFakeMotionEvent(s.d,0,650,425,0)
+    s.motion(650,425)
     s.x.XFlush(s.d);time.sleep(.12)
     s.xt.XTestFakeButtonEvent(s.d,1,0,0);s.x.XFlush(s.d)
     s.wait_log('stage-3d: orbit drag',start=start)
@@ -152,9 +152,9 @@ try:
     assert difference(zoomed,orbited,viewport)>0
     s.click_wait(598,276,'stage-3d: control=2 enabled=1 ok=1')
     start=len(s.logs())
-    s.xt.XTestFakeMotionEvent(s.d,0,615,409,0)
+    s.motion(615,409)
     s.xt.XTestFakeButtonEvent(s.d,1,1,0);s.x.XFlush(s.d);time.sleep(.12)
-    s.xt.XTestFakeMotionEvent(s.d,0,650,425,0)
+    s.motion(650,425)
     s.x.XFlush(s.d);time.sleep(.12)
     s.xt.XTestFakeButtonEvent(s.d,1,0,0);s.x.XFlush(s.d)
     s.wait_log('stage-3d: pan drag',start=start)

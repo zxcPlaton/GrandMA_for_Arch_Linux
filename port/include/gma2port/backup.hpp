@@ -15,19 +15,25 @@ namespace gma2port {
 // A minimal independent Backup workflow. The controls are not claimed to
 // reproduce the native onPC Backup configuration or its proprietary writer.
 enum class BackupView { Closed, Menu, SavePath, LoadPath, ConfirmNew, ConfirmLoad, ConfirmOverwrite, ConfirmNewOverwrite };
-enum class BackupButton { NewShow, LoadShow, SaveShow, Close, Back, Confirm, UpFolder, ClearPath, Internal, CheckAll, ClearData, ClearProfiles };
+enum class BackupButton { NewShow, LoadShow, SaveShow, Close, Back, Confirm, UpFolder, ClearPath, Internal, CheckAll, ClearData, ClearProfiles, SaveAs, Setup };
+enum class BackupNavigation { Setup };
 struct BackupControl { BackupButton button; Rect rect; const char* label; };
 struct BackupLayout {
     Rect body, path;
+    bool reference_menu=false;
+    Rect title, drive_label, space_meter, options_title, server_label, autosave_label, status;
     std::vector<std::pair<Rect,const char*>> unavailable_settings;
     std::vector<BackupControl> controls;
     std::vector<Rect> rows;
 };
-[[nodiscard]] BackupLayout backup_layout(BackupView view, int width, int height);
+[[nodiscard]] BackupLayout backup_layout(BackupView view, int width, int height, const Theme& theme=Theme{});
 
 class BackupWindow {
 public:
     void open();
+    std::optional<BackupNavigation> take_navigation() {
+        auto r=navigation_;navigation_.reset();return r;
+    }
     void cancel();
     void set_current_path(const std::string& path);
     [[nodiscard]] const std::string& current_path() const { return current_path_; }
@@ -54,7 +60,7 @@ public:
     void move_end();
     void scroll(int delta);
     void submit(Console& console, Programmer& programmer);
-    void click(int width, int height, int x, int y, Console& console, Programmer& programmer);
+    void click(int width,int height,int x,int y,Console& console,Programmer& programmer,const Theme& theme=Theme{});
     void draw(Surface& surface, const Theme& theme) const;
 private:
     struct Entry { std::filesystem::path path; bool directory = false; };
@@ -64,13 +70,14 @@ private:
     CommandLine path_;
     bool clear_data_ = true, clear_profiles_ = false;
     std::optional<bool> new_profile_policy_;
+    std::optional<BackupNavigation> navigation_;
     std::optional<std::string> saved_path_;
     std::filesystem::path directory_;
     std::vector<Entry> entries_;
     std::size_t offset_ = 0;
     void message(std::string text, bool ok = true);
     void navigate(const std::filesystem::path& directory);
-    void begin_path(BackupView mode);
+    void begin_path(BackupView mode,bool save_as=false);
     void begin_new();
     void prepare_new(Console&, Programmer&);
     void execute(BackupView action, Console& console, Programmer& programmer);

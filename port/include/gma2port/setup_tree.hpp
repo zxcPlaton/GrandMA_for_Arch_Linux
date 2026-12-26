@@ -13,7 +13,10 @@
 //      pressing it does something.
 //
 // The tree is data, not pixels, so the renderer, the hit test and the tests read one source.
+#include "gma2port/surface.hpp"
 #include <cstddef>
+#include <array>
+#include <string>
 
 namespace gma2port {
 
@@ -69,7 +72,9 @@ struct SetupLayout {
     int col_w = 0;
     int col_h = 0;
     int title_h = 0;
+    int title_gap = 0;
     int row_h = 0;
+    int row_gap = 0;
     // 4x1 on a wide window, 2x2 when it is too narrow for four columns in a row.
     int grid_cols = 4;
     int grid_rows = 1;
@@ -79,6 +84,12 @@ struct SetupLayout {
 constexpr int kSetupMinColumnWidth = 110;
 
 SetupLayout setup_layout(int x, int y, int w, int h);
+Rect setup_column_title_rect(const SetupLayout& l,std::size_t column);
+Rect setup_entry_rect(const SetupLayout& l,std::size_t column,std::size_t row);
+// Descriptive subtitles must come from the actual application/show/profile,
+// never from the version, login name or network state pictured in a sample.
+void draw_setup_tree(Surface& s,const Theme& t,const SetupLayout& l,
+                     const std::array<std::string,kSetupColumnCount>& subtitles);
 
 // Which column contains a point, or -1.
 int setup_column_at(const SetupLayout& l, int px, int py);

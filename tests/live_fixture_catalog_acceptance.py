@@ -52,11 +52,11 @@ def click(x, y, needle):
 
 
 def select_synthetic():
-    click(300, 271, "Type to filter by manufacturer")
+    click(300,285, "Type to filter by manufacturer")
     desk.type("Synthetic")
     desk.key("Return")
     desk.grab("fixture_catalog_filtered")
-    click(240, 308, "verify physical Footprint")
+    click(240,322, "verify physical Footprint")
     desk.wait_log('XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE')
 
 
@@ -64,50 +64,51 @@ try:
     desk.wait_log('fixture-library: 1 profile(s) added')
     desk.wait_log('Fixture instance export, not FixtureType')
     click(1003, 34, "console: Setup -> Setup")
-    click(19, 296, "Patch & Fixture Schedule")
-    click(211, 271, "Fixture Types: select a profile")
-    click(300, 271, "Type to filter by manufacturer")
+    click(98,338, "Patch & Fixture Schedule")
+    click(211,285, "Fixture Types: select a profile")
+    click(300,285, "Type to filter by manufacturer")
     desk.type("Synthetic")
     desk.key("Return")
-    click(240, 308, "Fixture profile detail (read only)")
+    click(240,322, "Fixture profile detail (read only)")
     desk.grab("fixture_profile_detail")
-    # Row zero starts at y318. Wheel down once exposes ID as first row.
-    desk.click(240, 308, button=5)
-    click(240, 308, "ID: XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE")
-    desk.click(240, 308, button=4)
-    click(240, 404, "Slot: pan | coarse offset 6 | fine offset 1")
+    # Row zero starts below the measured taller Setup header. Wheel down
+    # once exposes ID as first row; paged sets remain distinct and navigable.
+    desk.click(240,322, button=5)
+    click(240,322, "ID: XML:TEST%20RIG|SYNTHETIC%20EIGHT|SAFE")
+    desk.click(240,322, button=4)
+    click(240,418, "Slot: pan | coarse offset 6 | fine offset 1")
     for _ in range(6):
-        desk.click(240, 308, button=5)
-    click(240, 436, "Set #0 | DMX raw 32768 .. 32768 | Home")
+        desk.click(240,322, button=5)
+    click(240,450, "Set #0 | DMX raw 32768 .. 32768 | Home")
     desk.grab("fixture_profile_channel_functions")
-    desk.click(738, 271) # next page: 13 visible catalog rows in the measured Command workspace
-    click(240, 308, "Set #5 | DMX raw 5 .. 5 | Position 5")
-    desk.click(240, 308, button=4)
-    click(240, 308, "Set #4 | DMX raw 4 .. 4 | Position 4")
-    desk.click(240, 308, button=5)  # return to the same page before the Prev check
-    desk.click(708, 271) # previous page
-    click(240, 308, "Slot: pan | coarse offset 6 | fine offset 1")
-    click(65, 271, "Fixture Types")
-    click(240, 308, "Fixture profile detail (read only)") # filter preserved
-    click(65, 271, "Fixture Types")
-    click(65, 271, "Patch Schedule")
-    click(77, 271, "Add Fixture: choose a supported fixture type")
+    desk.click(738,285) # next page: 12 visible catalog rows after new Setup header
+    click(240,322, "Set #4 | DMX raw 4 .. 4 | Position 4")
+    desk.click(240,322, button=5)
+    click(240,322, "Set #5 | DMX raw 5 .. 5 | Position 5")
+    desk.click(240,322, button=4) # return to same page before Prev
+    desk.click(708,285)
+    click(240,322, "Slot: pan | coarse offset 6 | fine offset 1")
+    click(65,285, "Fixture Types")
+    click(240,322, "Fixture profile detail (read only)") # filter preserved
+    click(65,285, "Fixture Types")
+    click(65,285, "Patch Schedule")
+    click(77,285, "Add Fixture: choose a supported fixture type")
     select_synthetic()
     desk.grab("new_fixture_prefilled")
     click(1040, 570, "-> ok=1 Patched fixture")
     desk.cmd("Patch Fixture 1 At Universe 1 Address 1 Footprint 8", please=(1040, 570))
     # Re-select its same profile from the Type column. The manual reserved extra
     # channel must survive, rather than silently shrinking the physical footprint.
-    click(330, 305, "Choose a supported replacement fixture type")
-    click(300, 271, "Type to filter by manufacturer")
+    click(330,319, "Choose a supported replacement fixture type")
+    click(300,285, "Type to filter by manufacturer")
     desk.type("Synthetic")
     desk.key("Return")
     start = len(desk.logs())
-    click(240, 308, "reserved DMX channels")
+    click(240,322, "reserved DMX channels")
     desk.wait_log("Footprint 8", start=start)
     desk.grab("retained_footprint_prefilled")
     click(1040, 570, "-> ok=1 Patched fixture")
-    click(743, 247, "Setup closed")
+    click(723,253, "Setup closed")
     desk.cmd("fixture 1 at 50", please=(1040, 570))
     desk.cmd("fixture 1 at custom1 25", please=(1040, 570))
     # Actual imported ChannelSet Home is selected through the visible Pan encoder
@@ -118,7 +119,7 @@ try:
     click(318,328,"Set Home on 1 fixture(s)")
     desk.cmd("store cue 1", please=(1040, 570))
     click(1054, 34, "backup: opened")
-    desk.click(921, 307)
+    desk.backup_menu("save")
     click(981, 610, "backup: save ok=1")
     saved = (desk.root / "Untitled.show").read_text()
     assert 'patch 1 universe=1 address=1 footprint=8' in saved, saved

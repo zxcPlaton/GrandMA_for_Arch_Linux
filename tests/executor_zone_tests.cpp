@@ -71,6 +71,59 @@ static void factory_screen_zones() {
                 }
             }
         }
+        // Both external screens keep a full independent workspace and ten
+        // full-height view positions. Opening a bank replaces its canvas,
+        // never creating hidden encoder or command input targets.
+        using P=Workspace::ExternalExecutorPart;
+        for(int external:{5,6}) {
+            t.set_workspace_screen(external);t.extern_playback_bank=0;
+            const auto area=Workspace::window_area_rect(w,h,t);
+            assert(area.h>=h-3);
+            assert(Workspace::command_rect(w,h,t).empty());
+            assert(Workspace::tab_rect(w,h,t,0).empty()&&Workspace::layer_rect(w,h,t,0).empty());
+            assert(Workspace::encoder_label_rect(w,h,t,0).empty());
+            assert(Workspace::encoder_rect(w,h,t,0).empty());
+            assert(Workspace::numbered_executor_rect(w,h,t,0).empty());
+            assert(ConsolePanel::key_rect(w,h,t,ConsolePanel::find("CMD")).empty());
+            assert(ConsolePanel::key_rect(w,h,t,ConsolePanel::find("Shortcut")).empty());
+            assert(Workspace::view_button_rect(w,h,t,10).y>h*89/100);
+            for(int bank:{1,2}) {
+                t.extern_playback_bank=bank;
+                assert(t.external_playback()&&t.numbered_playback());
+                for(std::size_t i=0;i<30;++i){
+                    const auto q=Workspace::numbered_executor_rect(w,h,t,i);
+                    const int number=(bank==1?1:16)+int(i%15)+(i>=15?100:0);
+                    assert(!q.empty()&&Workspace::numbered_executor_number(t,i)==number);
+                    const auto title=Workspace::executor_hit(w,h,t,q.x+q.w/2,q.y+1);
+                    const auto middle=Workspace::executor_hit(w,h,t,q.x+q.w/2,q.y+q.h*3/4);
+                    assert(title.number==number&&title.zone==Z::Title&&title.fader==(i<15));
+                    assert(middle.number==number&&middle.zone==Z::Middle);
+                    if(i<15){
+                        for(auto part:{P::UpperKey1,P::UpperKey2,P::LowerKey}){
+                            const auto key=Workspace::external_executor_rect(w,h,t,i,part);
+                            const auto hit=Workspace::executor_hit(w,h,t,key.x+key.w/2,key.y+key.h/2);
+                            assert(hit.number==number&&hit.zone==Z::UnsupportedKey);
+                        }
+                        const auto track=Workspace::external_executor_rect(w,h,t,i,P::Track);
+                        const auto hi=Workspace::executor_hit(w,h,t,track.x+track.w/2,track.y);
+                        const auto lo=Workspace::executor_hit(w,h,t,track.x+track.w/2,track.y+track.h-1);
+                        assert(hi.zone==Z::Fader&&hi.number==number&&hi.level==1.0);
+                        assert(lo.zone==Z::Fader&&lo.number==number&&lo.level==0.0);
+                    } else {
+                        const auto key=Workspace::external_executor_rect(w,h,t,i,P::ButtonKey);
+                        const auto hit=Workspace::executor_hit(w,h,t,key.x+key.w/2,key.y+key.h/2);
+                        assert(hit.number==number&&hit.zone==Z::Key&&!hit.fader);
+                    }
+                }
+                const auto left=Workspace::numbered_executor_rect(w,h,t,4);
+                const auto right=Workspace::numbered_executor_rect(w,h,t,5);
+                const int gap=(left.x+left.w+right.x)/2;
+                assert(!Workspace::executor_hit(w,h,t,gap,left.y+left.h/2));
+                const auto view=Workspace::view_button_rect(w,h,t,1);
+                assert(!Workspace::executor_hit(w,h,t,view.x+view.w/2,view.y+view.h/2));
+            }
+        }
+        t.extern_playback_bank=0;
     }
 }
 

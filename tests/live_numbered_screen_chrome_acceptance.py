@@ -24,8 +24,8 @@ try:
     empty=s.grab('02-wide-empty')
     assert not same(command,empty,(790,60,1060,450)), 'Original Command Wing still occupies numbered workspace'
     s.click_wait(360,340,'basic-window: opened screen=4')
-    s.numbered_menu(521,284,'basic-window: tab=4')
-    s.numbered_menu(484,445,'basic-window: opened Stage with native 3D')
+    s.basic_tab(4)
+    s.basic_item(13,'basic-window: opened Stage with native 3D')
     stage=s.grab('03-wide-stage')
     assert not same(empty,stage,(855,45,1055,450)), 'Stage did not occupy the reclaimed right-hand workspace'
     s.wing(True)
@@ -43,7 +43,7 @@ try:
     third=s.grab('06-screen3-independent')
     s.screen(2)
     s.click_wait(360,520,'basic-window: opened screen=4')
-    s.numbered_menu(559,253,'basic-window: cleared active screen=4')
+    s.basic_clear('basic-window: cleared active screen=4')
     assert same(empty,s.grab('07-screen2-cleared'),panel)
     s.numbered_view(1,'view-button: recalled screen=2 slot=1')
     assert same(stage,s.grab('08-expanded-view-recalled'),panel)

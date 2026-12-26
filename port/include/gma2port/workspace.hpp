@@ -115,6 +115,7 @@ public:
 
     // --- the command line -----------------------------------------------------------
     static Rect command_rect(int width, int height, const Theme& t);
+    static Rect command_status_plus_rect(int width,int height,const Theme& t);
 
     // --- the executor grid ----------------------------------------------------------
     // Two rows of ten cells: 201..210 and 211..220.
@@ -136,7 +137,7 @@ public:
     // Treating the whole cell as one "Go" (or as one "Select") is what made the grid feel fake:
     // there was no way to reach the assign menu or the editor, and no way to select an executor
     // without starting it.
-    enum class ExecutorZone { None, Title, Middle, Key, Fader };
+    enum class ExecutorZone { None, Title, Middle, Key, Fader, UnsupportedKey };
     struct ExecutorHit {
         int index = -1;      // which cell, or -1
         ExecutorZone zone = ExecutorZone::None;
@@ -147,6 +148,10 @@ public:
         explicit operator bool() const { return index >= 0 && zone != ExecutorZone::None; }
     };
     static ExecutorHit executor_hit(int width, int height, const Theme& t, int px, int py);
+    // Upper and lower Empty buttons with no verified assignment are not
+    // interchangeable with the one native Button key or fader.
+    enum class ExternalExecutorPart { UpperKey1,UpperKey2,Track,LowerKey,ButtonKey };
+    static Rect external_executor_rect(int width,int height,const Theme& t,std::size_t cell,ExternalExecutorPart part);
 
     // --- drawing --------------------------------------------------------------------
     struct EncoderView {

@@ -81,11 +81,10 @@ int main() {
   {
     const int x = 100, y = 40, w = 900;
     check(gma2port::setup_bar_at(x, y, w, x + 10, y - 2) == -1, "a point above the bar hits nothing");
-    check(gma2port::setup_bar_at(x, y, w, x + 10, y + gma2port::kSetupBarHeight) == -1,
+    check(gma2port::setup_bar_at(x, y, w, x + 10, y + gma2port::setup_bar_height(w)) == -1,
           "a point just below the bar hits nothing");
   }
-  // A bar narrower than the labels must not report items outside the window. Clamping is what keeps
-  // a hit test from answering a button the user cannot see.
+  // A bar narrower than the labels must not report items outside the window.
   {
     const int x = 10, y = 10, w = 40;
     for (std::size_t i = 0; i < gma2port::kSetupBarCount; ++i) {
@@ -98,9 +97,18 @@ int main() {
     check(close.w > 0 && close.x + close.w == x + w, "the yellow X stays at the right edge when narrow");
     check(gma2port::setup_bar_at(x, y, w, close.x + close.w / 2, y + 4) ==
               static_cast<int>(gma2port::kSetupBarCount - 1),
-          "the yellow X wins a press on a narrow bar, where it covers the last label");
+          "the yellow X remains reachable on a narrow bar");
   }
 
+  // The actual 1114px reference uses a tall title filling half the
+  // width, followed by five separate controls in the right half.
+  {
+    const auto title=gma2port::setup_bar_rect(0,326,1114,0);
+    const auto close=gma2port::setup_bar_rect(0,326,1114,5);
+    check(title.w==563 && title.h==51,"measured title geometry");
+    check(close.x==1012&&close.w==102&&close.h==51,"measured close geometry");
+    check(gma2port::setup_bar_at(0,326,1114,564,351)==-1,"a visible spacer is not a hidden button");
+  }
   if (failures == 0)
     std::printf("ok: the Setup bar has six distinct items, the X is right-aligned, and every centre "
                 "resolves to itself\n");

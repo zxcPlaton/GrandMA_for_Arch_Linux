@@ -29,7 +29,7 @@ try:
     s.cmd("Store Cue 3",please=(1040,570))
     s.grab("ultra_pan")
     click(1054,34,"backup: opened")
-    s.click(921,307)
+    s.backup_menu("save")
     click(981,610,"backup: save ok=1")
     levels=[float(v) for v in re.findall(r"^a 1 pan ([-+0-9.eE]+)$",(s.root/'Untitled.show').read_text(),re.M)]
     assert len(levels)==3 and all(abs(v-e)<1e-8 for v,e in zip(levels,[35.,36.,36.1])),levels

@@ -12,6 +12,7 @@
 #include "gma2port/font.hpp"
 #include "gma2port/masters.hpp"
 #include "gma2port/command_dialogs.hpp"
+#include "gma2port/command_dialog.hpp"
 #include "gma2port/console_panel.hpp"
 #include "gma2port/sheet_options.hpp"
 #include "gma2port/surface.hpp"
@@ -276,7 +277,7 @@ void draw_console_layout(Surface& s, Ui& ui,
   // Masters, Extern and the numbered screens replace the working area with their own content; the
   // overlay is an inset that leaves the desk visible around it.
   using SV = SessionState::ScreenView;
-  if (!session.has_workspace()) {
+  if (!session.has_workspace()&&!t.external_playback()) {
     const Rect area = Workspace::window_area_rect(w, h, t);
     if (!area.empty()) {
       const int inset = session.screen_view == SV::Overlay ? area.h / 6 : 0;
@@ -356,7 +357,7 @@ void draw_console_layout(Surface& s, Ui& ui,
   // window bodies afterwards put the old sheet text back on top of it -- measured as Masters bars and
   // headings sharing pixels with stale Fixture/Channel/Cue contents. The bodies are the Command
   // screen's content, so they are drawn only when the Command screen is showing.
-  if (session.has_workspace()) {
+  if (session.has_workspace()&&!t.external_playback()) {
 
   // Fill the window bodies with the real window contents, using the views' own geometry.
   //
@@ -412,17 +413,18 @@ void draw_console_layout(Surface& s, Ui& ui,
     for(int slot=1;slot<=10;++slot) {
       auto q=Workspace::view_button_rect(w,h,t,slot);
       const auto* view=session.user_views.recall_button(screen,slot);
-      s.fill_rect(q.x,q.y,q.w,q.h,view?t.well:0x0C0C0C);
-      s.frame_rect(q.x,q.y,q.w,q.h,view?t.accent:0x282828);
+      s.rounded_rect(q.x,q.y,q.w,q.h,3,t.well);
+      s.rounded_frame(q.x,q.y,q.w,q.h,3,view?t.accent:0x323232,1);
       if(!view){
         const int by=q.y+q.h*3/4;
         s.fill_rect(q.x+1,by,q.w-2,1,0x282828);
-        s.fill_rect(q.x+q.w/2,by,1,q.y+q.h-by-1,0x282828);
+        s.fill_rect(q.x+q.w*3/5,by,1,q.y+q.h-by-1,0x282828);
       }
       const auto position=std::to_string((screen-2)*10+slot);
       std::string label=view?view->name:(std::to_string(session.active_view_page)+"."+position);
       while(!label.empty()&&stroke_text_width(label,10)>q.w-4)label.pop_back();
-      s.stroke_text_line(q.x+3,q.y+3,label,view?t.text:0x606060,10);
+      s.stroke_text_line(q.x+3,q.y+3,label,view?t.text:0x505050,
+                         view?10:std::max(6,std::min(11,q.h/8)));
       if(view) {
         const auto snapshot=view->screens.find(screen);
         Rect thumb{q.x+5,q.y+15,q.w-10,std::max(0,q.h-19)};
@@ -440,7 +442,8 @@ void draw_console_layout(Surface& s, Ui& ui,
   // Setup is a modal workspace view, not a hidden fourth/fifth window.
   // Leave the operator's workspace frames and window types intact underneath.
   if (session.view == SessionState::View::Setup) {
-    const auto area = Workspace::window_area_rect(w, h, t);
+    auto area=session.setup_tab==SessionState::SetupTab::Patch?command_dialog_rect(w,h,t):Rect{};
+    if(area.empty())area=Workspace::window_area_rect(w,h,t);
     if (!area.empty())
       ui.render_window(s, area.x, area.y, area.w, area.h,
                        SessionState::WindowType::Setup, summary, browser, session);

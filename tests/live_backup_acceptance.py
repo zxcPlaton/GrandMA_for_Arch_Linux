@@ -40,7 +40,7 @@ try:
     desk.grab("backup-open-pending-command")
 
     # Save the new independent show using the actual default filename, mouse only.
-    desk.click(921,307) # Save Show
+    desk.backup_menu("save") # Save Show
     desk.grab("backup-save-path")
     click_logged(981,610,"backup: save ok=1")
     empty_path = desk.root / "Untitled.show"
@@ -51,7 +51,7 @@ try:
     seed = desk.root / "demo show.show"
     seed.write_text("gma2port-show 1\ncue 1 1 fade=- delay=-\nv 1 50\n"
                     "patch 1 universe=1 address=11 footprint=1\n")
-    desk.click(639,307) # Load Show
+    desk.backup_menu("load") # Load Show
     choose_file(seed)
     desk.grab("backup-load-selection")
     desk.click(981,610)
@@ -59,7 +59,7 @@ try:
     click_logged(966,610,"backup: load ok=1")
     desk.grab("backup-loaded")
 
-    desk.click(921,307)
+    desk.backup_menu("save")
     desk.type("copy show.show")
     click_logged(981,610,"backup: save ok=1")
     copied = desk.root / "copy show.show"
@@ -67,7 +67,7 @@ try:
     assert "v 1 50" in copied.read_text()
     assert "patch 1 universe=1 address=11 footprint=1" in copied.read_text()
 
-    desk.click(357,307) # New Show
+    desk.backup_menu("new") # New Show
     desk.grab("backup-named-new")
     desk.type("Quick Start Guide 1")
     desk.click(652,558) # Check All
@@ -75,21 +75,21 @@ try:
     assert (desk.root / "Quick Start Guide 1.show").is_file()
     assert list((desk.root / "config/gma2port/show-profiles").rglob("views-v1.txt"))
 
-    desk.click(921,307)
+    desk.backup_menu("save")
     desk.type("fresh.show")
     click_logged(981,610,"backup: save ok=1")
     fresh = (desk.root / "fresh.show").read_text()
     assert "\ncue " not in fresh and "\npatch " not in fresh
 
-    desk.click(639,307)
+    desk.backup_menu("load")
     choose_file(copied)
     desk.click(981,610)
     click_logged(966,610,"backup: load ok=1")
-    desk.click(921,307)
+    desk.backup_menu("save")
     desk.type("roundtrip.show")
     click_logged(981,610,"backup: save ok=1")
     assert projection(copied.read_text()) == projection((desk.root / "roundtrip.show").read_text())
-    desk.click(1025,184)
+    desk.backup_menu("close")
     print("ok: actual Backup key preserves pending prompt; named New Show, Check All, own show file and scoped views; Save/Load roundtrip",flush=True)
 finally:
     desk.close()

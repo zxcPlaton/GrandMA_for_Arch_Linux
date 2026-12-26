@@ -9,6 +9,7 @@
 #include "gma2port/font.hpp"
 #include "gma2port/setup_tree.hpp"
 #include "gma2port/setup_bar.hpp"
+#include "gma2port/command_dialog.hpp"
 #include "gma2port/fixture_catalog.hpp"
 #include "gma2port/attribute_columns.hpp"
 #include "gma2port/cell_edit.hpp"
@@ -2329,44 +2330,7 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
       render_window(s, bx, by, bw, bh, type, show, browser, session, 0);
       break;
     case SessionState::WindowType::Setup: {
-      // The Setup TREE, as the spec's section D transcribes it: four columns (Show, Console, User,
-      // Network) with the documented entries in the documented order. This replaced four flat
-      // tabs, which could hold one idea at a time and did not match the console's own dialog.
-      //
-      // An entry whose backend does not exist is drawn DIMMED and marked, never as if it worked.
-      const auto l = setup_layout(bx + 2, by + 2, bw - 4, bh - 4);
-      std::size_t col_n = 0;
-      const SetupColumnData* cols = setup_columns(col_n);
-      for (std::size_t c = 0; c < col_n; ++c) {
-        const int cx = l.col_x[c];
-        const int ctop = l.col_y_of[c] - l.title_h - 2;
-        // Column title.
-        s.fill_rect(cx, ctop, l.col_w, l.title_h, t_.panel_dark);
-        s.frame_rect(cx, ctop, l.col_w, l.title_h, t_.panel);
-        s.stroke_text_line(cx + 4, ctop + 5, cols[c].title, t_.accent, 10);
-        // Entries. Implemented ones in normal text; the rest dimmed with a marker so the operator
-        // can see they exist without being misled that they work.
-        //
-        // The label font is SHRUNK to fit its column rather than overflowing it. "Patch & Fixture
-        // Schedule" is wider than any realistic cell, so a fixed 9px font ran straight across the
-        // neighbouring columns -- measured: 109px of text in a 51px column.
-        const int label_avail = l.col_w - 10;
-        for (std::size_t i = 0; i < cols[c].entry_count; ++i) {
-          const auto& e = cols[c].entries[i];
-          const int ry = l.col_y_of[c] + static_cast<int>(i) * l.row_h;
-          if (ry + l.row_h > l.col_y_of[c] + l.col_h)
-            break;
-          const std::uint32_t fg = e.implemented ? t_.text : t_.text_dim;
-          int h = 9;
-          while (h > 6 && gma2port::stroke_text_width(e.label, h) > label_avail)
-            --h;
-          s.stroke_text_line(cx + 4, ry + 4, e.label, fg, h);
-          if (!e.implemented) {
-            // A short dash, not a fake button: it says "documented, not available here".
-            s.stroke_text_line(cx + l.col_w - 8, ry + 4, "-", t_.text_dim, 9);
-          }
-        }
-      }
+      render_window(s,bx,by,bw,bh,type,show,browser,session,0);
       break;
     }
     case SessionState::WindowType::Patch:
@@ -3077,28 +3041,30 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     break;
 
   case SessionState::WindowType::Setup: {
-    // §A7: Setup is a dialog with its OWN top bar, not a sheet. The bar is drawn through
-    // setup_bar_rect(), the same function the click handler uses, so a press lands on the box it was
-    // aimed at. The patch table below keeps its existing geometry.
-    s.fill_rect(x, y, w, h, t_.well);
-    s.frame_rect(x, y, w, h, t_.frame);
-    s.fill_rect(x + 1, y + 1, w - 2, gma2port::kSetupBarHeight, t_.accent_dark);
-    for (std::size_t i = 0; i < gma2port::kSetupBarCount; ++i) {
-      const auto r = gma2port::setup_bar_rect(x + 1, y + 1, w - 2, i);
-      if (r.w <= 0)
-        continue;
-      // The yellow X is colour-coded on the desk; drawing it like the others would make the close
-      // control the hardest thing to find.
-      const auto item = gma2port::setup_bar_item(i);
-      if (item == gma2port::SetupBarItem::Close) {
-        s.fill_rect(r.x, r.y, r.w, r.h - 1, t_.warn);
-        s.text(r.x + (r.w - 9) / 2, r.y + 5, gma2port::setup_bar_label(item), t_.well, 1);
+    // A real shared title row with blue title + controls at the right;
+    // measured on Setup Home, using the same button rectangles for hits.
+    s.fill_rect(x,y,w,h,t_.background);
+    s.rounded_frame(x,y,w,h,4,t_.accent_dark);
+    for(std::size_t i=0;i<kSetupBarCount;++i) {
+      const auto q=setup_bar_rect(x+1,y+1,w-2,i);
+      const gma2port::Rect r{q.x,q.y,q.w,q.h};
+      if(r.empty()) continue;
+      const auto item=setup_bar_item(i);
+      if(item==SetupBarItem::Close){dialog_close_tile(s,r,t_);continue;}
+      if(item==SetupBarItem::Setup) {
+        std::string title="Setup";
+        // When Home covers the command line, its own header must still
+        // convey the explicit rejection from unsupported menu entries.
+        if(!session.response_ok&&session.response&&*session.response)
+          title+="\n"+std::string(session.response);
+        dialog_tile(s,r,title,t_,true,true,false,true);
       } else {
-        const bool active = session.setup_bar_item == static_cast<int>(i);
-        if (active)
-          s.fill_rect(r.x, r.y, r.w, r.h - 1, t_.tab_selected);
-        s.text(r.x + 4, r.y + 5, gma2port::setup_bar_label(item),
-               active ? t_.text : t_.text_dim, 1);
+        const bool available=item==SetupBarItem::SetupHome||item==SetupBarItem::Backup;
+        const std::string_view label=item==SetupBarItem::SetupHome?
+            "Setup\nHome":setup_bar_label(item);
+        dialog_tile(s,r,label,t_,available,false,false);
+        s.rounded_frame(r.x,r.y,r.w,r.h,std::max(1,std::min(5,r.h/5)),
+                        available?0x3046f0u:t_.frame);
       }
     }
     const auto content = setup_content_rect(x, y, w, h);
@@ -3211,33 +3177,13 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     case SessionState::SetupTab::Network:
     case SessionState::SetupTab::Patch:
     default: {
-      // The four-column tree of section D, drawn through setup_layout() so the columns the renderer
-      // paints are the columns a click resolves against.
-      const auto l = gma2port::setup_layout(x + 2, body_y + 2, w - 4, body_h - 4);
-      std::size_t col_n = 0;
-      const auto* cols = gma2port::setup_columns(col_n);
-      for (std::size_t c = 0; c < col_n; ++c) {
-        const int cx = l.col_x[c];
-        const int ctop = l.col_y_of[c] - l.title_h - 2;
-        s.fill_rect(cx, ctop, l.col_w, l.title_h, t_.panel_dark);
-        s.frame_rect(cx, ctop, l.col_w, l.title_h, t_.panel);
-        s.stroke_text_line(cx + 4, ctop + 5, cols[c].title, t_.accent, 10);
-        const int label_avail = l.col_w - 10;
-        for (std::size_t i = 0; i < cols[c].entry_count; ++i) {
-          const auto& e = cols[c].entries[i];
-          const int ry = l.col_y_of[c] + static_cast<int>(i) * l.row_h;
-          if (ry + l.row_h > l.col_y_of[c] + l.col_h)
-            break;
-          // An entry without a backend is DIMMED with a marker, never drawn as if it worked.
-          const std::uint32_t fg = e.implemented ? t_.text : t_.text_dim;
-          int fh = 9;
-          while (fh > 6 && gma2port::stroke_text_width(e.label, fh) > label_avail)
-            --fh;
-          s.stroke_text_line(cx + 4, ry + 4, e.label, fg, fh);
-          if (!e.implemented)
-            s.text(cx + l.col_w - 10, ry + 4, "-", t_.text_dim, 1);
-        }
-      }
+      const auto l=setup_layout(x+2,body_y+2,w-4,body_h-4);
+      const std::array<std::string,kSetupColumnCount> subtitles{
+        show.show_name.empty()?"Untitled":show.show_name,
+        "gma2-port", "Local profile",
+        session.protocol?std::string("Output: ")+session.protocol:(session.input?"Input enabled":"No DMX I/O")
+      };
+      draw_setup_tree(s,t_,l,subtitles);
       break;
     }
     }

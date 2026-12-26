@@ -1,4 +1,5 @@
 #include "gma2port/setup_tree.hpp"
+#include "gma2port/command_dialog.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -21,15 +22,14 @@ const SetupEntry kShowEntries[] = {
     // fixture schedule, so it is implemented.
     {"Patch & Fixture Schedule", true, kPatchFixtureSchedule,
      std::size(kPatchFixtureSchedule)},
-    // Live patch exists as a separate documented mode; the port's patch table is edited directly,
-    // so advertised but not a separate mode yet.
-    {"Patch only (Live)", false, kPatchLive, std::size(kPatchLive)},
+    // The existing schedule route genuinely enforces Live mode restrictions.
+    {"Patch only (Live)", true, kPatchLive, std::size(kPatchLive)},
     {"Playback & MIB Timing", false, nullptr, 0},
     {"Remote Inputs Setup", false, kRemoteInputs, std::size(kRemoteInputs)},
     // Auto Create builds groups/presets from existing show data. Not implemented.
     {"Auto Create", false, nullptr, 0},
-    // Import Export: the port can Save and Load a show, so this is honest as implemented.
-    {"Import Export", true, nullptr, 0},
+    // Save and Load exist via Backup, not behind this dedicated menu tile.
+    {"Import Export", false, nullptr, 0},
     {"Cloning", false, nullptr, 0},
 };
 
@@ -63,20 +63,12 @@ const char* const kGrandMasterMisc[] = {"Grand Master", "B.O.", "Link Fader & Bu
 
 const SetupEntry kUserEntries[] = {
     {"Defaults", false, nullptr, 0},
-    // Window Settings is where per-type window defaults live. Save-to-Default now WRITES to
-    // <XDG_CONFIG_HOME|~/.config>/gma2-port/sheet-defaults.txt and reads it back on the next run
-    // (§A1), so the mechanism this entry stands for exists and the entry is no longer dimmed on
-    // purpose. What is still missing is a dedicated editor here: the values are set from each
-    // window's Sheet Options, not from this row.
-    {"Window Settings", true, kWindowSettings, std::size(kWindowSettings)},
-    // Link Fader & Button Page is real state in this port (session.link_fader_button_page), so this
-    // entry is genuinely implemented.
-    {"Grand Master & Misc Keys", true, kGrandMasterMisc, std::size(kGrandMasterMisc)},
+    // Per-sheet defaults, page linking and Store methods exist elsewhere;
+    // these particular Setup subpanels are not yet implemented.
+    {"Window Settings", false, kWindowSettings, std::size(kWindowSettings)},
+    {"Grand Master & Misc Keys", false, kGrandMasterMisc, std::size(kGrandMasterMisc)},
     {"Oops Settings", false, nullptr, 0},
-    // Store Options: the store METHODS are implemented (Overwrite/Merge/Remove/Release). The full
-    // options dialog (Data Source, Use Selection) is not, so the entry is partly there. Marked
-    // implemented because the documented methods work; the dialog is a separate remaining item.
-    {"Store Options", true, nullptr, 0},
+    {"Store Options", false, nullptr, 0},
     {"Settings", false, nullptr, 0},
 };
 
@@ -90,9 +82,8 @@ const char* const kNetworkConfig[] = {"Stations", "MA Devices"};
 const SetupEntry kNetworkEntries[] = {
     {"MA Network Control", false, kNetworkControl, std::size(kNetworkControl)},
     {"MA Network Configuration", false, kNetworkConfig, std::size(kNetworkConfig)},
-    // Network Protocols: Art-Net and sACN are genuinely implemented and verified on real UDP, so
-    // this entry is implemented. The other four protocols are listed but not supported.
-    {"Network Protocols", true, kNetworkProtocols, std::size(kNetworkProtocols)},
+    // Art-Net and sACN exist in the engine, but no dedicated Setup panel opens.
+    {"Network Protocols", false, kNetworkProtocols, std::size(kNetworkProtocols)},
     {"CITP Network Configuration", false, nullptr, 0},
     {"PSN Network Configuration", false, nullptr, 0},
 };
@@ -135,63 +126,77 @@ SetupLayout setup_layout(int x, int y, int w, int h) {
     l.y = y;
     l.w = w;
     l.h = h;
-    const int pad = 6;
-    l.title_h = 20;
-    l.row_h = 18;
-
-    // Four columns in a row only when the width can actually hold them. Each needs about
-    // kSetupMinColumnWidth for its labels; otherwise the grid folds to 2x2 so every label stays
-    // inside its own column instead of running across its neighbours.
-    const int four_w = (w - pad * 5) / static_cast<int>(kSetupColumnCount);
-    if (four_w >= kSetupMinColumnWidth) {
-        l.grid_cols = 4;
-        l.grid_rows = 1;
-    } else {
-        l.grid_cols = 2;
-        l.grid_rows = 2;
-    }
-    l.col_w = (w - pad * (l.grid_cols + 1)) / l.grid_cols;
-    // Each grid ROW of columns gets its own vertical band, so a folded column has room for its
-    // entries rather than sharing one short strip with three others.
-    const int band_top = y + 4;
-    const int band_h = (h - 8 - pad * (l.grid_rows - 1)) / l.grid_rows;
-    l.col_h = band_h - l.title_h - 2;
-    l.col_y = band_top + l.title_h + 2;
-    for (int i = 0; i < static_cast<int>(kSetupColumnCount); ++i) {
-        const int gc = i % l.grid_cols;
-        const int gr = i / l.grid_cols;
-        l.col_x[i] = x + pad + gc * (l.col_w + pad);
-        l.col_y_of[i] = band_top + gr * (band_h + pad) + l.title_h + 2;
+    if(w<=4 || h<=4) return l;
+    const int pad=std::max(2,w*8/1114);
+    l.grid_cols=(w-5*pad)/4>=kSetupMinColumnWidth?4:2;
+    l.grid_rows=4/l.grid_cols;
+    l.col_w=std::max(0,(w-pad*(l.grid_cols+1))/l.grid_cols);
+    const int band_h=std::max(0,(h-pad*(l.grid_rows+1))/l.grid_rows);
+    // Reference home has a 55px title and 11 rows on a 615px-tall body.
+    // Share the height with all 11 entries at narrow dimensions, too.
+    l.title_h=std::max(1,band_h*55/615);
+    l.title_gap=std::max(1,band_h*9/615);
+    l.col_h=std::max(0,band_h-l.title_h-l.title_gap);
+    l.row_h=std::min(std::max(1,band_h*50/615),std::max(1,l.col_h/11));
+    l.row_gap=std::max(1,l.row_h*7/50);
+    l.col_y=y+pad+l.title_h+l.title_gap;
+    for(int i=0;i<static_cast<int>(kSetupColumnCount);++i) {
+        const int gc=i%l.grid_cols,gr=i/l.grid_cols;
+        l.col_x[i]=x+pad+gc*(l.col_w+pad);
+        l.col_y_of[i]=l.col_y+gr*(band_h+pad);
     }
     return l;
 }
 
-int setup_column_at(const SetupLayout& l, int px, int py) {
-    for (std::size_t i = 0; i < kSetupColumnCount; ++i) {
-        // The column's own vertical extent, which in a folded grid is its band's list area.
-        const int top = l.col_y_of[i] - l.title_h - 2;
-        const int bottom = l.col_y_of[i] + l.col_h;
-        if (py < top || py >= bottom)
-            continue;
-        if (px >= l.col_x[i] && px < l.col_x[i] + l.col_w)
+Rect setup_column_title_rect(const SetupLayout& l,std::size_t column) {
+    if(column>=kSetupColumnCount||l.row_h<=0||l.col_w<=0)return {};
+    return {l.col_x[column],l.col_y_of[column]-l.title_h-l.title_gap,l.col_w,l.title_h};
+}
+
+Rect setup_entry_rect(const SetupLayout& l,std::size_t column,std::size_t row) {
+    if(column>=kSetupColumnCount||row>=kColumns[column].entry_count||l.row_h<=0)return {};
+    const int offset=static_cast<int>(row)*l.row_h;
+    if(offset+l.row_h>l.col_h)return {};
+    return {l.col_x[column],l.col_y_of[column]+offset,l.col_w,std::max(1,l.row_h-l.row_gap)};
+}
+
+int setup_column_at(const SetupLayout& l,int px,int py) {
+    if(l.row_h<=0||l.col_w<=0)return -1;
+    for(std::size_t i=0;i<kSetupColumnCount;++i) {
+        const auto title=setup_column_title_rect(l,i);
+        if(px>=title.x && px<title.x+title.w && py>=title.y && py<l.col_y_of[i]+l.col_h)
             return static_cast<int>(i);
     }
     return -1;
 }
 
-int setup_entry_at(const SetupLayout& l, std::size_t column, int px, int py) {
-    if (column >= kSetupColumnCount)
-        return -1;
-    if (px < l.col_x[column] || px >= l.col_x[column] + l.col_w)
-        return -1;
-    // A click on the column's TITLE is not an entry.
-    const int rel = py - l.col_y_of[column];
-    if (rel < 0 || py >= l.col_y_of[column] + l.col_h)
-        return -1;
-    const int idx = rel / l.row_h;
-    if (idx < 0 || static_cast<std::size_t>(idx) >= kColumns[column].entry_count)
-        return -1;
-    return idx;
+int setup_entry_at(const SetupLayout& l,std::size_t column,int px,int py) {
+    if(column>=kSetupColumnCount||l.row_h<=0) return -1;
+    for(std::size_t i=0;i<kColumns[column].entry_count;++i)
+        if(setup_entry_rect(l,column,i).contains(px,py))return static_cast<int>(i);
+    return -1;
+}
+
+void draw_setup_tree(Surface& s,const Theme& t,const SetupLayout& l,
+                     const std::array<std::string,kSetupColumnCount>& subtitles) {
+    for(std::size_t c=0;c<kSetupColumnCount;++c) {
+        const auto title=setup_column_title_rect(l,c);
+        if(title.empty())continue;
+        s.rounded_rect(title.x,title.y,title.w,title.h,std::max(1,title.h/10),t.background);
+        s.rounded_frame(title.x,title.y,title.w,title.h,std::max(1,title.h/10),t.accent_dark);
+        dialog_label(s,title,std::string(kColumns[c].title)+"\n"+subtitles[c],
+                     c==0?t.accent:t.text_dim,std::clamp(title.h/3,7,24));
+        for(std::size_t i=0;i<kColumns[c].entry_count;++i) {
+            const auto r=setup_entry_rect(l,c,i);
+            const auto& e=kColumns[c].entries[i];
+            dialog_tile(s,r,e.label,t,e.implemented,false,false,true);
+            if(!r.empty() && c==3 && i>=3) {
+                // Both unavailable network configuration buttons have red rims
+                // in the actual home screen without pretending to configure anything.
+                s.rounded_frame(r.x,r.y,r.w,r.h,std::max(1,std::min(5,r.h/5)),0x801515);
+            }
+        }
+    }
 }
 
 } // namespace gma2port

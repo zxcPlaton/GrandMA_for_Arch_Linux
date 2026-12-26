@@ -208,7 +208,7 @@ int ConsolePanel::block_cols(Block b) {
 
 Rect ConsolePanel::workspace_rect(int width, int height, const Theme& t) {
     const int active=t.active_width(width,height);
-    const int w=t.reference_chrome ? active*(t.expanded_workspace?1778:1114)/1877 :
+    const int w=t.reference_chrome ? (t.expanded_workspace?t.view_rail_right(active):active*1114/1877) :
         (t.expanded_workspace ? active-std::min(active/3,std::max(64,active*3/40)) : static_cast<int>(active*Theme::kWorkspaceFraction));
     return {0,t.title_bar,w,std::max(0,height-t.title_bar-t.status_bar)};
 }
@@ -247,16 +247,27 @@ Rect ConsolePanel::block_rect(int width, int height, const Theme& t, Block b) {
                 static_cast<int>(std::lround(c.h * box->h))};
 }
 
+Rect ConsolePanel::window_move_rect(int width,int height,const Theme& t) {
+    if(!t.reference_chrome)return {};
+    const int aw=t.active_width(width,height),left=t.view_rail_right(aw);
+    const int total=height-t.title_bar-t.status_bar;
+    if(total<=0||aw<=left)return {};
+    const int size=std::max(3,std::min((aw-left)*63/100,total/11*69/100));
+    const int cy=t.title_bar+total*21/22;
+    return {left+(aw-left-size)/2,cy-size/2,size,size};
+}
+
 Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t index) {
     if (index >= kKeyCount)
         return Rect{};
     const auto& k = kKeys[index];
+    if(t.external_screen()&&!t.command_wing_open&&(index==find("CMD")||index==find("Shortcut")))return {};
     if(t.reference_chrome && t.expanded_workspace && !t.command_wing_open &&
        (index==find("CMD") || index==find("Shortcut"))){
         // Below the ten View slots, on their rail (not over the Command
         // Overlay key on the neighbouring navigation strip).
         const auto host=workspace_rect(width,height,t);
-        const int active=t.active_width(width,height), x=active*1622/1877;
+        const int active=t.active_width(width,height), x=t.user_grid_width(active);
         const int y=host.y+host.h*(index==find("CMD")?90:95)/100;
         return {x+2,y+2,std::max(0,host.w-x-4),std::max(0,host.h/20-4)};
     }
@@ -268,7 +279,7 @@ Rect ConsolePanel::key_rect(int width, int height, const Theme& t, std::size_t i
     if(t.reference_chrome && k.block==B::Far){
         // The original has a blank ninth tenth before Command Overlay,
         // followed by a move icon which is not an implemented action.
-        const int aw=t.active_width(width,height),x=aw*1778/1877;
+        const int aw=t.active_width(width,height),x=t.view_rail_right(aw);
         const int top=t.title_bar,total=height-top-t.status_bar;
         const int row=k.row==8?9:k.row;
         const int y=top+total*row/11,y2=top+total*(row+1)/11;
@@ -473,6 +484,44 @@ void draw_key(Surface& s, const Rect& r, const Theme& t, const char* label, bool
     }
 }
 
+// Reference navigation and compact rail captions are short, low-height
+// labels; open-window yellow never recolours the black tile itself.
+void draw_reference_nav(Surface& s,Rect r,const Theme& t,std::string label,bool lit) {
+    if(r.empty())return;
+    const int radius=std::min(5,std::min(r.w,r.h)/2);
+    s.rounded_rect(r.x,r.y,r.w,r.h,radius,t.key_face);
+    s.bevel_frame(r.x,r.y,r.w,r.h,radius,0xBB8905,0x684700,0x9E7410,1);
+    std::vector<std::string> lines;
+    if(label=="Executor 1-15\n101-115")lines={"Executor","1 - 15","101 - 115"};
+    else if(label=="Executor 16-30\n116-130")lines={"Executor","16 - 30","116 - 130"};
+    else if(label=="Command Overlay")lines={"Command","Overlay"};
+    else if(label=="CMD")lines={"CMD","(Scr)"};
+    else if(label=="Shortcut")lines={"Shortcut","(Ins)"};
+    else lines={label};
+    int fs=std::max(5,std::min({14,r.w/7,r.h/(int(lines.size())+1)}));
+    for(auto& line:lines)while(fs>5&&stroke_text_width(line,fs)>r.w-4)--fs;
+    int y=r.y+(r.h-int(lines.size())*fs)/2;
+    for(std::size_t i=0;i<lines.size();++i){
+        const auto color=(i&& (label=="CMD"||label=="Shortcut"))?0x8270BFu:(lit?0xEEEE00u:0x999999u);
+        stroke_text_centered(s,r.x,y,r.w,lines[i],color,fs);y+=fs;
+    }
+}
+void draw_window_move(Surface& s,Rect r){
+    if(r.empty())return;
+    const float cx=r.x+r.w*.5f,cy=r.y+r.h*.5f,d=r.w*.5f;
+    s.disc(cx,cy,d,0xA88123);s.disc(cx,cy,d-2,0x4C411C);
+    const float a=d*.48f,t=std::max(1.0f,d*.11f);
+    const auto c=0xC19A30u;
+    s.thick_line(cx-a,cy,cx+a,cy,t,c);
+    s.thick_line(cx,cy-a,cx,cy+a,t,c);
+    for(int sign:{-1,1}){
+        s.thick_line(cx+sign*a,cy,cx+sign*a*.65f,cy-a*.34f,t,c);
+        s.thick_line(cx+sign*a,cy,cx+sign*a*.65f,cy+a*.34f,t,c);
+        s.thick_line(cx,cy+sign*a,cx-a*.34f,cy+sign*a*.65f,t,c);
+        s.thick_line(cx,cy+sign*a,cx+a*.34f,cy+sign*a*.65f,t,c);
+    }
+}
+
 // The trackball: a black housing with a gold rim, four triangular pointers, and a yellow ball with
 // a radial gradient and an off-centre highlight. This is one of the two controls that most said
 // "not grandMA2" before, because it used to be one flat yellow circle.
@@ -596,13 +645,22 @@ void ConsolePanel::render(Surface& s, int width, int height, const Theme& t, std
         if(t.reference_chrome){
             if(label=="Channel")lit=!fixture_keyword;
             if(label=="Fixture")lit=fixture_keyword;
-            if(t.expanded_workspace&&t.workspace_screen>=2&&t.workspace_screen<=4 &&
-                 label==std::string("Screen ")+std::to_string(t.workspace_screen))lit=true;
+            const auto open=[&](unsigned n){return (t.open_numbered_mask&(1u<<n))!=0||
+                                                    (!t.open_numbered_mask&&t.workspace_screen==int(n));};
+            if(label=="Extern 1")lit=open(5);
+            if(label=="Extern 2")lit=open(6);
+            for(unsigned n=2;n<=4;++n)if(label==std::string("Screen ")+std::to_string(n))lit=open(n);
+            if(t.external_screen()&&label=="Executor 1-15\n101-115")lit=t.extern_playback_bank==1;
+            if(t.external_screen()&&label=="Executor 16-30\n116-130")lit=t.extern_playback_bank==2;
         }
         const bool is_pressed = (i == pressed);
         const char* caption=(t.expanded_workspace&&!t.command_wing_open&&i==find("CMD"))?"CMD Scr":k.label;
-        draw_key(s, r, t, caption, is_pressed, lit, false);
+        if(t.reference_chrome&&(k.block==B::Far||(t.expanded_workspace&&!t.command_wing_open&&
+             (i==find("CMD")||i==find("Shortcut")))))
+            draw_reference_nav(s,r,t,i==find("CMD")?"CMD":k.label,lit||is_pressed);
+        else draw_key(s,r,t,caption,is_pressed,lit,false);
     }
+    if(t.reference_chrome)draw_window_move(s,window_move_rect(width,height,t));
 
     if(t.reference_chrome||(t.expanded_workspace&&!t.command_wing_open))return;
     // A small ops strip at the bottom of the console: these are the states an operator glances at,

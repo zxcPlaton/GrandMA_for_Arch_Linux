@@ -567,6 +567,10 @@ struct SessionState {
     using UserViews=ViewStore<WindowType,PoolKind,kWindowCells,6>;
     UserViews user_views;
     int active_view_page=1; // chosen native profile's page; factory is page 1
+    unsigned open_numbered_mask=1u<<1; // actual mapped physical X11 screen windows
+    // Extern bank presentation is local to Screen 5/6 and never destroys its windows.
+    std::array<int,7> external_banks{};
+    [[nodiscard]] int external_playback_bank() const {const int n=public_screen_number();return n>=5?external_banks[static_cast<std::size_t>(n)]:0;}
     int store_view_slot=0,store_view_screen=0,rename_view_id=0;
     bool store_view_dialog=false,store_view_replace=false,store_name_selected=false;
     std::optional<ViewThumbnail> pending_view_thumbnail;
@@ -595,7 +599,7 @@ struct SessionState {
     // external screens have their own editable user-defined workspace.
     bool command_wing_open=false;
     bool has_workspace() const {
-        return screen_view != ScreenView::Masters && screen_view != ScreenView::Overlay;
+        return screen_view != ScreenView::Masters && screen_view != ScreenView::Overlay && external_playback_bank()==0;
     }
     // Which cell has focus. The console draws the focused window's title in the accent colour and
     // its border brighter; without a focus an operator cannot tell which window a command acts
@@ -839,6 +843,8 @@ public:
     [[nodiscard]] const Theme& theme() const { return t_; }
     void set_expanded_workspace(bool b) { t_.expanded_workspace=b; }
     void set_workspace_screen(int n) { t_.set_workspace_screen(n); }
+    void set_extern_playback_bank(int bank){t_.extern_playback_bank=bank;}
+    void set_open_numbered_mask(unsigned mask){t_.open_numbered_mask=mask;}
     void set_attribute_context(bool on) { t_.attribute_context=on; }
     void set_command_wing_open(bool b) { t_.command_wing_open=b; }
 

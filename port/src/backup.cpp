@@ -1,4 +1,5 @@
 #include "gma2port/backup.hpp"
+#include "gma2port/command_dialog.hpp"
 #include "gma2port/show_summary.hpp"
 
 #include <algorithm>
@@ -33,10 +34,47 @@ std::string fit(std::string s, std::size_t limit, bool tail = false) {
 }
 }
 
-BackupLayout backup_layout(BackupView view, int width, int height) {
+BackupLayout backup_layout(BackupView view,int width,int height,const Theme& theme) {
     BackupLayout l;
     if (view == BackupView::Closed)
         return l;
+    const auto host=command_dialog_rect(width,height,theme);
+    if(view==BackupView::Menu&&!host.empty()) {
+        l.reference_menu=true;l.body=host;
+        const auto at=[&](int x,int y,int w,int h){return dialog_relative(host,x,y,w,h,1114,669);};
+        const auto button=[&](BackupButton b,int x,int y,int w,int h,const char* label) {
+            l.controls.push_back({b,at(x,y,w,h),label});
+        };
+        const auto disabled=[&](int x,int y,int w,int h,const char* label) {
+            l.unavailable_settings.push_back({at(x,y,w,h),label});
+        };
+        l.title=at(1,1,685,50);
+        disabled(689,1,109,50,"Tools");
+        button(BackupButton::Setup,800,1,111,50,"Setup");
+        disabled(913,1,97,50,"Change Screen");
+        button(BackupButton::Close,1012,1,100,50,"X");
+        button(BackupButton::Internal,1,53,366,56,"Internal");
+        disabled(370,53,368,56,"Demoshows");
+        disabled(741,53,371,56,"Templates");
+        l.drive_label=at(7,113,1099,36);
+        l.space_meter=at(7,153,1100,42);
+        l.status=at(8,199,1098,20);
+        button(BackupButton::NewShow,33,223,340,56,"New Show");
+        button(BackupButton::LoadShow,388,223,339,56,"Load Show");
+        disabled(741,223,340,56,"Partial Show Read\nInitialize");
+        button(BackupButton::SaveShow,33,312,340,55,"Save Show");
+        button(BackupButton::SaveAs,388,312,339,55,"Save Show as");
+        disabled(741,312,340,55,"Partial Show Read\n(first initialize)");
+        disabled(33,400,340,55,"Delete Show(s)");
+        disabled(388,400,339,55,"Ascii Show Read");
+        disabled(741,400,340,55,"Save as grandMA3");
+        l.options_title=at(1,486,1111,51);
+        l.server_label=at(10,556,320,31);
+        l.autosave_label=at(747,556,320,31);
+        disabled(8,594,152,50,"Setup Server");
+        disabled(748,594,152,50,"Unavailable");
+        return l;
+    }
     const int w = std::max(1, std::min(width - 20, view == BackupView::ConfirmNew ? 418 : 860));
     const int h = std::max(1, std::min(height - 20, view == BackupView::ConfirmNew ? 378 : 480));
     l.body = {(width - w) / 2, (height - h) / 2, w, h};
@@ -98,6 +136,7 @@ void BackupWindow::set_current_path(const std::string& path) {
 }
 
 void BackupWindow::open() {
+    navigation_.reset();
     view_ = BackupView::Menu;
     message("Choose a show operation. The command line is unchanged.");
     std::fprintf(stderr, "backup: opened\n");
@@ -152,7 +191,7 @@ void BackupWindow::navigate(const fs::path& requested) {
     message("Select a folder or show, or type the complete path.");
 }
 
-void BackupWindow::begin_path(BackupView mode) {
+void BackupWindow::begin_path(BackupView mode,bool save_as) {
     view_ = mode;
     const auto existing = fs::path(current_path_);
     std::error_code ec;
@@ -161,7 +200,7 @@ void BackupWindow::begin_path(BackupView mode) {
         cwd = "/";
     const fs::path folder = current_path_.empty() ? cwd : existing.parent_path();
     navigate(folder);
-    if (mode == BackupView::SavePath && !current_path_.empty())
+    if (mode == BackupView::SavePath && !save_as && !current_path_.empty())
         path_.set_text(current_path_);
     replace_path_ = true;
 }
@@ -332,6 +371,9 @@ void BackupWindow::activate(BackupButton button, Console& console, Programmer& p
     case BackupButton::CheckAll: clear_data_=true;clear_profiles_=true;message("All supported areas selected");break;
     case BackupButton::LoadShow: begin_path(BackupView::LoadPath); break;
     case BackupButton::SaveShow: begin_path(BackupView::SavePath); break;
+    case BackupButton::SaveAs: begin_path(BackupView::SavePath,true); break;
+    case BackupButton::Setup:
+        navigation_=BackupNavigation::Setup;view_=BackupView::Closed;break;
     case BackupButton::Close: if(view_==BackupView::ConfirmNew){cancel();}else view_=BackupView::Closed; break;
     case BackupButton::Back: cancel(); break;
     case BackupButton::UpFolder: navigate(directory_.parent_path()); break;
@@ -346,15 +388,17 @@ void BackupWindow::activate(BackupButton button, Console& console, Programmer& p
     }
 }
 
-void BackupWindow::click(int width, int height, int x, int y, Console& console, Programmer& programmer) {
-    const auto layout = backup_layout(view_, width, height);
+void BackupWindow::click(int width,int height,int x,int y,Console& console,Programmer& programmer,const Theme& theme) {
+    const auto layout=backup_layout(view_,width,height,theme);
     for (const auto& control : layout.controls)
         if (control.rect.contains(x, y)) {
             activate(control.button, console, programmer);
             return;
         }
     for(const auto& [r,label]:layout.unavailable_settings)if(r.contains(x,y)){
-        message(std::string(label)+": not stored by this desk",false); return;
+        std::string name(label);
+        std::replace(name.begin(),name.end(),'\n',' ');
+        message(name+(layout.reference_menu?": not implemented by this desk":": not stored by this desk"),false);return;
     }
     if (!editing()) return;
     if (layout.path.contains(x, y)) {
@@ -377,8 +421,49 @@ void BackupWindow::click(int width, int height, int x, int y, Console& console, 
 
 void BackupWindow::draw(Surface& s, const Theme& t) const {
     if (!visible()) return;
-    const auto l = backup_layout(view_, s.width(), s.height());
-    const auto& r = l.body;
+    const auto l=backup_layout(view_,s.width(),s.height(),t);
+    const auto& r=l.body;
+    if(l.reference_menu) {
+        // This is the actual Command workspace panel, NOT a global dimmer
+        // over other controls. It preserves encoder/physical-key pixels.
+        s.fill_rect(r.x,r.y,r.w,r.h,t.background);
+        s.rounded_frame(r.x,r.y,r.w,r.h,4,t.accent_dark);
+        const std::string show=current_path_.empty()?"Untitled (unsaved)":fs::path(current_path_).filename().string();
+        dialog_tile(s,l.title,"Backup - Current Show: "+show+"\ngma2-port - Independent storage",t,true,true,false,true);
+        dialog_label(s,l.drive_label,"Internal drive",t.text_dim,std::max(8,l.drive_label.h/2));
+        // Real filesystem capacity, not the original screenshot's green
+        // bar transplanted as a made-up value.
+        const auto bar=l.space_meter;
+        s.rounded_rect(bar.x,bar.y,bar.w,bar.h,4,t.well);
+        s.rounded_frame(bar.x,bar.y,bar.w,bar.h,4,t.accent_dark);
+        std::error_code ec;
+        const auto dir=current_path_.empty()?fs::current_path(ec):fs::path(current_path_).parent_path();
+        const auto space=ec?fs::space_info{}:fs::space(dir,ec);
+        if(!ec&&space.capacity>0) {
+            const int inner=std::max(0,bar.w-8);
+            const double free=std::clamp(static_cast<double>(space.available)/static_cast<double>(space.capacity),0.,1.);
+            const int filled=static_cast<int>(inner*free);
+            s.rounded_rect(bar.x+4,bar.y+4,filled,std::max(0,bar.h-8),3,0x24A700);
+            dialog_label(s,bar,std::to_string(static_cast<int>(free*100))+"% available",t.text,std::max(8,bar.h/3));
+        }else dialog_label(s,bar,"Storage capacity unavailable",t.text_dim,std::max(8,bar.h/3));
+        dialog_label(s,l.status,status_,status_ok_?t.text_dim:t.warn,std::max(7,l.status.h*3/4),true);
+        dialog_tile(s,l.options_title,"Backup Options",t,true,true);
+        dialog_label(s,l.server_label,"Server Backup:",t.text,std::max(8,l.server_label.h/2),true);
+        dialog_label(s,l.autosave_label,"Auto Save:",t.text,std::max(8,l.autosave_label.h/2),true);
+        for(const auto& item:l.controls) {
+            if(item.button==BackupButton::Close){dialog_close_tile(s,item.rect,t);continue;}
+            if(item.button==BackupButton::Internal) {
+                const Rect q=item.rect;
+                s.rounded_rect(q.x,q.y,q.w,q.h,3,t.background);
+                s.rounded_frame(q.x,q.y,q.w,q.h,3,t.accent_dark);
+                dialog_label(s,q,item.label,t.accent,std::max(8,q.h/3));
+                continue;
+            }
+            dialog_tile(s,item.rect,item.label,t);
+        }
+        for(const auto& [q,title]:l.unavailable_settings) dialog_tile(s,q,title,t,false);
+        return;
+    }
     if(view_==BackupView::ConfirmNew){
         const auto ink=t.accent;
         s.blend_rect(0,0,s.width(),s.height(),0,145);

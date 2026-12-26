@@ -54,13 +54,25 @@ struct BasicWindowMenuLayout {
 inline BasicWindowMenuLayout basic_window_menu_layout(Rect host) {
     BasicWindowMenuLayout l;
     if(host.w<120 || host.h<110) return l;
-    const int w=std::min(600,host.w-8),h=std::min(325,host.h-8);
+    // Screen 4, 1348 x 793 client: the complete menu is 699 x 373,
+    // centred in its host (which includes the ten View slots). Scale the
+    // entire dialog with viewport height and constrain it to a narrow host.
+    // The title, tabs and controls remain exactly the same geometry for hits.
+    const int w=std::min(host.w-8,static_cast<int>(static_cast<long long>(host.h)*699/793));
+    const int h=std::min(host.h-8,static_cast<int>(static_cast<long long>(w)*373/699));
     const int x=host.x+(host.w-w)/2,y=host.y+(host.h-h)/2;
-    auto r=[&](int a,int b,int c,int d){return Rect{x+a*w/600,y+b*h/325,c*w/600,d*h/325};};
-    l.box={x,y,w,h};l.title=r(0,0,440,31);l.clear=r(441,0,97,31);l.close=r(539,0,61,31);
-    for(int i=0;i<6;++i)l.tabs[static_cast<std::size_t>(i)]=r(i*100,32,99,36);
-    for(int i=0;i<20;++i)l.items[static_cast<std::size_t>(i)]=r(20+(i%5)*114,86+(i/5)*57,105,49);
-    l.notice=r(8,309,584,15);
+    const auto at=[](int n,int size,int basis){return static_cast<int>((static_cast<long long>(n)*size+basis/2)/basis);};
+    auto r=[&](int a,int b,int c,int d){
+        return Rect{x+at(a,w,699),y+at(b,h,373),
+                    at(a+c,w,699)-at(a,w,699),at(b+d,h,373)-at(b,h,373)};
+    };
+    l.box={x,y,w,h};l.title=r(0,0,516,35);l.clear=r(517,0,112,35);l.close=r(630,0,69,35);
+    for(int i=0;i<6;++i) {
+        const int x0=i*699/6,x1=(i+1)*699/6;
+        l.tabs[static_cast<std::size_t>(i)]=r(x0,37,x1-x0-1,39);
+    }
+    for(int i=0;i<20;++i)l.items[static_cast<std::size_t>(i)]=r(23+(i%5)*133,98+(i/5)*66,122,55);
+    l.notice=r(8,355,683,16);
     return l;
 }
 inline int basic_window_tab_at(const BasicWindowMenuLayout& l,int x,int y) {

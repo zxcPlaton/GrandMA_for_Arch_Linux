@@ -38,7 +38,8 @@ struct SetupBarRect {
     int h = 0;
 };
 
-constexpr int kSetupBarHeight = 20;
+constexpr int kSetupBarHeight = 20; // minimum for narrow diagnostic windows
+int setup_bar_height(int bar_w);
 
 SetupBarRect setup_bar_rect(int bar_x, int bar_y, int bar_w, std::size_t index);
 
