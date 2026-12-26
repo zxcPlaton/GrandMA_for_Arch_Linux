@@ -134,6 +134,14 @@ void world_matricks_central_dispatch(){
  assert(mt.consumed&&mt.ok&&mt.central_action&&mt.kind==SelectionObjectKind::Matricks&&mt.slot==8&&h.s.selected_matricks==1);
  const auto store=h.click(SelectionWindowKind::MatricksPool,h.slot(9),1,PendingVerb::Store);
  assert(store.central_action&&store.kind==SelectionObjectKind::Matricks&&store.pending==PendingVerb::Store&&store.slot==9);
+ // An occupied decoded definition is not proof the live access routes are
+ // implemented. Selected but unexecutable must not paint an active green tile.
+ assert(put_world(h.p,9,"Only dim",{true,{},AttributeMembership{false,{}, {"DIM"}}}).ok);
+ Surface image(1180,760);
+ auto green=[&](SelectionWindowKind kind,unsigned slot){render_selection_pool_window(image,h.t,h.body,kind,h.p,h.s,h.w,h.c,h.shape);auto r=h.slot(slot);return image.at(r.x+r.w-4,r.y+std::max(9,r.h/3)+2)==0x218323u;};
+ h.s.selected_world=7;assert(!green(SelectionWindowKind::WorldPool,7));h.c.world_routes_enforced=true;assert(green(SelectionWindowKind::WorldPool,7));
+ h.s.selected_world=9;assert(!green(SelectionWindowKind::WorldPool,9));h.c.world_attribute_routes_enforced=true;assert(green(SelectionWindowKind::WorldPool,9));
+ h.s.selected_matricks=8;assert(!green(SelectionWindowKind::MatricksPool,8));h.c.matricks_routes_enforced=true;assert(green(SelectionWindowKind::MatricksPool,8));
 }
 
 }
