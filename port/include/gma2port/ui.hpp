@@ -6,6 +6,9 @@
 #include "gma2/cue_levels.hpp"
 #include "gma2port/command_dialogs.hpp"
 #include "gma2port/basic_window_menu.hpp"
+#include "gma2port/sequence_window.hpp"
+#include "gma2port/info_window.hpp"
+#include "gma2port/monitor_windows.hpp"
 #include "gma2port/view_store.hpp"
 #include "gma2port/view_ui.hpp"
 #include "gma2port/fixture_wizard_ui.hpp"
@@ -44,6 +47,22 @@ struct PoolItem {
     std::string number;
     std::string name;
     bool active = false;
+};
+
+// Fixed-size value storage on the heap for newly independent per-screen
+// window settings. A stack SessionState (offscreen and public library callers)
+// must not grow with all 8x128 potential popup editors. Copies are deep;
+// assigning {} resets exactly N cells rather than introducing a variable size.
+template<class T,std::size_t N>
+class WindowAuxStates {
+public:
+    [[nodiscard]] constexpr std::size_t size()const{return N;}
+    T& operator[](std::size_t i){return data_[i];}
+    const T& operator[](std::size_t i)const{return data_[i];}
+    auto begin(){return data_.begin();}auto end(){return data_.end();}
+    auto begin()const{return data_.begin();}auto end()const{return data_.end();}
+private:
+    std::vector<T> data_=std::vector<T>(N);
 };
 
 struct ShowSummary {
@@ -522,6 +541,13 @@ struct SessionState {
         CommandFeedback,
         UnsupportedImported, // preserves an unreadable imported widget's frame; never emulates its function
         ViewPool,
+        SequenceContent,
+        SequenceTracking,
+        Info,
+        Clock,
+        RunningPlaybacks,
+        RunningEffects,
+        SequenceInfo,
     };
     // An internal 16×8 original grid can hold at most 128 nonoverlapping
     // one-cell widgets. Do not lose a valid imported view merely because the
@@ -791,6 +817,25 @@ struct SessionState {
     // otherwise. One function so renderer, click handler and tests cannot disagree.
     std::array<std::array<PoolKind,kWindowCells>,kScreenViewCount> screen_pool_kinds{};
     std::array<std::array<SheetOptionsState,kWindowCells>,kScreenViewCount> screen_sheet_options{};
+    WindowAuxStates<std::uint32_t,kWindowCells> window_native_types{};
+    WindowAuxStates<WindowAuxStates<std::uint32_t,kWindowCells>,kScreenViewCount> screen_native_types{};
+    WindowAuxStates<NativeCellGeometry,kWindowCells> window_native_geometry{};
+    WindowAuxStates<WindowAuxStates<NativeCellGeometry,kWindowCells>,kScreenViewCount> screen_native_geometry{};
+    WindowAuxStates<SequenceSheetState,kWindowCells> sequence_windows{};
+    WindowAuxStates<WindowAuxStates<SequenceSheetState,kWindowCells>,kScreenViewCount> screen_sequence_windows{};
+    WindowAuxStates<InfoWindowState,kWindowCells> info_windows{};
+    WindowAuxStates<WindowAuxStates<InfoWindowState,kWindowCells>,kScreenViewCount> screen_info_windows{};
+    WindowAuxStates<MonitorWindowState,kWindowCells> monitor_windows{};
+    WindowAuxStates<WindowAuxStates<MonitorWindowState,kWindowCells>,kScreenViewCount> screen_monitor_windows{};
+    void reset_window_aux(std::size_t cell){if(cell>=kWindowCells)return;window_native_types[cell]=0;window_native_geometry[cell]={};sequence_windows[cell]={};info_windows[cell]={};monitor_windows[cell]={};}
+    [[nodiscard]] WindowPersistentOptions window_options(std::size_t cell)const{
+        if(cell>=kWindowCells)return {};
+        return {window_native_types[cell],sequence_windows[cell].settings,info_windows[cell].link,info_windows[cell].manual_target,window_native_geometry[cell],monitor_windows[cell].settings};
+    }
+    void restore_window_options(std::size_t cell,const WindowPersistentOptions& o){if(cell>=kWindowCells)return;
+        reset_window_aux(cell);window_native_types[cell]=o.native_type;window_native_geometry[cell]=o.native_geometry;sequence_windows[cell].settings=o.sequence;info_windows[cell].link=o.info_link;info_windows[cell].manual_target=o.info_target;monitor_windows[cell].settings=o.monitor;
+    }
+
     [[nodiscard]] PoolKind pool_variant_for(std::size_t cell) const {
         return cell < kWindowCells ? window_pool_kind[cell] : pool_kind;
     }
@@ -1168,6 +1213,9 @@ private:
 // executor, Last Go follows the last Go pressed. Returns 0 -- not sequence 1 -- when there is no
 // answer, so the caller can say "not linked" instead of silently showing the first sequence.
 [[nodiscard]] int cue_sheet_sequence(const SessionState& session);
+[[nodiscard]] std::optional<MonitorWindowKind> monitor_kind_of(SessionState::WindowType);
+[[nodiscard]] MonitorMetadata monitor_metadata(const SessionState&,const ShowSummary&);
+[[nodiscard]] InfoPresentation info_presentation(const SessionState& session,const ShowSummary& show,std::size_t cell);
 
 // (FixtureHScrollLayout is declared below next to cue_sheet_sequence, together with the other
 // sheet-geometry helpers; see the definition there.)

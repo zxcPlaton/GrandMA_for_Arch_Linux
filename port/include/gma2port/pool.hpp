@@ -77,7 +77,7 @@ inline PresetScopeLayout preset_scope_layout(Rect area){
 // A measured original grid is preserved as a whole-cell layout, including
 // the header tile. Zero shape means the existing pixel-sized independent grid.
 struct PoolGridShape { int columns=0,rows=0; bool operator==(const PoolGridShape&) const=default;
-    [[nodiscard]] bool valid()const{return (columns==0&&rows==0)||(columns>0&&rows>0&&columns<=128&&rows<=128&&columns*rows<=128);}
+    [[nodiscard]] bool valid()const{return (columns==0&&rows==0)||(columns>0&&rows>0&&columns<=128&&rows<=128&&columns*rows<=4096);}
 };
 struct PoolGridLayout { Rect body;int columns=0,rows=0;bool header_tile=false;
     [[nodiscard]] int slot_count()const{return std::max(0,columns*rows-(header_tile?1:0));}

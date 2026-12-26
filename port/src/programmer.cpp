@@ -104,7 +104,7 @@ bool Programmer::preset_key_valid(int type, int slot) {
 }
 
 int Programmer::preset_key(int type, int slot) {
-  // A grandMA preset address is <type>.<slot>, e.g. 5.1 = Color 1. It has to survive as one map key,
+  // A grandMA preset address is <type>.<slot>, e.g. 4.1 = Color 1. It has to survive as one map key,
   // so the two numbers are packed rather than concatenated as digits: 5.1 and 5.10 must not collide
   // with 51, and a slot above 9 must not run into the type. Callers validate with preset_key_valid()
   // BEFORE mutating; an out-of-range pair returns a key below the base so it is never mistaken for a
@@ -298,6 +298,10 @@ Programmer::Result Programmer::apply_preset(int number, const std::vector<int>& 
     std::size_t i = 0;
     for (const auto& [src, unused] : p.values) {
       static_cast<void>(unused);
+      // Source zero is selection-relative, not a recorded fixture. Its
+      // dimmer value is applied separately to every target below; consuming
+      // a target here could silently drop all mapped color attributes.
+      if (src == 0) continue;
       if (i >= targets.size())
         break;
       source_to_target[src] = targets[i];

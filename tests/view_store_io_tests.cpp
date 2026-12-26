@@ -12,7 +12,8 @@ int main(){
     Store::Arrangement a,b;
     a.windows[1]=Kind::Channel;
     a.frames[1]={0.123456789012345,0.2,0.5,0.6};
-    a.focus=1;
+    a.focus=1;a.options[1].native_type=0x54524143;a.options[1].native_geometry={2,1,7,3,24,16,NativeCanvasAuthority::VirtualMinimum};a.options[1].sequence.link=SequenceSheetLink::NotLinked;a.options[1].sequence.executor_slot=15;a.options[1].sequence.cue_mode=SequenceCueMode::Manual;a.options[1].sequence.manual_cue=8;a.options[1].info_link=InfoLink::NotLinked;a.options[1].info_target=InfoObjectKey{InfoObjectKind::Cue,1,8};
+    a.options[1].monitor.clock_mode=MonitorClockMode::Timer;a.options[1].monitor.timer_number=4;a.options[1].monitor.clock_label="Test clock";a.options[1].monitor.show_empty=false;
     a.stage_3d=true;a.stage_scenery_visible=true;a.stage_wireframe=true;StageCamera camera;camera.wireframe=true;camera.fov_radians=1.0f;a.stage_camera=camera;
     b.windows[5]=Kind::Pool;
     b.pools[5]=Pool::Macro;
@@ -45,7 +46,7 @@ int main(){
         auto invalid=text.str(); auto n=invalid.find(before);assert(n!=std::string::npos);
         invalid.replace(n,before.size(),after);refuse(invalid);
     };
-    change("GMA2PORT_VIEWS 4","GMA2PORT_VIEWS 5");
+    change("GMA2PORT_VIEWS 5","GMA2PORT_VIEWS 6");
     change("screen 2 1 1","screen 2 1 2");
     // Legacy files lacked a mode. Read without guessing 3D; keep the old Plan default.
     std::istringstream legacy("GMA2PORT_VIEWS 1 6 6 10\n"

@@ -199,12 +199,14 @@ CurveFactory curve_for_form(const std::string& form) {
 }
 
 void EffectEngine::add(Effect e) {
+  stopped_.erase(e.number);
   if (e.curve.empty())
     e.curve = default_lfo_curve();
   effects_.push_back(std::move(e));
 }
 
 void EffectEngine::put(Effect e) {
+  stopped_.erase(e.number);
   if (e.curve.empty())
     e.curve = default_lfo_curve();
   for (auto& existing : effects_) {
@@ -224,6 +226,22 @@ const Effect* EffectEngine::find(int number) const {
   return nullptr;
 }
 
+bool EffectEngine::active(int number) const {
+  return !stopped_.count(number) && find(number)!=nullptr;
+}
+
+bool EffectEngine::set_active(int number, bool on) {
+  if (!find(number)) return false;
+  if (on) stopped_.erase(number);
+  else stopped_.insert(number);
+  return true;
+}
+
+std::size_t EffectEngine::running_count() const {
+  return static_cast<std::size_t>(std::count_if(effects_.begin(),effects_.end(),
+      [&](const Effect& e){ return !e.fixtures.empty() && !stopped_.count(e.number); }));
+}
+
 double EffectEngine::sample(const Effect& e, double now) {
   const double period = e.period > 0.0 ? e.period : 1.0;
   const double phase = (now / period) + e.phase;
@@ -236,6 +254,7 @@ std::map<int, double> EffectEngine::apply(const std::map<int, double>& values,
                                           double now) const {
   std::map<int, double> out = values;
   for (const auto& e : effects_) {
+    if(stopped_.count(e.number)) continue;
     const double v = sample(e, now);
     const double delta = v - e.base; // additive layer on top of existing values
     for (int f : e.fixtures) {

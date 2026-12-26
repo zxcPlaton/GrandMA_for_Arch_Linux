@@ -33,7 +33,8 @@ enum class ObjectKind {
     Preset,
     Macro,
     Preview,
-    Timer
+    Timer,
+    Effect
 };
 
 struct Selector {

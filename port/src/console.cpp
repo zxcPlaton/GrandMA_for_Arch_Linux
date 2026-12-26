@@ -1,4 +1,5 @@
 #include "gma2port/console.hpp"
+#include "gma2port/native_info_notes.hpp"
 #include "gma2port/artnet.hpp"
 #include "gma2port/native_save.hpp"
 #include "gma2port/native_executor_import.hpp"
@@ -28,15 +29,11 @@ std::string timer_seconds_text(double seconds) {
   std::snprintf(buf, sizeof(buf), "%.2f s", seconds < 0.0 ? 0.0 : seconds);
   return buf;
 }
-// Own-format tracking: reconstruct the picture by cue order, not by the operator's
-// last traversal history. A port Block cue contains a full look. Native block flags
-// are not decoded, so native cues retain their measured delta semantics.
-struct CuePicture {
-  std::map<int, double> values;
-  std::map<int, double> channels;
-  CueAttributes attributes;
-};
+} // namespace
 
+// Reconstruct the picture by cue order, not operator traversal history. A port
+// Block cue contains a full look. Native block flags are not decoded, so native
+// cues retain their measured delta semantics. Engine and sheets share this.
 CuePicture tracked_picture(const std::vector<StoredCue>& cues, int sequence, int number) {
   std::vector<const StoredCue*> chain;
   for (const auto& c : cues)
@@ -58,8 +55,6 @@ CuePicture tracked_picture(const std::vector<StoredCue>& cues, int sequence, int
   }
   return picture;
 }
-
-} // namespace
 
 Console::Console(std::shared_ptr<OutputSink> output) : output_(std::move(output)) {
   // Timer 1 is the predefined stopwatch and is not editable (official Timer keyword help, 3.9).
@@ -112,6 +107,7 @@ void Console::reset_show_playback(Programmer& programmer) {
   selected_effect_ = 0;
   playhead_ = 0;
   playheads_.clear();
+  previous_playheads_.clear();last_started_sequence_=last_started_cue_=0;
   playhead_sequence_ = 1;
   selected_sequence_ = 0;
   selected_executor_slot_.reset();
@@ -584,7 +580,13 @@ Console::Result Console::store(const Command& cmd, const Programmer& programmer)
 // pending timing, while Update keeps the cue's own timing and only touches the
 // fixtures the programmer actually holds.
 Console::Result Console::update(const Command& cmd, const Programmer& programmer) {
-  if (const auto error = validate_imported_levels(patch_, programmer.raw_values(), programmer.attributes());
+  return update_values(cmd,programmer.raw_values(),programmer.raw_channels(),programmer.attributes(),programmer.preset_links());
+}
+
+Console::Result Console::update_values(const Command& cmd,const std::map<int,double>& edit_values,
+                                       const std::map<int,double>& edit_channels,const CueAttributes& edit_attributes,
+                                       const PresetLinks& edit_links) {
+  if (const auto error = validate_imported_levels(patch_, edit_values,edit_attributes);
       !error.empty())
     return {false, error};
 
@@ -615,7 +617,7 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
 
   // Updating with nothing staged would be a no-op that reports success, which is
   // worse than an error: the user would believe the cue changed.
-  if (programmer.empty())
+  if (edit_values.empty()&&edit_channels.empty()&&edit_attributes.empty())
     return {false, "Update: programmer is empty, nothing to merge"};
 
   // Cue Only edits one cue, restoring each changed inherited parameter in the
@@ -640,9 +642,9 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
         std::erase_if(result,[&](const auto& entry){return !original.count(entry.first);});
       return result;
     };
-    const auto dims=filtered(programmer.raw_values(),it->values);
-    const auto channels=filtered(programmer.raw_channels(),it->channels);
-    const auto attrs=filtered(programmer.attributes(),it->attributes);
+    const auto dims=filtered(edit_values,it->values);
+    const auto channels=filtered(edit_channels,it->channels);
+    const auto attrs=filtered(edit_attributes,it->attributes);
     if (dims.empty() && channels.empty() && attrs.empty()) continue;
 
     if (cmd.cue_only) {
@@ -692,7 +694,7 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
     for (const auto& [fixture, level] : dims) it->values[fixture]=level;
     for (const auto& [address, level] : channels) it->channels[address]=level;
     for (const auto& [key, level] : attrs) it->attributes[key]=level;
-    replace_parameter_links(it->preset_links,programmer.preset_links(),dims,attrs);
+    replace_parameter_links(it->preset_links,edit_links,dims,attrs);
     ++updated;
   }
   if (updated>0) {
@@ -729,6 +731,37 @@ Console::Result Console::update(const Command& cmd, const Programmer& programmer
   return {true, last_message_};
 }
 
+int Console::previous_cue_of(int sequence) const {
+  const auto found=previous_playheads_.find(sequence);
+  return found==previous_playheads_.end()?0:found->second;
+}
+Console::Result Console::edit_cue_parameter(int sequence,int cue,const CueParameterKey& parameter,double percent,bool cue_only) {
+  if(sequence<=0||cue<=0||parameter.id<=0||!std::isfinite(percent)||percent<0||percent>100)
+    return {false,"Cue cell edit: invalid target or percent"};
+  std::map<int,double> values,channels;
+  CueAttributes attributes;
+  switch(parameter.kind){
+  case CueParameterKind::FixtureDimmer:values.emplace(parameter.id,percent);break;
+  case CueParameterKind::FixtureAttribute:
+    if(parameter.attribute.empty())return {false,"Cue cell edit: missing attribute"};
+    attributes.emplace(std::pair{parameter.id,parameter.attribute},percent);break;
+  case CueParameterKind::RawDmx:
+    if(parameter.id>512)return {false,"Cue cell edit: raw U1 address outside 1..512"};
+    channels.emplace(parameter.id,percent);break;
+  }
+  Command cmd;cmd.kind=CommandKind::Update;cmd.container.kind=ObjectKind::Sequence;
+  cmd.container.ranges.push_back({sequence,sequence});cmd.target.kind=ObjectKind::Cue;
+  cmd.target.ranges.push_back({cue,cue});cmd.cue_only=cue_only;
+  return update_values(cmd,values,channels,attributes,{});
+}
+
+Console::Result Console::stop_effects(const std::vector<int>& numbers){
+  if(numbers.empty())return {false,"Off Effect needs a number"};
+  const std::set<int> unique(numbers.begin(),numbers.end());
+  for(int n:unique)if(!effects_.find(n))return {false,"No executable local Effect "+std::to_string(n)};
+  for(int n:unique)(void)effects_.set_active(n,false);
+  dirty_=true;last_message_="Stopped "+std::to_string(unique.size())+" effect(s); definitions retained";return {true,last_message_};
+}
 Console::Result Console::go(int cue_number, double now) {
   return go(implicit_cue_sequence(), cue_number, now);
 }
@@ -965,6 +998,9 @@ Console::Result Console::go_single(int sequence, int cue_number, double now, con
   seats_[sequence].start(FadeTarget{timing, tracked}, now, dim_fallback);
   channel_seats_[sequence].start(FadeTarget{timing, tracked_ch}, now);
   attr_seats_[sequence].start(AttributeFadeTarget{timing, tracked_attr}, now, attr_fallback);
+  const int old_playhead=current_cue_of(sequence);
+  if(old_playhead>0&&old_playhead!=cue_number)previous_playheads_[sequence]=old_playhead;
+  last_started_sequence_=sequence;last_started_cue_=cue_number;
   playhead_ = cue_number;
   playhead_sequence_ = sequence;
   playheads_[sequence] = cue_number;
@@ -1550,6 +1586,14 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
   }
   case CommandKind::Go:
   case CommandKind::Goto: {
+    if(cmd.target.kind==ObjectKind::Effect){
+      if(cmd.kind==CommandKind::Goto)return {false,"Goto Effect has no cue list"};
+      const auto requested=cmd.target.numbers();if(requested.empty())return {false,"Go Effect needs a number"};
+      const std::set<int> ids(requested.begin(),requested.end());
+      for(int id:ids)if(!effects_.find(id))return {false,"No executable local Effect "+std::to_string(id)};
+      for(int id:ids)(void)effects_.set_active(id,true);
+      dirty_=true;last_message_="Started "+std::to_string(ids.size())+" effect(s)";return {true,last_message_};
+    }
     // `Go Timer N` starts a timer; timers are not cues and do not touch seats_/playheads_.
     if (cmd.target.kind == ObjectKind::Timer) {
       if (cmd.target.ranges.empty())
@@ -2763,6 +2807,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     SavedShow saved;
     std::string error;
     if (cmd.kind == CommandKind::Save) {
+      saved.info_notes=info_notes_;saved.info_notes_complete=info_notes_complete_;saved.info_known_objects=info_known_objects_;
       // Executor levels are a UI concern and are saved by the window layer when
       // it has a bank; the console owns cues and effects.
       for (const auto& c : cues_) {
@@ -2794,7 +2839,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
         se.width = e.width;
         se.period = e.period;
         se.phase = e.phase;
-        se.form = e.form;
+        se.form = e.form;se.active=effects_.active(e.number);
         saved.effects.push_back(se);
       }
       // The patch belongs to the show; leaving it out meant every save lost it.
@@ -2905,6 +2950,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
                            "a port show"};
       }
       const bool wants_native = has_native_suffix(cmd.path);
+      if(wants_native&&info_notes_!=native_info_baseline_)return {false,"Save: native Info note changes cannot be written; save an independent show"};
       if (wants_native && source_show_.empty()) {
         // A .show.gz target is the native container: the writer edits the source file's level
         // records. With no source there is nothing to edit, and falling through to save_show()
@@ -3128,6 +3174,10 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       // Presets live in the programmer; replace its pool with the show's, never merge.
       Programmer staged_prog;
       const std::size_t presets = load_presets_into(staged_prog, summary, staged_patch);
+      NativeInfoNotes notes;
+      try{notes=decode_native_info_notes(gma2::read_container(cmd.path));}
+      catch(const std::exception&){std::fprintf(stderr,"native-info: source unavailable; object note data unknown\n");}
+      std::fprintf(stderr,"native-info: known=%zu diagnostics=%zu\n",notes.known_objects.size(),notes.diagnostics.size());
       // Everything decoded: now swap into the live session in one step.
       cues_ = staged.cues_;
       effects_.clear();
@@ -3142,6 +3192,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       programmer.set_group_labels(staged_prog.group_labels());
       macros_.clear();
       source_show_ = cmd.path;
+      install_native_info_notes(std::move(notes.notes),std::move(notes.known_objects));
       reset_show_playback(programmer);
       timers_.clear();
       {
@@ -3199,7 +3250,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
       e.phase = se.phase;
       e.form = se.form.empty() ? "Lfo" : se.form;
       e.curve = curve_for_form(e.form) != nullptr ? curve_for_form(e.form)() : default_lfo_curve();
-      staged_effects.add(e);
+      staged_effects.add(e);if(!se.active)(void)staged_effects.set_active(e.number,false);
     }
     // Replace the patch rather than merging it: a leftover entry from the previous
     // show would drive channels the loaded show never patched.
@@ -3247,6 +3298,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     native_timers_.clear();
     native_executor_assignments_.clear();
     source_show_.clear();
+    restore_info_notes(std::move(saved.info_notes),saved.info_notes_complete,std::move(saved.info_known_objects));
     programmer.set_groups(saved.groups,saved.channel_groups);
     programmer.set_group_labels(saved.group_labels);
     programmer.set_preset_labels(saved.preset_labels);
@@ -3282,6 +3334,7 @@ Console::Result Console::apply(const Command& cmd, Programmer& programmer) {
     return {true, last_message_};
   }
   case CommandKind::Off: {
+    if(cmd.target.kind==ObjectKind::Effect)return stop_effects(cmd.target.numbers());
     // Timers are separate objects. Validate the whole requested list before stopping any.
     if (cmd.target.kind == ObjectKind::Timer) {
       const auto numbers = cmd.target.numbers();

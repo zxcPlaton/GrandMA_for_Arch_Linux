@@ -419,90 +419,25 @@ ShowSummary load_summary(const std::string& path) {
   out.presets.clear();
   out.fixtures = collect_names(45, /*deduplicate=*/false);
 
-  // PRESETS, now from their real objects. The chain was read out of the file:
-  //   class 62 (DB_PRESET_POOL_COLLECT_COLLECT) -> class 64 children, one per preset TYPE, in the
-  //   console's order -> class 65 (DB_PRESET) the presets themselves.
-  // A preset is addressed "<type>.<slot>", the way the desk addresses it.
-  //
-  // The type NAMES come from class 31 (DB_PRESET_TYPE), which stores "ALL", "DIMMER", "POSITION",
-  // "GOBO", "COLOR", "BEAM", "FOCUS", "CONTROL", "SHAPERS", "VIDEO" in that order. The numbering
-  // was proven by agreement rather than assumption: the colour presets in mean girls ("red", "blue",
-  // "cyan") fall under type 5, and type 5 is COLOR; the mover presets ("wash move", "spot move") fall
-  // under type 3, and type 3 is POSITION. Two independent facts, one conclusion.
+  // Native presets: share the same strict positional inventory as the
+  // executable loader. The previous generic-tree traversal compacted empty
+  // slots and offset the entire type range by one (Color became type 5).
   {
-    // Collected WITH payload offsets first, then sorted, then numbered. The tree walk pushes children in
-    // reverse sibling order, so numbering during the walk produced "Video, Shapers, ..., All" -- labels
-    // in exactly the wrong order, which would have attached every type name to the wrong type number.
-    // The console's numbering is its storage order, and storage order is the payload offset.
-    struct OffsetType {
-      std::size_t offset = 0;
-      gma2port::PresetType type;
-    };
-    std::vector<OffsetType> found_types;
-    {
-      std::vector<const gma2::TreeNode*> stack;
-      for (const auto& r : roots)
-        stack.push_back(&r);
-      while (!stack.empty()) {
-        const auto* n = stack.back();
-        stack.pop_back();
-        if (n->record.class_id == 31) {
-          auto one = gma2port::read_preset_types(container.bytes.data(), container.bytes.size(),
-                                                 static_cast<std::uint32_t>(n->record.payload_offset),
-                                                 n->record.end_offset);
-          for (auto& t : one)
-            found_types.push_back({n->record.payload_offset, std::move(t)});
-        }
-        for (const auto& ch : n->children)
-          stack.push_back(&ch);
+    const auto decoded = gma2port::decode_native_preset_pool(container);
+    if (decoded.status == gma2port::NativePresetPool::State::Ok) {
+      for (const auto& t : decoded.types) {
+        if (out.preset_type_names.size() <= t.number)
+          out.preset_type_names.resize(static_cast<std::size_t>(t.number)+1);
+        out.preset_type_names[t.number] = t.pretty.empty() ? t.name : t.pretty;
       }
+      for (const auto& o : decoded.objects)
+        out.presets.push_back(PoolItem{o.entry.number,
+          o.entry.name.empty() ? std::string("(unnamed)") : o.entry.name, false});
+      std::fprintf(stderr, "preset-decode: types=%zu presets=%zu\n",
+                   decoded.types.size(), decoded.objects.size());
+    } else if (decoded.status != gma2port::NativePresetPool::State::Missing) {
+      std::fprintf(stderr,"native presets: %s\n",decoded.diagnostic.c_str());
     }
-    std::sort(found_types.begin(), found_types.end(),
-              [](const OffsetType& a, const OffsetType& b) { return a.offset < b.offset; });
-    std::vector<gma2port::PresetType> types;
-    for (auto& f : found_types) {
-      f.type.number = static_cast<std::uint32_t>(types.size() + 1);
-      types.push_back(std::move(f.type));
-    }
-    gma2port::PresetPoolInput pin;
-    std::function<void(const gma2::TreeNode&)> find_pool = [&](const gma2::TreeNode& n) {
-      if (n.record.class_id == 62) {
-        for (const auto& type_node : n.children) {
-          if (type_node.record.class_id != 64)
-            continue;
-          std::vector<std::string> slots;
-          std::vector<std::string> labels;
-          for (const auto& p : type_node.children) {
-            if (p.record.class_id != 65)
-              continue;
-            const auto nm = gma2::read_object_name(container, p.record);
-            // An unnamed preset still occupies its slot: dropping it would renumber every preset
-            // after it, silently pointing the user at the wrong object.
-            slots.push_back(nm ? *nm : std::string());
-            labels.push_back(gma2port::read_preset_label(
-                container.bytes.data(), container.bytes.size(),
-                static_cast<std::size_t>(p.record.payload_offset),
-                static_cast<std::size_t>(p.record.end_offset)));
-          }
-          pin.labels_by_type.push_back(std::move(labels));
-          pin.slots_by_type.push_back(std::move(slots));
-        }
-        return;
-      }
-      for (const auto& c : n.children)
-        find_pool(c);
-    };
-    for (const auto& r : roots)
-      find_pool(r);
-    const auto entries = gma2port::build_preset_entries(pin, types);
-    for (const auto& e : entries)
-      out.presets.push_back(PoolItem{e.number,
-                                     e.name.empty() ? std::string("(unnamed)") : e.name, false});
-// The pool's own vocabulary, kept so a cell can say "COLOR" and the command line can resolve it.
-    for (const auto& t : types)
-      out.preset_type_names.push_back(t.pretty.empty() ? t.name : t.pretty);
-    std::fprintf(stderr, "preset-decode: types=%zu presets=%zu\n", types.size(),
-                 out.presets.size());
   }
   // §B4: the other pool kinds. The class ids were measured on two real shows by walking the decoded
   // tree and reading the names each class carries (see ui.hpp); a class whose names are not readable

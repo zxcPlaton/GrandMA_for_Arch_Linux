@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -67,9 +68,14 @@ public:
     [[nodiscard]] const Effect* find(int number) const;
     [[nodiscard]] const std::vector<Effect>& effects() const { return effects_; }
     [[nodiscard]] std::size_t size() const { return effects_.size(); }
-    void clear() { effects_.clear(); }
+    // Stopping a local effect releases only its contribution; the stored
+    // definition and all parameters remain available for edits/recall.
+    [[nodiscard]] bool active(int number) const;
+    [[nodiscard]] bool set_active(int number, bool on);
+    [[nodiscard]] std::size_t running_count() const;
+    void clear() { effects_.clear(); stopped_.clear(); }
 
-    // Applies every effect to `values` at time `now`. Fixtures named by an effect
+    // Applies every enabled effect to `values` at time `now`. Fixtures named by an effect
     // but absent from `values` are added, starting from the effect's base, so an
     // effect on an unlit fixture still produces motion rather than nothing.
     [[nodiscard]] std::map<int, double>
@@ -82,6 +88,7 @@ public:
 
 private:
     std::vector<Effect> effects_;
+    std::set<int> stopped_;
 };
 
 // The curve grandMA uses for a plain sine-like LFO, built from the recovered

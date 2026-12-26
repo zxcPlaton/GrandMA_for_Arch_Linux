@@ -209,75 +209,56 @@ std::size_t load_presets_into(Programmer& programmer, const ShowSummary& summary
     std::map<int, Programmer::Preset> presets;
     std::map<int, std::string> labels;
     std::size_t installed = 0;
-    std::function<void(const gma2::TreeNode&)> walk = [&](const gma2::TreeNode& n) {
-        if (n.record.class_id == 62) {
-            std::uint32_t type = 0;
-            for (const auto& type_node : n.children) {
-                if (type_node.record.class_id != 64)
-                    continue;
-                ++type;
-                std::uint32_t slot = 0;
-                for (const auto& p : type_node.children) {
-                    if (p.record.class_id != 65)
-                        continue;
-                    ++slot;
-                    const auto values = read_preset_values(
-                        container.bytes.data(), container.bytes.size(),
-                        static_cast<std::size_t>(p.record.payload_offset),
-                        static_cast<std::size_t>(p.record.end_offset), type);
-                    if (values.empty())
-                        continue;
-                    Programmer::Preset preset;
-                    for (const auto& v : values) {
-                        if (v.target_channel == 0) {
-                            // Selection-relative dimmer preset: key 0 applies to every target.
-                            preset.values[0] = v.percent;
-                            continue;
-                        }
-                        const auto it = channel_map.find(v.target_channel);
-                        if (it == channel_map.end())
-                            continue; // unpatched channel: no fixture to land on, do not guess
-                        const int fixture = it->second.first;
-                        const std::string& attr = it->second.second;
-                        if (gma2port::is_dimmer_attribute(attr)) {
-                            preset.values[fixture] = v.percent;
-                        } else if (!attr.empty()) {
-                            // Other dimmer-like names (e.g. DIM2) are distinct explicit attributes;
-                            // collapsing them onto the primary master can light the wrong address.
-                            preset.attributes[{fixture, attr}] = v.percent;
-                        } else {
-                            const auto* entry = patch.find(fixture);
-                            const auto dimmer = resolve_dimmer(patch, fixture);
-                            if (entry && entry->footprint == 1 && dimmer.kind == DimmerKind::Physical && dimmer.offset == 0)
-                                preset.values[fixture] = v.percent;
-                            // Unknown attributes of a multi-channel fixture are not intensity by default.
-                        }
-                    }
-                    // A targeted preset whose channels were all unpatched is not installed.
-                    if (preset.values.empty() && preset.attributes.empty())
-                        continue;
-                    if (!Programmer::preset_key_valid(static_cast<int>(type),
-                                                      static_cast<int>(slot)))
-                        continue; // beyond the representable address space: never install under a wrapped key
-                    const int key = Programmer::preset_key(static_cast<int>(type),
-                                                           static_cast<int>(slot));
-                    presets[key] = std::move(preset);
-                    const auto label = read_preset_label(
-                        container.bytes.data(), container.bytes.size(),
-                        static_cast<std::size_t>(p.record.payload_offset),
-                        static_cast<std::size_t>(p.record.end_offset));
-                    if (!label.empty())
-                        labels[key] = label;
-                    ++installed;
-                }
+    const auto decoded = decode_native_preset_pool(container);
+    if (decoded.status != NativePresetPool::State::Ok)
+        return 0;
+    for (const auto& object : decoded.objects) {
+        const auto type = object.entry.type;
+        const auto slot = object.entry.slot;
+        const auto values = read_preset_values(
+            container.bytes.data(), container.bytes.size(),
+            static_cast<std::size_t>(object.record.payload_offset),
+            static_cast<std::size_t>(object.record.end_offset), type);
+        if (values.empty())
+            continue;
+        Programmer::Preset preset;
+        for (const auto& v : values) {
+            if (v.target_channel == 0) {
+                // Selection-relative dimmer preset: key 0 applies to every target.
+                preset.values[0] = v.percent;
+                continue;
             }
-            return;
+            const auto it = channel_map.find(v.target_channel);
+            if (it == channel_map.end())
+                continue; // unpatched channel: no fixture to land on, do not guess
+            const int fixture = it->second.first;
+            const std::string& attr = it->second.second;
+            if (gma2port::is_dimmer_attribute(attr)) {
+                preset.values[fixture] = v.percent;
+            } else if (!attr.empty()) {
+                // Other dimmer-like names (e.g. DIM2) are distinct explicit attributes;
+                // collapsing them onto the primary master can light the wrong address.
+                preset.attributes[{fixture, attr}] = v.percent;
+            } else {
+                const auto* entry = patch.find(fixture);
+                const auto dimmer = resolve_dimmer(patch, fixture);
+                if (entry && entry->footprint == 1 && dimmer.kind == DimmerKind::Physical && dimmer.offset == 0)
+                    preset.values[fixture] = v.percent;
+                // Unknown attributes of a multi-channel fixture are not intensity by default.
+            }
         }
-        for (const auto& child : n.children)
-            walk(child);
-    };
-    for (const auto& r : tree)
-        walk(r);
+        // A targeted preset whose channels were all unpatched is not installed.
+        if (preset.values.empty() && preset.attributes.empty())
+            continue;
+        if (!Programmer::preset_key_valid(static_cast<int>(type),
+                                          static_cast<int>(slot)))
+            continue; // beyond the representable address space: never install under a wrapped key
+        const int key = Programmer::preset_key(static_cast<int>(type),
+                                               static_cast<int>(slot));
+        presets[key] = std::move(preset);
+        if (!object.entry.name.empty()) labels[key] = object.entry.name;
+        ++installed;
+    }
     if (!presets.empty()) {
         programmer.set_presets(std::move(presets));
         programmer.set_preset_labels(std::move(labels));

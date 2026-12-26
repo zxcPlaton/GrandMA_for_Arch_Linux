@@ -1,5 +1,6 @@
 #include "gma2port/native_view_projection.hpp"
 #include <array>
+#include <charconv>
 #include <optional>
 #include <set>
 namespace gma2port {
@@ -31,55 +32,80 @@ std::pair<WT,PoolKind> kind(std::uint32_t t){
         return {WT::UnsupportedImported,PoolKind::Preset};
     return {type,pool};
 }
-// Official Screen1 and Screen2/3/4 diagrams show these internal grid extents;
-// external screens can be sized differently. See native-view-format-evidence.md.
-std::optional<std::pair<int,int>> grid(unsigned display){if(display==0)return {{10,4}};if(display>=1&&display<=3)return {{16,8}};return {};}
-std::optional<Screens> arrange(const NativeView& v,const NativeProfile& p,std::vector<std::string>& d,std::size_t& total){
+using Options=std::array<NativeGridSize,2>;
+struct ProjectionCanvas {NativeGridSize dimensions;NativeCanvasAuthority authority=NativeCanvasAuthority::None;};
+using CanvasSet=std::array<ProjectionCanvas,6>;
+std::optional<Screens> arrange(const NativeView& v,const NativeProfile& p,const CanvasSet& canvases,std::vector<std::string>& d,std::size_t& total){
     Screens out;std::string prefix="View "+std::to_string(v.slot)+": ";
-    if(v.display_mask&~0xffu){d.push_back(prefix+"unknown display mask");return {};}
+    if(v.display_mask&~0xffu)d.push_back(prefix+"unknown display mask bits; preserving verified physical displays");
+    if(v.display_mask==0){d.push_back(prefix+"empty display mask");return {};}
+    for(const auto& w:v.widgets)if(w.display>=8||!(v.display_mask&(1u<<w.display)))d.push_back(prefix+"widget display outside View mask (not projected)");
     for(unsigned display=0;display<8;++display)if(v.display_mask&(1u<<display)){
-        if(!grid(display)){
-            bool occupied=false;for(const auto& w:v.widgets)occupied=occupied||w.display==display;
-            if(occupied){d.push_back(prefix+"display "+std::to_string(display)+" has unverified grid size");return {};}
-            // Raw 6/7 can be explicitly empty reserved display records in
-            // onPC profiles. They contain no window to restore and must not
-            // manufacture nonexistent Screen7/8. Nonempty ones still refuse.
-            if(display>=6)continue;
+        std::vector<const NativeViewWidget*> widgets;
+        for(const auto& w:v.widgets)if(w.display==display)widgets.push_back(&w);
+        if(display>=6){
+            // Explicit empty reserved records do not represent unsupported windows.
+            if(!widgets.empty())d.push_back(prefix+"display "+std::to_string(display)+" has unverified nonphysical destination ("+std::to_string(widgets.size())+" widgets not projected)");
+            continue;
         }
-        Arr a;a.windows.fill(WT::Empty);a.pools.fill(PoolKind::Preset);out.emplace(static_cast<int>(display+1),a);
-    }
-    if(out.empty()){
-        if(v.display_mask!=0&&v.widgets.empty())return out; // explicit empty reserved displays only
-        d.push_back(prefix+"empty or unmapped display mask");return {};
-    }
-    std::array<std::size_t,8> counts{};std::array<bool,8> ambiguous_focus{};std::size_t added=0;
-    for(const auto& w:v.widgets){
-        if(w.display>=8||!out.count(static_cast<int>(w.display+1))){d.push_back(prefix+"widget display outside View mask");return {};}
-        const auto [cols,rows]=*grid(w.display);
-        if(w.x<0||w.y<0||w.cols<=0||w.rows<=0||w.cols>cols||w.rows>rows||w.x>cols-w.cols||w.y>rows-w.rows){d.push_back(prefix+"widget geometry outside verified grid");return {};}
-        auto& a=out.at(static_cast<int>(w.display+1));const auto i=counts[w.display]++;
-        if(i>=a.windows.size()){d.push_back(prefix+"more windows than native port supports on one screen");return {};}
-        const auto [type,pool]=kind(w.type);
-        a.windows[i]=type;a.pools[i]=pool;
-        if(type==WT::ViewPool||(type==WT::Pool&&is_grid_pool(pool)))a.pool_grids[i]={w.cols,w.rows};
-        if(type==WT::StageView&&p.camera_collection_present){a.stage_3d=true;a.stage_scenery_visible=true;a.stage_wireframe=true;a.stage_camera=p.default_camera;}
-        a.frames[i]={double(w.x)/cols,double(w.y)/rows,double(w.cols)/cols,double(w.rows)/rows};
-        for(std::size_t j=0;j<i;++j){const auto& f=a.frames[j];const auto& g=a.frames[i];if(f.x<g.x+g.w-1e-9&&g.x<f.x+f.w-1e-9&&f.y<g.y+g.h-1e-9&&g.y<f.y+f.h-1e-9){d.push_back(prefix+"overlapping windows; cannot restore exactly");return {};}}
-        if(w.focus&&!ambiguous_focus[w.display]){if(a.focus!=SessionState::UserViews::kNoFocus){d.push_back(prefix+"multiple focused widgets; no focus chosen");a.focus=SessionState::UserViews::kNoFocus;ambiguous_focus[w.display]=true;}else a.focus=i;}
-        if(type==WT::UnsupportedImported){
-            const auto* known=basic_window_from_native_type(w.type);
-            d.push_back(prefix+"unsupported widget type "+code(w.type)+
-                (known?" ("+std::string(known->label)+")":"")+" (geometry retained)");
+        Arr a;a.windows.fill(WT::Empty);a.pools.fill(PoolKind::Preset);
+        const auto canvas=canvases[display];const auto [cols,rows]=canvas.dimensions;
+        std::vector<std::string> local;bool valid=true,ambiguous_focus=false;
+        if(widgets.size()>a.windows.size()){d.push_back(prefix+"display "+std::to_string(display)+" has more windows than native port supports");continue;}
+        for(std::size_t i=0;i<widgets.size();++i){const auto& w=*widgets[i];
+            if(w.x<0||w.y<0||w.cols<=0||w.rows<=0||cols>128||rows>128||w.cols>cols||w.rows>rows||w.x>cols-w.cols||w.y>rows-w.rows){d.push_back(prefix+"display "+std::to_string(display)+" widget geometry outside bounded source canvas");valid=false;break;}
+            const auto [type,pool]=kind(w.type);
+            a.windows[i]=type;a.pools[i]=pool;a.options[i].native_type=w.type;
+            a.options[i].native_geometry={w.x,w.y,w.cols,w.rows,cols,rows,canvas.authority};
+            if(type==WT::ViewPool||(type==WT::Pool&&is_grid_pool(pool)))a.pool_grids[i]={w.cols,w.rows};
+            if(!a.pool_grids[i].valid()){d.push_back(prefix+"display "+std::to_string(display)+" pool grid exceeds bounded capacity");valid=false;break;}
+            if(type==WT::StageView&&p.camera_collection_present){a.stage_3d=true;a.stage_scenery_visible=true;a.stage_wireframe=true;a.stage_camera=p.default_camera;}
+            a.frames[i]={double(w.x)/cols,double(w.y)/rows,double(w.cols)/cols,double(w.rows)/rows};
+            for(std::size_t j=0;j<i;++j){const auto& f=a.frames[j];const auto& g=a.frames[i];if(f.x<g.x+g.w-1e-9&&g.x<f.x+f.w-1e-9&&f.y<g.y+g.h-1e-9&&g.y<f.y+f.h-1e-9){d.push_back(prefix+"display "+std::to_string(display)+" overlapping windows; exact layout not projected");valid=false;break;}}
+            if(!valid)break;
+            if(w.focus&&!ambiguous_focus){if(a.focus!=SessionState::UserViews::kNoFocus){local.push_back(prefix+"multiple focused widgets; no focus chosen");a.focus=SessionState::UserViews::kNoFocus;ambiguous_focus=true;}else a.focus=i;}
+            if(type==WT::UnsupportedImported){const auto* known=basic_window_from_native_type(w.type);local.push_back(prefix+"unsupported widget type "+code(w.type)+(known?" ("+std::string(known->label)+")":"")+" (geometry retained)");}
         }
-        ++added;
+        if(valid){total+=widgets.size();d.insert(d.end(),local.begin(),local.end());out.emplace(static_cast<int>(display+1),std::move(a));}
     }
-    total+=added;return out;
+    if(out.empty()&&!v.widgets.empty())return {};
+    return out;
 }
 }
-NativeProjectedProfile project_native_profile(const NativeProfile& p,unsigned page){
+std::optional<NativeGridSize> parse_native_grid_size(std::string_view text){
+    const auto sep=text.find_first_of("xX");if(sep==std::string_view::npos||sep==0||sep+1>=text.size())return {};
+    NativeGridSize size;auto a=std::from_chars(text.data(),text.data()+sep,size.columns);auto b=std::from_chars(text.data()+sep+1,text.data()+text.size(),size.rows);
+    if(a.ec!=std::errc{}||b.ec!=std::errc{}||a.ptr!=text.data()+sep||b.ptr!=text.data()+text.size()||size.columns<1||size.rows<1||size.columns>128||size.rows>128)return {};
+    return size;
+}
+std::array<NativeGridSize,2> native_external_minimums(const NativeProfile& p){
+    std::array<NativeGridSize,2> result{{{15,10},{15,10}}};
+    const auto visit=[&](const auto& views){for(const auto& [slot,v]:views){(void)slot;for(const auto& w:v.widgets)if(w.display==4||w.display==5){auto& g=result[w.display-4];if(w.x>=0&&w.y>=0&&w.cols>0&&w.rows>0&&w.x<=4096&&w.y<=4096&&w.cols<=4096&&w.rows<=4096){g.columns=std::max(g.columns,w.x+w.cols);g.rows=std::max(g.rows,w.y+w.rows);}}}};
+    visit(p.displays);visit(p.views);return result;
+}
+NativeProjectedProfile project_native_profile(const NativeProfile& p,unsigned page,const NativeProjectionOptions& options){
     NativeProjectedProfile out;if(!p.camera_diagnostic.empty())out.diagnostics.push_back(p.camera_diagnostic);
-    for(const auto& [slot,v]:p.displays){auto arr=arrange(v,p,out.diagnostics,out.windows);if(arr)for(const auto& [n,a]:*arr){if(!out.working.emplace(n,a).second)out.diagnostics.push_back("duplicate working display ignored: "+std::to_string(n));}}
-    for(const auto& [slot,v]:p.views){std::size_t added=0;auto arr=arrange(v,p,out.diagnostics,added);if(!arr)continue;if(arr->empty()){out.diagnostics.push_back("View "+std::to_string(slot)+": only empty nonphysical displays; no restorable physical screen");continue;}if(!out.views.store_view(static_cast<int>(slot),v.name,std::move(*arr))){out.diagnostics.push_back("View slot or name unsupported: "+std::to_string(slot));continue;}out.windows+=added;}
+    CanvasSet canvases{{{{10,4},NativeCanvasAuthority::VerifiedInternal},{{16,8},NativeCanvasAuthority::VerifiedInternal},{{16,8},NativeCanvasAuthority::VerifiedInternal},{{16,8},NativeCanvasAuthority::VerifiedInternal},{}, {}}};
+    const auto minimums=native_external_minimums(p);
+    for(unsigned i=0;i<2;++i){
+        const auto minimum=minimums[i];bool occupied=false;
+        auto find_occupied=[&](const auto& views){for(const auto& [slot,v]:views){(void)slot;for(const auto& w:v.widgets)occupied=occupied||w.display==4+i;}};find_occupied(p.displays);find_occupied(p.views);
+        if(options.external_grids[i]){
+            const auto g=*options.external_grids[i];
+            // A user-specified source grid need only contain actual occupied
+            // extents; 15x10 is a virtual fallback baseline, not a minimum
+            // requirement imposed on an independently measured small display.
+            int right=1,bottom=1;auto extents=[&](const auto& views){for(const auto& [slot,v]:views){(void)slot;for(const auto& w:v.widgets)if(w.display==4+i&&w.x>=0&&w.y>=0&&w.cols>0&&w.rows>0&&w.x<=4096&&w.y<=4096&&w.cols<=4096&&w.rows<=4096){right=std::max(right,w.x+w.cols);bottom=std::max(bottom,w.y+w.rows);}}};extents(p.displays);extents(p.views);
+            if(g.columns<right||g.rows<bottom||g.columns>128||g.rows>128){out.options_valid=false;out.diagnostics.push_back("Extern "+std::to_string(i+1)+": specified grid must contain all raw cells (minimum "+std::to_string(right)+"x"+std::to_string(bottom)+", maximum 128x128)");continue;}
+            canvases[4+i]={g,NativeCanvasAuthority::Explicit};
+        }else{
+            canvases[4+i]={minimum,NativeCanvasAuthority::VirtualMinimum};
+            if(occupied)out.geometry_notices.push_back("Extern "+std::to_string(i+1)+": virtual cell canvas "+std::to_string(minimum.columns)+"x"+std::to_string(minimum.rows)+" preserves raw positions; original external canvas not stored (specify known dimensions if available)");
+        }
+    }
+    if(!out.options_valid)return out;
+    for(const auto& [slot,v]:p.displays){auto arr=arrange(v,p,canvases,out.diagnostics,out.windows);if(arr)for(const auto& [n,a]:*arr){if(!out.working.emplace(n,a).second)out.diagnostics.push_back("duplicate working display ignored: "+std::to_string(n));}}
+    for(const auto& [slot,v]:p.views){std::size_t added=0;auto arr=arrange(v,p,canvases,out.diagnostics,added);if(!arr)continue;if(arr->empty()){out.diagnostics.push_back("View "+std::to_string(slot)+": only empty nonphysical displays; no restorable physical screen");continue;}if(!out.views.store_view(static_cast<int>(slot),v.name,std::move(*arr))){out.diagnostics.push_back("View slot or name unsupported: "+std::to_string(slot));continue;}out.windows+=added;}
     auto found=p.pages.find(page);if(found==p.pages.end()){out.diagnostics.push_back("Selected View Button page absent");return out;}
     if(page>=11){out.diagnostics.push_back("X-Key special page is not a standard View Button page");return out;}
     for(const auto& [slot,b]:found->second.buttons){if(slot<1||slot>50){out.diagnostics.push_back("Unsupported View Button slot "+std::to_string(slot));continue;}if(!b.view_slot){out.diagnostics.push_back("Non-View or dangling button at "+std::to_string(slot));continue;}int screen=2+static_cast<int>(slot-1)/10;int local=1+static_cast<int>(slot-1)%10;if(out.views.assign_button(screen,local,static_cast<int>(b.view_slot)))++out.buttons;else out.diagnostics.push_back("Button references unrestorable View at "+std::to_string(slot));}

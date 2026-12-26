@@ -2,6 +2,7 @@
 #include "gma2port/native_view_import.hpp"
 #include "gma2port/native_executor_import.hpp"
 #include "gma2port/native_view_projection.hpp"
+#include "gma2port/native_info_notes.hpp"
 #include <charconv>
 #include "gma2port/console_view.hpp"
 #include "gma2port/view_store_io.hpp"
@@ -141,6 +142,7 @@ void usage() {
               "  gma2-port --new                   start an empty independent show\n"
               "  gma2-port <show file>              open a show in the window\n"
               "  gma2-port --user-profile SLOT --view-page N <show>  choose native layout\n"
+              "  --extern-grid5 COLSxROWS --extern-grid6 COLSxROWS  known original external grids\n"
               "  gma2-port --check <show>           print what would be shown, no window\n"
               "  gma2-port --fixtures <directory>  load XML fixture profiles from this directory\n"
               "  gma2-port --artnet host[:port[:universe]] <show>\n"
@@ -181,6 +183,7 @@ int main(int argc, char** argv) {
   std::string path;
   std::optional<std::filesystem::path> fixture_directory;
   unsigned requested_native_profile=0,requested_native_page=0;
+  gma2port::NativeProjectionOptions requested_native_grids;
   std::string artnet_host = "127.0.0.1";
   std::uint16_t artnet_port = 6454;
   std::uint16_t artnet_universe = 0;
@@ -223,6 +226,10 @@ int main(int argc, char** argv) {
         return 2;
       }
       fixture_directory = argv[++i];
+    } else if(a=="--extern-grid5"||a=="--extern-grid6"){
+      auto& target=requested_native_grids.external_grids[a=="--extern-grid5"?0:1];
+      if(target||i+1>=argc){std::fprintf(stderr,"%s needs COLSxROWS\n",a.c_str());return 2;}
+      target=gma2port::parse_native_grid_size(argv[++i]);if(!target){std::fprintf(stderr,"%s invalid grid (1..128 cells per axis)\n",a.c_str());return 2;}
     } else if(a=="--user-profile"||a=="--view-page") {
       unsigned& target=a=="--user-profile"?requested_native_profile:requested_native_page;
       if(target||i+1>=argc){std::fprintf(stderr,"%s needs a positive slot number\n",a.c_str());return 2;}
@@ -460,6 +467,29 @@ int main(int argc, char** argv) {
       return ConsolePanel::overlay_key_at(win.width,win.height,th,x,y);
     return ConsolePanel::key_at(win.width,win.height,th,x,y);
   };
+  // The Info manual pick is a genuine cross-screen object selection. Only
+  // one editor may arm it; selecting a pool object consumes that selection
+  // without running the underlying pool command or changing programmer data.
+  const auto cancel_info_picks=[&](){
+    for(auto& d:session.info_windows)gma2port::info_cancel_pick(d);
+    for(auto& screen:session.screen_info_windows)for(auto& d:screen)gma2port::info_cancel_pick(d);
+  };
+  const auto accept_info_pick=[&](const gma2port::InfoObjectKey& key){
+    if(!key.valid())return false;
+    for(std::size_t i=0;i<session.info_windows.size();++i)
+      if(session.windows[i]==gma2port::SessionState::WindowType::Info&&session.info_windows[i].pick_armed){
+        if(!gma2port::info_accept_pick(session.info_windows[i],key))return false;
+        session.set_response("Info linked to selected object",true);std::fprintf(stderr,"info-window: manual pick %s %d %d\n",gma2port::info_object_kind_name(key.kind),key.primary,key.secondary);return true;
+      }
+    const auto current=static_cast<std::size_t>(session.screen_view);
+    for(std::size_t n=0;n<session.screen_info_windows.size();++n)if(n!=current)
+      for(std::size_t i=0;i<session.screen_info_windows[n].size();++i)
+        if(session.view_windows[n][i]==gma2port::SessionState::WindowType::Info&&session.screen_info_windows[n][i].pick_armed){
+          if(!gma2port::info_accept_pick(session.screen_info_windows[n][i],key))return false;
+          session.set_response("Info linked to selected object",true);std::fprintf(stderr,"info-window: manual pick %s %d %d\n",gma2port::info_object_kind_name(key.kind),key.primary,key.secondary);return true;
+        }
+    return false;
+  };
   const auto reset_active_frames=[&](){
     frame_screen=session.screen_view;const auto idx=static_cast<std::size_t>(frame_screen);
     ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(session.external_playback_bank());ui.set_open_numbered_mask(open_mask);ui.set_command_wing_open(session.command_wing_open);ui.set_command_overlay_placement(session.command_overlay_placement);
@@ -565,6 +595,11 @@ int main(int argc, char** argv) {
   // format, because the native writer edits the source file rather than building one -- the
   // feature would then sit in the binary and be unreachable from the desk.
   console.set_source_show(path);
+  try{
+    auto notes=gma2port::decode_native_info_notes(gma2::read_container(path));
+    std::fprintf(stderr,"native-info: known=%zu diagnostics=%zu\n",notes.known_objects.size(),notes.diagnostics.size());
+    console.install_native_info_notes(std::move(notes.notes),std::move(notes.known_objects));
+  }catch(const std::exception&){std::fprintf(stderr,"native-info: source unavailable; object note data unknown\n");}
   if (loaded_cues > 0)
     std::fprintf(stderr, "cues-loaded: %zu\n", loaded_cues);
   if (loaded_cues > 0 && !summary.levels_reliable)
@@ -847,6 +882,7 @@ int main(int argc, char** argv) {
     session.layer_control=true;session.multi_control=false;
     ui.set_workspace_screen(session.public_screen_number());ui.set_extern_playback_bank(0);ui.set_command_wing_open(false);ui.set_command_overlay_placement({});
     session.window_pool_grids={};session.screen_pool_grids={};
+    session.window_native_types={};session.screen_native_types={};session.window_native_geometry={};session.screen_native_geometry={};session.sequence_windows={};session.screen_sequence_windows={};session.info_windows={};session.screen_info_windows={};session.monitor_windows={};session.screen_monitor_windows={};
     session.view_windows_ready=false;session.screen_sheet_options={};session.sheet_options={};
     session.screen_stage_settings={};session.set_stage_settings({});
     session.sheet_options_window=SessionState::kNoWindow;session.basic_window_menu_open=false;
@@ -871,6 +907,10 @@ int main(int argc, char** argv) {
     a.windows=current?session.windows:session.view_windows[idx];
     a.pools=current?session.window_pool_kind:session.screen_pool_kinds[idx];
     a.pool_grids=current?session.window_pool_grids:session.screen_pool_grids[idx];
+    for(std::size_t i=0;i<a.windows.size();++i)if(a.windows[i]!=SessionState::WindowType::Empty){
+      if(current)a.options[i]=session.window_options(i);
+      else a.options[i]={session.screen_native_types[idx][i],session.screen_sequence_windows[idx][i].settings,session.screen_info_windows[idx][i].link,session.screen_info_windows[idx][i].manual_target,session.screen_native_geometry[idx][i],session.screen_monitor_windows[idx][i].settings};
+    }
     a.focus=current?session.focus_window:session.view_focus[idx];
     const bool stage_present=std::find(a.windows.begin(),a.windows.end(),SessionState::WindowType::StageView)!=a.windows.end();
     const auto stage=current?session.stage_settings():session.screen_stage_settings[idx];
@@ -903,6 +943,8 @@ int main(int argc, char** argv) {
         }
       if(n>=1&&n<=6)session.external_banks[static_cast<std::size_t>(n)]=0;
       session.view_windows[idx]=a.windows;session.view_focus[idx]=a.focus;session.screen_pool_kinds[idx]=a.pools;session.screen_pool_grids[idx]=a.pool_grids;
+      session.screen_native_types[idx]={};session.screen_native_geometry[idx]={};session.screen_sequence_windows[idx]={};session.screen_info_windows[idx]={};session.screen_monitor_windows[idx]={};
+      for(std::size_t i=0;i<a.windows.size();++i){session.screen_native_types[idx][i]=a.options[i].native_type;session.screen_native_geometry[idx][i]=a.options[i].native_geometry;session.screen_sequence_windows[idx][i].settings=a.options[i].sequence;session.screen_info_windows[idx][i].link=a.options[i].info_link;session.screen_info_windows[idx][i].manual_target=a.options[i].info_target;session.screen_monitor_windows[idx][i].settings=a.options[i].monitor;}
       // Do not carry sheet-specific settings from an unrelated old window.
       session.screen_sheet_options[idx]={};
       // A view remembers the display mode, not the current camera or geometry.
@@ -920,6 +962,7 @@ int main(int argc, char** argv) {
       session.screen_stage_settings[idx]=stage;
       if(screen==session.screen_view) {
         session.windows=a.windows;session.focus_window=a.focus;session.window_pool_kind=a.pools;session.window_pool_grids=a.pool_grids;
+        for(std::size_t i=0;i<a.windows.size();++i)session.restore_window_options(i,a.options[i]);
         session.set_stage_settings(stage);
         session.sheet_options={};
         for(std::size_t i=0;i<session.windows.size();++i){SheetKind kind;if(sheet_kind_of_window(static_cast<int>(session.windows[i]),kind))initialize_sheet_window(session,i,kind);}
@@ -992,13 +1035,21 @@ int main(int argc, char** argv) {
   gma2port::NativeViewImport native_profiles;
   bool native_profile_pending=false;
   unsigned native_profile_slot=0,native_page=0;
-  int native_profile_scroll=0;
+  int native_profile_scroll=0,native_grid_edit=-1;
+  std::array<std::string,2> native_grid_text{};
+  std::string native_grid_error;
   const auto apply_native_profile=[&](){
     using namespace gma2port;
     auto chosen=native_profiles.profiles.find(native_profile_slot);
     if(chosen==native_profiles.profiles.end()||(!chosen->second.pages.empty()&&!chosen->second.pages.count(native_page)))return;
+    NativeProjectionOptions options;native_grid_error.clear();
+    for(std::size_t i=0;i<2;++i)if(!native_grid_text[i].empty()){
+      options.external_grids[i]=parse_native_grid_size(native_grid_text[i]);
+      if(!options.external_grids[i]){native_grid_error="External grid: enter COLSxROWS (1..128), or blank for virtual";native_profile_pending=true;return;}
+    }
+    auto projected=project_native_profile(chosen->second,native_page,options);
+    if(!projected.options_valid){native_grid_error=projected.diagnostics.empty()?"Invalid external grid":projected.diagnostics.front();native_profile_pending=true;return;}
     reset_working_layout();
-    auto projected=project_native_profile(chosen->second,native_page);
     session.user_views=std::move(projected.views);
     session.active_view_page=native_page>=1&&native_page<=10?static_cast<int>(native_page):1;
     SessionState::UserViews::View working;working.screens=std::move(projected.working);
@@ -1015,12 +1066,14 @@ int main(int argc, char** argv) {
     // use an isolated sidecar and are not written into the MA show.
     native_profile_pending=false;
     for(const auto& d:projected.diagnostics){std::fprintf(stderr,"native-view: %s\n",d.c_str());session.record_feedback("Native layout",d,false);}
-    std::fprintf(stderr,"native-view: imported profile=%u page=%u views=%zu buttons=%zu windows=%zu warnings=%zu\n",native_profile_slot,native_page,session.user_views.views().size(),projected.buttons,projected.windows,projected.diagnostics.size());
-    session.set_response("Imported native layout: "+std::to_string(session.user_views.views().size())+" views, "+std::to_string(projected.diagnostics.size())+" notices",projected.diagnostics.empty());
+    for(const auto& d:projected.geometry_notices){std::fprintf(stderr,"native-view: geometry notice: %s\n",d.c_str());session.record_feedback("Native geometry",d,true);}
+    std::fprintf(stderr,"native-view: imported profile=%u page=%u views=%zu buttons=%zu windows=%zu warnings=%zu geometry_fallbacks=%zu\n",native_profile_slot,native_page,session.user_views.views().size(),projected.buttons,projected.windows,projected.diagnostics.size(),projected.geometry_notices.size());
+    session.set_response("Imported native layout: "+std::to_string(session.user_views.views().size())+" views, "+std::to_string(projected.diagnostics.size())+" warnings"+(projected.geometry_notices.empty()?"":", "+std::to_string(projected.geometry_notices.size())+" virtual external grid(s)"),projected.diagnostics.empty());
   };
-  const auto begin_native_profile=[&](const std::string& source,unsigned preferred,unsigned page){
+  const auto begin_native_profile=[&](const std::string& source,unsigned preferred,unsigned page,const gma2port::NativeProjectionOptions& initial_grids=gma2port::NativeProjectionOptions{}){
     using namespace gma2port;
-    reset_working_layout();session.user_views.clear();view_config_path.clear();persisted_working.reset();native_profile_pending=false;native_profiles={};native_profile_slot=0;native_page=0;native_profile_scroll=0;
+    reset_working_layout();session.user_views.clear();view_config_path.clear();persisted_working.reset();native_profile_pending=false;native_profiles={};native_profile_slot=0;native_page=0;native_profile_scroll=0;native_grid_edit=-1;native_grid_error.clear();native_grid_text={};
+    for(std::size_t i=0;i<2;++i)if(initial_grids.external_grids[i])native_grid_text[i]=std::to_string(initial_grids.external_grids[i]->columns)+"x"+std::to_string(initial_grids.external_grids[i]->rows);
     try{native_profiles=decode_native_views(gma2::read_container(source));}
     catch(const std::exception&){native_profiles.status=NativeViewImport::DecodeState::Corrupt;native_profiles.diagnostic="cannot read native container";}
     if(native_profiles.status!=NativeViewImport::DecodeState::Ok||native_profiles.profiles.empty()){
@@ -1055,7 +1108,7 @@ int main(int argc, char** argv) {
     if(working_ok)persisted_working=working;
     if(!views_ok||!working_ok)backup.profile_write_failed();
   };
-  if(!own_show&&!new_show)begin_native_profile(path,requested_native_profile,requested_native_page);
+  if(!own_show&&!new_show)begin_native_profile(path,requested_native_profile,requested_native_page,requested_native_grids);
   const auto native_picker_rect=[&](){return gma2port::Rect{std::max(0,(win.width-620)/2),std::max(0,(win.height-420)/2),std::min(620,win.width),std::min(420,win.height)};};
   const auto picker_profile_rows=[&](){std::vector<unsigned> slots;int i=0;for(const auto& [id,p]:native_profiles.profiles){(void)p;if(i++>=native_profile_scroll&&slots.size()<8)slots.push_back(id);}return slots;};
   const auto native_picker_draw=[&](){
@@ -1065,7 +1118,15 @@ int main(int argc, char** argv) {
     surface.stroke_text_line(r.x+12,r.y+12,"Choose imported User Profile and View Button page",t.text,13);
     const auto slots=picker_profile_rows();for(std::size_t i=0;i<slots.size();++i){const int y=r.y+40+static_cast<int>(i)*29;surface.fill_rect(r.x+12,y,r.w/2-18,25,slots[i]==native_profile_slot?t.accent_dark:t.well);std::string text=std::to_string(slots[i])+"  "+native_profiles.profiles.at(slots[i]).name;while(!text.empty()&&stroke_text_width(text,11)>r.w/2-28)text.pop_back();surface.stroke_text_line(r.x+17,y+6,text,t.text,11);}
     if(native_profile_slot){const auto& pages=native_profiles.profiles.at(native_profile_slot).pages;surface.stroke_text_line(r.x+r.w/2+10,r.y+40,"View Button page",t.text,11);for(unsigned p=1;p<=10;++p){if(!pages.count(p))continue;int x=r.x+r.w/2+10+static_cast<int>((p-1)%5)*49,y=r.y+66+static_cast<int>((p-1)/5)*33;surface.fill_rect(x,y,44,28,p==native_page?t.accent_dark:t.well);surface.stroke_text_line(x+7,y+8,std::to_string(p),t.text,11);}}
-    surface.stroke_text_line(r.x+15,r.y+r.h-77,"Unsupported windows retain their frame; unknown screen grids are refused.",t.text_dim,10);
+    if(native_profile_slot){const auto mins=native_external_minimums(native_profiles.profiles.at(native_profile_slot));
+      for(int i=0;i<2;++i){const int y=r.y+150+i*54,x=r.x+r.w/2+10;surface.stroke_text_line(x,y,"Extern "+std::to_string(i+1)+" original grid (optional)",t.text,10);
+        const Rect field{x,y+15,r.w/2-24,28};surface.fill_rect(field.x,field.y,field.w,field.h,t.well);surface.frame_rect(field.x,field.y,field.w,field.h,native_grid_edit==i?t.accent:t.frame);
+        const auto text=native_grid_text[i].empty()?"Auto virtual "+std::to_string(mins[i].columns)+"x"+std::to_string(mins[i].rows):native_grid_text[i];surface.stroke_text_line(field.x+5,field.y+8,text,native_grid_text[i].empty()?t.text_dim:t.text,11);
+      }
+      surface.stroke_text_line(r.x+r.w/2+10,r.y+263,"Cols x rows if known; blank = virtual",t.text_dim,10);
+    }
+    if(!native_grid_error.empty()){auto err=native_grid_error;while(!err.empty()&&stroke_text_width(err,10)>r.w-30)err.pop_back();surface.stroke_text_line(r.x+15,r.y+r.h-99,err,t.warn,10);}
+    surface.stroke_text_line(r.x+15,r.y+r.h-77,"External raw cells retained; virtual canvas if original grid is unknown.",t.text_dim,10);
     surface.fill_rect(r.x+12,r.y+r.h-52,105,34,t.well);surface.stroke_text_line(r.x+22,r.y+r.h-41,"Skip layout",t.text,11);
     surface.fill_rect(r.x+r.w-126,r.y+r.h-52,114,34,t.accent_dark);surface.stroke_text_line(r.x+r.w-107,r.y+r.h-41,"Import",t.text,11);
   };
@@ -1074,6 +1135,8 @@ int main(int argc, char** argv) {
     if(button==Button4){native_profile_scroll=std::max(0,native_profile_scroll-1);return;}
     if(button==Button5){native_profile_scroll=std::min(std::max(0,static_cast<int>(native_profiles.profiles.size())-8),native_profile_scroll+1);return;}
     if(button!=Button1)return;
+    if(native_profile_slot)for(int i=0;i<2;++i)if(Rect{r.x+r.w/2+10,r.y+165+i*54,r.w/2-24,28}.contains(x,y)){native_grid_edit=i;native_grid_error.clear();return;}
+    native_grid_edit=-1;
     if(Rect{r.x+12,r.y+r.h-52,105,34}.contains(x,y)){native_profile_pending=false;session.set_response("Native layout skipped; factory workspace",true);std::fprintf(stderr,"native-view: layout skipped\n");return;}
     if(Rect{r.x+r.w-126,r.y+r.h-52,114,34}.contains(x,y)){apply_native_profile();return;}
     const auto slots=picker_profile_rows();for(std::size_t i=0;i<slots.size();++i)if(Rect{r.x+12,r.y+40+static_cast<int>(i)*29,r.w/2-18,25}.contains(x,y)){native_profile_slot=slots[i];native_page=0;const auto& pages=native_profiles.profiles.at(native_profile_slot).pages;if(pages.size()==1&&pages.begin()->first<=10)native_page=pages.begin()->first;return;}
@@ -1165,7 +1228,7 @@ int main(int argc, char** argv) {
       ui.set_command_overlay_placement(session.command_overlay_placement);
       const std::size_t shown_now = visible_window_count(session);
       const auto area=working_area();
-      if(frame_screen==session.screen_view)for(std::size_t i=0;i<session.windows.size();++i)if(frame_cells[i]!=session.windows[i])session.window_pool_grids[i]={};
+      if(frame_screen==session.screen_view)for(std::size_t i=0;i<session.windows.size();++i)if(frame_cells[i]!=session.windows[i]){session.window_pool_grids[i]={};if(session.windows[i]==gma2port::SessionState::WindowType::Empty)session.reset_window_aux(i);}
       if(frame_screen!=session.screen_view) {
         const auto old=static_cast<std::size_t>(frame_screen);
         screen_frames[old]=window_frames;
@@ -2025,6 +2088,7 @@ int main(int argc, char** argv) {
   // log records changes and a once-a-second heartbeat instead of 40 lines a second.
   std::map<int, double> last_logged;
   double last_log = 0.0;
+  std::time_t last_monitor_wall=std::time(nullptr);
   std::optional<double> clear_hold_started;
   std::optional<Time> store_press_time;
   bool store_press_overlay=false,pressed_overlay_key=false;
@@ -2120,6 +2184,16 @@ int main(int argc, char** argv) {
       // wire, but repainting an unchanged frame is pure flicker.
       if (numbered_notice_until>0&&now_s>=numbered_notice_until){numbered_notice_until=0;redraw();}
       else if (animating)redraw();
+      else if(const auto wall=std::time(nullptr);wall!=last_monitor_wall){
+        last_monitor_wall=wall;
+        const auto clock=[](const auto& cells){return std::find(cells.begin(),cells.end(),gma2port::SessionState::WindowType::Clock)!=cells.end();};
+        bool visible=clock(session.windows);
+        for(int n=1;n<=6&&!visible;++n)if(open_mask&(1u<<n)){
+          const auto view=gma2port::SessionState::view_for_public_screen(n);
+          visible=clock(session.view_windows[static_cast<std::size_t>(view)]);
+        }
+        if(visible)redraw();
+      }
     }
     // Drain received DMX each pass. poll() is non-blocking, so an idle rig costs one
     // failed recv() and nothing else. Only redraw when a frame actually arrived:
@@ -2256,7 +2330,15 @@ int main(int argc, char** argv) {
                    static_cast<unsigned>(ev.xkey.state), static_cast<unsigned long>(ks), n,
                    n > 0 ? static_cast<int>(static_cast<unsigned char>(buf[0])) : -1);
 
-      if(native_profile_pending){if(ks==XK_Escape){native_profile_pending=false;session.set_response("Native layout skipped; factory workspace",true);std::fprintf(stderr,"native-view: layout skipped\n");}else if(ks==XK_Return||ks==XK_KP_Enter)apply_native_profile();redraw();break;}
+      if(native_profile_pending){
+        if(native_grid_edit>=0){auto& text=native_grid_text[static_cast<std::size_t>(native_grid_edit)];
+          if(ks==XK_Escape||ks==XK_Return||ks==XK_KP_Enter)native_grid_edit=-1;
+          else if(ks==XK_BackSpace){if(!text.empty())text.pop_back();}
+          else if((ev.xkey.state&ControlMask)&&(ks==XK_a||ks==XK_A))text.clear();
+          else if(n>0&&text.size()<11){for(int i=0;i<n&&text.size()<11;++i)if((buf[i]>='0'&&buf[i]<='9')||buf[i]=='x'||buf[i]=='X')text.push_back(buf[i]);}
+        }else if(ks==XK_Escape){native_profile_pending=false;session.set_response("Native layout skipped; factory workspace",true);std::fprintf(stderr,"native-view: layout skipped\n");}
+        else if(ks==XK_Return||ks==XK_KP_Enter)apply_native_profile();redraw();break;
+      }
       if (backup.visible()) {
         // Modal path input belongs only to Backup. The command prompt underneath
         // is preserved, and Enter never confirms a destructive operation.
@@ -2342,6 +2424,53 @@ int main(int argc, char** argv) {
           redraw();
         }
         break; // modal consumes all keys; never alters pending programmer input
+      }
+      // Text belongs to a focused object-note or stored-cue cell editor,
+      // not the desk's command line. The editor never writes the live programmer.
+      if(session.focus_window<session.windows.size()){
+        const auto cell=session.focus_window;using namespace gma2port;
+        const auto wt=session.windows[cell];
+        if((wt==SessionState::WindowType::SequenceContent||wt==SessionState::WindowType::SequenceTracking)&&session.sequence_windows[cell].editing){
+          std::optional<SequenceEditKey> action;
+          if(ks==XK_Escape)action=SequenceEditKey::Escape;
+          else if(ks==XK_Return||ks==XK_KP_Enter)action=SequenceEditKey::Enter;
+          else if(ks==XK_BackSpace)action=SequenceEditKey::Backspace;
+          else if(ks==XK_Delete)action=SequenceEditKey::Delete;
+          else if(n>0&&buf[0]>=32)action=SequenceEditKey::Insert;
+          if(action){auto result=sequence_window_edit_key(console,session.sequence_windows[cell],*action,n>0?std::string_view(buf,static_cast<std::size_t>(n)):std::string_view{});if(!result.message.empty())session.set_response(result.message,result.ok);std::fprintf(stderr,"sequence-sheet: edit ok=%d\n",result.ok?1:0);redraw();}break;
+        }
+        if(const auto monitor=monitor_kind_of(wt);monitor&&session.monitor_windows[cell].editor!=MonitorEditor::Closed){
+          auto& st=session.monitor_windows[cell];const auto slot=visible_slot_of(session,cell);
+          auto frame=window_frames.frame(slot).rect();
+          std::optional<InfoEditKey> action;
+          if(ks==XK_Escape)action=InfoEditKey::Escape;
+          else if(ks==XK_Return||ks==XK_KP_Enter)action=InfoEditKey::Enter;
+          else if(ks==XK_BackSpace)action=InfoEditKey::Backspace;else if(ks==XK_Delete)action=InfoEditKey::Delete;
+          else if(ks==XK_Left)action=InfoEditKey::Left;else if(ks==XK_Right)action=InfoEditKey::Right;
+          else if(ks==XK_Up)action=InfoEditKey::Up;else if(ks==XK_Down)action=InfoEditKey::Down;
+          else if(ks==XK_Home)action=InfoEditKey::Home;else if(ks==XK_End)action=InfoEditKey::End;
+          else if(ks==XK_Page_Up)action=InfoEditKey::PageUp;else if(ks==XK_Page_Down)action=InfoEditKey::PageDown;
+          else if((ev.xkey.state&ControlMask)&&(ks==XK_a||ks==XK_A))action=InfoEditKey::SelectAll;
+          else if(n>0&&static_cast<unsigned char>(buf[0])>=32)action=InfoEditKey::Insert;
+          if(action){auto result=monitor_window_edit_key(console,st,*monitor,frame,*action,n>0?std::string_view(buf,static_cast<std::size_t>(n)):std::string_view{},(ev.xkey.state&ShiftMask)!=0);if(!result.message.empty())session.set_response(result.message,result.ok);std::fprintf(stderr,"monitor-edit: kind=%d editor=%d ok=%d\n",static_cast<int>(*monitor),static_cast<int>(st.editor),result.ok?1:0);redraw();}break;
+        }
+        if(wt==SessionState::WindowType::Info&&session.info_windows[cell].editor_focused){
+          auto& st=session.info_windows[cell];const auto slot=visible_slot_of(session,cell);
+          auto layout=info_window_layout(window_frames.frame(slot).rect());
+          const auto target=info_presentation(session,summary,cell);
+          std::optional<InfoEditKey> action;
+          if(ks==XK_Escape)action=InfoEditKey::Escape;
+          else if(ks==XK_Return||ks==XK_KP_Enter)action=InfoEditKey::Enter;
+          else if(ks==XK_BackSpace)action=InfoEditKey::Backspace;
+          else if(ks==XK_Delete)action=InfoEditKey::Delete;
+          else if(ks==XK_Left)action=InfoEditKey::Left;else if(ks==XK_Right)action=InfoEditKey::Right;
+          else if(ks==XK_Up)action=InfoEditKey::Up;else if(ks==XK_Down)action=InfoEditKey::Down;
+          else if(ks==XK_Home)action=InfoEditKey::Home;else if(ks==XK_End)action=InfoEditKey::End;
+          else if(ks==XK_Page_Up)action=InfoEditKey::PageUp;else if(ks==XK_Page_Down)action=InfoEditKey::PageDown;
+          else if((ev.xkey.state&ControlMask)&&(ks==XK_a||ks==XK_A))action=InfoEditKey::SelectAll;
+          else if(n>0&&static_cast<unsigned char>(buf[0])>=32)action=InfoEditKey::Insert;
+          if(action){auto result=info_edit_key(st,console.info_notes(),target,layout,*action,n>0?std::string_view(buf,static_cast<std::size_t>(n)):std::string_view{},(ev.xkey.state&ShiftMask)!=0);if(!result.message.empty())session.set_response(result.message,result.ok);if(result.changed)std::fprintf(stderr,"info-window: object note edited\n");redraw();}break;
+        }
       }
       if (session.setup_tab == gma2port::SessionState::SetupTab::Types &&
           session.setup_type_filter_edit &&
@@ -2851,6 +2980,17 @@ int main(int argc, char** argv) {
       }
       const bool wing_hit=overlay_visible()&&
         gma2port::ConsolePanel::overlay_rect(win.width,win.height,ui.theme()).contains(ev.xbutton.x,ev.xbutton.y);
+      // Clicking an exposed hardware/command field or a floating Overlay
+      // ends an object-note / stored-cue cell typing session. An armed manual
+      // Info object pick is independent and survives changing hosts.
+      if(session.focus_window<session.windows.size()){
+        const auto cell=session.focus_window;const auto slot=gma2port::visible_slot_of(session,cell);
+        const auto frame=window_frames.frame(slot).rect();
+        if(wing_hit||!frame.contains(ev.xbutton.x,ev.xbutton.y)){
+          gma2port::info_blur_editor(session.info_windows[cell]);session.info_windows[cell].link_menu_open=false;
+          session.sequence_windows[cell].editing.reset();session.sequence_windows[cell].edit_buffer.clear();gma2port::monitor_cancel_transient(session.monitor_windows[cell]);
+        }
+      }
       if(wing_hit&&ev.xbutton.button!=Button1)break;
       if (!wing_hit&&session.view == gma2port::SessionState::View::Setup) {
         auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
@@ -4002,6 +4142,53 @@ int main(int argc, char** argv) {
         // 6 while the renderer drew 3, so every window_body_rect derived below was a different
         // rectangle from the one on screen -- the dialog's own tabs reported as "outside".
         const std::size_t shown = visible_window_count(session);
+        // New content sheets and the Info editor own their actual controls.
+        // Test the topmost full frame before generic title-ball/move handlers:
+        // Info's Pick/Link are real title controls rather than window drags.
+        if(session.has_workspace()&&!th.external_playback()&&window_frames.size()>0){
+          std::size_t cell=SessionState::kNoWindow,slot_hit=SessionState::kNoWindow;
+          for(std::size_t i=0;i<session.windows.size();++i){const auto slot=visible_slot_of(session,i);if(slot==SessionState::kNoWindow||slot>=shown)continue;const auto frame=window_frames.frame(slot).rect();if(frame.contains(mx,my)){cell=i;slot_hit=slot;}}
+          for(std::size_t i=0;i<session.windows.size();++i)if(i!=cell){info_blur_editor(session.info_windows[i]);session.info_windows[i].link_menu_open=false;session.sequence_windows[i].editing.reset();if(session.monitor_windows[i].editor!=MonitorEditor::Closed||session.monitor_windows[i].options_open||session.monitor_windows[i].chooser_open)monitor_cancel_transient(session.monitor_windows[i]);}
+          if(cell!=SessionState::kNoWindow){const auto frame=window_frames.frame(slot_hit).rect();const auto wt=session.windows[cell];
+            if(const auto monitor=monitor_kind_of(wt);monitor){
+              auto& state=session.monitor_windows[cell];const auto layout=monitor_window_layout(frame,*monitor,state);
+              const bool modal=state.editor!=MonitorEditor::Closed||state.options_open||state.chooser_open;
+              const bool resize=window_frames.corner_at(mx,my,12)>=0;
+              if(!resize||modal){
+                auto result=monitor_window_click(console,programmer,state,*monitor,frame,mx,my,ev.xbutton.button,monitor_metadata(session,summary));
+                if(result.consumed){session.focus_window=cell;if(!result.message.empty())session.set_response(result.message,result.ok);std::fprintf(stderr,"monitor-window: kind=%d cell=%zu editor=%d ok=%d\n",static_cast<int>(*monitor),cell,static_cast<int>(state.editor),result.ok?1:0);redraw();break;}
+              }
+              if(ev.xbutton.button==Button1&&(resize||layout.title.contains(mx,my))){
+                if(!resize&&pending_verb_from_word(line.text())==PendingVerb::Delete){session.windows[cell]=SessionState::WindowType::Empty;session.reset_window_aux(cell);session.focus_window=SessionState::kNoWindow;line.clear();session.set_response("Deleted window only",true);redraw();break;}
+                session.focus_window=cell;session.drag_window=static_cast<int>(slot_hit);window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);session.drag_mode=resize?gma2port::DragMode::Resize:gma2port::DragMode::Move;session.drag_press_x=mx;session.drag_press_y=my;redraw();break;
+              }
+            }else if(wt==SessionState::WindowType::Info){
+              auto& state=session.info_windows[cell];const auto lay=info_window_layout(frame);const auto target=info_presentation(session,summary,cell);
+              info_sync_target(state,target.key);const auto note=target.key?console.info_notes().text(*target.key):std::string_view{};
+              const auto hit=info_window_hit(lay,state,note,mx,my);
+              if(ev.xbutton.button==Button4||ev.xbutton.button==Button5){const int dir=ev.xbutton.button==Button4?-1:1;info_scroll(state,lay,note,(ev.xbutton.state&ShiftMask)?0:dir*3,(ev.xbutton.state&ShiftMask)?dir*3:0);redraw();break;}
+              if(hit.kind==InfoHitKind::Resize||hit.kind==InfoHitKind::Title){
+                // The Info title is taller than the generic 18px band, so its
+                // measured full-frame title and resize grip use the same actual drag.
+                if(ev.xbutton.button==Button1){
+                  if(hit.kind==InfoHitKind::Title&&pending_verb_from_word(line.text())==PendingVerb::Delete){session.windows[cell]=SessionState::WindowType::Empty;session.reset_window_aux(cell);session.focus_window=SessionState::kNoWindow;line.clear();session.set_response("Deleted window only",true);redraw();break;}
+                  info_blur_editor(state);session.focus_window=cell;session.drag_window=static_cast<int>(slot_hit);window_frames.apply_drag(0,gma2port::DragMode::Idle,0,0,0,0,{},0,0);session.drag_mode=hit.kind==InfoHitKind::Resize?gma2port::DragMode::Resize:gma2port::DragMode::Move;session.drag_press_x=mx;session.drag_press_y=my;redraw();break;
+                }
+              }else if(ev.xbutton.button==Button1){
+                session.focus_window=cell;
+                if(hit.kind==InfoHitKind::Options||hit.kind==InfoHitKind::Link){info_blur_editor(state);state.link_menu_open=!state.link_menu_open;}
+                else if(hit.kind==InfoHitKind::LinkChoice&&hit.link_choice>=0&&hit.link_choice<5){info_set_link(state,static_cast<InfoLink>(hit.link_choice));std::fprintf(stderr,"info-window: link=%d\n",hit.link_choice);}
+                else if(hit.kind==InfoHitKind::Pick){if(!line.empty())session.set_response("Clear the pending command before Info pick",false);else{cancel_info_picks();info_arm_pick(state);session.set_response("Select something for Info",true);std::fprintf(stderr,"info-window: pick armed\n");}}
+                else if(hit.kind==InfoHitKind::Text){if(!info_focus_editor(state,console.info_notes(),target,lay,hit.caret))session.set_response("Info: select an editable object with known notes",false);}
+                else if(hit.kind==InfoHitKind::VerticalScroll||hit.kind==InfoHitKind::HorizontalScroll)info_scroll_to(state,lay,note,hit.kind,hit.fraction);
+                redraw();break;
+              }else break;
+            }else if(wt==SessionState::WindowType::SequenceContent||wt==SessionState::WindowType::SequenceTracking){
+              const Rect body{frame.x,frame.y+18,frame.w,std::max(0,frame.h-18)};
+              if(body.contains(mx,my)&&window_frames.corner_at(mx,my,12)<0){session.focus_window=cell;auto result=sequence_window_click(console,&programmer,session.sequence_windows[cell],wt==SessionState::WindowType::SequenceContent?SequenceWindowKind::Content:SequenceWindowKind::Tracking,body,mx,my,ev.xbutton.button,(ev.xbutton.state&ShiftMask)!=0,ev.xbutton.time);if(!result.message.empty())session.set_response(result.message,result.ok);if(result.consumed){std::fprintf(stderr,"sequence-sheet: %s cell=%zu ok=%d\n",wt==SessionState::WindowType::SequenceContent?"content":"tracking",cell,result.ok?1:0);redraw();break;}}
+            }
+          }
+        }
         // The YELLOW BALL on a window title opens that window's Sheet Options (§A1). Checked BEFORE
         // the move/resize gestures: the ball lives INSIDE the title band, so a press on it started a
         // window MOVE and broke out of the handler -- the ball existed, was drawn, and could never be
@@ -5152,7 +5339,7 @@ int main(int argc, char** argv) {
             if (!body.empty()) {
               if(session.windows[cell_idx]==SessionState::WindowType::ViewPool){
                 const int idx=pool_grid_at(pool_grid_layout(body,session.pool_grid_for(cell_idx)),mx,my);
-                if(idx>=0){const int id=1+session.pool_scroll_for(cell_idx)+idx;if(line.empty()){if(const auto* chosen=session.user_views.find(id)){restore_view(*chosen);session.set_response("Recalled "+chosen->name,true);std::fprintf(stderr,"view-pool: recalled view=%d\n",id);}else session.set_response("Empty View pool slot",false);}else session.set_response("View pool recall requires empty command line",false);}
+                if(idx>=0){const int id=1+session.pool_scroll_for(cell_idx)+idx;if(line.empty()){if(const auto* chosen=session.user_views.find(id)){if(!accept_info_pick({gma2port::InfoObjectKind::View,static_cast<int>(native_profile_slot?native_profile_slot:1),id})){restore_view(*chosen);session.set_response("Recalled "+chosen->name,true);std::fprintf(stderr,"view-pool: recalled view=%d\n",id);}}else session.set_response("Empty View pool slot",false);}else session.set_response("View pool recall requires empty command line",false);}
                 redraw();break;
               }
               if (session.windows[cell_idx] == SessionState::WindowType::Setup) {
@@ -5613,6 +5800,21 @@ int main(int argc, char** argv) {
                 }else {
                   if(idx>=pitems)break;
                   entry=(*pool_src)[idx];slot_occupied=true;
+                }
+                if(slot_occupied&&ev.xbutton.button==Button1&&line.empty()){
+                  using IK=gma2port::InfoObjectKind;gma2port::InfoObjectKey object;
+                  const int id=std::atoi(entry.number.c_str());
+                  switch(kind_this){
+                    case PoolKind::Fixture:object={IK::Fixture,id,0};break;
+                    case PoolKind::Group:object={IK::Group,id,0};break;
+                    case PoolKind::Sequence:object={IK::Sequence,id,0};break;
+                    case PoolKind::Effect:object={IK::Effect,id,0};break;
+                    case PoolKind::Macro:object={IK::Macro,id,0};break;
+                    case PoolKind::Timer:object={IK::Timer,id,0};break;
+                    case PoolKind::Preset:{const auto dot=entry.number.find('.');if(dot!=std::string::npos)object={IK::Preset,std::atoi(entry.number.substr(0,dot).c_str()),std::atoi(entry.number.substr(dot+1).c_str())};break;}
+                    default:break;
+                  }
+                  if(accept_info_pick(object)){redraw();break;}
                 }
                 const bool is_fixture = kind_this == gma2port::PoolKind::Fixture;
                 // §A1: a right click edits the ELEMENT instead of acting on it. The pool had no
@@ -7475,7 +7677,7 @@ int main(int argc, char** argv) {
       // Moving or resizing a working window (§A2). Absolute from the press point, so a fast drag and
       // a slow one land in the same place.
       if (session.drag_window >= 0 && session.drag_mode != gma2port::DragMode::Idle) {
-        if(session.drag_mode==gma2port::DragMode::Resize){std::size_t visible=0;for(std::size_t i=0;i<session.windows.size();++i)if(session.windows[i]!=gma2port::SessionState::WindowType::Empty){if(visible++==static_cast<std::size_t>(session.drag_window)){session.window_pool_grids[i]={};break;}}}
+        if(ev.xmotion.x!=session.drag_press_x||ev.xmotion.y!=session.drag_press_y){std::size_t visible=0;for(std::size_t i=0;i<session.windows.size();++i)if(session.windows[i]!=gma2port::SessionState::WindowType::Empty){if(visible++==static_cast<std::size_t>(session.drag_window)){session.window_native_geometry[i]={};if(session.drag_mode==gma2port::DragMode::Resize)session.window_pool_grids[i]={};break;}}}
         const auto area = gma2port::Workspace::window_area_rect(win.width, win.height, ui.theme());
         window_frames.apply_drag(static_cast<std::size_t>(session.drag_window), session.drag_mode,
                                  session.drag_press_x, session.drag_press_y,

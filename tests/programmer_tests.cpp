@@ -517,8 +517,55 @@ void test_preset_link_exact_source_mapping() {
   CHECK(p.attributes().at({8,"red"})==70);
 }
 
+// Relative dimmer key zero must NOT occupy a mapped source slot. Otherwise a
+// one-target recall reports success but silently omits every color attribute.
+void test_relative_dimmer_with_mapped_attributes() {
+  using namespace gma2port;
+  Programmer p;
+  const int key=Programmer::preset_key(4,5);
+  Programmer::Preset look;
+  look.values[0]=42;
+  look.attributes[{101,"red"}]=17;
+  look.attributes[{101,"blue"}]=63;
+  look.attributes[{202,"green"}]=81;
+  p.set_presets({{key,look}});
+  CHECK(p.apply_preset_at(4,5,{8}).ok);
+  CHECK(p.raw_values().at(8)==42);
+  CHECK(p.attributes().at({8,"red"})==17);
+  CHECK(p.attributes().at({8,"blue"})==63);
+  CHECK(p.preset_links().dimmers.at(8)==(PresetLink{key,0,{}}));
+  CHECK(p.preset_links().attributes.at({8,"red"})==(PresetLink{key,101,"red"}));
+  CHECK(p.preset_links().attributes.at({8,"blue"})==(PresetLink{key,101,"blue"}));
+  CHECK(!p.attributes().count({8,"green"}));
+  Programmer multi;
+  multi.set_presets({{key,look}});
+  CHECK(multi.apply_preset_at(4,5,{8,9,10}).ok);
+  for(int target:{8,9,10}){
+    CHECK(multi.raw_values().at(target)==42);
+    CHECK(multi.preset_links().dimmers.at(target)==(PresetLink{key,0,{}}));
+  }
+  CHECK(multi.attributes().at({8,"red"})==17);
+  CHECK(multi.attributes().at({8,"blue"})==63);
+  CHECK(multi.attributes().at({9,"green"})==81);
+  CHECK(multi.preset_links().attributes.at({9,"green"})==(PresetLink{key,202,"green"}));
+  CHECK(!multi.attributes().count({10,"green"}));
+  // An authored concrete-source dimmer still overrides the relative dimmer
+  // on its mapped target and retains the exact concrete source link.
+  look.values[101]=53;
+  Programmer concrete;
+  concrete.set_presets({{key,look}});
+  CHECK(concrete.apply_preset_at(4,5,{8,9}).ok);
+  CHECK(concrete.raw_values().at(8)==53 && concrete.raw_values().at(9)==42);
+  CHECK(concrete.preset_links().dimmers.at(8)==(PresetLink{key,101,{}}));
+  CHECK(concrete.preset_links().dimmers.at(9)==(PresetLink{key,0,{}}));
+  CHECK(concrete.attributes().at({8,"red"})==17);
+  CHECK(concrete.attributes().at({9,"green"})==81);
+  std::cout<<"ok: relative dimmer does not consume mapped color fixture targets\n";
+}
+
 int main() {
   test_preset_link_exact_source_mapping();
+  test_relative_dimmer_with_mapped_attributes();
   test_selection_order_and_groups();
   test_at_absolute_sets_values();
   test_at_full_and_zero();

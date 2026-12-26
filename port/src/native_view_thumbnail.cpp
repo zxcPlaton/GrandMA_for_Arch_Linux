@@ -20,7 +20,7 @@ std::size_t rebuild_native_view_thumbnails(SessionState& session,const Ui& ui,co
     std::size_t made=0;
     for(const auto& [id,screen]:targets){const auto* view=session.user_views.find(id);if(!view)continue;const auto& a=view->screens.at(screen);
         Surface canvas(960,screen==1?384:480);canvas.clear(ui.theme().background);
-        scratch->windows=a.windows;scratch->focus_window=a.focus;scratch->window_pool_kind=a.pools;scratch->window_pool_grids=a.pool_grids;
+        scratch->windows=a.windows;scratch->focus_window=a.focus;scratch->window_pool_kind=a.pools;scratch->window_pool_grids=a.pool_grids;for(std::size_t i=0;i<a.windows.size();++i)scratch->restore_window_options(i,a.options[i]);
         scratch->screen_view=SessionState::view_for_public_screen(screen);scratch->sheet_options={};scratch->window_pool_scroll.fill(0);
         StageScreenSettings stage;stage.enabled=a.stage_3d;stage.scenery_visible=a.stage_scenery_visible;stage.camera.wireframe=a.stage_wireframe;
         if(a.stage_camera)stage.camera=*a.stage_camera;
@@ -31,7 +31,9 @@ std::size_t rebuild_native_view_thumbnails(SessionState& session,const Ui& ui,co
             canvas.push_viewport(q.x,q.y,q.w,q.h);canvas.fill_rect(0,0,q.w,q.h,ui.theme().well);canvas.frame_rect(0,0,q.w,q.h,ui.theme().frame);
             const int title=std::min(18,q.h);canvas.fill_rect(1,1,std::max(0,q.w-2),std::max(0,title-1),ui.theme().panel_dark);
             auto label=std::string(Ui::window_type_name(static_cast<std::size_t>(kind)));while(!label.empty()&&stroke_text_width(label,10)>q.w-6)label.pop_back();if(title>11)canvas.stroke_text_line(3,3,label,ui.theme().text,10);
-            if(q.w>=kMinWindowW&&q.h>=kMinWindowH){SheetKind sheet;if(sheet_kind_of_window(static_cast<int>(kind),sheet))initialize_sheet_window(*scratch,i,sheet);ui.render_window(canvas,0,title,q.w,q.h-title,kind,summary,browser,*scratch,0,i);}
+            if(const auto monitor=monitor_kind_of(kind);monitor&&scratch->console){render_monitor_window(canvas,ui.theme(),{0,0,q.w,q.h},*scratch->console,scratch->programmer,scratch->monitor_windows[i],*monitor,monitor_metadata(*scratch,summary));}
+            else if(kind==SessionState::WindowType::Info&&scratch->console){render_info_window(canvas,ui.theme(),info_window_layout({0,0,q.w,q.h}),scratch->info_windows[i],info_presentation(*scratch,summary,i),scratch->console->info_notes());}
+            else if(q.w>=kMinWindowW&&q.h>=kMinWindowH){SheetKind sheet;if(sheet_kind_of_window(static_cast<int>(kind),sheet))initialize_sheet_window(*scratch,i,sheet);ui.render_window(canvas,0,title,q.w,q.h-title,kind,summary,browser,*scratch,0,i);}
             canvas.pop_viewport(q.x,q.y,canvas.width(),canvas.height());
         }
         if(auto thumb=ViewThumbnail::capture(canvas,{0,0,canvas.width(),canvas.height()})){if(session.user_views.set_thumbnail(id,*thumb))++made;}

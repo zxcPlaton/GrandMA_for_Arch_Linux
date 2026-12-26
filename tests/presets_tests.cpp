@@ -18,8 +18,8 @@ namespace {
 using gma2port::PresetPoolInput;
 using gma2port::PresetType;
 
-// Builds a DB_PRESET_TYPE-shaped body: u32 len, name, u32 pretty-len, pretty.
-std::vector<std::byte> type_body(const std::string& name, const std::string& pretty) {
+// Builds a measured class31 body: name, pretty name, duplicated u32 type index.
+std::vector<std::byte> type_body(const std::string& name, const std::string& pretty, unsigned index = 0) {
     std::vector<std::byte> body;
     const auto push_u32 = [&](std::uint32_t v) {
         for (int i = 0; i < 4; ++i)
@@ -33,25 +33,27 @@ std::vector<std::byte> type_body(const std::string& name, const std::string& pre
     push_u32(static_cast<std::uint32_t>(pretty.size()));
     for (const char c : pretty)
         body.push_back(static_cast<std::byte>(static_cast<unsigned char>(c)));
+    push_u32(index); push_u32(index);
     return body;
 }
 
 void test_type_name_is_read_from_the_record() {
-    const auto body = type_body("COLOR", "Color");
+    const auto body = type_body("COLOR", "Color", 4);
     const auto types = gma2port::read_preset_types(body.data(), body.size(), 0, body.size());
     assert(types.size() == 1);
     assert(types[0].name == "COLOR");
     assert(types[0].pretty == "Color");
+    assert(types[0].number == 4);
     std::cout << "ok: a preset type's name comes from the show's own record\n";
 }
 
 void test_missing_pretty_name_falls_back_to_the_short_one() {
-    const auto body = type_body("GOBO", "");
+    const auto body = type_body("GOBO", "", 3);
     const auto types = gma2port::read_preset_types(body.data(), body.size(), 0, body.size());
     assert(types.size() == 1);
     assert(types[0].name == "GOBO");
     // Falling back is the honest choice: a show that stores no pretty name still names the type.
-    assert(types[0].pretty == "GOBO");
+    assert(types[0].pretty == "GOBO" && types[0].number == 3);
     std::cout << "ok: a type with no pretty name still names itself\n";
 }
 
@@ -163,26 +165,26 @@ void test_numbering_is_type_dot_slot() {
     PresetPoolInput in;
     in.slots_by_type = {{"", "", "", ""}, {"", "wash move", "spot move"}, {"", "", "", "", "red"}};
     std::vector<PresetType> types(3);
-    types[0].number = 1;
+    types[0].number = 0;
     types[0].pretty = "All";
-    types[1].number = 2;
+    types[1].number = 1;
     types[1].pretty = "Dimmer";
-    types[2].number = 3;
+    types[2].number = 2;
     types[2].pretty = "Position";
 
     const auto e = gma2port::build_preset_entries(in, types);
     assert(e.size() == 4U + 3U + 5U);
     // The desk addresses a preset as "<type>.<slot>"; the first entry of the second group must be
-    // "2.1" even though its name is empty.
-    assert(e[4].number == "2.1");
+    // "1.1" even though its name is empty.
+    assert(e[4].number == "1.1");
     assert(e[4].name.empty());
-    assert(e[4].type == 2);
+    assert(e[4].type == 1);
     assert(e[4].slot == 1);
-    assert(e[5].number == "2.2");
+    assert(e[5].number == "1.2");
     assert(e[5].name == "wash move");
-    assert(e[11].number == "3.5");
+    assert(e[11].number == "2.5");
     assert(e[11].name == "red");
-    assert(e[11].type_name == "Position" || e[11].type_name == "Position");
+    assert(e[11].type_name == "Position");
     std::cout << "ok: presets are numbered <type>.<slot>, unnamed slots included\n";
 }
 
@@ -193,9 +195,9 @@ void test_an_unnamed_preset_keeps_its_slot() {
     in.slots_by_type = {{"", "second"}};
     const auto e = gma2port::build_preset_entries(in, {});
     assert(e.size() == 2);
-    assert(e[0].number == "1.1");
+    assert(e[0].number == "0.1");
     assert(e[0].name.empty());
-    assert(e[1].number == "1.2");
+    assert(e[1].number == "0.2");
     assert(e[1].name == "second");
     std::cout << "ok: an unnamed preset still occupies its slot\n";
 }
@@ -239,11 +241,98 @@ void test_no_types_means_numbers_without_labels() {
     in.slots_by_type = {{"a"}};
     const auto e = gma2port::build_preset_entries(in, {});
     assert(e.size() == 1);
-    assert(e[0].number == "1.1");
+    assert(e[0].number == "0.1");
     // No type records: the label stays empty rather than borrowing grandMA's vocabulary, which the
     // show did not provide.
     assert(e[0].type_name.empty());
     std::cout << "ok: without type records the pool shows numbers and no invented labels\n";
+}
+
+void test_sparse_slots_do_not_compact() {
+    PresetPoolInput in;
+    in.slots_by_type.resize(5);
+    in.slots_by_type[4] = {std::nullopt, "First occupied", std::nullopt, ""};
+    in.labels_by_type.resize(5);
+    in.labels_by_type[4] = {"must never be used", "", "", "Unnamed occupied"};
+    const auto e = gma2port::build_preset_entries(in, {{4,"COLOR","Color"}});
+    assert(e.size()==2 && e[0].number=="4.2" && e[1].number=="4.4");
+    assert(e[0].type_name=="Color" && e[1].name=="Unnamed occupied");
+}
+
+// Build exact synthetic native containers, not a generic guessed record tree.
+// All bodies below are generated; no private show bytes are included.
+struct NativeFixture {
+    gma2::Container c{{3,9,63,11,false},{},false};
+    NativeFixture() {
+        for(char ch:std::string("MA DATA\0",8)) c.bytes.push_back(static_cast<std::byte>(ch));
+        put(0x03093f0b);
+    }
+    void put(std::uint32_t val) {
+        for(unsigned k=0;k<4;++k)c.bytes.push_back(static_cast<std::byte>((val>>(8*k))&255u));
+    }
+    void set(std::size_t p,std::uint32_t val) {
+        for(unsigned k=0;k<4;++k)c.bytes[p+k]=static_cast<std::byte>((val>>(8*k))&255u);
+    }
+    std::size_t begin(unsigned cls,std::size_t header=0) {
+        const auto start=c.bytes.size();put(cls);put(0);put(0);
+        c.bytes.resize(c.bytes.size()+header);return start;
+    }
+    void end(std::size_t p) {set(p+4,static_cast<std::uint32_t>(c.bytes.size()));}
+    void push(const std::vector<std::byte>& bytes) {
+        c.bytes.insert(c.bytes.end(),bytes.begin(),bytes.end());
+    }
+};
+NativeFixture make_native_presets(bool bad_index=false,bool bad_class=false) {
+    NativeFixture f;
+    auto setup=f.begin(27,68);f.put(1);
+    auto table=f.begin(30,32);f.put(5);
+    const char* names[]={"ALL","DIMMER","POSITION","GOBO","COLOR"};
+    for(unsigned i=0;i<5;++i){
+        auto t=f.begin(31);f.push(type_body(names[i],names[i],bad_index&&i==4?3:i));f.end(t);
+    }
+    f.end(table);f.end(setup);
+    auto pool=f.begin(62,72);f.put(10);
+    for(unsigned type=0;type<10;++type){
+        if(type!=1&&type!=4){f.put(0);continue;}
+        auto t=f.begin(64,24);f.put(5);
+        for(unsigned slot=1;slot<=5;++slot){
+            if(slot!=1&&slot!=5){f.put(0);continue;}
+            auto p=f.begin(bad_class&&type==4&&slot==5?66:65);
+            f.push(preset_body("Synthetic",u32_bytes({0,0,0,0,0x42380000u,0,0,0x3fe3fffeu,0,0,0,0,0})));
+            f.end(p);
+        }
+        f.end(t);
+    }
+    f.end(pool);
+    return f;
+}
+void test_exact_native_inventory_and_refusal() {
+    using State=gma2port::NativePresetPool::State;
+    auto f=make_native_presets();
+    auto n=gma2port::decode_native_preset_pool(f.c);
+    assert(n.status==State::Ok && n.types.size()==5 && n.objects.size()==4);
+    assert(n.types[4].number==4 && n.types[4].name=="COLOR");
+    assert(n.objects[0].entry.number=="1.1" && n.objects[1].entry.number=="1.5");
+    assert(n.objects[2].entry.number=="4.1" && n.objects[3].entry.number=="4.5");
+    for(const auto& o:n.objects) {
+        assert(o.entry.name=="Synthetic");
+        auto v=gma2port::read_preset_values(f.c.bytes.data(),f.c.bytes.size(),o.record.payload_offset,o.record.end_offset,o.entry.type);
+        assert(v.size()==1 && v[0].percent==46.0);
+    }
+    assert(gma2port::decode_native_preset_pool(make_native_presets(true,false).c).status==State::Corrupt);
+    assert(gma2port::decode_native_preset_pool(make_native_presets(false,true).c).status==State::Corrupt);
+    auto trunc=make_native_presets();trunc.c.bytes.pop_back();
+    auto refused=gma2port::decode_native_preset_pool(trunc.c);
+    assert(refused.status==State::Corrupt && refused.objects.empty() && refused.types.empty());
+    auto old=make_native_presets();old.c.version.patch=59;old.set(8,0x03093b0b);
+    assert(gma2port::decode_native_preset_pool(old.c).status==State::Unsupported);
+    NativeFixture none;
+    assert(gma2port::decode_native_preset_pool(none.c).status==State::Missing);
+    auto malformed=type_body("COLOR","Color",4);malformed.back()=std::byte{1};
+    assert(gma2port::read_preset_types(malformed.data(),malformed.size(),0,malformed.size()).empty());
+    malformed=type_body("COLOR","Color",4);malformed.pop_back();
+    assert(gma2port::read_preset_types(malformed.data(),malformed.size(),0,malformed.size()).empty());
+    std::cout<<"ok: exact sparse native pool, zero-based type, and corruption/version refusal\n";
 }
 
 void test_empty_input_is_empty_output() {
@@ -342,6 +431,8 @@ int main() {
     test_targeted_simple_preset_reads_channel_and_value();
     test_multi_entry_records_decode_and_sentinel_never_becomes_a_value();
     test_numbering_is_type_dot_slot();
+    test_sparse_slots_do_not_compact();
+    test_exact_native_inventory_and_refusal();
     test_an_unnamed_preset_keeps_its_slot();
     test_no_types_means_numbers_without_labels();
     test_empty_input_is_empty_output();

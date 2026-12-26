@@ -108,6 +108,7 @@ ObjectKind kind_from_word(const std::string& w) {
     return ObjectKind::Preview;
   if (w == "timer" || w == "timers")
     return ObjectKind::Timer;
+  if(w=="effect"||w=="effects")return ObjectKind::Effect;
   return ObjectKind::None;
 }
 
@@ -451,6 +452,7 @@ const char* object_kind_name(ObjectKind kind) {
     return "Preview";
   case ObjectKind::Timer:
     return "Timer";
+  case ObjectKind::Effect:return "Effect";
   case ObjectKind::None:
     break;
   }

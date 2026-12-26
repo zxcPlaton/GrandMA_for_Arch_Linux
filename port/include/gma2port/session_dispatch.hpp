@@ -134,6 +134,7 @@ inline Programmer::Result dispatch_command(const Command& cmd, SessionState& ses
                                 : "Window: unknown type '" + cmd.window_type + "'";
         } else {
           session.windows[cell] = type;
+          session.reset_window_aux(cell);
           session.focus_window = cell;
           {
             SheetKind sk_new;

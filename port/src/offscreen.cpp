@@ -12,6 +12,7 @@
 #include "gma2port/console.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/native_executor_import.hpp"
+#include "gma2port/native_info_notes.hpp"
 #include "gma2port/pool.hpp"
 #include "gma2port/show_load.hpp"
 #include "gma2port/show_summary.hpp"
@@ -320,6 +321,11 @@ int main(int argc, char** argv) {
     // instead of overwriting it with the text format. The harness never set it, so a Save in
     // offscreen destroyed the target .show.gz ("gma2port-show 1").
     console.set_source_show(summary.file);
+    try{
+      auto notes=gma2port::decode_native_info_notes(gma2::read_container(summary.file));
+      std::printf("native-info: known=%zu diagnostics=%zu\n",notes.known_objects.size(),notes.diagnostics.size());
+      console.install_native_info_notes(std::move(notes.notes),std::move(notes.known_objects));
+    }catch(const std::exception&){std::printf("native-info: source unavailable; object note data unknown\n");}
   }
   // Commands replay AFTER the patch and preset pools are loaded, so an offscreen command like
   // `Preset 4.1` recalls real show values rather than failing on an unloaded pool. There is ONE

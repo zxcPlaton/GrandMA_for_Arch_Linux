@@ -6,6 +6,7 @@
 #include "gma2port/fade.hpp"
 #include "gma2port/patch.hpp"
 #include "gma2port/programmer.hpp"
+#include "gma2port/info_window.hpp"
 
 #include <cstdint>
 #include <map>
@@ -65,6 +66,23 @@ struct StoredCue {
     std::optional<CueGoto> command;
 };
 
+// Read-only cue data used by the playback evaluator and the real Sequence
+// Content/Tracking sheets. Raw DMX, fixture dimmers, and other attributes
+// are separate key spaces throughout; a sheet never reinterprets an address.
+struct CuePicture {
+    std::map<int,double> values;
+    std::map<int,double> channels;
+    CueAttributes attributes;
+};
+[[nodiscard]] CuePicture tracked_picture(const std::vector<StoredCue>& cues,int sequence,int number);
+enum class CueParameterKind { FixtureDimmer, FixtureAttribute, RawDmx };
+struct CueParameterKey {
+    CueParameterKind kind=CueParameterKind::FixtureDimmer;
+    int id=0;
+    std::string attribute;
+    auto operator<=>(const CueParameterKey&) const=default;
+};
+
 // The running console: cues, a playhead, a fade, and an output.
 //
 // This is the smallest thing that can honestly be called a console rather than a
@@ -107,6 +125,11 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> dmx_frame(std::uint16_t universe) const;
     [[nodiscard]] const std::vector<StoredCue>& cues() const { return cues_; }
     [[nodiscard]] int current_cue() const { return playhead_; }
+    [[nodiscard]] int previous_cue_of(int sequence) const;
+    // Direct stored-cue edit used by the two sequence data sheets. This uses
+    // the same transactional merge and Cue Only shield as Update, without
+    // altering the live programmer or selecting/playing an executor.
+    [[nodiscard]] Result edit_cue_parameter(int sequence,int cue,const CueParameterKey& parameter,double percent,bool cue_only=false);
     // Sequence the playhead is in. Needed so an executor knows which sequence it is
     // playing: without it every executor button fired `Go Cue 1` regardless of the
     // sequence it was assigned to.
@@ -222,7 +245,8 @@ public:
     // A running effect is motion: it has to be re-sampled every frame or it stands
     // still. It previously set neither a fade nor a dirty flag, so an effect only
     // advanced when some other command forced a frame -- on a rig it looked frozen.
-    [[nodiscard]] bool effects_active() const { return effects_.size() != 0; }
+    [[nodiscard]] bool effects_active() const { return effects_.running_count() != 0; }
+    [[nodiscard]] Result stop_effects(const std::vector<int>& numbers);
     // True while a cue in this sequence is waiting on a Time or Follow trigger. The
     // frame loop must keep running or the trigger can never fire: the advance happens
     // in tick(), and a loop that stops ticking because nothing is fading leaves the
@@ -234,7 +258,20 @@ public:
     // format: that writer edits the file it was given (the envelope, every endpoint and each
     // cue level are writable, but records cannot be added), so without a source file there is
     // nothing to edit and the save must fall back to the port's own format rather than pretend.
-    void set_source_show(std::string path) { source_show_ = std::move(path); }
+    void set_source_show(std::string path) { source_show_ = std::move(path);if(!source_show_.empty())info_notes_complete_=false; }
+    [[nodiscard]] const InfoNoteStore& info_notes()const{return info_notes_;}
+    [[nodiscard]] InfoNoteStore& info_notes(){return info_notes_;}
+    [[nodiscard]] bool info_notes_complete()const{return info_notes_complete_;}
+    [[nodiscard]] const std::set<InfoObjectKey>& info_known_objects()const{return info_known_objects_;}
+    [[nodiscard]] bool info_note_known(const InfoObjectKey& key)const{return info_notes_complete_||info_known_objects_.count(key)>0||info_notes_.find(key)!=nullptr;}
+    void restore_info_notes(InfoNoteStore notes,bool complete,std::set<InfoObjectKey> known={}){info_notes_=std::move(notes);info_notes_complete_=complete;info_known_objects_=std::move(known);native_info_baseline_.clear();}
+    // Native decode may know individual empty notes without claiming coverage
+    // of every object family. Retain the baseline for safe native Save refusal.
+    void install_native_info_notes(InfoNoteStore notes,std::set<InfoObjectKey> known){restore_info_notes(std::move(notes),false,std::move(known));native_info_baseline_=info_notes_;}
+    [[nodiscard]] std::optional<InfoObjectKey> last_started_info_object()const{
+        if(last_started_sequence_>0&&last_started_cue_>0)return InfoObjectKey{InfoObjectKind::Cue,last_started_sequence_,last_started_cue_};
+        return {};
+    }
     [[nodiscard]] const std::string& source_show() const { return source_show_; }
     // Changes on EVERY successful Load, even when reloading the same file.
     // Explicit New Show action: replace all authored content and playback, but
@@ -364,6 +401,12 @@ public:
     // on the executor key and the command `Go Executor 201` -- and §A4 says "the executor on which this
     // user pressed Go last", not "the executor they clicked last". Keeping it only in the click handler
     // made the link mode work by mouse and silently fail from the command line.
+    [[nodiscard]] std::optional<std::size_t> playback_executor_of(int sequence)const{
+        const auto i=playback_executor_.find(sequence);
+        if(i==playback_executor_.end()||!executors_||i->second>=executors_->size()||executors_->sequence_of(i->second)!=sequence)return {};
+        return i->second;
+    }
+    [[nodiscard]] double playback_master_of(int sequence)const{return sequence_master(sequence);}
     [[nodiscard]] int last_go_executor() const { return last_go_executor_; }
     void note_go_executor(int index) { last_go_executor_ = index; }
 
@@ -408,6 +451,9 @@ private:
     // Merges the programmer into an existing cue instead of replacing it, keeping
     // that cue's own timing. Rejecting nothing here would let Update invent a cue.
     Result update(const Command& cmd, const Programmer& programmer);
+    Result update_values(const Command& cmd,const std::map<int,double>& values,
+                         const std::map<int,double>& channels,const CueAttributes& attributes,
+                         const PresetLinks& links);
     void refresh_cue_preset_links(Programmer& programmer);
     Result go(int cue_number, double now);
     // Sequence-aware Go: a cue number is only unique inside its sequence.
@@ -538,6 +584,7 @@ private:
     // play the first one: the second Go answered "no cue after 1 in sequence 2". A console runs
     // sequences independently, so the position has to be independent too.
     std::map<int, int> playheads_;
+    std::map<int,int> previous_playheads_;
     // Executor master, 0..1. Scales cue output before it reaches the sink.
     double master_ = 1.0;
     // Effect time multiplier and the accumulated effect clock. The clock is summed
@@ -577,6 +624,10 @@ private:
     // Source show file, so a save can edit it in grandMA2's own format. Empty means no source,
     // and the save then uses the port's own format.
     std::string source_show_;
+    InfoNoteStore info_notes_,native_info_baseline_;
+    std::set<InfoObjectKey> info_known_objects_;
+    bool info_notes_complete_=true;
+    int last_started_sequence_=0,last_started_cue_=0;
     std::string loaded_file_;
     std::uint64_t load_revision_ = 0;
     void reset_show_playback(Programmer& programmer);

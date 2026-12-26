@@ -1,5 +1,6 @@
 #include "gma2port/workspace.hpp"
 #include "gma2port/ui.hpp"
+#include <charconv>
 #include "gma2port/sheet_scroll.hpp"
 #include "gma2port/executor.hpp"
 #include "gma2port/console.hpp"
@@ -896,7 +897,7 @@ std::size_t Ui::window_at(int width, int height, int px, int py) const {
   return SessionState::kNoWindow;
 }
 
-std::size_t Ui::window_type_count() { return 17; }
+std::size_t Ui::window_type_count() { return 24; }
 
 const char* Ui::window_type_name(std::size_t index) {
   switch (index) {
@@ -923,6 +924,13 @@ const char* Ui::window_type_name(std::size_t index) {
   case 14: return "Command Line Feedback";
   case 15: return "Unsupported imported window";
   case 16: return "View Pool";
+  case 17: return "Sequence Content";
+  case 18: return "Sequence Tracking";
+  case 19: return "Info";
+  case 20: return "Clock";
+  case 21: return "Running Playbacks";
+  case 22: return "Running Effects";
+  case 23: return "Sequence Info";
   default: return nullptr;
   }
 }
@@ -941,6 +949,14 @@ bool Ui::window_type_from_name(const std::string& name, SessionState::WindowType
   if (key == "fixturesheet" || key == "fixture" || key == "fixtures") { out = SessionState::WindowType::FixtureSheet; return true; }
   if (key == "channelsheet" || key == "channel" || key == "channels") { out = SessionState::WindowType::ChannelSheet; return true; }
   if (key == "cuesheet" || key == "cue" || key == "cues") { out = SessionState::WindowType::CueSheet; return true; }
+  if(key=="sequenceexecutor"||key=="sequenceexecutorsheet"){out=SessionState::WindowType::CueSheet;return true;}
+  if(key=="sequencecontent"||key=="sequencecontentsheet"){out=SessionState::WindowType::SequenceContent;return true;}
+  if(key=="sequencetracking"||key=="sequencetrackingsheet"){out=SessionState::WindowType::SequenceTracking;return true;}
+  if(key=="clock"){out=SessionState::WindowType::Clock;return true;}
+  if(key=="runningplaybacks"){out=SessionState::WindowType::RunningPlaybacks;return true;}
+  if(key=="runningeffects"){out=SessionState::WindowType::RunningEffects;return true;}
+  if(key=="sequenceinfo"){out=SessionState::WindowType::SequenceInfo;return true;}
+  if(key=="info"||key=="infowindow"){out=SessionState::WindowType::Info;return true;}
   if (key == "playback" || key == "executor" || key == "executors") { out = SessionState::WindowType::Playback; return true; }
   if (key == "setup") { out = SessionState::WindowType::Setup; return true; }
   if (key == "patch") { out = SessionState::WindowType::Patch; return true; }
@@ -2357,6 +2373,13 @@ void Ui::render(Surface& s, const ShowSummary& show, const Browser& browser,
     }
     case SessionState::WindowType::ViewPool:
     case SessionState::WindowType::UnsupportedImported:
+    case SessionState::WindowType::SequenceContent:
+    case SessionState::WindowType::SequenceTracking:
+    case SessionState::WindowType::Info:
+    case SessionState::WindowType::Clock:
+    case SessionState::WindowType::RunningPlaybacks:
+    case SessionState::WindowType::RunningEffects:
+    case SessionState::WindowType::SequenceInfo:
       render_window(s,bx,by,bw,bh,type,show,browser,session,0,i);
       break;
     case SessionState::WindowType::CommandFeedback:
@@ -3033,7 +3056,27 @@ void Ui::render_window(Surface& s, int x, int y, int w, int h, SessionState::Win
     }break;
   }
   case SessionState::WindowType::UnsupportedImported:
-    if(w>12&&h>12){std::string msg="Unsupported imported window";while(!msg.empty()&&stroke_text_width(msg,9)>w-8)msg.pop_back();s.stroke_text_line(x+4,y+4,msg,t_.warn,9);}
+    if(w>12&&h>12){std::string msg="Unsupported imported window";
+      if(window_cell<SessionState::kWindowCells&&session.window_native_types[window_cell]){
+        const auto raw=session.window_native_types[window_cell];char type_code[16];std::snprintf(type_code,sizeof type_code,"0x%08X",raw);
+        if(h>=27)s.stroke_text_line(x+4,y+16,type_code,t_.warn,9);
+      }
+      while(!msg.empty()&&stroke_text_width(msg,9)>w-8)msg.pop_back();
+      s.stroke_text_line(x+4,y+4,msg,t_.warn,9);}
+    break;
+  case SessionState::WindowType::SequenceContent:
+  case SessionState::WindowType::SequenceTracking:
+    if(session.console&&window_cell<SessionState::kWindowCells)render_sequence_window(s,t_,{x,y,w,h},*session.console,session.programmer,session.sequence_windows[window_cell],type==SessionState::WindowType::SequenceContent?SequenceWindowKind::Content:SequenceWindowKind::Tracking);
+    else s.stroke_text_line(x+4,y+4,"No linked sequence",t_.text_dim,10);
+    break;
+  case SessionState::WindowType::Clock:
+  case SessionState::WindowType::RunningPlaybacks:
+  case SessionState::WindowType::RunningEffects:
+  case SessionState::WindowType::SequenceInfo:
+    if(session.console&&window_cell<SessionState::kWindowCells)render_monitor_window(s,t_,{x,y,w,h},*session.console,session.programmer,session.monitor_windows[window_cell],*monitor_kind_of(type),monitor_metadata(session,show));
+    break;
+  case SessionState::WindowType::Info:
+    if(session.console&&window_cell<SessionState::kWindowCells)render_info_window(s,t_,info_window_layout({x,y,w,h}),session.info_windows[window_cell],info_presentation(session,show,window_cell),session.console->info_notes());
     break;
 
   case SessionState::WindowType::Patch:
@@ -4787,6 +4830,35 @@ int gma2port::cue_sheet_sequence(const SessionState& session) {
   return session.executors->sequence_of(idx);
 }
 
+gma2port::InfoPresentation gma2port::info_presentation(const SessionState& session,const ShowSummary& show,std::size_t cell){
+  InfoPresentation out;if(!session.console||cell>=SessionState::kWindowCells)return out;
+  const auto& c=*session.console;InfoContext context;
+  if(auto selected=c.selected_executor_slot();selected&&c.executors())context.selected_sequence=c.executors()->sequence_of(*selected);
+  if(context.selected_sequence>0){context.current_cue=c.current_cue_of(context.selected_sequence);context.next_cue=c.adjacent_cue(context.selected_sequence,context.current_cue,true);}
+  context.last_go_object=c.last_started_info_object();
+  out.key=resolve_info_target(session.info_windows[cell],context);if(!out.key)return out;
+  const auto k=*out.key;std::string name;
+  const auto pool_name=[&](const auto& items,const std::string& id){auto it=std::find_if(items.begin(),items.end(),[&](const auto& i){return i.number==id;});if(it==items.end())return false;name=it->name;return true;};
+  std::string address=std::to_string(k.primary);
+  switch(k.kind){
+    case InfoObjectKind::Sequence:out.object_exists=pool_name(show.sequences,address)||std::any_of(c.cues().begin(),c.cues().end(),[&](const auto& cue){return cue.sequence==k.primary;});break;
+    case InfoObjectKind::Cue:{address+="."+std::to_string(k.secondary);const auto it=std::find_if(c.cues().begin(),c.cues().end(),[&](const auto& cue){return cue.sequence==k.primary&&cue.number==k.secondary;});if(it!=c.cues().end()){out.object_exists=true;name=it->label;}break;}
+    case InfoObjectKind::Fixture:if(const auto* p=c.patch().find(k.primary)){out.object_exists=true;name=p->name;if(p->fixture_id)address=std::to_string(p->fixture_id);}break;
+    case InfoObjectKind::Channel:for(const auto& p:c.patch().entries())if(p.channel_id==static_cast<std::uint32_t>(k.primary)){out.object_exists=true;name=p.name;break;}break;
+    case InfoObjectKind::Group:if(session.programmer&&session.programmer->groups().count(k.primary)){out.object_exists=true;name=session.programmer->group_label(k.primary);}else out.object_exists=pool_name(show.groups,address);break;
+    case InfoObjectKind::Preset:{address+="."+std::to_string(k.secondary);if(Programmer::preset_key_valid(k.primary,k.secondary)&&session.programmer){const int key=Programmer::preset_key(k.primary,k.secondary);if(session.programmer->presets().count(key)){out.object_exists=true;name=session.programmer->preset_label(key);}}if(!out.object_exists)out.object_exists=pool_name(show.presets,address);break;}
+    case InfoObjectKind::Macro:out.object_exists=c.macros().count(k.primary)||pool_name(show.macros,address);break;
+    case InfoObjectKind::Effect:if(const auto* e=c.effects().find(k.primary)){out.object_exists=true;name=e->name;}else out.object_exists=pool_name(show.effects,address);break;
+    case InfoObjectKind::Timer:{auto it=c.timers().find(k.primary);if(it!=c.timers().end()){out.object_exists=true;name=it->second.name;}else out.object_exists=pool_name(show.timers,address);break;}
+    case InfoObjectKind::View:address=std::to_string(k.secondary);if(auto* v=session.user_views.find(k.secondary)){out.object_exists=true;name=v->name;}break;
+    case InfoObjectKind::Executor:if(c.executors()){address=std::to_string(k.primary)+"."+std::to_string(k.secondary);if(auto i=c.executors()->display_slot(static_cast<std::size_t>(k.primary-1),k.secondary)){out.object_exists=true;name=c.executors()->executors()[*i].label;}}break;
+    default:break;
+  }
+  out.title=std::string(info_object_kind_name(k.kind))+" "+address+(name.empty()?"":" "+name);
+  out.notes_available=c.info_note_known(k);
+  out.editable=out.notes_available;return out;
+}
+
 std::vector<int> gma2port::patch_selected_from(const SessionState& session) {
   // Read the programmer's LIVE selection. A stored copy would go stale the moment the operator selects
   // something else, and the Fixtures bar would then act on a set nobody can see on screen.
@@ -5192,4 +5264,15 @@ void gma2port::apply_sheet_options_to_session(SessionState& session, SheetKind k
       }
     }
   }
+}
+
+std::optional<gma2port::MonitorWindowKind> gma2port::monitor_kind_of(SessionState::WindowType wt){
+    using W=SessionState::WindowType;using M=MonitorWindowKind;
+    switch(wt){case W::Clock:return M::Clock;case W::RunningPlaybacks:return M::RunningPlaybacks;case W::RunningEffects:return M::RunningEffects;case W::SequenceInfo:return M::SequenceInfo;default:return {};}
+}
+gma2port::MonitorMetadata gma2port::monitor_metadata(const SessionState& session,const ShowSummary& show){
+    MonitorMetadata m;
+    for(const auto& item:show.sequences){int id=0;const char* start=item.number.data();const char* end=start+item.number.size();const auto result=std::from_chars(start,end,id);if(result.ec==std::errc{}&&result.ptr==end&&id>0)m.sequence_names[id]=item.name;}
+    if(session.console&&!session.console->source_show().empty())for(const auto& item:show.effects){int id=0;const char* start=item.number.data();const char* end=start+item.number.size();const auto result=std::from_chars(start,end,id);if(result.ec==std::errc{}&&result.ptr==end&&id>0&&!session.console->effects().find(id))++m.unexecutable_effect_count;}
+    return m;
 }

@@ -3,6 +3,9 @@
 #include "gma2port/view_thumbnail.hpp"
 #include "gma2port/pool.hpp"
 #include "gma2port/stage_3d.hpp"
+#include "gma2port/sequence_sheet_settings.hpp"
+#include "gma2port/info_window.hpp"
+#include "gma2port/monitor_window_settings.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -52,6 +55,34 @@ struct ViewFrame {
     }
 };
 
+// Typed persistent per-window options. Raw native identity is preserved even
+// for a type we cannot yet render, so a saved View never forgets what it was.
+// Info object references are stable keys, not note text; sequence settings
+// carry no live programmer, playhead, selection or editor input.
+enum class NativeCanvasAuthority { None, VerifiedInternal, VirtualMinimum, Explicit };
+struct NativeCellGeometry {
+    int x=0,y=0,columns=0,rows=0,canvas_columns=0,canvas_rows=0;
+    NativeCanvasAuthority authority=NativeCanvasAuthority::None;
+    bool operator==(const NativeCellGeometry&)const=default;
+    [[nodiscard]] bool valid()const{
+        if(authority==NativeCanvasAuthority::None)return x==0&&y==0&&columns==0&&rows==0&&canvas_columns==0&&canvas_rows==0;
+        return static_cast<int>(authority)>=1&&static_cast<int>(authority)<=3&&x>=0&&y>=0&&columns>0&&rows>0&&canvas_columns>0&&canvas_rows>0&&
+            canvas_columns<=128&&canvas_rows<=128&&columns<=canvas_columns&&rows<=canvas_rows&&x<=canvas_columns-columns&&y<=canvas_rows-rows;
+    }
+};
+struct WindowPersistentOptions {
+    std::uint32_t native_type=0;
+    SequenceSheetSettings sequence;
+    InfoLink info_link=InfoLink::Selected;
+    std::optional<InfoObjectKey> info_target;
+    NativeCellGeometry native_geometry;
+    MonitorWindowSettings monitor;
+    bool operator==(const WindowPersistentOptions&)const=default;
+    [[nodiscard]] bool valid()const{
+        return sequence.valid()&&static_cast<int>(info_link)>=0&&static_cast<int>(info_link)<=4&&
+            (!info_target||info_target->valid())&&native_geometry.valid()&&monitor.valid();
+    }
+};
 // The UI chooses its existing enum types and stable screen-number mapping.
 // Views are value-only snapshots: no pointers, transient selection, programmer,
 // patch, playback data, or dialog state is ever copied when a view is recalled.
@@ -66,6 +97,7 @@ public:
         std::array<PoolT,Cells> pools{};
         std::array<ViewFrame,Cells> frames{};
         std::array<PoolGridShape,Cells> pool_grids{};
+        std::array<WindowPersistentOptions,Cells> options{};
         std::size_t focus=kNoFocus;
         // Stored Stage display mode for this screen. Camera/gesture state is runtime-only.
         bool stage_3d=false;
@@ -77,6 +109,7 @@ public:
             if(focus!=kNoFocus&&focus>=Cells)return false;
             return std::all_of(frames.begin(),frames.end(),[](const auto& frame){return frame.valid();})&&
                    std::all_of(pool_grids.begin(),pool_grids.end(),[](auto shape){return shape.valid();})&&
+                   std::all_of(options.begin(),options.end(),[](const auto& option){return option.valid();})&&
                    (!stage_camera||valid_stage_camera(*stage_camera));
         }
     };

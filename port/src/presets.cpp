@@ -1,4 +1,7 @@
 #include "gma2port/presets.hpp"
+#include "gma2/cue.hpp"
+#include <algorithm>
+#include <stdexcept>
 
 #include <cstring>
 #include <string>
@@ -43,30 +46,24 @@ std::string read_len_string(const std::byte* data, std::size_t size, std::size_t
 std::vector<PresetType> read_preset_types(const std::byte* data, std::size_t size,
                                           std::uint32_t class31_payload,
                                           std::size_t class31_end) {
-    // Measured layout of a DB_PRESET_TYPE body, from the bytes themselves:
-    //   +24  u32 name length
-    //   +28  name        ("DIMMER")
-    //        u32 pretty length, then the pretty name ("Dimmer")
-    // The two strings sit back to back with no padding, which is why the second read starts
-    // immediately after the first one's bytes.
-    std::vector<PresetType> out;
-    if (data == nullptr || class31_end <= class31_payload)
-        return out;
-    const std::string name = read_len_string(data, size, class31_payload + 24);
-    if (name.empty())
-        return out;
-    const std::size_t pretty_at = class31_payload + 28 + name.size();
-    std::string pretty = read_len_string(data, size, pretty_at);
-    if (pretty.empty())
-        pretty = name;
-    PresetType t;
-    t.name = name;
-    t.pretty = std::move(pretty);
-    // The NUMBER is not stored in this record; it is the type's position in the console's own order,
-    // assigned by the caller that walks the collection. Filling it in here would require knowing that
-    // order, which this function does not.
-    out.push_back(std::move(t));
-    return out;
+    if (data == nullptr || class31_end > size || class31_payload > class31_end ||
+        class31_end - class31_payload < 36)
+        return {};
+    const std::size_t p = class31_payload;
+    const auto name = read_len_string(data, class31_end, p + 24);
+    if (name.empty()) return {};
+    const std::size_t pretty_at = p + 28 + name.size();
+    if (class31_end - pretty_at < 4) return {};
+    const std::size_t pretty_len = word_at(data, class31_end, pretty_at);
+    if (pretty_len > 64 || pretty_len > class31_end - pretty_at - 4) return {};
+    auto pretty = read_len_string(data, class31_end, pretty_at);
+    if (pretty_len != 0 && pretty.empty()) return {};
+    const std::size_t type_at = pretty_at + 4 + pretty_len;
+    if (class31_end - type_at < 8) return {};
+    const auto type = word_at(data, class31_end, type_at);
+    if (type > 9 || word_at(data, class31_end, type_at + 4) != type) return {};
+    return {{type, name, pretty.empty() ? name : std::move(pretty)}};
+
 }
 
 std::string read_preset_label(const std::byte* data, std::size_t size, std::size_t body_offset,
@@ -74,9 +71,9 @@ std::string read_preset_label(const std::byte* data, std::size_t size, std::size
     // Measured: the label is a length-prefixed string at body+0x30, in every class-65 body measured in
     // mean girls and theatre_demo. read_len_string's own bound refuses binary noise, so a body that
     // does not carry a label yields an empty string rather than a plausible-looking one.
-    if (data == nullptr || body_end <= body_offset + 0x34)
+    if (data == nullptr || body_end > size || body_offset > body_end || body_end - body_offset < 0x34)
         return {};
-    return read_len_string(data, size, body_offset + 0x30);
+    return read_len_string(data, body_end, body_offset + 0x30);
 }
 
 namespace {
@@ -164,38 +161,151 @@ std::vector<PresetValue> read_preset_values(const std::byte* data, std::size_t s
     return out;
 }
 
+namespace {
+PresetEntry make_entry(std::uint32_t type, std::uint32_t slot, std::string name,
+                       std::string label, const std::vector<PresetType>& types) {
+    PresetEntry e;
+    e.type = type; e.slot = slot;
+    e.number = std::to_string(type) + "." + std::to_string(slot);
+    e.name = name.empty() ? std::move(label) : std::move(name);
+    for (const auto& t : types)
+        if (t.number == type) {
+            e.type_name = t.pretty.empty() ? t.name : t.pretty;
+            break;
+        }
+    return e;
+}
+
+using Record = gma2::RootRecord;
+
+// Exact class-specific absolute-endpoint grammar. Null entries consume a
+// positional slot, but no endpoint field. No scans or best-fit child blocks.
+std::vector<Record> exact_children(const gma2::Container& c, const Record& r,
+                                   std::size_t offset, std::size_t max_count) {
+    const auto& b = c.bytes;
+    auto require = [](bool ok) {
+        if (!ok) throw std::runtime_error("invalid native preset record framing");
+    };
+    require(r.payload_offset <= r.end_offset && r.end_offset <= b.size() &&
+            offset <= r.end_offset - r.payload_offset &&
+            r.end_offset - r.payload_offset - offset >= 4);
+    std::size_t p = r.payload_offset + offset;
+    const auto count = word_at(b.data(), r.end_offset, p);
+    p += 4;
+    require(count <= max_count && count <= (r.end_offset-p)/4);
+    std::vector<Record> out; out.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        require(r.end_offset-p >= 4);
+        const auto header = p;
+        const auto id = word_at(b.data(), r.end_offset, p); p += 4;
+        if (!id) { out.push_back({0,header,p,p}); continue; }
+        require(r.end_offset-p >= 8);
+        const auto end = word_at(b.data(), r.end_offset, p);
+        const auto hi = word_at(b.data(), r.end_offset, p+4); p += 8;
+        require(hi == 0 && p <= end && end <= r.end_offset);
+        out.push_back({id,header,p,end}); p = end;
+    }
+    require(p == r.end_offset);
+    return out;
+}
+
+void expect(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+} // namespace
+
 std::vector<PresetEntry> build_preset_entries(const PresetPoolInput& input,
                                               const std::vector<PresetType>& types) {
     std::vector<PresetEntry> out;
     for (std::size_t ti = 0; ti < input.slots_by_type.size(); ++ti) {
-        const std::uint32_t type_no = static_cast<std::uint32_t>(ti + 1);
-        std::string type_label;
-        // types[] is parallel to slots_by_type[] only when the caller built it that way; a shorter
-        // list simply leaves the label empty rather than borrowing a neighbour's name.
-        for (const auto& t : types) {
-            if (t.number == type_no) {
-                type_label = t.pretty.empty() ? t.name : t.pretty;
-                break;
-            }
-        }
         for (std::size_t si = 0; si < input.slots_by_type[ti].size(); ++si) {
-            const std::uint32_t slot = static_cast<std::uint32_t>(si + 1);
-            PresetEntry e;
-            e.type = type_no;
-            e.slot = slot;
-            e.number = std::to_string(type_no) + "." + std::to_string(slot);
-            e.name = input.slots_by_type[ti][si];
-            // A preset the show leaves unnamed still carries the label the desk gave it. Preferring the
-            // real name and falling back to the label is not a guess: both strings come out of the file,
-            // and the label is consulted only where the name is empty.
-            if (e.name.empty() && ti < input.labels_by_type.size() &&
-                si < input.labels_by_type[ti].size())
-                e.name = input.labels_by_type[ti][si];
-            e.type_name = type_label;
-            out.push_back(std::move(e));
+            const auto& name = input.slots_by_type[ti][si];
+            if (!name) continue;
+            const auto label = ti < input.labels_by_type.size() &&
+                               si < input.labels_by_type[ti].size()
+                               ? input.labels_by_type[ti][si] : std::string{};
+            out.push_back(make_entry(static_cast<std::uint32_t>(ti),
+                                     static_cast<std::uint32_t>(si+1), *name, label, types));
         }
     }
     return out;
+}
+
+NativePresetPool decode_native_preset_pool(const gma2::Container& container) {
+    NativePresetPool out;
+    try {
+        const auto roots = gma2::index_show_roots(container);
+        const Record* setup = nullptr;
+        const Record* pool = nullptr;
+        for (const auto& r : roots) {
+            if (r.class_id == 27) {
+                expect(!setup, "duplicate native Setup root");
+                setup = &r;
+            }
+            if (r.class_id == 62) {
+                expect(!pool, "duplicate native Preset Pool root");
+                pool = &r;
+            }
+        }
+        if (!setup && !pool) return out;
+        const auto v = container.version;
+        if (v.major != 3 || v.minor != 9 || (v.patch != 60 && v.patch != 63)) {
+            out.status = NativePresetPool::State::Unsupported;
+            out.diagnostic = "native preset framing not verified for this show version";
+            return out;
+        }
+        if (setup) {
+            const auto setup_children = exact_children(container, *setup, 68, 128);
+            const Record* types = nullptr;
+            for (const auto& r : setup_children)
+                if (r.class_id == 30) {
+                    expect(!types, "duplicate native Preset Type collection");
+                    types = &r;
+                }
+            // If absent, the positions of class-64 pools still define the
+            // numeric type, but no vocabulary is invented.
+            if (types) {
+                const auto type_records = exact_children(container, *types, 32, 10);
+                for (std::size_t i = 0; i < type_records.size(); ++i) {
+                    const auto& t = type_records[i];
+                    if (!t.class_id) continue;
+                    expect(t.class_id == 31, "unknown native Preset Type record");
+                    const auto one = read_preset_types(container.bytes.data(), container.bytes.size(),
+                        static_cast<std::uint32_t>(t.payload_offset), t.end_offset);
+                    expect(one.size() == 1 && one.front().number == i,
+                           "native preset type index disagrees with collection position");
+                    out.types.push_back(one.front());
+                }
+            }
+        }
+        if (pool) {
+            const auto pools = exact_children(container, *pool, 72, 10);
+            for (std::size_t type = 0; type < pools.size(); ++type) {
+                const auto& pr = pools[type];
+                if (!pr.class_id) continue;
+                expect(pr.class_id == 64, "unknown native Preset Pool record");
+                const auto slots = exact_children(container, pr, 24, 100000);
+                for (std::size_t i = 0; i < slots.size(); ++i) {
+                    const auto& record = slots[i];
+                    if (!record.class_id) continue;
+                    expect(record.class_id == 65 && record.end_offset-record.payload_offset >= 0x34,
+                           "invalid native Preset object");
+                    auto name = gma2::read_object_name(container, record).value_or(std::string{});
+                    auto label = read_preset_label(container.bytes.data(), container.bytes.size(),
+                                                  record.payload_offset, record.end_offset);
+                    out.objects.push_back({make_entry(static_cast<std::uint32_t>(type),
+                        static_cast<std::uint32_t>(i+1),std::move(name),std::move(label),out.types),record});
+                }
+            }
+        }
+        out.status = NativePresetPool::State::Ok;
+        return out;
+    } catch (const std::exception& e) {
+        out = {};
+        out.status = NativePresetPool::State::Corrupt;
+        out.diagnostic = e.what();
+        return out;
+    }
 }
 
 } // namespace gma2port

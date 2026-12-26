@@ -86,7 +86,7 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data << std::setprecision(std::numeric_limits<double>::max_digits10);
-    data << "GMA2PORT_VIEWS 4 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
+    data << "GMA2PORT_VIEWS 5 " << C << ' ' << S << ' ' << Store::kButtons << '\n';
     for (const auto& [id,view]:store.views()) {
         if(id<=0||id>Store::kMaxViews||id!=view.id||!valid_label(view.name)||
            view.screens.empty()||view.screens.size()>S)return {false,"Invalid stored view"};
@@ -105,7 +105,24 @@ ViewStoreIoResult write_view_store(std::ostream& out,const ViewStore<W,P,C,S>& s
                    !enum_number(arr.pools[cell],valid_pool,pool))return {false,"Unknown view cell enum"};
                 const auto& f=arr.frames[cell];
                 data << "cell " << cell << ' ' << window << ' ' << pool << ' '
-                     << f.x << ' ' << f.y << ' ' << f.w << ' ' << f.h << ' ' << arr.pool_grids[cell].columns << ' ' << arr.pool_grids[cell].rows << '\n';
+                     << f.x << ' ' << f.y << ' ' << f.w << ' ' << f.h << ' ' << arr.pool_grids[cell].columns << ' ' << arr.pool_grids[cell].rows;
+                const auto& option=arr.options[cell];const auto& seq=option.sequence;
+                data << ' ' << option.native_type << ' ' << static_cast<int>(seq.link) << ' ' << static_cast<int>(seq.cue_mode)
+                     << ' ' << seq.executor_slot << ' ' << seq.manual_cue << ' ' << seq.tracking << ' ' << seq.cue_only
+                     << ' ' << seq.selection_only << ' ' << seq.auto_scroll << ' ' << seq.vertical
+                     << ' ' << static_cast<int>(option.info_link) << ' ' << (option.info_target?1:0);
+                if(option.info_target)data << ' ' << static_cast<int>(option.info_target->kind) << ' ' << option.info_target->primary << ' ' << option.info_target->secondary;
+                const auto& geo=option.native_geometry;
+                data << ' ' << geo.x << ' ' << geo.y << ' ' << geo.columns << ' ' << geo.rows << ' ' << geo.canvas_columns << ' ' << geo.canvas_rows << ' ' << static_cast<int>(geo.authority);
+                const auto& m=option.monitor;
+                data << ' ' << static_cast<int>(m.clock_mode) << ' ' << static_cast<int>(m.clock_readout)
+                     << ' ' << m.clock_offset_minutes << ' ' << m.timer_number << ' ' << std::quoted(m.clock_label)
+                     << ' ' << static_cast<int>(m.playback_tab) << ' ' << m.font_size
+                     << ' ' << static_cast<int>(m.effect_mode) << ' ' << static_cast<int>(m.sequence_link)
+                     << ' ' << m.my_playbacks << ' ' << m.preview_playbacks << ' ' << m.link_encoders
+                     << ' ' << m.off_mode << ' ' << m.show_info << ' ' << m.follow_selection
+                     << ' ' << m.show_executor_effects << ' ' << m.show_pool_effects
+                     << ' ' << m.auto_scroll << ' ' << m.show_empty << '\n';
             }
         }
         if(view.thumbnail){
@@ -149,7 +166,7 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
         int version=0,buttons=0;
         std::size_t cells=0,screens=0;
         if(!(header>>tag>>version>>cells>>screens>>buttons)||!finished(header)||
-           tag!="GMA2PORT_VIEWS"||(version<1||version>4)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
+           tag!="GMA2PORT_VIEWS"||(version<1||version>5)||cells==0||cells>C||screens!=S||buttons!=Store::kButtons)
             return reader.error("unsupported format or layout dimensions");
         std::set<std::pair<int,int>> assignments;
         bool seen_button=false;
@@ -205,10 +222,35 @@ ViewStoreIoResult read_view_store(std::istream& in,ViewStore<W,P,C,S>& store,
                     std::size_t index=0;
                     int window=0,pool=0;
                     auto& f=arr.frames[cell];
-                    if(!(row>>tag>>index>>window>>pool>>f.x>>f.y>>f.w>>f.h)||(version>=4&&!(row>>arr.pool_grids[cell].columns>>arr.pool_grids[cell].rows))||!arr.pool_grids[cell].valid()||!finished(row)||
+                    if(!(row>>tag>>index>>window>>pool>>f.x>>f.y>>f.w>>f.h)||(version>=4&&!(row>>arr.pool_grids[cell].columns>>arr.pool_grids[cell].rows))||!arr.pool_grids[cell].valid()||
                        tag!="cell"||index!=cell||!f.valid()||
                        !valid_enum<W>(window,valid_window)||!valid_enum<P>(pool,valid_pool))
                         return reader.error("invalid cell, geometry or enum");
+                    if(version>=5){
+                        auto& opt=arr.options[cell];auto& seq=opt.sequence;
+                        int sl=0,cm=0,tr=0,co=0,sel=0,as=0,vert=0,il=0,has_target=0;
+                        auto bit=[](int n){return n==0||n==1;};
+                        if(!(row>>opt.native_type>>sl>>cm>>seq.executor_slot>>seq.manual_cue>>tr>>co>>sel>>as>>vert>>il>>has_target)||
+                            !bit(tr)||!bit(co)||!bit(sel)||!bit(as)||!bit(vert)||!bit(has_target)||sl<0||sl>2||cm<0||cm>3||il<0||il>4)
+                            return reader.error("invalid window options");
+                        seq.link=static_cast<SequenceSheetLink>(sl);seq.cue_mode=static_cast<SequenceCueMode>(cm);
+                        seq.tracking=tr;seq.cue_only=co;seq.selection_only=sel;seq.auto_scroll=as;seq.vertical=vert;opt.info_link=static_cast<InfoLink>(il);
+                        if(has_target){InfoObjectKey key;int kind=0;if(!(row>>kind>>key.primary>>key.secondary)||kind<=0||kind>static_cast<int>(InfoObjectKind::Plugin))return reader.error("invalid Info link target");key.kind=static_cast<InfoObjectKind>(kind);opt.info_target=key;}
+                        auto& geo=opt.native_geometry;int authority=0;
+                        if(!(row>>geo.x>>geo.y>>geo.columns>>geo.rows>>geo.canvas_columns>>geo.canvas_rows>>authority)||authority<0||authority>3)return reader.error("invalid native cell geometry");
+                        geo.authority=static_cast<NativeCanvasAuthority>(authority);
+                        auto& m=opt.monitor;int clock=0,readout=0,playback=0,effect=0,link=0;
+                        if(!(row>>clock>>readout>>m.clock_offset_minutes>>m.timer_number>>std::quoted(m.clock_label)
+                             >>playback>>m.font_size>>effect>>link
+                             >>m.my_playbacks>>m.preview_playbacks>>m.link_encoders>>m.off_mode>>m.show_info
+                             >>m.follow_selection>>m.show_executor_effects>>m.show_pool_effects>>m.auto_scroll>>m.show_empty))
+                            return reader.error("invalid monitor window options");
+                        m.clock_mode=static_cast<MonitorClockMode>(clock);m.clock_readout=static_cast<MonitorClockReadout>(readout);
+                        m.playback_tab=static_cast<MonitorPlaybackTab>(playback);m.effect_mode=static_cast<MonitorEffectMode>(effect);
+                        m.sequence_link=static_cast<MonitorSequenceLink>(link);
+                        if(!opt.valid())return reader.error("invalid window options");
+                    }
+                    if(!finished(row))return reader.error("trailing cell data");
                     arr.windows[cell]=static_cast<W>(window);
                     arr.pools[cell]=static_cast<P>(pool);
                 }

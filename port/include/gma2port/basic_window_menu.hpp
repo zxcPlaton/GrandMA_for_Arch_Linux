@@ -27,23 +27,23 @@ struct BasicWindowItem {
 inline constexpr std::array<std::string_view,6> basic_window_tabs =
     {"Sheets","Pools","Presets","Playbacks","Other","System"};
 inline constexpr BasicWindowItem basic_sheets[] = {
-    {"Channel","Channel Sheet",native_window_fourcc('C','H','A','N')},{"DMX","DMX",native_window_fourcc('D','M','X',' ')},{"Fixture","Fixture Sheet"},
-    {"Sequence\nContent",nullptr},{"Sequence\nExecutor","Cue Sheet"},{"Sequence\nTracking",nullptr},{"RDM",nullptr}};
+    {"Channel","Channel Sheet",native_window_fourcc('C','H','A','N')},{"DMX","DMX",native_window_fourcc('D','M','X',' ')},{"Fixture","Fixture Sheet",native_window_fourcc('O','U','T','P')},
+    {"Sequence\nContent","Sequence Content",native_window_fourcc('F','C','O','N')},{"Sequence\nExecutor","Cue Sheet",native_window_fourcc('E','X','E','C')},{"Sequence\nTracking","Sequence Tracking",native_window_fourcc('T','R','A','C')},{"RDM",nullptr}};
 inline constexpr BasicWindowItem basic_pools[] = {
-    {"Camera",nullptr},{"Effects","Effect",native_window_fourcc('E','N','G','I')},{"Filters",nullptr},{"Forms",nullptr},{"Groups","Group Grid",native_window_fourcc('G','R','O','U')},
-    {"Images",nullptr},{"Layout",nullptr},{"Macros","Macro",native_window_fourcc('M','A','C','R')},{"Masks",nullptr},{"MAtricks",nullptr},
-    {"Pages\nChannel",nullptr},{"Pages\nExecutor",nullptr},{"Sequence","Sequence",native_window_fourcc('S','E','Q','U')},{"Timecode",nullptr},
-    {"Timecode Slots",nullptr},{"Timer","Timer"},{"Views","View Pool",native_window_fourcc('V','I','E','W')},{"Universes",nullptr},{"Worlds",nullptr}};
+    {"Camera Pool",nullptr},{"Effects","Effect",native_window_fourcc('E','N','G','I')},{"Filters",nullptr},{"Forms",nullptr},{"Groups","Group Grid",native_window_fourcc('G','R','O','U')},
+    {"Images",nullptr},{"Layout Pool",nullptr,native_window_fourcc('L','A','Y','P')},{"Macros","Macro",native_window_fourcc('M','A','C','R')},{"Masks",nullptr},{"MAtricks",nullptr},
+    {"Pages\nChannel",nullptr},{"Pages\nExec",nullptr},{"Sequence","Sequence",native_window_fourcc('S','E','Q','U')},{"Timecode Pool",nullptr},
+    {"Timecode Slots\nPool",nullptr},{"Timer","Timer"},{"Views","View Pool",native_window_fourcc('V','I','E','W')},{"Universes",nullptr},{"Worlds",nullptr}};
 inline constexpr BasicWindowItem basic_presets[] = {
-    {"Dynamic","Preset Dynamic"},{"All","Preset All"},{"1 Dimmer","Preset Dimmer"},{"2 Position","Preset Position"},{"3 Gobo","Preset Gobo"},
-    {"4 Color","Preset Color"},{"5 Beam","Preset Beam"},{"6 Focus","Preset Focus"},{"7 Control","Preset Control"},{"8 Shapers","Preset Shapers"},{"9 Video","Preset Video"}};
+    {"Dynamic","Preset Dynamic",0x505245ffu},{"All","Preset All",0x50524500u},{"1 Dimmer","Preset Dimmer",0x50524501u},{"2 Position","Preset Position",0x50524502u},{"3 Gobo","Preset Gobo",0x50524503u},
+    {"4 Color","Preset Color",0x50524504u},{"5 Beam","Preset Beam",0x50524505u},{"6 Focus","Preset Focus",0x50524506u},{"7 Control","Preset Control",0x50524507u},{"8 Shapers","Preset Shapers",0x50524508u},{"9 Video","Preset Video",0x50524509u}};
 inline constexpr BasicWindowItem basic_playbacks[] = {
     {"Action\nButtons","Action Buttons"},{"Playback\nBig","Playback Big"},{"Playback\nSmall","Playback Small"},
-    {"Running\nEffects",nullptr},{"Running\nPlaybacks",nullptr}};
+    {"Running\nEffects","Running Effects"},{"Running\nPlaybacks","Running Playbacks"}};
 inline constexpr BasicWindowItem basic_other[] = {
-    {"Agenda",nullptr},{"CITP Video\nViewer",nullptr},{"Clock",nullptr},{"Color Picker",nullptr},
-    {"Command\nFilter",nullptr},{"Command\nSection",nullptr},{"Command\nWing Bar",nullptr},{"Encoder Bar",nullptr},
-    {"Info",nullptr},{"Layout View",nullptr},{"Masters",nullptr},{"Sequence Info",nullptr},{"Smart",nullptr},
+    {"Agenda",nullptr},{"CITP Video\nViewer",nullptr},{"Clock","Clock",native_window_fourcc('U','H','R',' ')},{"Color Picker",nullptr,native_window_fourcc('C','O','L','W')},
+    {"Command\nFilter",nullptr},{"Command\nSection",nullptr,native_window_fourcc('C','S','E','C')},{"Command\nWing Bar",nullptr,native_window_fourcc('C','B','A','R')},{"Encoder Bar",nullptr,native_window_fourcc('E','B','A','R')},
+    {"Info","Info",native_window_fourcc('S','I','N','F')},{"Layout View",nullptr,native_window_fourcc('L','A','Y','O')},{"Masters",nullptr,native_window_fourcc('E','G','R','M')},{"Sequence Info","Sequence Info",native_window_fourcc('I','N','F','O')},{"Smart",nullptr},
     {"Stage","Stage",native_window_fourcc('S','T','G','E')},{"Timecode\nView",nullptr},{"VPU Pixel\nMapper View",nullptr}};
 inline constexpr BasicWindowItem basic_system[] = {
     {"Command Line","Command Feedback"},{"Desk Status",nullptr},{"Help",nullptr},{"Message\nCenter",nullptr},

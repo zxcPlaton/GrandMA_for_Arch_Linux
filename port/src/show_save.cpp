@@ -280,6 +280,7 @@ bool validate_saved_profiles(const SavedShow& show, std::string& error) {
 } // namespace
 
 bool same_show_data(const SavedShow& a, const SavedShow& b) {
+  if(a.info_notes!=b.info_notes||a.info_notes_complete!=b.info_notes_complete||a.info_known_objects!=b.info_known_objects)return false;
   return a.executor_addressing == b.executor_addressing && a.cues == b.cues && a.effects == b.effects && a.executors == b.executors &&
          a.patches == b.patches && a.patch_types == b.patch_types &&
          a.fixture_profiles == b.fixture_profiles &&
@@ -366,7 +367,9 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
   for (const auto& e : show.effects) {
     f << "effect " << e.number << " " << std::quoted(e.name) << " base=" << e.base
       << " width=" << e.width << " period=" << e.period << " phase=" << e.phase
-      << " form=" << (e.form.empty() ? "Lfo" : e.form) << "\n";
+      << " form=" << (e.form.empty() ? "Lfo" : e.form);
+    if(!e.active)f<<" running=0";
+    f<<"\n";
     for (int fx : e.fixtures)
       f << "efixture " << fx << "\n";
   }
@@ -518,6 +521,10 @@ bool save_show(const std::string& path, const SavedShow& show, std::string& erro
     f << "timer " << number << " " << std::quoted(timer.name) << ' '
       << (timer.countdown ? 1 : 0) << ' ' << (timer.when_restarting_reset ? 1 : 0)
       << ' ' << timer.countdown_time << "\n";
+  if(!show.info_notes_complete)f<<"info-notes-incomplete\n";
+  if(show.info_known_objects.size()>100000)return (error="too many decoded Info object references"),false;
+  for(const auto& key:show.info_known_objects){if(!key.valid())return (error="invalid known Info object"),false;f<<"info-known "<<info_object_kind_name(key.kind)<<' '<<key.primary<<' '<<key.secondary<<'\n';}
+  if(!write_info_notes(f,show.info_notes,error))return false;
   f.close();
   if (!f) {
     error = "write failed";
@@ -550,6 +557,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
   std::set<std::pair<int, int>> cue_ids;
   std::set<int> effect_ids, executor_ids, patch_ids;
   bool saw_executor_addressing = false;
+  bool saw_info_incomplete=false;
   std::map<int,StagePlacement> stage_positions;
   std::set<std::pair<std::string,std::string>> explicit_channel_metadata;
   std::size_t semantic_records = 0;
@@ -587,7 +595,19 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
     if (kind != "pv" && kind != "pa" && kind!="pscope")
       cur_preset = nullptr;
 
-    if (kind == "executor-addressing") {
+    if(kind=="info-note"){
+      if(!read_info_note_record(line,result.info_notes,error)){
+        error="line "+std::to_string(line_no)+": "+error;return false;
+      }
+    } else if(kind=="info-known"){
+      std::string kind_name,extra;InfoObjectKey key;
+      if(!(is>>kind_name>>key.primary>>key.secondary)||(is>>extra))return (error="invalid Info-known record"),false;
+      auto parsed=info_object_kind_from_name(kind_name);if(!parsed)return (error="invalid Info-known object kind"),false;
+      key.kind=*parsed;if(!key.valid()||result.info_known_objects.size()>=100000||!result.info_known_objects.insert(key).second)return (error="invalid or duplicate Info-known object"),false;
+    } else if(kind=="info-notes-incomplete"){
+      std::string extra;if(saw_info_incomplete||(is>>extra))return (error="invalid Info note source marker"),false;
+      saw_info_incomplete=true;result.info_notes_complete=false;
+    } else if (kind == "executor-addressing") {
       std::string mode, extra;
       if (saw_executor_addressing || !(is >> mode) || (is >> extra) ||
           (mode != "physical-v1" && mode != "native-buttons-v1"))
@@ -752,6 +772,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
             return false;
           }
           e.form = val;
+        } else if(key=="running"){
+          if(val!="0"&&val!="1")return (error="line "+std::to_string(line_no)+": invalid effect running flag"),false;
+          e.active=val=="1";
         } else if (key == "base" || key == "width" || key == "period" || key == "phase") {
           double parsed = 0.0;
           if (!parse_double_field(val, parsed)) {
@@ -1279,7 +1302,9 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
       if (kind == "pv") {
         int fx = 0;
         double pct = 0.0;
-        if (!(is >> fx >> pct) || fx <= 0 || !std::isfinite(pct) || pct < 0 || pct > 100) {
+        // Preset dimmer source 0 is the real selection-relative value;
+        // never allow zero in physical patch, cue or attribute targets.
+        if (!(is >> fx >> pct) || fx < 0 || !std::isfinite(pct) || pct < 0 || pct > 100) {
           error = "line " + std::to_string(line_no) + ": bad pv";
           return false;
         }
@@ -1359,6 +1384,7 @@ bool load_show(const std::string& path, SavedShow& out, std::string& error) {
 
 SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
   SavedShow s;
+  s.info_notes=console.info_notes();s.info_notes_complete=console.info_notes_complete();s.info_known_objects=console.info_known_objects();
   s.executor_addressing=bank.addressing();
   for (const auto& c : console.cues()) {
     SavedCue sc;
@@ -1382,7 +1408,7 @@ SavedShow snapshot(const Console& console, const ExecutorBank& bank) {
     se.width = e.width;
     se.period = e.period;
     se.phase = e.phase;
-    se.form = e.form;
+    se.form = e.form;se.active=console.effects().active(e.number);
     s.effects.push_back(se);
   }
   for (const auto& x : bank.executors()) {
@@ -1441,6 +1467,7 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     return;
   }
 
+  console.restore_info_notes(show.info_notes,show.info_notes_complete,show.info_known_objects);
   // Replace, do not merge: a stale leftover patch would silently seize channels
   // the saved show never mentioned.
   console.patch().clear();
@@ -1483,7 +1510,7 @@ void restore(const SavedShow& show, Console& console, ExecutorBank& bank) {
     e.curve = effect_form_index(e.form) < effect_form_count() && e.form != "Lfo"
                   ? curve_for_form(e.form)()
                   : default_lfo_curve();
-    console.effects().add(e);
+    console.effects().add(e);if(!se.active)(void)console.effects().set_active(e.number,false);
   }
   // Cues are restored through the console's own store path so their invariants
   // are applied; a saved cue with no values would be rejected there rather than

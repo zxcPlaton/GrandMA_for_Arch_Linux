@@ -83,6 +83,7 @@ struct SavedEffect {
     // Waveform form. Missing from the file until audit R3 §3.3: a Ramp effect reloaded as the
     // default Lfo and produced a different light curve (43/94/145/94 instead of 43/69/94/120).
     std::string form = "Lfo";
+    bool active=true; // old own files preserve their established running default
 };
 
 // A stored look as written to the show file: the dimmer levels and the attribute
@@ -146,6 +147,12 @@ struct SavedShow {
     std::map<std::pair<int, int>, std::string> channel_attributes;
     std::map<int, std::vector<std::string>> macros;
     std::map<int, SavedTimer> timers; // user timers 2..9999; stopwatch 1 is predefined
+    // Object-owned Info notes, not transient editor text or window settings.
+    // Native note decode has not been verified; conversion preserves that
+    // uncertainty rather than claiming the original show had no notes.
+    InfoNoteStore info_notes;
+    std::set<InfoObjectKey> info_known_objects;
+    bool info_notes_complete=true;
 };
 
 // Compare all serialized show data, excluding patch_names (a parser scratch index already

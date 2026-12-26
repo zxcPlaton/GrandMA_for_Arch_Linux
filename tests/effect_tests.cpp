@@ -65,6 +65,30 @@ void test_effect_is_additive() {
   std::cout << "ok: effects add to existing values\n";
 }
 
+void test_stop_preserves_definition_and_other_effects() {
+  using namespace gma2port;
+  EffectEngine engine;
+  auto first=one(1,50.0,100.0,1.0),second=one(2,50.0,100.0,1.0);
+  second.number=2;
+  engine.put(first);engine.add(second);
+  assert(engine.running_count()==2 && engine.active(1) && engine.active(2));
+  assert(engine.apply({{1,20.},{2,30.}},.5).at(1)==70.);
+  assert(engine.set_active(1,false));
+  assert(engine.size()==2 && engine.find(1) && !engine.active(1) && engine.active(2));
+  assert(engine.running_count()==1);
+  auto stopped=engine.apply({{1,20.},{2,30.}},.5);
+  assert(stopped.at(1)==20. && stopped.at(2)==80.);
+  assert(!engine.set_active(999,false));
+  assert(engine.set_active(1,true));
+  assert(engine.apply({{1,20.}},.5).at(1)==70.);
+  assert(engine.set_active(1,false));
+  engine.put(first); // Reauthor existing slot starts it, never duplicates it.
+  assert(engine.active(1) && engine.size()==2);
+  assert(engine.set_active(1,false));engine.clear();engine.add(first);
+  assert(engine.active(1) && engine.running_count()==1);
+  std::cout << "ok: stopping effects does not delete definitions or stop other effects\n";
+}
+
 // The result must never leave 0..100, even when the sum would.
 void test_clamped_merge() {
   gma2port::EffectEngine eng;
@@ -233,6 +257,7 @@ int main() {
   test_lfo_extremes();
   test_width_scales_swing();
   test_effect_is_additive();
+  test_stop_preserves_definition_and_other_effects();
   test_clamped_merge();
   test_absent_fixture_still_moves();
   test_phase_offsets_motion();

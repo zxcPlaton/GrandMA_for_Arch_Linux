@@ -1,30 +1,24 @@
 #pragma once
+#include "gma2/container.hpp"
+#include "gma2/record.hpp"
 #include <cstddef>
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace gma2port {
 
-// Presets, read from the show's own preset objects.
-//
-// Why this exists: the pool used to be filled with class-45 names, and class 45 is the FIXTURE class
-// -- so the Preset pool listed light fixtures ("Hazer", "ND 12", "Dim 100"). It then refused
-// entirely, which was honest but still empty. The real objects are elsewhere.
-//
-// The chain was read out of the file, not assumed:
-//   class 62  DB_PRESET_POOL_COLLECT_COLLECT  -- one collection
-//   class 64  its children                     -- one per preset TYPE, in console order
-//   class 65  DB_PRESET                        -- the presets themselves
-// and class 31 DB_PRESET_TYPE carries the type NAMES ("ALL", "DIMMER", "POSITION", "GOBO", "COLOR",
-// "BEAM", "FOCUS", "CONTROL", "SHAPERS", "VIDEO") in exactly the order the class-64 children appear.
-// Two independent facts agreeing is what makes the numbering trustworthy: the colour presets ("red",
-// "blue", "cyan") land under type 5, and type 5 is COLOR; the mover presets ("wash move", "spot
-// move") land under type 3, and type 3 is POSITION.
-//
-// So a preset is addressed the way the desk addresses it: "<type>.<number>", e.g. "5.1" = COLOR 1.
+// Native 3.9.60/63 preset inventory. Class 62 is a top-level collection:
+// its +72 child list contains positional class-64 pools (type 0..9), each
+// class-64 +24 child list contains positional class-65 objects, including
+// null slots. Type vocabulary resides in setup class 27 (+68) -> class 30
+// (+32) -> class 31. Class31 explicitly stores two equal little-endian type
+// indices immediately after the name and pretty-name strings.
+// ALL=0, DIMMER=1, POSITION=2, GOBO=3, COLOR=4, ..., VIDEO=9.
+// Do not confuse a zero-based type with a one-based object slot.
 struct PresetType {
-    // 1-based index of this type, matching the console's own numbering.
+    // Stored zero-based preset type index, matching the console.
     std::uint32_t number = 0;
     // Name as the show stores it ("COLOR"); empty when the show does not name it.
     std::string name;
@@ -43,11 +37,28 @@ struct PresetEntry {
     std::string type_name;
 };
 
-// The preset TYPE table, in the show's order. Empty when the show carries no class-31 records, in
-// which case callers must show numbers alone rather than inventing grandMA's vocabulary.
+// Decode one class-31 record, including the actual numeric type index.
+// Invalid strings, truncated index fields and inconsistent duplicated indices
+// are rejected rather than assigned a type from traversal order.
 [[nodiscard]] std::vector<PresetType> read_preset_types(const std::byte* data, std::size_t size,
                                                         std::uint32_t class31_payload,
                                                         std::size_t class31_end);
+
+// Both the browser summary and executable programmer consume this single
+// validated native inventory. Native objects retain their exact raw record
+// bounds, zero-based type, one-based slot and label; a null slot is absent.
+struct NativePresetObject {
+    PresetEntry entry;
+    gma2::RootRecord record;
+};
+struct NativePresetPool {
+    enum class State { Missing, Unsupported, Corrupt, Ok };
+    State status = State::Missing;
+    std::vector<PresetType> types;
+    std::vector<NativePresetObject> objects;
+    std::string diagnostic;
+};
+[[nodiscard]] NativePresetPool decode_native_preset_pool(const gma2::Container& container);
 
 // Builds the preset list from the decoded hierarchy: collection -> types -> presets.
 //
@@ -55,8 +66,8 @@ struct PresetEntry {
 // a convenience. A slot with an EMPTY name is kept: an unnamed preset still exists in the show, and
 // dropping it would renumber every preset after it.
 struct PresetPoolInput {
-    // Per type, in order: the preset names of its slots (empty string = unnamed preset).
-    std::vector<std::vector<std::string>> slots_by_type;
+    // Per type, in order: names (empty string = unnamed object; nullopt = empty slot).
+    std::vector<std::vector<std::optional<std::string>>> slots_by_type;
     // Per type, in order: the BODY LABEL of each slot, when one could be read.
     //
     // Measured across mean girls: a preset the record header names carries the SAME text here
@@ -87,9 +98,9 @@ struct PresetPoolInput {
 // Measured layouts (see evidence/ab-function-test.md, "Presets: stored levels"):
 //   - Simple selection-relative dimmer (tail 52 bytes): f32 percent at tail+0x10, structured
 //     sentinel `0x????fffe` at tail+0x1c (`25%` -> 25.0, `75%` -> 75.0, `100%` -> 99.75/100.0).
-//   - Simple targeted (`theatre_demo_show` 4.1 `G1 OPEN`, tail 52): u32 channel id at tail+0x1c,
+//   - Simple targeted (`historical sample` (GOBO type 3), tail 52): u32 channel id at tail+0x1c,
 //     f32 percent at tail+0x20 (id 29 -> 2.0625).
-//   - Multi-entry (`for_my_deepseek` 5.1 `red`, `theatre_demo_show` 3.1 `Centre`): 16-byte records
+//   - Multi-entry (`historical sample` (COLOR type 4), other sample (POSITION type 2)): 16-byte records
 //     `[u32 channel_id][u32 sentinel][f32 percent][u32 0]` starting at a 4-aligned offset in
 //     0x10..0x30 after the tail start (measured tail+0x1c, +0x20, +0x18, +0x20).
 //

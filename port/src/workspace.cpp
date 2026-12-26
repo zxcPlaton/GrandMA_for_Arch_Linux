@@ -1647,12 +1647,15 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_windows[v].fill(SessionState::WindowType::Empty);
       session.view_focus[v] = SessionState::kNoWindow;
       session.screen_pool_kinds[v].fill(PoolKind::Preset);
-      session.screen_pool_grids[v]={};
+      session.screen_pool_grids[v]={};session.screen_native_types[v]={};session.screen_native_geometry[v]={};session.screen_sequence_windows[v]={};session.screen_info_windows[v]={};session.screen_monitor_windows[v]={};
     }
     session.view_windows[idx(session.screen_view)] = session.windows;
     session.view_focus[idx(session.screen_view)] = session.focus_window;
     session.screen_pool_kinds[idx(session.screen_view)]=session.window_pool_kind;
     session.screen_pool_grids[idx(session.screen_view)]=session.window_pool_grids;
+    session.screen_native_types[idx(session.screen_view)]=session.window_native_types;session.screen_native_geometry[idx(session.screen_view)]=session.window_native_geometry;
+    session.screen_sequence_windows[idx(session.screen_view)]=session.sequence_windows;
+    session.screen_info_windows[idx(session.screen_view)]=session.info_windows;session.screen_monitor_windows[idx(session.screen_view)]=session.monitor_windows;
     session.screen_sheet_options[idx(session.screen_view)]=session.sheet_options;
     session.screen_stage_settings[idx(session.screen_view)]=session.stage_settings();
     session.view_windows_ready = true;
@@ -1666,6 +1669,13 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
       session.view_focus[from] = session.focus_window;
       session.screen_pool_kinds[from]=session.window_pool_kind;
       session.screen_pool_grids[from]=session.window_pool_grids;
+      session.screen_native_types[from]=session.window_native_types;session.screen_native_geometry[from]=session.window_native_geometry;
+      for(auto& d:session.sequence_windows){d.editing.reset();d.edit_buffer.clear();}
+      session.screen_sequence_windows[from]=session.sequence_windows;
+      for(auto& d:session.info_windows){info_blur_editor(d);d.link_menu_open=false;}
+      session.screen_info_windows[from]=session.info_windows;
+      for(auto& d:session.monitor_windows)if(d.editor!=MonitorEditor::Closed||d.options_open||d.chooser_open){const auto scroll=d.scroll;monitor_cancel_transient(d);d.scroll=scroll;}
+      session.screen_monitor_windows[from]=session.monitor_windows;
       session.screen_sheet_options[from]=session.sheet_options;
       session.screen_stage_settings[from]=session.stage_settings();
     }
@@ -1678,6 +1688,9 @@ void switch_screen_view(SessionState& session, SessionState::ScreenView to) {
   session.focus_window = session.view_focus[idx(to)];
   session.window_pool_kind=session.screen_pool_kinds[idx(to)];
   session.window_pool_grids=session.screen_pool_grids[idx(to)];
+  session.window_native_types=session.screen_native_types[idx(to)];session.window_native_geometry=session.screen_native_geometry[idx(to)];
+  session.sequence_windows=session.screen_sequence_windows[idx(to)];
+  session.info_windows=session.screen_info_windows[idx(to)];session.monitor_windows=session.screen_monitor_windows[idx(to)];
   session.sheet_options=session.screen_sheet_options[idx(to)];
   session.set_stage_settings(session.screen_stage_settings[idx(to)]);
   session.window_pool_scroll.fill(0);

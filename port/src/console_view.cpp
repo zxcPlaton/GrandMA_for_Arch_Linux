@@ -381,6 +381,16 @@ void draw_console_layout(Surface& s, Ui& ui,
                                                      frame_buf[slot].w,
                                                      frame_buf[slot].h - 18}
                                     : Workspace::window_body_rect(w, h, t, slot, shown);
+    if (const auto kind=monitor_kind_of(type);!body.empty()&&kind&&session.console){
+      const Rect full{body.x,body.y-18,body.w,body.h+18};
+      render_monitor_window(s,t,full,*session.console,session.programmer,session.monitor_windows[i],*kind,monitor_metadata(session,summary));
+      ++slot;continue;
+    }
+    if (!body.empty()&&type==SessionState::WindowType::Info&&session.console){
+      const Rect full{body.x,body.y-18,body.w,body.h+18};
+      render_info_window(s,t,info_window_layout(full),session.info_windows[i],info_presentation(session,summary,i),session.console->info_notes());
+      ++slot;continue;
+    }
     if (!body.empty()) {
       // Opaque per-window background + frame, redrawn here rather than relying on the earlier pass.
       s.fill_rect(body.x, body.y, body.w, body.h, t.well);
