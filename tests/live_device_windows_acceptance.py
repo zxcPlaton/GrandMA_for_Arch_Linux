@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import time
 from PIL import ImageChops
 from live_x11_driver import Desk
 from live_release_view_acceptance import launch_command, arch_server_command
@@ -22,6 +23,17 @@ from live_monitor_acceptance import save_view
 def same(a,b,r):
     x,y,w,h=r
     return ImageChops.difference(a.crop((x,y,x+w,y+h)).convert('RGB'),b.crop((x,y,x+w,y+h)).convert('RGB')).getbbox() is None
+
+
+def await_title(s,expected,rect,name,equal=True):
+    # X geometry/command logs can settle before the rendered frame does.
+    # Require the exact expected comparison, with a bounded real repaint.
+    until=time.monotonic()+12
+    while time.monotonic()<until:
+        capture=s.grab(name)
+        if same(expected,capture,rect)==equal:return capture
+        time.sleep(.10)
+    raise AssertionError(f'Expected title repaint not observed: {name}')
 
 
 def geom(frame,rdm=True):
@@ -56,13 +68,12 @@ def run(s,session):
         s.click(*center(g['buttons'][which]));s.click_wait(*dropdown(g,which,index),'device-window: kind=rdm cell=0 ok=1 RDM display filter changed')
     choice(0,3);choice(1,2)
     x,y,w,h=g['header'];s.click_wait(x+w//6,y+h//2,'device-window: kind=rdm cell=0 ok=1 RDM column sort changed',button=3)
-    selected=s.grab('rdm-local-alert-sensor-settings')
-    assert not same(initial,selected,g['title'])
+    selected=await_title(s,initial,g['title'],'rdm-local-alert-sensor-settings',False)
     save_view(s,2,1,'RDM local display options')
     choice(0,0);choice(1,0)
-    assert not same(selected,s.grab('rdm-local-options-changed'),g['title'])
+    await_title(s,selected,g['title'],'rdm-local-options-changed',False)
     s.numbered_view(1,'view-button: recalled screen=2 slot=1')
-    assert same(selected,s.grab('rdm-local-options-view-recalled'),g['title'])
+    await_title(s,selected,g['title'],'rdm-local-options-view-recalled')
     frame2=make_window(s,3,5,4,'Network Dimmer');n=geom(frame2,False)
     initial2=s.grab('ndp-no-configured-source')
     s.click_wait(*n['row'],'device-window: kind=ndp cell=0 ok=0 MA NDP / dimMA backend unavailable')
@@ -70,10 +81,9 @@ def run(s,session):
     def view():s.click_wait(*center(n['buttons'][0]),'device-window: kind=ndp cell=0 ok=1 MA Dimmer Network view changed')
     def readout():s.click_wait(*center(n['buttons'][2]),'device-window: kind=ndp cell=0 ok=1 MA Dimmer Network readout changed')
     view();view();readout();readout();readout()
-    selected2=s.grab('ndp-local-log-consumption-options')
-    assert not same(initial2,selected2,n['title'])
+    selected2=await_title(s,initial2,n['title'],'ndp-local-log-consumption-options',False)
     save_view(s,3,1,'Network Dimmer local display')
-    view();readout();assert not same(selected2,s.grab('ndp-local-options-changed'),n['title'])
+    view();readout();await_title(s,selected2,n['title'],'ndp-local-options-changed',False)
     s.numbered_view(1,'view-button: recalled screen=3 slot=1')
     assert same(selected2,s.grab('ndp-local-options-view-recalled'),n['title'])
     s.screen(1);s.cmd('Save device-panes.show')
@@ -81,8 +91,8 @@ def run(s,session):
     s.wait_log('working-layout: save ok=1')
     before_restart=re.findall(r'^tick: .*?frames=(\d+)',s.logs(),re.M);assert before_restart and set(before_restart)=={'0'}
     s.restart();s.wait_log('working-layout: restored six screens');s.cmd('Load device-panes.show')
-    s.screen(2);assert same(selected,s.grab('rdm-local-options-show-reloaded'),g['title'])
-    s.screen(3);assert same(selected2,s.grab('ndp-local-options-show-reloaded'),n['title'])
+    s.screen(2);await_title(s,selected,g['title'],'rdm-local-options-show-reloaded')
+    s.screen(3);await_title(s,selected2,n['title'],'ndp-local-options-show-reloaded')
     frames=re.findall(r'^tick: .*?frames=(\d+)',s.logs(),re.M);assert frames and set(frames)=={'0'}
     return {'rdm_real_create_and_local_filters':True,'ndp_real_create_and_local_readouts':True,
             'explicit_no_source_and_remote_action_refusal':True,'named_view_v9_and_own_show_presentation':True,'no_physical_output':True}

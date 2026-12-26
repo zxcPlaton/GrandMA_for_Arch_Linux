@@ -97,8 +97,8 @@ def parse_profile(path):
     return views,buttons
 
 
-def working(s,screen,count,timeout=12):
-    path=s.root/'config/gma2port/working-v1.txt';until=time.monotonic()+timeout
+def working(s,screen,count,timeout=12,path=None):
+    path=path or s.root/'config/gma2port/working-v1.txt';until=time.monotonic()+timeout
     while time.monotonic()<until:
         try:
             views,_=parse_profile(path);cells=views[1]['screens'][screen]
@@ -108,8 +108,38 @@ def working(s,screen,count,timeout=12):
     raise AssertionError(f'working profile screen {screen} did not reach {count} cells')
 
 
+def scoped_catalog_profile(session):
+    candidates=[p for p in (session/'config/gma2port/show-profiles').rglob('catalog.show') if p.is_dir()]
+    assert len(candidates)==1,candidates
+    return candidates[0]
+
+
+def same_placement(actual,expected):
+    return len(actual)==len(expected) and all(a[:3]==b[:3] and a[4]==b[4] and all(abs(x-y)<=1e-8 for x,y in zip(a[3],b[3])) for a,b in zip(actual,expected))
+
+
+def recalled_placement(s,screen,expected,path=None,timeout=12):
+    # Wait for the actual persisted arrangement, not a stale same-count
+    # profile file from the previous named View. Verify geometry as well
+    # as the exact type and pool identity after the real rail click.
+    path=path or s.root/'config/gma2port/working-v1.txt';until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        try:
+            views,_=parse_profile(path);cells=views[1]['screens'][screen]
+            if same_placement(cells,expected):return cells
+        except (OSError,ValueError,KeyError):pass
+        time.sleep(.10)
+    raise AssertionError(f'working profile screen {screen} did not restore exact named View placement')
+
+
+def catalog_workspace(s):
+    if s.active_screen<5:return workspace(s)
+    _,_,w,h=s.geometry();aw=min(w,h*1266//789)
+    return 1,1,aw*1083//1266-2,h-2
+
+
 def free_point(s,cells):
-    x,y,w,h=workspace(s);rects=[]
+    x,y,w,h=catalog_workspace(s);rects=[]
     for _,_,_,(rx,ry,rw,rh),_ in cells:
         rects.append((x+rx*w-6,y+ry*h-6,x+(rx+rw)*w+6,y+(ry+rh)*h+6))
     candidates=[(x+w//2,y+h//2),(x+w//3,y+9*h//10),(x+w//2,y+9*h//10)]
@@ -143,18 +173,30 @@ def prove(cells,batch):
     return [c[:3] for c in cells]
 
 
-def run(s,session,root):
+def catalog_items():
     items=[(tab,index,name,code if isinstance(code,int) else fourcc(code),kind,pool,gate,limit) for tab,entries in enumerate(CATALOG) for index,(name,code,kind,pool,gate,limit) in enumerate(entries)]
     assert len(items)==67 and len({i[3] for i in items})==67
+    return items
+
+
+def run(s,session,root,shard,shards):
+    full=catalog_items();items=full[len(full)*shard//shards:len(full)*(shard+1)//shards]
+    assert items
     s.wait_log('fixture-library: 1 profile(s) added')
     mark=len(s.logs());s.type('Patch Fixture 1 At Universe 1 Address 1 Type "XML:SYNTHETIC');s.key('bar',shift=True);s.type('CATALOG');s.key('bar',shift=True);s.type('SAFE"');s.key('Return');s.wait_log('Patched fixture 1',mark)
     s.cmd('Fixture 1')
     views_path=session/'config/gma2port/views-v1.txt';ledger=[];batches=[];cursor=0;number=0
     # Four small groups per batch leave a visible workspace gutter. If the
     # actual persisted geometry fills it sooner, finish the batch there.
+    hosts=3 if shards>1 else 5
     while cursor<len(items):
-        screen=2+number%3;rail=number//3+1;assert rail<=10
-        s.screen(screen);old=working(s,screen,0);batch=[]
+        screen=2+number%hosts;rail=number//hosts+1;assert rail<=10
+        s.screen(screen)
+        # Clean no-args startup deliberately writes no working override;
+        # once the first real edit has persisted, every arrangement is read
+        # back from actual v9 profile data, including scoped empty screens.
+        old=[] if number==0 and not (session/'config/gma2port/working-v1.txt').exists() else working(s,screen,0)
+        batch=[]
         while cursor<len(items) and len(batch)<4:
             point=free_point(s,old)
             if point is None:break
@@ -172,31 +214,35 @@ def run(s,session,root):
             except (OSError,KeyError,ValueError):pass
             time.sleep(.1)
         else: raise AssertionError('named View not saved')
-        expected=prove(saved['screens'][screen],batch)
+        expected=saved['screens'][screen];prove(expected,batch)
         clear_current(s,screen,old)
-        s.numbered_view(rail,f'view-button: recalled screen={screen} slot={rail}');recalled=working(s,screen,len(batch));assert prove(recalled,batch)==expected
+        s.numbered_view(rail,f'view-button: recalled screen={screen} slot={rail}');recalled=recalled_placement(s,screen,expected);prove(recalled,batch)
         s.grab(f'batch-{number+1:02}-recalled')
         for tab,index,name,code,kind,pool,gate,limit in batch:
             ledger.append({'native_id':f'{code:08X}','tab':tab,'item':index,'manual_route':name,'window_type':kind,'pool_kind':pool,'create':True,'named_view_recall':True,'view':title,'screen':screen,'button':rail,'separate_action_evidence':gate,'limitations':limit})
         batches.append((screen,rail,title,batch));clear_current(s,screen,recalled)
         number+=1
-    assert len(ledger)==67 and len({x['native_id'] for x in ledger})==67
+    assert len(ledger)==len(items) and len({x['native_id'] for x in ledger})==len(items)
     s.screen(1);s.cmd('Save catalog.show');s.wait_log('working-layout: save ok=1')
     before_restart=re.findall(r'^tick: .*?frames=(\d+)',s.logs(),re.M);assert before_restart and set(before_restart)=={'0'}
     s.restart();s.wait_log('working-layout: restored six screens');s.cmd('Load catalog.show')
-    # Verify disk-loaded all 67 typed placements, not just the transient menu logs.
-    views,buttons=parse_profile(views_path)
+    # Named own shows have a separate actual profile, never the anonymous
+    # arrangement. Verify every disk-loaded arrangement from that scope.
+    scope=scoped_catalog_profile(session);views,buttons=parse_profile(scope/'views-v1.txt')
     for screen,rail,title,batch in batches:
         v=views[buttons[screen,rail]];assert v['name']==title;prove(v['screens'][screen],batch)
-    for screen,rail,title,batch in batches[-3:]:s.screen(screen);s.numbered_view(rail,f'view-button: recalled screen={screen} slot={rail}');prove(working(s,screen,len(batch)),batch)
+    for screen,rail,title,batch in batches[-3:]:
+        s.screen(screen);s.numbered_view(rail,f'view-button: recalled screen={screen} slot={rail}')
+        prove(recalled_placement(s,screen,views[buttons[screen,rail]]['screens'][screen],scope/'working-v1.txt'),batch)
     counts=re.findall(r'^tick: .*?frames=(\d+)',s.logs(),re.M);assert counts and set(counts)=={'0'}
     (root/'catalog-ledger.json').write_text(json.dumps(ledger,indent=2)+'\n')
-    return {'native_catalog_ids':67,'actual_manual_create':67,'actual_named_view_recall':67,'batches':number,'disk_typed_arrangements':67,'no_physical_output':True,'action_parity':'separate subsystem evidence; not claimed by this creation/recall test'}
+    return {'native_catalog_ids':len(items),'actual_manual_create':len(items),'actual_named_view_recall':len(items),'batches':number,'disk_typed_arrangements':len(items),'shard':shard,'shards':shards,'no_physical_output':True,'action_parity':'separate subsystem evidence; not claimed by this creation/recall test'}
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('binary',type=Path);p.add_argument('xvfb',type=Path);p.add_argument('output',type=Path)
-    p.add_argument('--display-number',type=int,default=532);p.add_argument('--tcp-loopback',action='store_true');p.add_argument('--arch-root',type=Path);p.add_argument('--arch-x11',type=Path);p.add_argument('--arch-native-server',action='store_true');p.add_argument('--expected-sha');a=p.parse_args()
+    p.add_argument('--display-number',type=int,default=532);p.add_argument('--tcp-loopback',action='store_true');p.add_argument('--arch-root',type=Path);p.add_argument('--arch-x11',type=Path);p.add_argument('--arch-native-server',action='store_true');p.add_argument('--expected-sha');p.add_argument('--shard',type=int,default=0);p.add_argument('--shards',type=int,default=1);a=p.parse_args()
+    assert 1<=a.shards<=67 and 0<=a.shard<a.shards
     root=a.output.resolve();root.mkdir(mode=0o700,parents=True,exist_ok=False);package=root/'package';(package/'bin').mkdir(parents=True);(package/'fixtures').mkdir();elf=package/'bin/gma2-port';shutil.copy2(a.binary.resolve(),elf)
     digest=hashlib.sha256(elf.read_bytes()).hexdigest()
     if a.expected_sha:assert digest==a.expected_sha,(digest,a.expected_sha)
@@ -208,7 +254,7 @@ def main():
     if a.arch_root:app[app.index('--chdir')+1]='/root'
     s=Desk(elf,a.xvfb,session,number=a.display_number,tcp_loopback=a.tcp_loopback,launch_argv=app,launch_cwd=session,xvfb_argv=server,xvfb_auth='/root/auth' if server else None,env_overrides={'HOME':str(session),'XDG_DATA_HOME':str(session/'data')})
     try:
-        result=run(s,session,root);result['sha256']=digest;(root/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result),flush=True)
+        result=run(s,session,root,a.shard,a.shards);result['sha256']=digest;(root/'result.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result),flush=True)
     finally:s.close()
 
 
